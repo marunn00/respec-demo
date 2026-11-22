@@ -1,0 +1,11 @@
+{
+  "name": "respec",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "seed": "npm --prefix apps/web run seed",
+    "dev:web": "npm --prefix apps/web run dev",
+    "dev:pet": "npm --prefix apps/desktop-pet start",
+    "check": "bash scripts/demo-check.sh"
+  }
+}
