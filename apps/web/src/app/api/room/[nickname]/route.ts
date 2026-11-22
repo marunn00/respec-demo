@@ -19,7 +19,7 @@ export async function GET(
           orderBy: { createdAt: "desc" },
         },
         goals: {
-          where: { status: "active" },
+          where: { status: { in: ["active", "interview", "planning"] } },
           orderBy: { createdAt: "asc" },
         },
       },
@@ -75,7 +75,9 @@ export async function GET(
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
     const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
 
-    const activeGoalIds = user.goals.map((g) => g.id);
+    const activeGoalIds = user.goals
+      .filter((g) => g.status === "active")
+      .map((g) => g.id);
     const todayTasks =
       activeGoalIds.length > 0
         ? await prisma.task.findMany({
@@ -92,6 +94,9 @@ export async function GET(
       total: todayTasks.length,
     };
 
+    const activeGoal = user.goals.find((g) => g.status === "active") || user.goals[0];
+    const effectiveActiveGoalId = user.activeGoalId || (activeGoal ? activeGoal.id : null);
+
     return NextResponse.json({
       ok: true,
       user: {
@@ -99,13 +104,13 @@ export async function GET(
         points: user.points,
         petType: user.petType,
         birthYear: user.birthYear,
-        activeGoalId: user.activeGoalId,
+        activeGoalId: effectiveActiveGoalId,
       },
       placed,
       inventory,
       guestbook,
       pets,
-      activeGoalId: user.activeGoalId,
+      activeGoalId: effectiveActiveGoalId,
       streak,
       todaySummary,
     });

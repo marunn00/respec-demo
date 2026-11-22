@@ -9,14 +9,20 @@ export interface PlanSheetProps {
   plan: PlanDraft;
   currentPhaseIndex?: number;
   onClose: () => void;
+  onConfirmPlan?: () => void;
+  isConfirming?: boolean;
+  canConfirm?: boolean;
 }
 
 export function PlanSheet({
   visible = true,
   goalTitle,
   plan,
-  currentPhaseIndex = 2,
+  currentPhaseIndex = 1,
   onClose,
+  onConfirmPlan,
+  isConfirming = false,
+  canConfirm = false,
 }: PlanSheetProps) {
   if (!visible) return null;
 
@@ -31,10 +37,12 @@ export function PlanSheet({
         {/* Header */}
         <div className="sheet-header">
           <div className="sheet-title">
-            <svg width="16" height="16" viewBox="0 0 16 16" shapeRendering="crispEdges">
-              <rect x="2" y="2" width="3" height="12" fill="var(--px-ink)" />
-              <rect x="5" y="3" width="9" height="6" fill="var(--px-oak)" />
-            </svg>
+            <img
+              src="/assets/icon_plan.png"
+              alt=""
+              className="icon-pixel-md"
+              style={{ marginRight: 6 }}
+            />
             <span>목표 계획: {goalTitle}</span>
           </div>
           <button
@@ -43,7 +51,7 @@ export function PlanSheet({
             onClick={onClose}
             title="닫기"
           >
-            ✕
+            <img src="/assets/icon_close.png" alt="닫기" className="icon-pixel-sm" />
           </button>
         </div>
 
@@ -61,8 +69,8 @@ export function PlanSheet({
               fontWeight: 700,
             }}
           >
-            <span>전체 로드맵 진척도</span>
-            <span style={{ color: "var(--px-oak)" }}>38% 진행 중 (D-21)</span>
+            <span>전체 로드맵 개요</span>
+            <span style={{ color: "var(--px-oak)" }}>{plan.summary || "설계 완료"}</span>
           </div>
 
           {/* Timeline Track */}
@@ -82,7 +90,11 @@ export function PlanSheet({
                         isPast ? "done" : isCurrent ? "current" : "locked"
                       }`}
                     >
-                      {isPast ? "✓" : phase.index}
+                      {isPast ? (
+                        <img src="/assets/icon_check.png" alt="완료" className="icon-pixel-sm" />
+                      ) : (
+                        phase.index
+                      )}
                     </div>
                     {!isLast && <div className="timeline-line" />}
                   </div>
@@ -113,16 +125,61 @@ export function PlanSheet({
                       }}
                     >
                       {isPast
-                        ? "100% 달성 완료 · +150P 획득"
+                        ? "100% 달성 완료"
                         : isCurrent
-                        ? "진행 67% (2/3 과제 완료) · 일일 목표 진행 중"
-                        : `잠김 · ${phase.index - 1}주차 완료 시 자동 해금`}
+                        ? `진행 중 · ${phase.tasks.length}개 과제 실천`
+                        : `${phase.weeks}주 구성 · 단계별 과제`}
+                    </div>
+                    {/* Phase task previews */}
+                    <div style={{ marginTop: 4, display: "flex", flexDirection: "column", gap: 2 }}>
+                      {phase.tasks.map((pt, pIdx) => (
+                        <div
+                          key={pIdx}
+                          style={{
+                            fontSize: "10px",
+                            color: "var(--px-ink)",
+                            background: "rgba(255,255,255,0.6)",
+                            padding: "2px 6px",
+                            border: "1px dashed var(--px-grey)",
+                          }}
+                        >
+                          • {pt.title} (+{pt.difficulty * 10}P)
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {canConfirm && onConfirmPlan && (
+            <div style={{ padding: "12px 10px 4px 10px" }}>
+              <button
+                type="button"
+                className="btn-sheet-action"
+                onClick={onConfirmPlan}
+                disabled={isConfirming}
+                style={{
+                  width: "100%",
+                  padding: "12px",
+                  background: "var(--px-honey)",
+                  border: "2px solid var(--px-ink)",
+                  boxShadow: "2px 2px 0 var(--px-ink)",
+                  fontWeight: 900,
+                  fontSize: "13px",
+                  cursor: isConfirming ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                }}
+              >
+                <img src="/assets/icon_points.png" alt="" className="icon-pixel-md" />
+                {isConfirming ? "계획 확정 중..." : "이 계획으로 목표 시작하기 (+50P 보너스!)"}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

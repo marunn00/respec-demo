@@ -36,11 +36,12 @@ export function LogSheet({
         {/* Header */}
         <div className="sheet-header">
           <div className="sheet-title">
-            <svg width="16" height="16" viewBox="0 0 16 16" shapeRendering="crispEdges">
-              <rect x="2" y="2" width="12" height="10" fill="var(--px-ink)" />
-              <rect x="4" y="4" width="8" height="2" fill="var(--px-cream)" />
-              <rect x="4" y="8" width="5" height="2" fill="var(--px-cream)" />
-            </svg>
+            <img
+              src="/assets/icon_log.png"
+              alt=""
+              className="icon-pixel-md"
+              style={{ marginRight: 6 }}
+            />
             <span>대화 기록: {petName}와의 목표 대화</span>
           </div>
           <button
@@ -49,30 +50,36 @@ export function LogSheet({
             onClick={onClose}
             title="닫기"
           >
-            ✕
+            <img src="/assets/icon_close.png" alt="닫기" className="icon-pixel-sm" />
           </button>
         </div>
 
         {/* Scroll Body */}
         <div className="sheet-scroll-body">
           <div className="log-transcript-box">
-            {messages.map((msg, index) => {
-              const isPet = msg.role === "pet";
-              return (
-                <div
-                  key={msg.id || index}
-                  className={`log-bubble-item ${isPet ? "pet" : "user"}`}
-                >
-                  <span
-                    className="log-speaker-label"
-                    style={{ textAlign: isPet ? "left" : "right" }}
+            {messages.length === 0 ? (
+              <div style={{ textAlign: "center", padding: "20px 0", color: "var(--px-dark-grey)" }}>
+                아직 나눈 대화가 없습니다.
+              </div>
+            ) : (
+              messages.map((msg, index) => {
+                const isPet = msg.role === "pet";
+                return (
+                  <div
+                    key={msg.id || index}
+                    className={`log-bubble-item ${isPet ? "pet" : "user"}`}
                   >
-                    {msg.speakerName} ({msg.time})
-                  </span>
-                  <div className="log-msg-box">&quot;{msg.content}&quot;</div>
-                </div>
-              );
-            })}
+                    <span
+                      className="log-speaker-label"
+                      style={{ textAlign: isPet ? "left" : "right" }}
+                    >
+                      {msg.speakerName} ({msg.time})
+                    </span>
+                    <div className="log-msg-box">&quot;{msg.content}&quot;</div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       </div>

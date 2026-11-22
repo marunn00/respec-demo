@@ -12,19 +12,22 @@ export function ErrorBanner({
   return (
     <div
       role="alert"
+      className="error-banner hud-interactive"
       style={{
-        backgroundColor: "#fee2e2",
-        borderBottom: "1px solid #fca5a5",
-        color: "#991b1b",
-        padding: "10px 16px",
-        fontSize: "13px",
-        fontWeight: 600,
+        backgroundColor: "var(--px-peach)",
+        border: "2px solid var(--px-ink)",
+        boxShadow: "0 2px 0 var(--px-ink)",
+        color: "var(--px-ink)",
+        padding: "8px 12px",
+        fontSize: "12px",
+        fontWeight: 800,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         gap: "6px",
         textAlign: "center",
-        zIndex: 40,
+        width: "100%",
+        zIndex: 200,
       }}
     >
       <span>⚠️</span>

@@ -11,7 +11,10 @@ export interface SceneProps {
   pets: RoomPet[];
   activeGoalId: number | null;
   activePetState?: PetState;
+  activePetPos?: { gridX: number; gridY: number; facing: "left" | "right"; isMoving?: boolean };
   onPetClick?: (pet: RoomPet) => void;
+  onTileClick?: (x: number, y: number) => void;
+  onFurnitureClick?: (item: PlacedRoomItem) => void;
   children?: React.ReactNode;
 }
 
@@ -20,11 +23,28 @@ export function Scene({
   pets,
   activeGoalId,
   activePetState = "idle",
+  activePetPos,
   onPetClick,
+  onTileClick,
+  onFurnitureClick,
   children,
 }: SceneProps) {
   // Edge test adjustments: if pets collide with furniture coords, hide the furniture beneath
-  const petCoords = pets.map((p) => p.zone);
+  const petCoords = pets.map((p) =>
+    p.goalId === activeGoalId && activePetPos ? { x: activePetPos.gridX, y: activePetPos.gridY } : p.zone
+  );
+
+  const handleTilemapClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!onTileClick) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+    const gridX = Math.floor(clickX / 45);
+    const gridY = Math.floor(clickY / 45);
+    if (gridX >= 0 && gridX < 8 && gridY >= 0 && gridY < 8) {
+      onTileClick(gridX, gridY);
+    }
+  };
 
   return (
     <div className="room-scene-layer">
@@ -78,19 +98,35 @@ export function Scene({
       <div className="sunlight-beam" />
 
       {/* 3. 8x8 놓기 가능 구역 */}
-      <div className="room-tilemap" id="tilemap">
-        <FurnitureLayer items={furniture} hiddenCoords={petCoords} />
+      <div
+        className="room-tilemap"
+        id="tilemap"
+        onClick={handleTilemapClick}
+        style={{ cursor: onTileClick ? "pointer" : "default" }}
+      >
+        <FurnitureLayer
+          items={furniture}
+          hiddenCoords={petCoords}
+          onItemClick={onFurnitureClick}
+        />
 
         {pets.map((pet) => {
           const isActive = pet.goalId === activeGoalId;
+          const currentX = isActive && activePetPos ? activePetPos.gridX : pet.zone.x;
+          const currentY = isActive && activePetPos ? activePetPos.gridY : pet.zone.y;
+          const flipX = isActive && activePetPos ? activePetPos.facing === "left" : false;
+          const isMoving = isActive && activePetPos ? activePetPos.isMoving : false;
+
           return (
             <PetSprite
               key={pet.goalId}
               goalId={pet.goalId}
               species={pet.petSpecies}
               name={pet.petName}
-              gridX={pet.zone.x}
-              gridY={pet.zone.y}
+              gridX={currentX}
+              gridY={currentY}
+              flipX={flipX}
+              isMoving={isMoving}
               isActive={isActive}
               state={isActive ? activePetState : "idle"}
               onClick={(e) => {

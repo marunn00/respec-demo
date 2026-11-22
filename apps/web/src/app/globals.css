@@ -445,25 +445,96 @@ body.capture-clean .app-screen {
   0% { transform: scale(0.96); opacity: 0.6; }
   100% { transform: scale(1.06); opacity: 1; }
 }
-.pet-img {
+.pet-sprite-anim {
   position: relative;
-  width: 42px;
-  height: 42px;
+  width: 48px;
+  height: 48px;
   image-rendering: pixelated;
+  image-rendering: -webkit-optimize-contrast;
+  background-repeat: no-repeat;
   z-index: 3;
   transition: transform 0.15s ease;
+  pointer-events: auto;
 }
-.pet-img:hover {
+.pet-sprite-anim:hover {
   transform: scale(1.1);
 }
-.coral-pet {
-  filter: hue-rotate(145deg) saturate(1.2);
+.pet-sprite-anim.flip-x {
+  transform: scaleX(-1);
 }
-.owl-pet {
-  filter: sepia(0.8) hue-rotate(-30deg) saturate(1.2);
+.pet-sprite-anim.flip-x:hover {
+  transform: scaleX(-1) scale(1.1);
 }
-.rabbit-pet {
-  filter: brightness(1.2) grayscale(0.5);
+
+/* 2-frame horizontal strip (512x256 frame 256x256 -> 96px x 48px display) */
+.pet-sprite-anim.state-idle {
+  background-size: 96px 48px;
+  animation: petSpriteSteps2 0.8s steps(2) infinite;
+}
+.pet-sprite-anim.state-talk {
+  background-size: 96px 48px;
+  animation: petSpriteSteps2 0.4s steps(2) infinite;
+}
+.pet-sprite-anim.state-rest {
+  background-size: 96px 48px;
+  animation: petSpriteSteps2 1.4s steps(2) infinite;
+}
+
+/* 4-frame horizontal strip (1024x256 frame 256x256 -> 192px x 48px display) */
+.pet-sprite-anim.state-walk {
+  background-size: 192px 48px;
+  animation: petSpriteSteps4 0.8s steps(4) infinite;
+}
+.pet-sprite-anim.state-celebrate {
+  background-size: 192px 48px;
+  animation: petSpriteSteps4 0.6s steps(4) infinite;
+}
+
+@keyframes petSpriteSteps2 {
+  from { background-position: 0px 0; }
+  to { background-position: -96px 0; }
+}
+
+@keyframes petSpriteSteps4 {
+  from { background-position: 0px 0; }
+  to { background-position: -192px 0; }
+}
+
+/* Dot / Pixel Icon Utilities */
+.icon-pixel-sm {
+  width: 14px;
+  height: 14px;
+  image-rendering: pixelated;
+  image-rendering: -webkit-optimize-contrast;
+  display: inline-block;
+  vertical-align: middle;
+}
+.icon-pixel-md {
+  width: 18px;
+  height: 18px;
+  image-rendering: pixelated;
+  image-rendering: -webkit-optimize-contrast;
+  display: inline-block;
+  vertical-align: middle;
+}
+.icon-pixel-lg {
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+  image-rendering: -webkit-optimize-contrast;
+  display: inline-block;
+  vertical-align: middle;
+}
+.pixel-difficulty-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: middle;
+}
+.pixel-difficulty-dots img {
+  width: 12px;
+  height: 12px;
+  image-rendering: pixelated;
 }
 
 /* LAYER 2: 확정 HUD 레이어 */
@@ -1360,4 +1431,20 @@ div[data-nextjs-dialog-overlay],
   pointer-events: none !important;
   width: 0 !important;
   height: 0 !important;
+}
+
+/* Accessibility: prefers-reduced-motion stops all continuous pixel animations */
+@media (prefers-reduced-motion: reduce) {
+  .pet-sprite-anim,
+  .pet-active-halo,
+  .user-flying-answer,
+  .thinking-dots-box .dot-square,
+  .bubble-text-content,
+  .flying-reward-juice {
+    animation: none !important;
+    transition: none !important;
+  }
+  .pet-container {
+    transition: none !important;
+  }
 }

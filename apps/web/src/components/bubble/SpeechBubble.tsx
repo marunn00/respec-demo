@@ -44,7 +44,7 @@ export function SpeechBubble({
     tailPositionStyle.bottom = -8;
     if (placement?.tailOffset?.left !== undefined) {
       tailPositionStyle.left = placement.tailOffset.left;
-      tailPositionStyle.transform = "none";
+      tailPositionStyle.transform = "translateX(-50%)";
     } else {
       tailPositionStyle.left = "50%";
       tailPositionStyle.transform = "translateX(-50%)";
@@ -53,7 +53,7 @@ export function SpeechBubble({
     tailPositionStyle.top = -8;
     if (placement?.tailOffset?.left !== undefined) {
       tailPositionStyle.left = placement.tailOffset.left;
-      tailPositionStyle.transform = "none";
+      tailPositionStyle.transform = "translateX(-50%)";
     } else {
       tailPositionStyle.left = "50%";
       tailPositionStyle.transform = "translateX(-50%)";
@@ -61,6 +61,7 @@ export function SpeechBubble({
   } else if (tailStyle === "tail-right") {
     tailPositionStyle.right = -8;
     tailPositionStyle.top = placement?.tailOffset?.top ?? 38;
+    tailPositionStyle.transform = "translateY(-50%)";
   }
 
   return (
