@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=390, height=844, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>re:spec HUD Mockup C - 펫 중심 오비탈 & 플로팅 독</title>
+  <style>
+    /* 한글 픽셀 폰트(Galmuri11/NeoDunggeunmo)는 라이선스(OFL-1.1) 확인 완료 상태이며, 웹앱 구현 단계에서 번들링 적용. 목업은 외부 다운로드 없이 시스템 한글 폰트 적용 */
+    :root {
+      --px-ink: #222034;
+      --px-white: #ffffff;
+      --px-cream: #f2f0e6;
+      --px-cream-dark: #e5e2d3;
+      --px-grey: #9badb7;
+      --px-dark-grey: #5b6e78;
+      --px-wood-dark: #45283c;
+      --px-wood-mid: #8a4836;
+      --px-oak: #cf6536;
+      --px-honey: #e89f41;
+      --px-lamp: #ffea6c;
+      --px-green-dark: #32533d;
+      --px-green-leaf: #5a944c;
+      --px-terracotta: #b55038;
+      --px-coral: #d95763;
+      --px-peach: #f4a69a;
+      --px-navy: #323e59;
+      --px-denim: #5b7faa;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: #0c0a12;
+      color: var(--px-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      font-size: 13px;
+      line-height: 1.3;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* 캡처 모드: 정확히 390x844 (0,0)에 고정 및 애니메이션 즉시 완료 */
+    body.capture-clean {
+      display: block !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #222034 !important;
+    }
+    body.capture-clean *,
+    body.capture-clean *::before,
+    body.capture-clean *::after {
+      animation-duration: 0s !important;
+      animation-delay: 0s !important;
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+    }
+    body.capture-clean .state-switcher-bar {
+      display: none !important;
+    }
+    body.capture-clean .app-screen {
+      position: absolute !important;
+      top: 0 !important;
+      left: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+    }
+
+    /* 상단 상태 전환 컨트롤러 바 */
+    .state-switcher-bar {
+      position: sticky;
+      top: 6px;
+      z-index: 9999;
+      display: flex;
+      gap: 4px;
+      background: var(--px-ink);
+      padding: 6px 8px;
+      border: 2px solid var(--px-grey);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+      margin-bottom: 8px;
+    }
+    .state-btn {
+      background: var(--px-cream);
+      border: 1px solid var(--px-ink);
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--px-ink);
+      transition: all 0.1s ease;
+    }
+    .state-btn.active {
+      background: var(--px-terracotta);
+      color: var(--px-white);
+      border-color: var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-peach);
+    }
+
+    /* 모바일 390x844 고정 뷰포트 컨테이너 */
+    .app-screen {
+      position: relative;
+      width: 390px;
+      height: 844px;
+      background-color: #5e4736;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 0 30px rgba(0,0,0,0.8);
+      image-rendering: pixelated;
+      image-rendering: -webkit-optimize-contrast;
+      flex-shrink: 0;
+    }
+
+    /* 픽셀 버튼 */
+    .pixel-btn {
+      background-color: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: 
+        inset -2px -2px 0 0 var(--px-grey),
+        inset 2px 2px 0 0 var(--px-white),
+        2px 2px 0 0 var(--px-ink);
+      color: var(--px-ink);
+      font-weight: 700;
+      cursor: pointer;
+      min-height: 44px;
+      min-width: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .pixel-btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: inset 2px 2px 0 0 var(--px-ink);
+    }
+
+    /* LAYER 0: 전체 화면 방 장면 */
+    .room-scene-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      background: #735741;
+      background-image: 
+        radial-gradient(circle at 50% 50%, #8e6f54 0%, #523c2c 90%);
+    }
+
+    /* 8x8 타일맵 (360x360) */
+    .room-tilemap {
+      width: 360px;
+      height: 360px;
+      display: grid;
+      grid-template-columns: repeat(8, 45px);
+      grid-template-rows: repeat(8, 45px);
+      position: relative;
+      background-color: #453224;
+      border: 4px solid var(--px-ink);
+      box-shadow: 
+        inset -3px -3px 0 0 #2d2016,
+        inset 3px 3px 0 0 #6e5038,
+        0 8px 24px rgba(0,0,0,0.5);
+    }
+
+    .tile-cell {
+      width: 45px;
+      height: 45px;
+      background-image: url('../../apps/web/public/assets/tile_floor.png');
+      background-size: cover;
+      background-repeat: no-repeat;
+      image-rendering: pixelated;
+      position: relative;
+    }
+
+    .furniture-sprite {
+      position: absolute;
+      image-rendering: pixelated;
+      pointer-events: none;
+      filter: drop-shadow(0 2px 0 rgba(34,32,52,0.4));
+    }
+    
+    /* 펫 컨테이너 & 애니메이션 */
+    .pet-container {
+      position: absolute;
+      width: 45px;
+      height: 45px;
+      cursor: pointer;
+      pointer-events: auto;
+      z-index: 45;
+    }
+    .pet-img {
+      position: absolute;
+      width: 72px;
+      height: 72px;
+      left: -13px;
+      top: -24px;
+      image-rendering: pixelated;
+      animation: petTamagotchiPulse 1.8s infinite ease-in-out;
+    }
+    @keyframes petTamagotchiPulse {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-4px) scale(1.02); }
+    }
+    .pet-shadow {
+      position: absolute;
+      bottom: 2px;
+      left: 6px;
+      width: 33px;
+      height: 8px;
+      background: rgba(34,32,52,0.45);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    /* LAYER 2: 상시 HUD (지속 HUD 면적 약 13%) */
+    .hud-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .hud-interactive {
+      pointer-events: auto;
+    }
+
+    /* 상단 중앙 캡슐 헤더 */
+    .top-capsule-bar {
+      padding-top: max(10px, env(safe-area-inset-top));
+      padding-left: 10px;
+      padding-right: 10px;
+      padding-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: linear-gradient(to bottom, rgba(34,32,52,0.85) 0%, rgba(34,32,52,0) 100%);
+    }
+    .top-stat-pill {
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 var(--px-ink);
+      padding: 3px 6px;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 800;
+      min-height: 44px;
+      white-space: nowrap;
+    }
+
+    /* 중앙 목표 전환 캡슐 카드 */
+    .goal-hero-capsule {
+      flex: 1;
+      max-width: 210px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 var(--px-ink);
+      padding: 3px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      min-height: 44px;
+    }
+    .capsule-arrow {
+      font-size: 10px;
+      color: var(--px-wood-mid);
+      font-weight: 800;
+      padding: 0 2px;
+    }
+    .capsule-center-info {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .capsule-badge {
+      font-size: 8px;
+      background: var(--px-terracotta);
+      color: var(--px-white);
+      padding: 1px 4px;
+      font-weight: 800;
+      margin-bottom: 1px;
+    }
+    .capsule-title {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--px-ink);
+    }
+
+    /* 하단 플로팅 카세트 독 */
+    .bottom-dock-container {
+      padding-left: 12px;
+      padding-right: 12px;
+      padding-bottom: max(14px, env(safe-area-inset-bottom));
+      display: flex;
+      justify-content: center;
+      background: linear-gradient(to top, rgba(34,32,52,0.9) 0%, rgba(34,32,52,0) 100%);
+    }
+    .floating-cassette-dock {
+      width: 100%;
+      max-width: 366px;
+      background: var(--px-cream);
+      border: 3px solid var(--px-ink);
+      box-shadow: 
+        inset 1px 1px 0 var(--px-white),
+        inset -1px -1px 0 var(--px-grey),
+        3px 3px 0 rgba(0,0,0,0.5);
+      padding: 5px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 52px;
+    }
+    .dock-left-progress {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1;
+      cursor: pointer;
+    }
+    .dock-progress-label {
+      font-size: 9px;
+      font-weight: 800;
+      color: var(--px-ink);
+      display: flex;
+      justify-content: space-between;
+    }
+    .dock-gauge {
+      width: 100%;
+      height: 6px;
+      background: var(--px-grey);
+      border: 1px solid var(--px-ink);
+      position: relative;
+    }
+    .dock-gauge-fill {
+      width: 67%;
+      height: 100%;
+      background: var(--px-green-leaf);
+    }
+    .dock-actions-cluster {
+      display: flex;
+      gap: 4px;
+    }
+    .dock-btn {
+      min-height: 44px;
+      padding: 3px 8px;
+      background: var(--px-white);
+      border: 2px solid var(--px-ink);
+      box-shadow: 1px 1px 0 var(--px-ink);
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--px-ink);
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      cursor: pointer;
+    }
+    .dock-btn:active {
+      transform: translate(1px, 1px);
+      box-shadow: inset 1px 1px 0 var(--px-ink);
+      background: var(--px-honey);
+    }
+    .dock-btn.primary {
+      background: var(--px-oak);
+      color: var(--px-white);
+      border-color: var(--px-ink);
+    }
+
+    /* LAYER 3: 펫 탭 상태 오비탈 링 (State 2) */
+    .orbital-ring-system {
+      position: absolute;
+      top: 240px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 290px;
+      z-index: 65;
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .orbital-balloon {
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      padding: 7px 10px;
+      box-shadow: 3px 3px 0 var(--px-ink);
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--px-ink);
+      text-align: center;
+      margin-bottom: 8px;
+      width: 100%;
+    }
+    .orbital-bubbles-row {
+      display: flex;
+      gap: 6px;
+    }
+    .orbital-chip {
+      background: var(--px-white);
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 var(--px-ink);
+      padding: 4px 8px;
+      min-height: 44px;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--px-ink);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .orbital-chip:active {
+      background: var(--px-honey);
+      transform: translate(1px, 1px);
+    }
+
+    /* LAYER 4: 메모 패드 및 모달 (States 3, 4, 5) */
+    .modal-backdrop {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(12, 10, 18, 0.65);
+      z-index: 80;
+      pointer-events: auto;
+      display: flex;
+      align-items: flex-end;
+    }
+
+    /* State 3: 메모패드 */
+    .retro-memopad-sheet {
+      width: 100%;
+      background: #faf6eb;
+      border-top: 4px solid var(--px-ink);
+      box-shadow: 0 -8px 24px rgba(0,0,0,0.6);
+      display: flex;
+      flex-direction: column;
+      max-height: 75%;
+    }
+    .memopad-header {
+      background: var(--px-wood-mid);
+      color: var(--px-white);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 2px solid var(--px-ink);
+    }
+    .memopad-body {
+      padding: 12px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .memo-todo-item {
+      background: var(--px-white);
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 var(--px-ink);
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 48px;
+    }
+    .memo-todo-item.done {
+      background: #eee8d8;
+      opacity: 0.75;
+    }
+    .memo-todo-item.done .memo-title {
+      text-decoration: line-through;
+      color: var(--px-dark-grey);
+    }
+    .memo-title {
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    /* State 4: 월드맵 */
+    .worldmap-sheet {
+      width: 100%;
+      background: var(--px-cream);
+      border-top: 4px solid var(--px-ink);
+      box-shadow: 0 -8px 24px rgba(0,0,0,0.6);
+      display: flex;
+      flex-direction: column;
+      max-height: 80%;
+    }
+    .stage-nodes-track {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 4px;
+    }
+    .stage-node-box {
+      background: var(--px-white);
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 var(--px-ink);
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .stage-node-box.current {
+      background: #fffdf5;
+      border: 2px solid var(--px-oak);
+      box-shadow: 2px 2px 0 var(--px-oak);
+    }
+
+    /* State 5: 대화 인터뷰 */
+    .interview-tamagotchi-sheet {
+      width: 100%;
+      background: var(--px-cream);
+      border-top: 4px solid var(--px-ink);
+      box-shadow: 0 -8px 24px rgba(0,0,0,0.6);
+      display: flex;
+      flex-direction: column;
+      max-height: 78%;
+    }
+    .interview-portrait-banner {
+      background: var(--px-navy);
+      padding: 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 2px solid var(--px-ink);
+      color: var(--px-white);
+    }
+    .banner-pet-img {
+      width: 46px;
+      height: 46px;
+      border: 2px solid var(--px-white);
+      background: var(--px-cream);
+      image-rendering: pixelated;
+      flex-shrink: 0;
+    }
+    .banner-question-text {
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+    .interview-cards-list {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .stacked-option-card {
+      background: var(--px-white);
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 var(--px-ink);
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      min-height: 44px;
+    }
+    .stacked-option-card:active {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0 var(--px-ink);
+      background: var(--px-honey);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 상태 전환 상단 바 -->
+  <div class="state-switcher-bar">
+    <button class="state-btn active" onclick="setScreenState(1)">1. 기본 방</button>
+    <button class="state-btn" onclick="setScreenState(2)">2. 펫 탭</button>
+    <button class="state-btn" onclick="setScreenState(3)">3. 할일 서랍</button>
+    <button class="state-btn" onclick="setScreenState(4)">4. 계획 화면</button>
+    <button class="state-btn" onclick="setScreenState(5)">5. 대화 시트</button>
+  </div>
+
+  <!-- 모바일 390x844 메인 뷰포트 -->
+  <div class="app-screen" id="appScreen">
+
+    <!-- LAYER 0: 전체 화면 방 장면 -->
+    <div class="room-scene-layer">
+      <!-- 8x8 타일맵 (360x360) -->
+      <div class="room-tilemap" id="tilemap"></div>
+    </div>
+
+    <!-- LAYER 2: 상시 HUD (상단 캡슐 바 + 하단 플로팅 독) -->
+    <div class="hud-layer">
+      <!-- 상단 캡슐 바 -->
+      <div class="top-capsule-bar hud-interactive">
+        <div class="top-stat-pill" title="연속 달성일">
+          <svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges">
+            <rect x="4" y="1" width="2" height="3" fill="#cf6536"/>
+            <rect x="2" y="4" width="6" height="5" fill="#cf6536"/>
+          </svg>
+          <span style="color:var(--px-terracotta)">7일</span>
+        </div>
+
+        <!-- 목표 전환 캡슐 카드 -->
+        <div class="goal-hero-capsule" onclick="switchGoalPet()" title="터치하여 목표 펫 전환">
+          <span class="capsule-arrow">◀</span>
+          <div class="capsule-center-info">
+            <span class="capsule-badge">자격증</span>
+            <span class="capsule-title">루루 (Lv.1 공부펫)</span>
+          </div>
+          <span class="capsule-arrow">▶</span>
+        </div>
+
+        <div class="top-stat-pill" title="보유 포인트">
+          <svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges">
+            <rect x="1" y="1" width="8" height="8" fill="#e89f41"/>
+            <rect x="2" y="2" width="6" height="6" fill="#ffea6c"/>
+          </svg>
+          <span style="color:var(--px-wood-mid)">1,250P</span>
+        </div>
+      </div>
+
+      <!-- 하단 플로팅 카세트 독 -->
+      <div class="bottom-dock-container hud-interactive">
+        <div class="floating-cassette-dock">
+          <!-- 좌측 미니 진척도 게이지 -->
+          <div class="dock-left-progress" onclick="setScreenState(3)" title="오늘 퀘스트 확인">
+            <div class="dock-progress-label">
+              <span>오늘 실천</span>
+              <span style="color:var(--px-green-dark)">2/3 완료</span>
+            </div>
+            <div class="dock-gauge">
+              <div class="dock-gauge-fill"></div>
+            </div>
+          </div>
+
+          <!-- 우측 3개 핵심 버튼 -->
+          <div class="dock-actions-cluster">
+            <button class="dock-btn" id="dockBtnPlan" onclick="setScreenState(4)" title="로드맵 단계">
+              <svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges">
+                <rect x="2" y="1" width="2" height="10" fill="#222034"/>
+                <rect x="4" y="2" width="6" height="4" fill="#cf6536"/>
+              </svg>
+              <span>플랜</span>
+            </button>
+
+            <button class="dock-btn primary" id="dockBtnTasks" onclick="setScreenState(3)" title="할 일 서랍">
+              <svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges">
+                <rect x="2" y="2" width="8" height="8" fill="#ffffff"/>
+                <rect x="3" y="3" width="6" height="2" fill="#222034"/>
+              </svg>
+              <span>투두</span>
+            </button>
+
+            <button class="dock-btn" id="dockBtnTalk" onclick="setScreenState(5)" title="펫과 인터뷰">
+              <svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges">
+                <rect x="2" y="2" width="8" height="6" fill="#222034"/>
+                <rect x="3" y="3" width="6" height="4" fill="#ffffff"/>
+              </svg>
+              <span>토크</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LAYER 3: 펫 탭 상태 오비탈 인터랙션 (State 2) -->
+    <div class="orbital-ring-system" id="orbitalRing" style="display: none;">
+      <div class="orbital-balloon">
+        "주인님! 오늘 딱 1개 남았어! 20P 얼른 챙겨서 조명 사자!"
+      </div>
+      <div class="orbital-bubbles-row">
+        <button class="orbital-chip" onclick="setScreenState(5)">
+          <svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges">
+            <rect x="1" y="2" width="10" height="7" fill="#cf6536"/>
+            <rect x="2" y="3" width="8" height="5" fill="#ffffff"/>
+          </svg>
+          <span>인터뷰</span>
+        </button>
+        <button class="orbital-chip" onclick="alert('루루가 칭찬에 행복해합니다!')">
+          <svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges">
+            <rect x="5" y="1" width="2" height="10" fill="#e89f41"/>
+            <rect x="1" y="5" width="10" height="2" fill="#e89f41"/>
+          </svg>
+          <span>칭찬하기</span>
+        </button>
+        <button class="orbital-chip" onclick="setScreenState(3)">
+          <svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges">
+            <rect x="2" y="2" width="8" height="8" fill="#5a944c"/>
+            <rect x="4" y="4" width="4" height="4" fill="#ffffff"/>
+          </svg>
+          <span>퀘스트</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- LAYER 4: 오늘 할 일 서랍 모달 (State 3) -->
+    <div class="modal-backdrop" id="memoModal" style="display: none;" onclick="handleBackdropClick(event, 3)">
+      <div class="retro-memopad-sheet">
+        <div class="memopad-header">
+          <span style="font-size:12px; font-weight:800;">오늘의 할 일 메모패드 (2/3 완료)</span>
+          <button onclick="setScreenState(1)" style="background:none;border:none;color:#fff;font-size:16px;cursor:pointer;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:flex-end;">✕</button>
+        </div>
+        <div class="memopad-body">
+          <div class="memo-todo-item done">
+            <div>
+              <div class="memo-title">기출 2023년 1회 1과목 풀기</div>
+              <div style="font-size:9px; color:var(--px-dark-grey)">난이도 ★★★</div>
+            </div>
+            <span style="font-size:10px; font-weight:800; color:var(--px-green-leaf)">+30P 완료</span>
+          </div>
+
+          <div class="memo-todo-item done">
+            <div>
+              <div class="memo-title">데이터베이스 정규화 암기</div>
+              <div style="font-size:9px; color:var(--px-dark-grey)">난이도 ★★☆</div>
+            </div>
+            <span style="font-size:10px; font-weight:800; color:var(--px-green-leaf)">+20P 완료</span>
+          </div>
+
+          <div class="memo-todo-item" style="border-color:var(--px-oak);">
+            <div>
+              <div class="memo-title" style="color:var(--px-oak)">컴퓨터구조 3강 요약 노트</div>
+              <div style="font-size:9px; color:var(--px-dark-grey)">난이도 ★★☆ · 오늘 실천</div>
+            </div>
+            <button class="pixel-btn" style="background:var(--px-oak); color:#fff; min-height:36px; padding:2px 8px; font-size:10px;" onclick="completeTaskC()">
+              +20P 실천!
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LAYER 4: 계획 화면 (State 4) -->
+    <div class="modal-backdrop" id="worldmapModal" style="display: none;" onclick="handleBackdropClick(event, 4)">
+      <div class="worldmap-sheet">
+        <div class="memopad-header" style="background:var(--px-ink)">
+          <span style="font-size:12px; font-weight:800;">월드 스테이지: 정보처리기사 (D-21)</span>
+          <button onclick="setScreenState(1)" style="background:none;border:none;color:#fff;font-size:16px;cursor:pointer;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:flex-end;">✕</button>
+        </div>
+        <div class="memopad-body">
+          <div class="stage-nodes-track">
+            <div class="stage-node-box" style="background:var(--px-cream-dark)">
+              <div>
+                <span style="font-size:9px; font-weight:800; color:var(--px-green-dark)">STAGE 1 (1주차)</span>
+                <div style="font-size:11px; font-weight:700;">필기 이론 기본 마스터</div>
+              </div>
+              <span style="font-size:10px; font-weight:800; color:var(--px-green-leaf)">CLEARED [완료]</span>
+            </div>
+
+            <div class="stage-node-box current">
+              <div>
+                <span style="font-size:9px; font-weight:800; color:var(--px-oak)">STAGE 2 (2주차) · NOW PLAYING</span>
+                <div style="font-size:11px; font-weight:800; color:var(--px-ink);">기출 500제 집중 훈련 (67%)</div>
+              </div>
+              <span style="font-size:10px; font-weight:800; color:var(--px-oak)">깃발 [진행중]</span>
+            </div>
+
+            <div class="stage-node-box" style="opacity:0.65">
+              <div>
+                <span style="font-size:9px; font-weight:800; color:var(--px-dark-grey)">STAGE 3 (3주차)</span>
+                <div style="font-size:11px; font-weight:700; color:var(--px-dark-grey)">최신 3개년 오답 집중 분석</div>
+              </div>
+              <span style="font-size:10px; color:var(--px-dark-grey)">[잠김]</span>
+            </div>
+
+            <div class="stage-node-box" style="opacity:0.65">
+              <div>
+                <span style="font-size:9px; font-weight:800; color:var(--px-dark-grey)">STAGE 4 (4주차 FINAL)</span>
+                <div style="font-size:11px; font-weight:700; color:var(--px-dark-grey)">실전 CBT 모의고사 3회 합격</div>
+              </div>
+              <span style="font-size:10px; color:var(--px-dark-grey)">[보상]</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LAYER 4: 펫 대화 인터뷰 시트 (State 5) -->
+    <div class="modal-backdrop" id="interviewModalC" style="display: none;" onclick="handleBackdropClick(event, 5)">
+      <div class="interview-tamagotchi-sheet">
+        <div class="interview-portrait-banner">
+          <img src="../../apps/web/public/assets/pet_study_talk.png" class="banner-pet-img" alt="루루">
+          <div class="banner-question-text">
+            "하루에 몇 시간 쓸 수 있어? 네 라이프스타일에 맞게 분량을 정해줄게."
+          </div>
+          <button onclick="setScreenState(1)" style="margin-left:auto; background:none; border:none; color:#fff; font-size:16px; cursor:pointer; min-width:44px; min-height:44px; display:flex; align-items:center; justify-content:flex-end;">✕</button>
+        </div>
+        <div class="interview-cards-list">
+          <div class="stacked-option-card" onclick="handleOptionC('가벼운 1시간')">
+            <div>
+              <div style="font-size:11px; font-weight:800;">가벼운 루틴: 하루 30분 ~ 1시간</div>
+              <div style="font-size:9px; color:var(--px-dark-grey)">부담 없이 꾸준히 이어가기</div>
+            </div>
+            <span style="font-size:9px; padding:2px 5px; background:var(--px-cream-dark); font-weight:800;">쉬움</span>
+          </div>
+
+          <div class="stacked-option-card" onclick="handleOptionC('추천 2시간')" style="border-color:var(--px-oak); background:#fffdf5;">
+            <div>
+              <div style="font-size:11px; font-weight:800; color:var(--px-oak)">추천 표준: 하루 2시간 ★</div>
+              <div style="font-size:9px; color:var(--px-dark-grey)">가장 많은 합격생이 선택한 분량</div>
+            </div>
+            <span style="font-size:9px; padding:2px 5px; background:var(--px-oak); color:#fff; font-weight:800;">추천</span>
+          </div>
+
+          <div class="stacked-option-card" onclick="handleOptionC('하드코어 3시간')">
+            <div>
+              <div style="font-size:11px; font-weight:800;">하드코어: 하루 3시간 이상</div>
+              <div style="font-size:9px; color:var(--px-dark-grey)">단기 속성 완성 몰입 코스</div>
+            </div>
+            <span style="font-size:9px; padding:2px 5px; background:var(--px-terracotta); color:#fff; font-weight:800;">집중</span>
+          </div>
+
+          <button class="pixel-btn" style="min-height:44px; width:100%; font-size:11px;" onclick="handleOptionC('직접 입력')">
+            직접 시간 입력하기...
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const placedFurniture = [
+      { code: 'item_lamp', x: 0, y: 0, img: '../../apps/web/public/assets/item_lamp.png', size: 45 },
+      { code: 'item_desk', x: 1, y: 1, img: '../../apps/web/public/assets/item_desk.png', size: 45 },
+      { code: 'item_bed', x: 5, y: 0, img: '../../apps/web/public/assets/item_bed.png', size: 45 },
+      { code: 'item_rug', x: 5, y: 4, img: '../../apps/web/public/assets/item_rug.png', size: 45 },
+      { code: 'item_cat', x: 5, y: 4, img: '../../apps/web/public/assets/item_cat.png', size: 34, offset: 6 },
+      { code: 'item_plant', x: 6, y: 6, img: '../../apps/web/public/assets/item_plant.png', size: 45 }
+    ];
+
+    function initTilemap() {
+      const tilemap = document.getElementById('tilemap');
+      tilemap.innerHTML = '';
+
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          const cell = document.createElement('div');
+          cell.className = 'tile-cell';
+          cell.dataset.x = x;
+          cell.dataset.y = y;
+
+          const furniture = placedFurniture.find(f => f.x === x && f.y === y);
+          if (furniture) {
+            const img = document.createElement('img');
+            img.src = furniture.img;
+            img.className = 'furniture-sprite';
+            img.style.width = furniture.size + 'px';
+            img.style.height = furniture.size + 'px';
+            img.style.left = (furniture.offset || 0) + 'px';
+            img.style.top = (furniture.offset || 0) + 'px';
+            img.style.zIndex = y * 8 + x + 1;
+            cell.appendChild(img);
+          }
+
+          if (x === 3 && y === 4) {
+            const petContainer = document.createElement('div');
+            petContainer.className = 'pet-container';
+            petContainer.id = 'roomPet';
+            petContainer.onclick = (e) => {
+              e.stopPropagation();
+              setScreenState(currentScreenState === 2 ? 1 : 2);
+            };
+
+            const shadow = document.createElement('div');
+            shadow.className = 'pet-shadow';
+
+            const petImg = document.createElement('img');
+            petImg.id = 'petSpriteImgC';
+            petImg.src = '../../apps/web/public/assets/pet_study_idle.png';
+            petImg.className = 'pet-img';
+            petImg.alt = '공부펫 루루';
+
+            petContainer.appendChild(shadow);
+            petContainer.appendChild(petImg);
+            cell.appendChild(petContainer);
+          }
+
+          tilemap.appendChild(cell);
+        }
+      }
+    }
+
+    let currentScreenState = 1;
+
+    function setScreenState(state) {
+      currentScreenState = state;
+      const orbitalRing = document.getElementById('orbitalRing');
+      const memoModal = document.getElementById('memoModal');
+      const worldmapModal = document.getElementById('worldmapModal');
+      const interviewModal = document.getElementById('interviewModalC');
+      const petSprite = document.getElementById('petSpriteImgC');
+
+      orbitalRing.style.display = 'none';
+      memoModal.style.display = 'none';
+      worldmapModal.style.display = 'none';
+      interviewModal.style.display = 'none';
+
+      if (petSprite) {
+        petSprite.src = (state === 2 || state === 5) 
+          ? '../../apps/web/public/assets/pet_study_talk.png' 
+          : '../../apps/web/public/assets/pet_study_idle.png';
+      }
+
+      switch(state) {
+        case 1:
+          break;
+        case 2:
+          orbitalRing.style.display = 'flex';
+          break;
+        case 3:
+          memoModal.style.display = 'flex';
+          break;
+        case 4:
+          worldmapModal.style.display = 'flex';
+          break;
+        case 5:
+          interviewModal.style.display = 'flex';
+          break;
+      }
+
+      document.querySelectorAll('.state-btn').forEach((btn, idx) => {
+        btn.classList.toggle('active', idx + 1 === state);
+      });
+
+      if (window.location.hash !== `#state=${state}`) {
+        window.history.replaceState(null, '', `#state=${state}${window.location.search}`);
+      }
+    }
+
+    function handleBackdropClick(event, state) {
+      if (event.target.classList.contains('modal-backdrop')) {
+        setScreenState(1);
+      }
+    }
+
+    function completeTaskC() {
+      alert('할 일을 완료했습니다! +20P를 획득하여 조명 구매에 한 걸음 다가갔습니다!');
+      setScreenState(1);
+    }
+
+    function switchGoalPet() {
+      alert('목표 전환: [루루 · 자격증] ↔ [냥냥 · 다이어트]');
+    }
+
+    function handleOptionC(opt) {
+      alert(`[${opt}] 선택! 펫 루루가 맞춤형 스테이지 계획을 생성합니다.`);
+      setScreenState(4);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initTilemap();
+
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('capture') === '1') {
+        document.body.classList.add('capture-clean');
+      }
+
+      const match = window.location.hash.match(/state=(\d+)/);
+      if (match) {
+        setScreenState(parseInt(match[1], 10));
+      } else {
+        setScreenState(1);
+      }
+    });
+
+    window.addEventListener('hashchange', () => {
+      const match = window.location.hash.match(/state=(\d+)/);
+      if (match) {
+        setScreenState(parseInt(match[1], 10));
+      }
+    });
+  </script>
+</body>
+</html>
