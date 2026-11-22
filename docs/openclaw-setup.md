@@ -43,7 +43,34 @@ openclaw skills check
 
 OpenClaw의 스킬은 `SKILL.md` 지침 묶음이고, 도구는 스킬 파일에 선언해서 자동 등록되지 않는다. 따라서 이 저장소의 `tools.json`은 **계약 문서**이며, `create_quest` / `complete_quest`를 실제 도구로 쓰려면 MCP 서버나 플러그인으로 등록해야 한다.
 
-### 권장: MCP stdio 서버로 노출
+### 권장: MCP Streamable HTTP 서버로 노출 (웹 서버 내장 엔드포인트)
+
+통합 웹 서버(`apps/web`) 내의 `/api/mcp` 엔드포인트를 MCP Streamable HTTP(상태 없는 모드)로 노출한다. 호출마다 stdio 프로세스를 새로 띄우지 않고 이미 기동된 웹 서버 프로세스에 바로 접속하므로 stdio 기동 오버헤드(약 1.4초)를 절감하고, 동일 프로세스에서 Prisma DB를 직접 접근한다.
+
+기존 stdio 서버(`respec-pet`)가 등록되어 있다면 먼저 해제한 뒤 HTTP 방식을 등록한다.
+
+```bash
+# mcp add/doctor/unset 은 게이트웨이가 실행 중이면 거부하므로 먼저 중지한다.
+openclaw gateway stop
+
+# 기존 stdio 서버 해제 (등록되어 있는 경우)
+openclaw mcp unset respec-pet
+
+# HTTP Streamable MCP 서버 등록
+openclaw mcp add respec-pet-http \
+  --url http://localhost:3000/api/mcp \
+  --transport streamable-http
+
+openclaw mcp doctor respec-pet-http --probe
+openclaw mcp probe respec-pet-http --json
+
+openclaw gateway start
+```
+
+- 웹 서버가 다른 포트(예: 3201)에서 동작 중이면 `--url http://localhost:3201/api/mcp` 로 변경한다.
+- HTTP 서버 해제: `openclaw gateway stop && openclaw mcp unset respec-pet-http && openclaw gateway start`
+
+### 대안: MCP stdio 서버로 노출
 
 두 도구를 노출하는 MCP stdio 서버는 `openclaw-skills/respec-pet/mcp/`에 있다. 먼저 의존성을 설치한다. `npm install`은 `mcp/node_modules`를 만들므로, 스킬 설치(1절)를 먼저 끝내면 이 폴더가 스킬 복사에 포함되지 않는다.
 
