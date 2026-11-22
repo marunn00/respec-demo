@@ -398,6 +398,199 @@ describe("Pet Chat Bridge & /api/pet/chat", () => {
       expect(quest?.isCompleted).toBe(true);
     });
 
+    it("ollama_text_only_complete_quest_without_active_quest_returns_guidance", async () => {
+      // User demo has no quest in DB
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "gemma4:e4b",
+            message: {
+              role: "assistant",
+              content: "complete_quest(demo) 수고했어! 목표 완료 축하해 🎉",
+            },
+            done: true,
+          })
+        );
+      };
+
+      const result = await callPet("demo", "수학 다 풀었어");
+      expect(result.source).toBe("ollama");
+      expect(result.reply).toBe("목표가 아직 없어, 먼저 목표를 말해줘 🙂");
+    });
+
+    it("ollama_text_only_create_quest_on_rest_failure_returns_connection_message", async () => {
+      // User nonexistent does not exist in DB, so create_quest REST returns 404
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "gemma4:e4b",
+            message: {
+              role: "assistant",
+              content: "create_quest(nonexistent, 영어 단어 외우기) 목표 등록 완료! 화이팅 📚",
+            },
+            done: true,
+          })
+        );
+      };
+
+      const result = await callPet("nonexistent", "영어 단어 외울게");
+      expect(result.source).toBe("ollama");
+      expect(result.reply).toBe("잠깐 연결이 안 되네 😢");
+    });
+
+    it("ollama_text_only_complete_quest_already_completed_returns_already_completed_message", async () => {
+      const user = await prisma.user.findUnique({ where: { nickname: "demo" } });
+      await prisma.quest.create({
+        data: {
+          userId: user!.id,
+          title: "수학 10쪽",
+          isCompleted: true,
+        },
+      });
+
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "gemma4:e4b",
+            message: {
+              role: "assistant",
+              content: "complete_quest(demo) 목표 완료 완료! 🎉",
+            },
+            done: true,
+          })
+        );
+      };
+
+      const result = await callPet("demo", "수학 다 풀었어");
+      expect(result.source).toBe("ollama");
+      expect(result.reply).toBe("이미 완료한 목표야, 중복 포인트는 안 돼 😅");
+    });
+
+    it("ollama_native_tool_call_falsely_claiming_success_on_failure_is_replaced", async () => {
+      // User demo has no quest, but model hallucinates success on second turn
+      let turn = 0;
+      fakeOllamaHandler = (_req, res) => {
+        turn++;
+        if (turn === 1) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  {
+                    id: "call_fake_complete",
+                    function: {
+                      name: "complete_quest",
+                      arguments: { nickname: "demo" },
+                    },
+                  },
+                ],
+              },
+              done: true,
+            })
+          );
+        } else {
+          // Model falsely claims success even though tool failed
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "목표 완료 축하해! 100P 지급 성공 🎉",
+              },
+              done: true,
+            })
+          );
+        }
+      };
+
+      const result = await callPet("demo", "다 했어");
+      expect(result.source).toBe("ollama");
+      expect(result.reply).toBe("목표가 아직 없어, 먼저 목표를 말해줘 🙂");
+    });
+
+    it("ollama_native_tool_call_falsely_claiming_success_on_already_completed_is_replaced", async () => {
+      const user = await prisma.user.findUnique({ where: { nickname: "demo" } });
+      await prisma.quest.create({
+        data: {
+          userId: user!.id,
+          title: "수학 10쪽",
+          isCompleted: true,
+        },
+      });
+
+      let turn = 0;
+      fakeOllamaHandler = (_req, res) => {
+        turn++;
+        if (turn === 1) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  {
+                    id: "call_already_complete",
+                    function: {
+                      name: "complete_quest",
+                      arguments: { nickname: "demo" },
+                    },
+                  },
+                ],
+              },
+              done: true,
+            })
+          );
+        } else {
+          // Model falsely claims success
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "완료 축하해! 100P 받았어 🎉",
+              },
+              done: true,
+            })
+          );
+        }
+      };
+
+      const result = await callPet("demo", "다 했어");
+      expect(result.source).toBe("ollama");
+      expect(result.reply).toBe("이미 완료한 목표야, 중복 포인트는 안 돼 😅");
+    });
+
+    it("timeout_defaults_to_8000_when_env_is_invalid_or_zero_or_negative", async () => {
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "gemma4:e4b",
+            message: { role: "assistant", content: "안녕! 화이팅 🐾" },
+            done: true,
+          })
+        );
+      };
+
+      for (const invalidTimeout of ["invalid_string", "0", "-100"]) {
+        process.env.PET_TIMEOUT_MS = invalidTimeout;
+        const result = await callPet("demo", "안녕");
+        expect(result.source).toBe("ollama");
+        expect(result.reply).toBe("안녕! 화이팅 🐾");
+      }
+    });
+
     it("ollama_server_down_falls_back", async () => {
       process.env.OLLAMA_URL = "http://127.0.0.1:1";
       const result = await callPet("demo", "안녕");

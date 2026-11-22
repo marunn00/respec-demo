@@ -8,6 +8,15 @@ export interface PetChatResponse {
   source: "ollama" | "openclaw" | "fallback";
 }
 
+export function getTimeoutMs(): number {
+  const raw = process.env.PET_TIMEOUT_MS;
+  const parsed = parseInt(raw || "", 10);
+  if (isNaN(parsed) || parsed <= 0) {
+    return 8000;
+  }
+  return parsed;
+}
+
 function splitCsv(str: string): string[] {
   const tokens: string[] = [];
   let current = "";
@@ -67,6 +76,35 @@ export function parseCreateQuestArgs(raw: string): { nickname?: string; title?: 
   }
 
   return null;
+}
+
+function resolveToolReply(
+  toolName: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  restJson: any,
+  candidateReply: string
+): string {
+  if (restJson?.alreadyCompleted) {
+    return "이미 완료한 목표야, 중복 포인트는 안 돼 😅";
+  }
+
+  if (!restJson?.ok) {
+    if (
+      toolName === "complete_quest" &&
+      (restJson?.error?.includes("목표") || restJson?.error?.includes("찾을 수 없"))
+    ) {
+      return "목표가 아직 없어, 먼저 목표를 말해줘 🙂";
+    }
+    return "잠깐 연결이 안 되네 😢";
+  }
+
+  if (candidateReply && candidateReply.trim().length > 0) {
+    return candidateReply.trim();
+  }
+
+  return toolName === "create_quest"
+    ? "목표를 등록했어! 함께 해보자 💪"
+    : "목표를 완료했어! 정말 대단해 🎉";
 }
 
 async function callOpenClawBackend(
@@ -268,9 +306,32 @@ async function callOllamaBackend(
       }
 
       const data2 = await res2.json();
-      const finalReply = data2?.message?.content;
+      let finalReply = data2?.message?.content;
       if (typeof finalReply === "string" && finalReply.trim().length > 0) {
-        return { reply: finalReply.trim(), source: "ollama" };
+        finalReply = finalReply.trim();
+
+        // Check if model falsely claimed success when tool failed or was already completed
+        if (restJson?.alreadyCompleted) {
+          if (!finalReply.includes("이미 완료") && !finalReply.includes("중복")) {
+            finalReply = "이미 완료한 목표야, 중복 포인트는 안 돼 😅";
+          }
+        } else if (!restJson?.ok) {
+          const claimsSuccess =
+            /완료|축하|성공|지급|받았|해냈|등록했|100P/i.test(finalReply) &&
+            !/못했|실패|안 되|없어|사과/i.test(finalReply);
+          if (claimsSuccess) {
+            if (
+              fnName === "complete_quest" &&
+              (restJson?.error?.includes("목표") || restJson?.error?.includes("찾을 수 없"))
+            ) {
+              finalReply = "목표가 아직 없어, 먼저 목표를 말해줘 🙂";
+            } else {
+              finalReply = "잠깐 연결이 안 되네 😢";
+            }
+          }
+        }
+
+        return { reply: finalReply, source: "ollama" };
       }
       return { reply: FALLBACK_REPLY, source: "fallback" };
     }
@@ -284,6 +345,8 @@ async function callOllamaBackend(
     if (textToolMatch) {
       const toolName = textToolMatch[1];
       const rawArgs = textToolMatch[2];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let restJson: any = { ok: false, error: "파싱 실패" };
 
       if (toolName === "create_quest") {
         const parsed = parseCreateQuestArgs(rawArgs);
@@ -291,31 +354,29 @@ async function callOllamaBackend(
           return { reply: FALLBACK_REPLY, source: "fallback" };
         }
 
-        await fetch(`${options.respecApiBase}/api/quests/create`, {
+        const restRes = await fetch(`${options.respecApiBase}/api/quests/create`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ nickname, title: parsed.title }),
           signal: controller.signal,
         });
+        restJson = await restRes.json().catch(() => ({ ok: false, error: "응답 파싱 실패" }));
       } else if (toolName === "complete_quest") {
-        await fetch(`${options.respecApiBase}/api/quests/complete`, {
+        const restRes = await fetch(`${options.respecApiBase}/api/quests/complete`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ nickname }),
           signal: controller.signal,
         });
+        restJson = await restRes.json().catch(() => ({ ok: false, error: "응답 파싱 실패" }));
       }
 
       let cleanedReply = content.replace(textToolMatch[0], "").trim();
       cleanedReply = cleanedReply.replace(/\s{2,}/g, " ").trim();
-      if (!cleanedReply) {
-        cleanedReply =
-          toolName === "create_quest"
-            ? "목표를 등록했어! 함께 해보자 💪"
-            : "목표를 완료했어! 정말 대단해 🎉";
-      }
 
-      return { reply: cleanedReply, source: "ollama" };
+      const finalReply = resolveToolReply(toolName, restJson, cleanedReply);
+
+      return { reply: finalReply, source: "ollama" };
     }
 
     // 3. Normal text reply
@@ -339,7 +400,7 @@ async function callOllamaBackend(
  */
 export async function callPet(nickname: string, message: string): Promise<PetChatResponse> {
   const backend = process.env.PET_BACKEND || "ollama";
-  const timeoutMs = parseInt(process.env.PET_TIMEOUT_MS || "8000", 10);
+  const timeoutMs = getTimeoutMs();
 
   if (backend === "openclaw") {
     const bin = process.env.OPENCLAW_BIN || "openclaw";
