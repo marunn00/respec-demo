@@ -24,10 +24,10 @@ async function main() {
 
   await prisma.itemCatalog.createMany({ data: CATALOG });
 
-  await prisma.user.create({ data: { nickname: "demo", points: 0, birthYear: 1995 } });
+  await prisma.user.create({ data: { nickname: "demo", points: 0, birthYear: 1995, starterGranted: false } });
 
-  const jisu = await prisma.user.create({ data: { nickname: "jisu", points: 250, birthYear: 2000 } });
-  const hyunwoo = await prisma.user.create({ data: { nickname: "hyunwoo", points: 120, birthYear: 2002 } });
+  const jisu = await prisma.user.create({ data: { nickname: "jisu", points: 250, birthYear: 2000, starterGranted: true } });
+  const hyunwoo = await prisma.user.create({ data: { nickname: "hyunwoo", points: 120, birthYear: 2002, starterGranted: true } });
 
   const jisuGoal = await prisma.goal.create({
     data: {

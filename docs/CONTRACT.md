@@ -19,7 +19,7 @@
 - 시드: 가구 6종, 친구 `jisu`/`hyunwoo`(방+방명록), 시연 계정 `demo`(0P, 빈 방)
 
 ## 데이터 모델
-- `User`: `id, nickname, points, petType, birthYear?, activeGoalId?, createdAt`
+- `User`: `id, nickname, points, petType, birthYear?, activeGoalId?, starterGranted(Boolean, default false), createdAt`
 - `Goal`: `id, userId, title, category, petSpecies, petName, status, deadline?, interviewJson, planJson, createdAt, updatedAt` (category: diet|study|cert|custom, status: interview|planning|active|done|archived)
 - `Task`: `id, goalId, title, phase, dueDate, difficulty(1|2|3), points(10|20|30), status(todo|done|skipped), completedAt?, createdAt`
 - `ChatMessage`: `id, goalId, role(user|pet), content, createdAt`
@@ -33,6 +33,7 @@
 - 다른 사용자의 `goalId`, `taskId` 접근 차단(404).
 - 할 일 완료 포인트 지급은 `PointLog.taskId` 유니크 제약 기반 단 1회(중복/동시 완료 시 1번만 지급, 이후 `alreadyCompleted: true`).
 - 계획 확정 시 50P 축하 보너스 1회 지급.
+- **시작 가구 정책**: 사용자가 최초로 목표 계획을 확정할 때(해당 사용자의 `RoomItem`이 없고 `starterGranted`가 false일 때), 책상(`desk`, x=3, y=4)과 조명(`lamp`, x=4, y=4)을 무료로 생성하여 방에 자동 배치한다. 포인트를 차감하지 않으며, `confirm` 응답에 `starterItems: [{itemCode, x, y}]`를 포함한다. 두 번째 목표 확정이나 이미 가구가 있는 경우 빈 배열(`[]`)을 반환하며, 중복 호출 시에도 가구가 중복 지급되지 않는다(`User.starterGranted`로 멱등성 보장).
 
 ## REST API (JSON, 항상 `{ ok: boolean, ... }`, 에러는 `{ ok:false, error:string }` + 4xx)
 1. `POST /api/users/enter` `{nickname, birthYear?}` → `{ok,user:{nickname,points,petType,birthYear,activeGoalId},activeGoalId,goals:[...],quests:[...]}`
@@ -44,7 +45,7 @@
 7. `POST /api/goals/[id]/interview` `{nickname, key?, answer?}` → `{ok, next: {key,question,options}|null, done, interview?: Record<string, string>, interviewJson?: string, safety?: {kind, message}}` (위기/섭식 신호 감지 시 DB 저장 없이 safety 응답 반환)
 8. `POST /api/goals/[id]/plan` `{nickname}` → `{ok, plan, source}`
 9. `POST /api/goals/[id]/plan/adjust` `{nickname, instruction}` → `{ok, plan, source}`
-10. `POST /api/goals/[id]/confirm` `{nickname, plan?}` → `{ok, goal, bonusPaid}`
+10. `POST /api/goals/[id]/confirm` `{nickname, plan?}` → `{ok, goal, bonusPaid, starterItems: [{itemCode,x,y}]}`
 11. `GET /api/tasks?nickname=&goalId?=&date?=` → `{ok, tasks, summary:{done,total}}`
 12. `POST /api/tasks/complete` `{nickname, taskId}` → `{ok, points, reward, alreadyCompleted, streak}`
 13. `POST /api/tasks/add` `{nickname, goalId?, title, difficulty, dueDate?}` → `{ok, task}`
