@@ -1,12 +1,17 @@
 import { execFile } from "child_process";
+import { prisma } from "@/lib/db";
 import { PET_SYSTEM_PROMPT } from "./pet-prompt";
 import { callPetStructured } from "./pet-structured";
+import { callGoalPet, GoalPetAction, Intent } from "./pet-goal-chat";
 
 export const FALLBACK_REPLY = "오늘도 힘내보자! 함께라면 해낼 수 있어 💪";
 
 export interface PetChatResponse {
   reply: string;
   source: "ollama" | "openclaw" | "fallback" | "ollama-structured";
+  replyParts?: string[];
+  intent?: Intent | string;
+  action?: GoalPetAction | null;
 }
 
 export function getTimeoutMs(): number {
@@ -642,12 +647,36 @@ async function callOllamaBackend(
 
 /**
  * 데스크톱 펫 채팅 호출
- * 환경변수 PET_BACKEND("ollama" | "openclaw")에 따라 분기
+ * 환경변수 PET_BACKEND("ollama-structured" | "ollama" | "openclaw")에 따라 분기
+ * 활성 목표가 있는 경우 goal-aware 대화로 디스패치
  * 어떤 오류든 던지지 않고 source: "fallback" 과 고정 응원 문구를 반환
  */
-export async function callPet(nickname: string, message: string): Promise<PetChatResponse> {
-  const backend = process.env.PET_BACKEND || "ollama";
+export async function callPet(
+  nickname: string,
+  message: string,
+  goalId?: number
+): Promise<PetChatResponse> {
+  const backend = process.env.PET_BACKEND || "ollama-structured";
   const timeoutMs = getTimeoutMs();
+
+  const trimmedNickname = typeof nickname === "string" ? nickname.trim() : "";
+
+  // 활성 목표가 있는 경우 goal-aware 대화로 디스패치
+  if (trimmedNickname) {
+    const user = await prisma.user.findUnique({
+      where: { nickname: trimmedNickname },
+      select: { id: true, activeGoalId: true },
+    });
+    const effectiveGoalId = goalId ?? user?.activeGoalId ?? undefined;
+    if (effectiveGoalId && user) {
+      const goal = await prisma.goal.findFirst({
+        where: { id: effectiveGoalId, userId: user.id },
+      });
+      if (goal) {
+        return callGoalPet(nickname, message, effectiveGoalId);
+      }
+    }
+  }
 
   if (backend === "ollama-structured") {
     return callPetStructured(nickname, message);

@@ -50,7 +50,11 @@
 13. `POST /api/tasks/add` `{nickname, goalId?, title, difficulty, dueDate?}` → `{ok, task}`
 14. `POST /api/tasks/update` `{nickname, taskId, title?, difficulty?, status?}` → `{ok, task}`
 15. `GET /api/room/[nickname]` → `{ok, user, placed, inventory, guestbook, pets:[{goalId,petSpecies,petName,status,zone:{x,y}}], activeGoalId, streak, todaySummary:{done,total}}`
-16. `POST /api/pet/chat` `{nickname,message,goalId?}` → `{ok,reply,points,quests}`
+16. `POST /api/pet/chat` `{nickname,message,goalId?}` → `{ok,reply,replyParts,points,quests,tasks?,intent?,action?}`
+    - `replyParts`: 말풍선 대사 표시용 2문장 이내 분할 배열 (`string[]`)
+    - `tasks`: 활성 목표의 할 일 목록 (`Task[]`, 목표가 없으면 생략)
+    - `intent`: 의도 분류 (`chat | complete_task | add_task | adjust_plan | start_goal | answer_interview`)
+    - `action`: UI 오버레이 제어 액션 (`{ type: "open_goal_create" | "open_plan" | "open_tasks" } | null`)
 17. `POST /api/quests/create` `{nickname,title}` → `{ok,quest}`
 18. `POST /api/quests/complete` `{nickname,questId?}` → `{ok,points,reward,alreadyCompleted?}`
 19. `GET /api/shop` → `{ok,items:[{code,name,price,imageUrl}]}`
