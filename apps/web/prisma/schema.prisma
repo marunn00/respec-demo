@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int        @id @default(autoincrement())
+  nickname  String     @unique
+  points    Int        @default(0)
+  petType   String     @default("study")
+  createdAt DateTime   @default(now())
+  quests    Quest[]
+  items     RoomItem[]
+  guestbook Guestbook[] @relation("GuestbookOwner")
+}
+
+model Quest {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id])
+  title        String
+  isCompleted  Boolean  @default(false)
+  rewardPoints Int      @default(100)
+  createdAt    DateTime @default(now())
+}
+
+model ItemCatalog {
+  code     String     @id
+  name     String
+  price    Int
+  imageUrl String
+  items    RoomItem[]
+}
+
+model RoomItem {
+  id         Int         @id @default(autoincrement())
+  userId     Int
+  user       User        @relation(fields: [userId], references: [id])
+  itemCode   String
+  catalog    ItemCatalog @relation(fields: [itemCode], references: [code])
+  x          Int?
+  y          Int?
+  isPlaced   Boolean     @default(false)
+}
+
+model Guestbook {
+  id         Int      @id @default(autoincrement())
+  ownerId    Int
+  owner      User     @relation("GuestbookOwner", fields: [ownerId], references: [id])
+  authorName String
+  message    String
+  createdAt  DateTime @default(now())
+}
