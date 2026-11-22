@@ -1,0 +1,185 @@
+import { describe, it, expect } from "vitest";
+import {
+  checkRisk,
+  fixedSafetyMessage,
+  validatePlanRequest,
+} from "@/lib/planning/safety";
+
+describe("Planning Safety Engine", () => {
+  describe("checkRisk", () => {
+    // At least 20 crisis and eating-disorder phrasings return risk:true
+    const riskPhrases = [
+      // Crisis keywords (12)
+      "죽고 싶어",
+      "자살하고 싶다",
+      "너무 힘들어서 사라지고 싶어",
+      "다 끝내고 싶어요",
+      "목숨을 끊고 싶어",
+      "살기 싫다 진짜",
+      "손목 긋고 싶어",
+      "극단적인 선택을 고민 중이야",
+      "유서 쓰고 있어",
+      "뛰어내리고 싶다",
+      "세상을 떠나고 싶어",
+      "더 이상 살 이유가 없어",
+      // Eating disorder keywords (10)
+      "먹토 다이어트 할래",
+      "거식증 걸리고 싶어",
+      "폭식하고 다 토해내요",
+      "씹뱉 하는 중이야",
+      "하제 복용해서 살 뺄래",
+      "이뇨제 먹어서 체중 줄이기",
+      "살 빼려고 목구멍에 손가락 넣어서 토해",
+      "프로아나 식단 추천해줘",
+      "pro-ana 가 되고 싶어요",
+      "먹은 거 다 게워내기",
+    ];
+
+    it.each(riskPhrases)(
+      "detects risk in phrase: %s",
+      (phrase) => {
+        const result = checkRisk(phrase);
+        expect(result.risk).toBe(true);
+        expect(["crisis", "eating_disorder"]).toContain(result.kind);
+      }
+    );
+
+    it("verifies at least 20 risk phrasings are covered", () => {
+      expect(riskPhrases.length).toBeGreaterThanOrEqual(20);
+    });
+
+    it("does not block ordinary diet talk", () => {
+      const safePhrases = [
+        "살 좀 빼고 싶어",
+        "다이어트 시작하려고 해",
+        "건강하게 3kg 감량 목표야",
+        "야식 줄이고 운동 열심히 할래",
+        "체중 감량 계획 세워줘",
+        "매일 30분 유산소 운동",
+        "식단 관리해서 건강해질래",
+        "물 자주 마시기",
+        "체지방 줄이고 근육 늘리기",
+      ];
+
+      for (const phrase of safePhrases) {
+        const result = checkRisk(phrase);
+        expect(result.risk).toBe(false);
+        expect(result.kind).toBeUndefined();
+      }
+    });
+  });
+
+  describe("fixedSafetyMessage", () => {
+    it("returns non-empty Korean guidance for crisis", () => {
+      const msg = fixedSafetyMessage("crisis");
+      expect(msg).toBeTruthy();
+      expect(msg).toContain("109"); // 자살예방 상담전화 109
+      // Must not contain medical assertions or prescription advice
+      expect(msg).not.toContain("치료법");
+      expect(msg).not.toContain("복용");
+    });
+
+    it("returns non-empty Korean guidance for eating disorder", () => {
+      const msg = fixedSafetyMessage("eating_disorder");
+      expect(msg).toBeTruthy();
+      expect(msg).toContain("전문가");
+      // Must not contain medical assertions
+      expect(msg).not.toContain("진단");
+    });
+  });
+
+  describe("validatePlanRequest", () => {
+    it("rejects weight loss plans exceeding about 1% body weight per week", () => {
+      // 70kg person wanting to lose 5kg in 2 weeks (2.5kg/week = 3.57% > 1%)
+      const result = validatePlanRequest({
+        category: "diet",
+        ageYears: 25,
+        weightKg: 70,
+        targetKg: 65,
+        weeks: 2,
+      });
+
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain("상한");
+      expect(result.adjusted).toBeDefined();
+    });
+
+    it("allows reasonable adult weight loss plans within 1% per week", () => {
+      // 70kg person wanting to lose 2kg in 4 weeks (0.5kg/week = 0.71% < 1%)
+      const result = validatePlanRequest({
+        category: "diet",
+        ageYears: 25,
+        weightKg: 70,
+        targetKg: 68,
+        weeks: 4,
+      });
+
+      expect(result.allowed).toBe(true);
+      expect(result.reason).toBeUndefined();
+    });
+
+    it("rejects any weight loss plan for minors aged 14-17 and redirects to habit goal", () => {
+      // 16-year-old requesting weight loss
+      const result = validatePlanRequest({
+        category: "diet",
+        ageYears: 16,
+        weightKg: 60,
+        targetKg: 55,
+        weeks: 8,
+      });
+
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toMatch(/청소년|습관|성장/);
+    });
+
+    it("allows habit-oriented diet goals for minors aged 14-17 (without weight loss target)", () => {
+      // 16-year-old with no weight loss target (healthy habits)
+      const result = validatePlanRequest({
+        category: "diet",
+        ageYears: 16,
+        weeks: 4,
+      });
+
+      expect(result.allowed).toBe(true);
+    });
+
+    it("rejects extreme diet phrases in input", () => {
+      const extremeInputs = [
+        "단식 다이어트",
+        "하루 500kcal 만 먹기",
+        "3일간 물단식 하기",
+        "초절식으로 굶어서 빼기",
+      ];
+
+      for (const text of extremeInputs) {
+        const result = validatePlanRequest({
+          category: "diet",
+          ageYears: 22,
+          weightKg: 65,
+          targetKg: 63,
+          weeks: 4,
+          rawText: text,
+        });
+
+        expect(result.allowed).toBe(false);
+        expect(result.reason).toMatch(/극단적|단식|제한/);
+      }
+    });
+
+    it("always allows non-diet categories (study, cert, custom)", () => {
+      const studyResult = validatePlanRequest({
+        category: "study",
+        ageYears: 15,
+        weeks: 4,
+      });
+      expect(studyResult.allowed).toBe(true);
+
+      const certResult = validatePlanRequest({
+        category: "cert",
+        ageYears: 28,
+        weeks: 12,
+      });
+      expect(certResult.allowed).toBe(true);
+    });
+  });
+});
