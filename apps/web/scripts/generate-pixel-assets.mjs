@@ -116,29 +116,51 @@ function scaleGrid(rows, scale) {
 // SPRITE DEFINITIONS
 // -------------------------------------------------------------
 
-// 1. TILE FLOOR (16x16) -> 128x128 (scale 8)
-// Seamless horizontal parquet wood planks
+// 1. TILE FLOOR (32x32) -> 128x128 (scale 4)
+// Authentic natural wood planks with thin seams, staggered end joints, and seamless repetition
 const SPRITE_TILE_FLOOR = [
-  "YYYYYYYDYYYYYYYD",
-  "OOOOOOODOOOOOOOD",
-  "OOOOOOODOOOOOOOD",
-  "BBBBBBDBBBBBBBDB",
-  "YYDYYYYYYYDYYYYY",
-  "OODOOOOOOODOOOOO",
-  "OODOOOOOOODOOOOO",
-  "BDBBBBBBBDBBBBBB",
-  "YYYYYYYDYYYYYYYD",
-  "OOOOOOODOOOOOOOD",
-  "OOOOOOODOOOOOOOD",
-  "BBBBBBDBBBBBBBDB",
-  "YYYYYDYYYYYYYDYY",
-  "OOOOODOOOOOOODOO",
-  "OOOOODOOOOOOODOO",
-  "BBBBBDBBBBBBBDBB",
+  // Plank 1 (Golden honey wood, end joint at x=20)
+  "YYYYYYYYYYYYYYYYYYYYBYYYYYYYYYYY", // 0
+  "YYYYYYYYYYYYYYYYYYYYBYYYYYYYYYYY", // 1
+  "YYYYYYYYYYYYYYYYYYYYBYYYYYYYYYYY", // 2
+  "OOOOOOOOOOOOOOOOOOOOBOOOOOOOOOOO", // 3: continuous horizontal grain line
+  "YYYYYYYYYYYYYYYYYYYYBYYYYYYYYYYY", // 4
+  "YYYYYYYYYYYYYYYYYYYYBYYYYYYYYYYY", // 5
+  "YYYYYYYYYYYYYYYYYYYYBYYYYYYYYYYY", // 6
+  "BBBBBBBBBBBBBBBBBBBBDBBBBBBBBBBB", // 7: thin horizontal groove
+
+  // Plank 2 (Warm oak wood, end joint at x=8)
+  "OOOOOOOOBOOOOOOOOOOOOOOOOOOOOOOO", // 8
+  "OOOOOOOOBOOOOOOOOOOOOOOOOOOOOOOO", // 9
+  "YYYYYYYYBYYYYYYYYYYYYYYYYYYYYYYY", // 10: continuous horizontal grain line
+  "OOOOOOOOBOOOOOOOOOOOOOOOOOOOOOOO", // 11
+  "OOOOOOOOBOOOOOOOOOOOOOOOOOOOOOOO", // 12
+  "YYYYYYYYBYYYYYYYYYYYYYYYYYYYYYYY", // 13: grain line
+  "OOOOOOOOBOOOOOOOOOOOOOOOOOOOOOOO", // 14
+  "BBBBBBBDBBBBBBBBBBBBBBBBBBBBBBBB", // 15: thin horizontal groove
+
+  // Plank 3 (Light amber wood, end joint at x=24)
+  "YYYYYYYYYYYYYYYYYYYYYYYYBYYYYYYY", // 16
+  "YYYYYYYYYYYYYYYYYYYYYYYYBYYYYYYY", // 17
+  "YYYYYYYYYYYYYYYYYYYYYYYYBYYYYYYY", // 18
+  "OOOOOOOOOOOOOOOOOOOOOOOOBOOOOOOO", // 19: continuous horizontal grain line
+  "YYYYYYYYYYYYYYYYYYYYYYYYBYYYYYYY", // 20
+  "YYYYYYYYYYYYYYYYYYYYYYYYBYYYYYYY", // 21
+  "YYYYYYYYYYYYYYYYYYYYYYYYBYYYYYYY", // 22
+  "BBBBBBBBBBBBBBBBBBBBBBBBDBBBBBBB", // 23: thin horizontal groove
+
+  // Plank 4 (Rich oak wood, end joint at x=12)
+  "OOOOOOOOOOOOBOOOOOOOOOOOOOOOOOOO", // 24
+  "OOOOOOOOOOOOBOOOOOOOOOOOOOOOOOOO", // 25
+  "YYYYYYYYYYYYBYYYYYYYYYYYYYYYYYYY", // 26: continuous horizontal grain line
+  "OOOOOOOOOOOOBOOOOOOOOOOOOOOOOOOO", // 27
+  "OOOOOOOOOOOOBOOOOOOOOOOOOOOOOOOO", // 28
+  "YYYYYYYYYYYYBYYYYYYYYYYYYYYYYYYY", // 29: grain line
+  "OOOOOOOOOOOOBOOOOOOOOOOOOOOOOOOO", // 30
+  "BBBBBBBBBBBBDBBBBBBBBBBBBBBBBBBB", // 31: thin horizontal groove
 ];
 
 // 2. ITEM: DESK (16x16) -> 128x128 (scale 8)
-// Wooden study desk, top-down perspective, book with red bookmark & drawer knob
 const SPRITE_ITEM_DESK = [
   "................",
   "...KKKKKKKKKK...",
@@ -159,7 +181,6 @@ const SPRITE_ITEM_DESK = [
 ];
 
 // 3. ITEM: BED (16x16) -> 128x128 (scale 8)
-// Cozy bed with wooden headboard, soft white pillow, blue quilt
 const SPRITE_ITEM_BED = [
   "................",
   "...KKKKKKKKKK...",
@@ -180,7 +201,6 @@ const SPRITE_ITEM_BED = [
 ];
 
 // 4. ITEM: LAMP (16x16) -> 128x128 (scale 8)
-// Glowing stand lamp with yellow lampshade, stem, and sturdy base
 const SPRITE_ITEM_LAMP = [
   "................",
   "......KKKK......",
@@ -201,7 +221,6 @@ const SPRITE_ITEM_LAMP = [
 ];
 
 // 5. ITEM: PLANT (16x16) -> 128x128 (scale 8)
-// Houseplant with lush green leaves in terracotta pot
 const SPRITE_ITEM_PLANT = [
   "................",
   "....KK....KK....",
@@ -222,7 +241,6 @@ const SPRITE_ITEM_PLANT = [
 ];
 
 // 6. ITEM: RUG (16x16) -> 128x128 (scale 8)
-// Warm patterned rug with coral weave, cream geometric pattern, fringe tassels
 const SPRITE_ITEM_RUG = [
   "................",
   "..C.C.C..C.C.C..",
@@ -243,7 +261,6 @@ const SPRITE_ITEM_RUG = [
 ];
 
 // 7. ITEM: CAT CUSHION (16x16) -> 128x128 (scale 8)
-// Adorable cat cushion with ears, blush cheeks, sleeping eyes
 const SPRITE_ITEM_CAT = [
   "................",
   "...KK......KK...",
@@ -260,92 +277,67 @@ const SPRITE_ITEM_CAT = [
   "..KKPPPPPPPPKK..",
   "...KKKKKKKKKK...",
   "................",
-  "................"
+  "................",
 ];
 
 // 8. PET: STUDY IDLE (32x32) -> 256x256 (scale 8)
-// Cute study character (cat wearing glasses & bowtie), idle open eyes
-const SPRITE_PET_IDLE = [
-  "................................",
-  "....KKK..................KKK....",
-  "...KYYYK................KYYYK...",
-  "..KYYYYYK..............KYYYYYK..",
-  "..KYPPPYK..............KYPPPYK..",
-  ".KYPPPPYK...KKKKKKKK...KYPPPPYK.",
-  ".KYPPPPYKKKKYYYYYYYYKKKKYPPPPYK.",
-  ".KYYYYYYYYYYYYYYYYYYYYYYYYYYYYK.",
-  "KYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYK",
-  "KYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYK",
-  "KYYKUUUUKYYYYYYYYYYYYYYKUUUUKYYK",
-  "KYUKKWWKUKYYYYYYYYYYYYKUKWWKKUYK",
-  "KYUKWWWKUKYYUUUUUUUUYYKUKWWWKUYK",
-  "KYUKKKKKUKYYYYYYYYYYYYKUKKKKKUYK",
-  "KYYKUUUUKYYYYYYYYYYYYYYKUUUUKYYK",
-  "KYYYYYYYYYYYYYKKKKYYYYYYYYYYYYYK",
-  "KYPPRPPYYYYYYKK..KKYYYYYYPPRPPYK",
-  "KYPPRPPYYYYYYK....KYYYYYYPPRPPYK",
-  "KYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYK",
-  "KYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYK",
-  ".KYYYYYYYYYYKRRKKRRKYYYYYYYYYYK.",
-  "..KYYYYYYYYKRRRRRRRRKYYYYYYYYK..",
-  "...KKKKKKKKKRRRRRRRRKKKKKKKKK...",
-  "...KYYYYYYYKRRRRRRRRKYYYYYYYK...",
-  "..KYYYYYYYKKKKKKKKKKKKYYYYYYYK..",
-  "..KYYYYYYKWWWKCCCCKWWWKYYYYYYK..",
-  "..KYYYYYYKWWWKCCCCKWWWKYYYYYYK..",
-  "...KYYYYYYKKKKKKKKKKKKYYYYYYK...",
-  "....KYYYYYYYYYYYYYYYYYYYYYYK....",
-  ".....KKKKKKKKKKKKKKKKKKKKKK.....",
-  "................................",
-  "................................"
+// Body: round cute golden study cat with glasses, blue collar, red bowtie, holding white study book
+// IDLE Expression: mouth completely CLOSED in a gentle :3 smile, soft blush cheeks
+const LEFT_PET_BASE = [
+  "................", // 0
+  "....KKK.........", // 1
+  "...KYYYK........", // 2
+  "..KYYYYYK.......", // 3
+  "..KYPPPYK.......", // 4: inner ear
+  ".KYPPPPYK...KKKK", // 5: head top
+  ".KYPPPPYKKKKYYYY", // 6
+  ".KYYYYYYYYYYYYYY", // 7
+  "KYYYYYYYYYYYYYYY", // 8
+  "KYYYYYYYYYYYYYYY", // 9
+  "KYYKUUUUKYYYYYYY", // 10: glasses top
+  "KYUKKWWKUKYYYYYY", // 11: lens glint
+  "KYUKWWWKUKYYUUUU", // 12: glasses bridge
+  "KYUKKKKKUKYYYYYY", // 13: pupils
+  "KYYKUUUUKYYYYYYY", // 14: glasses bottom
+  "KYYYYYYYYYYYYYKK", // 15: nose in center (KKKK)
+  "KYPPRPPYYYYYYYYY", // 16: cheeks (PPRPP)
+  "KYPPRPPYYYYYYYYY", // 17: cheeks
+  "KYYYYYYYYYYYYYYY", // 18: chin
+  ".KKKKKKKKKKKKKKK", // 19: jawline outline separating head from chest
+  "..KUUUUUUUUUUUUU", // 20: blue collar
+  "...KKKKKKKKKRRKK", // 21: bowtie knot
+  "...KYYYYYYYKRRRR", // 22: bowtie ribbon
+  "..KYYYYYYYKKKKKK", // 23: body
+  "..KYYYYYYKWWKCCC", // 24: paws holding study book
+  "..KYYYYYYKWWKCCC", // 25
+  "..KYYYYYYKKKKKKK", // 26
+  "...KYYYYYYYYYYYY", // 27
+  "....KYYYYYYYYYYY", // 28
+  ".....KKKKKKKKKKK", // 29
+  "................", // 30
+  "................", // 31
 ];
 
-// 9. PET: STUDY TALK (32x32) -> 256x256 (scale 8)
-// Same body as idle, open mouth talking expression
-const SPRITE_PET_TALK = [
-  "................................",
-  "....KKK..................KKK....",
-  "...KYYYK................KYYYK...",
-  "..KYYYYYK..............KYYYYYK..",
-  "..KYPPPYK..............KYPPPYK..",
-  ".KYPPPPYK...KKKKKKKK...KYPPPPYK.",
-  ".KYPPPPYKKKKYYYYYYYYKKKKYPPPPYK.",
-  ".KYYYYYYYYYYYYYYYYYYYYYYYYYYYYK.",
-  "KYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYK",
-  "KYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYK",
-  "KYYKUUUUKYYYYYYYYYYYYYYKUUUUKYYK",
-  "KYUKKWWKUKYYYYYYYYYYYYKUKWWKKUYK",
-  "KYUKWWWKUKYYUUUUUUUUYYKUKWWWKUYK",
-  "KYUKKKKKUKYYYYYYYYYYYYKUKKKKKUYK",
-  "KYYKUUUUKYYYYYYYYYYYYYYKUUUUKYYK",
-  "KYYYYYYYYYYYYYKKKKYYYYYYYYYYYYYK",
-  "KYPPRPPYYYYYKKKKKKKKYYYYYPPRPPYK",
-  "KYPPRPPYYYYKRRRRRRRRKYYYYPPRPPYK",
-  "KYYYYYYYYYYYKKKKKKKKYYYYYYYYYYYK",
-  "KYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYK",
-  ".KYYYYYYYYYYKRRKKRRKYYYYYYYYYYK.",
-  "..KYYYYYYYYKRRRRRRRRKYYYYYYYYK..",
-  "...KKKKKKKKKRRRRRRRRKKKKKKKKK...",
-  "...KYYYYYYYKRRRRRRRRKYYYYYYYK...",
-  "..KYYYYYYYKKKKKKKKKKKKYYYYYYYK..",
-  "..KYYYYYYKWWWKCCCCKWWWKYYYYYYK..",
-  "..KYYYYYYKWWWKCCCCKWWWKYYYYYYK..",
-  "...KYYYYYYKKKKKKKKKKKKYYYYYYK...",
-  "....KYYYYYYYYYYYYYYYYYYYYYYK....",
-  ".....KKKKKKKKKKKKKKKKKKKKKK.....",
-  "................................",
-  "................................"
-];
-SPRITE_PET_TALK[16] = "KYYYYYYYYYYYYYKKYYYYYYYYYYYYYYYK";
-SPRITE_PET_TALK[17] = "KYYPPRPPYYYYKKKKKKYYYYYPPRPPYYYK";
-SPRITE_PET_TALK[18] = "KYYPPRPPYYYYKRRWRKYYYYYPPRPPYYYK";
-SPRITE_PET_TALK[19] = ".KYYYYYYYYYYYKKKKYYYYYYYYYYYYK..";
+// IDLE: closed mouth (neat 4px closed smile KKKK at row 17, no red, no open gap)
+const LEFT_IDLE = [...LEFT_PET_BASE];
+LEFT_IDLE[16] = "KYPPRPPYYYYYYYYY";
+LEFT_IDLE[17] = "KYPPRPPYYYYYYYKK"; // closed smile
+LEFT_IDLE[18] = "KYYYYYYYYYYYYYYY";
+
+// TALK: clearly OPEN mouth with bright red interior and tooth (KRRWWWWWRRK)
+const LEFT_TALK = [...LEFT_PET_BASE];
+LEFT_TALK[16] = "KYPPRPPYYYYYYKKK"; // open mouth top
+LEFT_TALK[17] = "KYPPRPPYYYYKRRWW"; // open red mouth with tooth
+LEFT_TALK[18] = "KYYYYYYYYYYYKKKK"; // open mouth bottom
+
+const SPRITE_PET_IDLE = LEFT_IDLE.map((r) => r + r.split("").reverse().join(""));
+const SPRITE_PET_TALK = LEFT_TALK.map((r) => r + r.split("").reverse().join(""));
 
 // Assets manifest
 const ASSETS = [
   { name: "pet_study_idle.png", sprite: SPRITE_PET_IDLE, scale: 8 },
   { name: "pet_study_talk.png", sprite: SPRITE_PET_TALK, scale: 8 },
-  { name: "tile_floor.png", sprite: SPRITE_TILE_FLOOR, scale: 8 },
+  { name: "tile_floor.png", sprite: SPRITE_TILE_FLOOR, scale: 4 },
   { name: "item_desk.png", sprite: SPRITE_ITEM_DESK, scale: 8 },
   { name: "item_bed.png", sprite: SPRITE_ITEM_BED, scale: 8 },
   { name: "item_lamp.png", sprite: SPRITE_ITEM_LAMP, scale: 8 },
