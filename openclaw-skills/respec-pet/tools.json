@@ -1,0 +1,87 @@
+{
+  "skill": "respec-pet",
+  "version": 1,
+  "description": "공부펫 스킬이 호출하는 통합 서버 내부 API 도구 2종의 계약",
+  "server": "http://localhost:3000",
+  "protocol": "REST/JSON",
+  "note": "이 파일은 도구 계약 참조용이다. OpenClaw는 SKILL.md를 프롬프트로 읽으며 tools.json을 자동으로 도구로 등록하지 않는다. 실제 등록은 MCP 서버 또는 플러그인으로 한다. 자세한 절차는 docs/openclaw-setup.md 참고.",
+  "tools": [
+    {
+      "name": "create_quest",
+      "description": "새 공부 목표를 등록한다. 사용자가 새로운 목표를 말할 때만 호출한다.",
+      "method": "POST",
+      "path": "/api/quests/create",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string",
+            "description": "사용자 닉네임. 로그인 없이 사용자를 식별한다."
+          },
+          "title": {
+            "type": "string",
+            "description": "등록할 공부 목표 한 줄. 예: \"영어 단어 30개 외우기\""
+          }
+        },
+        "required": ["nickname", "title"],
+        "additionalProperties": false
+      },
+      "request": {
+        "nickname": "demo",
+        "title": "영어 단어 30개 외우기"
+      },
+      "success": {
+        "ok": true,
+        "quest": {
+          "id": 1,
+          "title": "영어 단어 30개 외우기",
+          "isCompleted": false,
+          "rewardPoints": 100
+        }
+      },
+      "failure": {
+        "ok": false,
+        "error": "string"
+      }
+    },
+    {
+      "name": "complete_quest",
+      "description": "진행 중인 목표를 완료 처리하고 포인트를 지급한다. 사용자가 목표를 끝냈다고 말할 때만 호출한다.",
+      "method": "POST",
+      "path": "/api/quests/complete",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string",
+            "description": "사용자 닉네임. 로그인 없이 사용자를 식별한다."
+          },
+          "questId": {
+            "type": "integer",
+            "description": "완료할 목표 id. 생략하면 가장 최근 미완료 목표를 완료 처리한다."
+          }
+        },
+        "required": ["nickname"],
+        "additionalProperties": false
+      },
+      "request": {
+        "nickname": "demo"
+      },
+      "success": {
+        "ok": true,
+        "points": 100,
+        "reward": 100
+      },
+      "failure": {
+        "ok": false,
+        "error": "string"
+      }
+    }
+  ],
+  "notes": [
+    "모든 응답은 { ok: boolean, ... } 형태이고, 실패는 { ok:false, error:string } + 4xx 이다.",
+    "complete_quest는 이미 완료된 목표에 중복 지급하지 않는다. 그 경우 alreadyCompleted: true 를 확인해 안내한다.",
+    "nickname은 로그인 없이 사용자를 식별하는 키이므로, 대화에 나온 값을 그대로 사용한다.",
+    "서버가 아직 없어도 이 파일은 API 계약 문서로 유효하다."
+  ]
+}
