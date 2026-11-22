@@ -7,8 +7,9 @@ import { RoomGrid } from "@/components/RoomGrid";
 import { Inventory } from "@/components/Inventory";
 import { ShopTab } from "@/components/ShopTab";
 import { FriendsTab } from "@/components/FriendsTab";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { PlacedRoomItem, InventoryRoomItem, GuestbookEntry, UserData, RoomApiResponse } from "@/components/types";
-import { MOCK_USERS, CATALOG } from "@/components/mockData";
+import { CATALOG } from "@/components/mockData";
 
 export default function RoomPage({
   params,
@@ -18,41 +19,23 @@ export default function RoomPage({
   const resolvedParams = use(params);
   const nickname = decodeURIComponent(resolvedParams.nickname || "demo");
 
+  const [hasError, setHasError] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>("room");
   const [selectedFriend, setSelectedFriend] = useState<string>("jisu");
   const [selectedInventoryItem, setSelectedInventoryItem] = useState<InventoryRoomItem | null>(null);
 
-  // User Room Data
-  const [userData, setUserData] = useState<UserData>(() => {
-    const mock = MOCK_USERS[nickname]?.user;
-    return (
-      mock || {
-        nickname,
-        points: 100,
-        petType: "study",
-      }
-    );
+  // User Room Data - starts empty, populated from real API
+  const [userData, setUserData] = useState<UserData>({
+    nickname,
+    points: 0,
+    petType: "study",
   });
-  const [placedItems, setPlacedItems] = useState<PlacedRoomItem[]>(() => {
-    return MOCK_USERS[nickname]?.placed || [];
-  });
-  const [inventoryItems, setInventoryItems] = useState<InventoryRoomItem[]>(() => {
-    return (
-      MOCK_USERS[nickname]?.inventory || [
-        { id: 101, itemCode: "lamp" },
-        { id: 102, itemCode: "plant" },
-      ]
-    );
-  });
-  const [myGuestbook, setMyGuestbook] = useState<GuestbookEntry[]>(() => {
-    return MOCK_USERS[nickname]?.guestbook || [];
-  });
+  const [placedItems, setPlacedItems] = useState<PlacedRoomItem[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryRoomItem[]>([]);
+  const [myGuestbook, setMyGuestbook] = useState<GuestbookEntry[]>([]);
 
-  // Friends Cache / State
-  const [friendsData, setFriendsData] = useState<Record<string, RoomApiResponse>>({
-    jisu: MOCK_USERS.jisu,
-    hyunwoo: MOCK_USERS.hyunwoo,
-  });
+  // Friends Cache / State - starts empty, populated from real API
+  const [friendsData, setFriendsData] = useState<Record<string, RoomApiResponse>>({});
 
   // Notice / Toast message
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -89,6 +72,8 @@ export default function RoomPage({
     let isMounted = true;
 
     const poll = async () => {
+      let anyError = false;
+
       // 1. Poll my room
       const myResult = await fetchRoomData(nickname);
       if (myResult && isMounted) {
@@ -96,6 +81,8 @@ export default function RoomPage({
         if (Array.isArray(myResult.placed)) setPlacedItems(myResult.placed);
         if (Array.isArray(myResult.inventory)) setInventoryItems(myResult.inventory);
         if (Array.isArray(myResult.guestbook)) setMyGuestbook(myResult.guestbook);
+      } else {
+        anyError = true;
       }
 
       // 2. If in friends tab, poll current friend's room
@@ -106,7 +93,13 @@ export default function RoomPage({
             ...prev,
             [selectedFriend]: friendResult,
           }));
+        } else {
+          anyError = true;
         }
+      }
+
+      if (isMounted) {
+        setHasError(anyError);
       }
     };
 
@@ -142,26 +135,28 @@ export default function RoomPage({
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok) {
-        // Real API success
+        setHasError(false);
+        setInventoryItems((prev) => prev.filter((i) => i.id !== item.id));
+        setPlacedItems((prev) => [
+          ...prev,
+          {
+            id: item.id,
+            itemCode: item.itemCode,
+            x,
+            y,
+            isPlaced: true,
+          },
+        ]);
+        setSelectedInventoryItem(null);
+        showNotice("✨ 가구가 방에 배치되었습니다!");
+        return;
       }
+      setHasError(true);
+      showNotice(data?.error || "⚠️ 가구 배치에 실패했습니다.");
     } catch {
-      // Offline / API mock fallback
+      setHasError(true);
+      showNotice("⚠️ 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.");
     }
-
-    // Optimistic UI update
-    setInventoryItems((prev) => prev.filter((i) => i.id !== item.id));
-    setPlacedItems((prev) => [
-      ...prev,
-      {
-        id: item.id,
-        itemCode: item.itemCode,
-        x,
-        y,
-        isPlaced: true,
-      },
-    ]);
-    setSelectedInventoryItem(null);
-    showNotice("✨ 가구가 방에 배치되었습니다!");
   };
 
   // Handle Unplacing an Item (Retrieve to inventory)
@@ -180,25 +175,27 @@ export default function RoomPage({
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok) {
-        // Real API success
+        setHasError(false);
+        setPlacedItems((prev) => prev.filter((p) => p.id !== item.id));
+        setInventoryItems((prev) => [
+          ...prev,
+          {
+            id: item.id,
+            itemCode: item.itemCode,
+            x: null,
+            y: null,
+            isPlaced: false,
+          },
+        ]);
+        showNotice("📦 가구를 보관함으로 회수했습니다.");
+        return;
       }
+      setHasError(true);
+      showNotice(data?.error || "⚠️ 가구 회수에 실패했습니다.");
     } catch {
-      // Offline / API mock fallback
+      setHasError(true);
+      showNotice("⚠️ 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.");
     }
-
-    // Optimistic UI update
-    setPlacedItems((prev) => prev.filter((p) => p.id !== item.id));
-    setInventoryItems((prev) => [
-      ...prev,
-      {
-        id: item.id,
-        itemCode: item.itemCode,
-        x: null,
-        y: null,
-        isPlaced: false,
-      },
-    ]);
-    showNotice("📦 가구를 보관함으로 회수했습니다.");
   };
 
   // Handle Shop Purchase
@@ -223,53 +220,33 @@ export default function RoomPage({
       const data = await res.json().catch(() => null);
 
       if (res.ok && data?.ok) {
+        setHasError(false);
         setUserData((prev) => ({
           ...prev,
           points: typeof data.points === "number" ? data.points : prev.points - price,
         }));
-        setInventoryItems((prev) => [
-          ...prev,
-          {
-            id: Date.now(),
-            itemCode,
-            isPlaced: false,
-          },
-        ]);
+        // Refresh room data to sync inventory with real DB records
+        const updated = await fetchRoomData(nickname);
+        if (updated) {
+          if (Array.isArray(updated.inventory)) setInventoryItems(updated.inventory);
+          if (updated.user) setUserData(updated.user);
+        }
         return { success: true };
       } else if (res.status === 400 || (data && !data.ok)) {
         return { success: false, message: data?.error || "포인트가 부족합니다." };
       }
+      setHasError(true);
+      return { success: false, message: data?.error || "구매에 실패했습니다." };
     } catch {
-      // API not available yet: mock fallback
+      setHasError(true);
+      return { success: false, message: "서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요." };
     }
-
-    // Fallback purchase execution
-    setUserData((prev) => ({
-      ...prev,
-      points: prev.points - price,
-    }));
-    setInventoryItems((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        itemCode,
-        isPlaced: false,
-      },
-    ]);
-    return { success: true };
   };
 
   // Handle Guestbook Addition
   const handleAddGuestbook = async (
     message: string
   ): Promise<{ success: boolean; message?: string }> => {
-    const newEntry: GuestbookEntry = {
-      id: Date.now(),
-      authorName: nickname,
-      message,
-      createdAt: new Date().toISOString(),
-    };
-
     try {
       const res = await fetch("/api/guestbook", {
         method: "POST",
@@ -283,6 +260,7 @@ export default function RoomPage({
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok && Array.isArray(data.guestbook)) {
+        setHasError(false);
         setFriendsData((prev) => ({
           ...prev,
           [selectedFriend]: {
@@ -293,35 +271,16 @@ export default function RoomPage({
         showNotice("📝 방명록이 등록되었습니다!");
         return { success: true };
       }
+      setHasError(true);
+      return { success: false, message: data?.error || "방명록 등록에 실패했습니다." };
     } catch {
-      // Fallback
+      setHasError(true);
+      return { success: false, message: "서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요." };
     }
-
-    // Optimistic fallback update: Prepend to top
-    setFriendsData((prev) => {
-      const currentFriendData = prev[selectedFriend] || {
-        ok: true,
-        user: { nickname: selectedFriend, points: 0 },
-        placed: [],
-        inventory: [],
-        guestbook: [],
-      };
-
-      return {
-        ...prev,
-        [selectedFriend]: {
-          ...currentFriendData,
-          guestbook: [newEntry, ...(currentFriendData.guestbook || [])],
-        },
-      };
-    });
-
-    showNotice("📝 방명록이 등록되었습니다!");
-    return { success: true };
   };
 
-  const currentFriendData = friendsData[selectedFriend] || MOCK_USERS[selectedFriend] || {
-    ok: true,
+  const currentFriendData = friendsData[selectedFriend] || {
+    ok: false,
     user: { nickname: selectedFriend, points: 0 },
     placed: [],
     inventory: [],
@@ -338,6 +297,9 @@ export default function RoomPage({
         viewingFriend={activeTab === "friends" ? selectedFriend : null}
         onBackToMyRoom={() => setActiveTab("room")}
       />
+
+      {/* Error Banner */}
+      {hasError && <ErrorBanner />}
 
       {/* Floating Action Notice Toast */}
       {actionNotice && (
