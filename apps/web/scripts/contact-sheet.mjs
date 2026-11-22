@@ -104,15 +104,24 @@ function generateContactSheet() {
   fs.writeFileSync(checkOutPath, checkPng);
   console.log(`✓ 2x2 floor tiling check generated: ${checkOutPath} (256x256px)`);
 
-  // 2. Full Contact Sheet: 4 species x 5 states on real floor tile
+  // 2. Full Contact Sheet: 4 species x 8 columns (idle, talk, walk f0..f3, rest, celebrate)
   const species = ["cat", "dog", "owl", "rabbit"];
-  const states = ["idle", "talk", "walk", "rest", "celebrate"];
+  const columns = [
+    { state: "idle", frame: 0, label: "idle" },
+    { state: "talk", frame: 0, label: "talk" },
+    { state: "walk", frame: 0, label: "walk f0" },
+    { state: "walk", frame: 1, label: "walk f1" },
+    { state: "walk", frame: 2, label: "walk f2" },
+    { state: "walk", frame: 3, label: "walk f3" },
+    { state: "rest", frame: 0, label: "rest" },
+    { state: "celebrate", frame: 0, label: "celebrate" },
+  ];
 
   const cellW = 256;
   const cellH = 256;
-  const cols = states.length; // 5
+  const cols = columns.length; // 8
   const rows = species.length; // 4
-  const sheetW = cols * cellW; // 1280
+  const sheetW = cols * cellW; // 2048
   const sheetH = rows * cellH; // 1024
 
   const sheetBuf = Buffer.alloc(sheetW * sheetH * 4);
@@ -124,12 +133,12 @@ function generateContactSheet() {
     }
   }
 
-  // Composite each species state (frame 0) into its grid cell
+  // Composite each species column into its grid cell
   for (let r = 0; r < rows; r++) {
     const sp = species[r];
     for (let c = 0; c < cols; c++) {
-      const st = states[c];
-      const filename = `pet_${sp}_${st}.png`;
+      const colDef = columns[c];
+      const filename = `pet_${sp}_${colDef.state}.png`;
       const filePath = path.join(assetsDir, filename);
 
       if (!fs.existsSync(filePath)) {
@@ -138,7 +147,7 @@ function generateContactSheet() {
       }
 
       const sprite = decodePNG(filePath);
-      // Sprite sheets are horizontal strips of 256x256 frames. We take the first frame (256x256).
+      const srcX = colDef.frame * cellW;
       const dstX = c * cellW;
       const dstY = r * cellH;
 
@@ -151,7 +160,7 @@ function generateContactSheet() {
         sprite.height,
         dstX,
         dstY,
-        0,
+        srcX,
         0,
         cellW,
         cellH

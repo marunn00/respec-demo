@@ -407,15 +407,27 @@ function buildCatFrames() {
   talk1[18] = ".KYYYYYYYYYYYYYKKYYYYYYYYYYYYYK.";
   const talk = [base, talk1];
 
-  // walk: 4 frames
-  const walk0 = base;
-  const walk1 = shiftFrame(base, 1);
-  walk1[28] = "...KYYYYKKKKYYYYYYYYYYYYYYK.....";
-  walk1[29] = "....KKKKYYYYKKKYYYYYYYYKKK......";
-  const walk2 = base;
-  const walk3 = shiftFrame(base, 1);
-  walk3[28] = "...KYYYYYYYYYYYYYYKKKKYYYYK.....";
-  walk3[29] = "....KKKYYYYYYYYKKKYYYYKKKK......";
+  // walk: 4 frames (alternating foot crossing + 2px vertical bob)
+  const walk0 = [...base];
+  walk0[27] = "..KYYKYYYYYYOOOOOOYYYYYYKKKK...."; // left paw forward
+  walk0[28] = "...KKKYYYYYYYYYYYYYYYYYYYYK.....";
+  walk0[29] = "....KYYYYKKKKYYYYYYYYYYKKK......"; // left foot forward
+  walk0[30] = ".....KKKK..............KK......."; // ground step
+
+  const walk1 = shiftFrame(base, 2);
+  walk1[30] = "....KKKYYYYYYYYYYYYYYYYKKK......";
+  walk1[31] = "......KKKKKKKKKKKKKKKK..........";
+
+  const walk2 = [...base];
+  walk2[27] = "..KKKKYYYYYYOOOOOOYYYYYYKYYK...."; // right paw forward
+  walk2[28] = "...KYYYYYYYYYYYYYYYYYYYYKKK.....";
+  walk2[29] = "....KKKYYYYYYYYYYKKKKYYYYK......"; // right foot forward
+  walk2[30] = "......KK..............KKKK......"; // ground step
+
+  const walk3 = shiftFrame(base, 2);
+  walk3[30] = "....KKKYYYYYYYYYYYYYYYYKKK......";
+  walk3[31] = "......KKKKKKKKKKKKKKKK..........";
+
   const walk = [walk0, walk1, walk2, walk3];
 
   // rest: 2 frames (sleeping cat with zzz)
@@ -462,38 +474,38 @@ function buildCatFrames() {
   return { idle, talk, walk, rest, celebrate };
 }
 
-// 2. DOG (Warm Tan, Floppy hound ears, Athletic red headband, Tail)
+// 2. DOG (Light cream/tan body, brown floppy ears, athletic red headband, tail)
 const DOG_BASE = [
   "................................", // 0
   ".........KKKKKKKKKKKKKK.........", // 1
-  ".......KKBYYYYYYYYYYYYBK........", // 2: head top
-  "......KBOYYYYYYYYYYYYYYOBK......", // 3
-  "....KKBOYYYYYYYYYYYYYYYYOBKK....", // 4: floppy ears start
-  "...KBBOYYKKKKKKKKKKKKKKYYOBBK...", // 5
-  "..KBBBOYKRRRRRRRRRRRRRRKYOBBBK..", // 6: red athletic headband
-  "..KBBBOYKRRRRRCCCCRRRRRKYOBBBK..", // 7: headband with white/cream emblem
-  "..KBBBOYKKKKKKKKKKKKKKKKKYOBBBK.", // 8: headband bottom
-  "..KBBBOYYYYYYYYYYYYYYYYYYYOBBBK.", // 9
-  "..KBBBOYYKKKYYYYYYYYKKKYYYOBBBK.", // 10: puppy eyes top
-  "..KBBBOYKWWWKYYYYYYKWWWKYYOBBBK.", // 11: eyes with bright white sparkle
-  "..KBBBOYKKKWKYYYYYYKKKWKYYOBBBK.", // 12: pupil
-  "..KBBBOYYKKKYYYYYYYYKKKYYYOBBBK.", // 13: eye bottom
-  "...KBBBOYYYYYYYYYYYYYYYYYYOBBBK.", // 14: ears hanging along cheeks
-  "....KBBOYYYYYYYKKYYYYYYYYOBBK...", // 15: cute small puppy button nose (KK)
-  ".....KKKPPYYYYYYYYYYYYYYPPKKK...", // 16: blush cheeks (PP)
-  ".....KYYPPYYYYKYYKYYYYYYPPYYK...", // 17: sweet :3 smile
-  "......KYYYYYYYYKKYYYYYYYYYYK....", // 18: smile bottom curve
-  ".......KKYYYYYYYYYYYYYYYYKK.....", // 19: rounded chin
+  ".......KKDCCCCCCCCCCCCDK........", // 2: cream head top with dark ear base
+  "......KDBCCCCCCCCCCCCCCDDK......", // 3
+  "....KKDBBCCCCCCCCCCCCCCBBDKK....", // 4: brown floppy ears (B/D)
+  "...KDDDBCCKKKKKKKKKKKKCCBDDDK...", // 5
+  "..KDDBBCCKRRRRRRRRRRRRKCCBBDDK..", // 6: red athletic headband
+  "..KDDBBCCKRRRRRCCCCRRRRRKCCBBDDK", // 7: headband with white/cream emblem
+  "..KDDBBCCKKKKKKKKKKKKKKKCCBBDDK.", // 8: headband bottom
+  "..KDDBBCCCCCCCCCCCCCCCCCCCBBDDK.", // 9: cream face
+  "..KDDBBCCKKKCCCCCCCCKKKCCCBBDDK.", // 10: puppy eyes top
+  "..KDDBBCCKWWWKCCCCCCKWWWKCCBBDDK", // 11: eyes with bright white sparkle
+  "..KDDBBCCKKKWKCCCCCCKKKWKCCBBDDK", // 12: pupil
+  "..KDDBBCCKKKKCCCCCCCKKKKCCCBBDDK", // 13: eye bottom
+  "...KDDBBCCCCCCCCCCCCCCCCCCBBDDK.", // 14: brown ears framing cheeks
+  "....KDBBCCCCCCCKKCCCCCCCCBBDK...", // 15: cute small puppy button nose (KK)
+  ".....KKKPPCCCCCCCCCCCCCCPPKKK...", // 16: soft blush cheeks (PP)
+  ".....KCCPPCCCCKYYKCCCCCCPPCCK...", // 17: sweet :3 smile
+  "......KCCCCCCCCKKCCCCCCCCCCK....", // 18: smile bottom curve
+  ".......KKCCCCCCCCCCCCCCCCKK.....", // 19: rounded cream chin
   "......KKKSSSSSSSSSSSSSSKKK......", // 20: denim blue collar
-  ".....KYYYYYYSSLLSSYYYYYYYK......", // 21: golden tag (LL)
-  "....KYYYYYYYYYLLYYYYYYYYYYK..KK.", // 22: puppy body & wagging tail start
-  "...KYYYYYYYYYYYYYYYYYYYYYYYKKOYK", // 23: tail curving up
-  "..KYYKYYYYYYYYYYYYYYYYYYKYYKKOYK", // 24: paws on sides & tail
-  "..KYYKYYYYYYYOOOOYYYYYYYKYYKKK..", // 25: warm oak tummy patch
-  "..KYYKYYYYYYOOOOOOYYYYYYKYYK....", // 26
-  "..KKKKYYYYYYOOOOOOYYYYYYKKKK....", // 27: paws
-  "...KYYYYYYYYYYYYYYYYYYYYYYK.....", // 28: lower body
-  "....KKKYYYYYYYYYYYYYYYYKKK......", // 29: feet
+  ".....KCCCCCCSSLLSSCCCCCCK.......", // 21: golden tag (LL)
+  "....KCCCCCCCCCLLCCCCCCCCCK..KK..", // 22: cream body & wagging tail start
+  "...KCCCCCCCCCCCCCCCCCCCCCCCKKOYK", // 23: tail curving up (golden/tan tip OY)
+  "..KCCKCCCCCCCCCCCCCCCCCCKCCKKOYK", // 24: paws on sides & tail
+  "..KCCKCCCCCCCOOOOCCCCCCKCCKKK...", // 25: warm tan tummy patch (O)
+  "..KCCKCCCCCCCOOOOOCCCCCCKCCK....", // 26
+  "..KKKKCCCCCCCOOOOOCCCCCCKKKK....", // 27: paws
+  "...KCCCCCCCCCCCCCCCCCCCCCCK.....", // 28: lower body
+  "....KKKCCCCCCCCCCCCCCCCKKK......", // 29: feet
   "......KKKKKKKKKKKKKKKK..........", // 30: ground outline
   "................................", // 31
 ];
@@ -503,95 +515,109 @@ function buildDogFrames() {
 
   // idle: 2 frames (base, blink & tail wag)
   const idle1 = [...base];
-  idle1[10] = "..KBBBOYYKKKYYYYYYYYKKKYYYOBBBK.";
-  idle1[11] = "..KBBBOYKKKKKYYYYYYKKKKKYYOBBBK."; // eyes closed happy curve ^^
-  idle1[12] = "..KBBBOYYKKKYYYYYYYYKKKYYYOBBBK.";
-  idle1[22] = "....KYYYYYYYYYLLYYYYYYYYYYKKKK..";
-  idle1[23] = "...KYYYYYYYYYYYYYYYYYYYYYYKKOYK.";
+  idle1[10] = "..KDDBBCCKKKCCCCCCCCKKKCCCBBDDK.";
+  idle1[11] = "..KDDBBCCKKKKKCCCCCCKKKKKCCBBDDK"; // eyes closed happy curve ^^
+  idle1[12] = "..KDDBBCCKKKCCCCCCCCKKKCCCBBDDK.";
+  idle1[22] = "....KCCCCCCCCCLLCCCCCCCCCKKKK...";
+  idle1[23] = "...KCCCCCCCCCCCCCCCCCCCCCCCKKOYK";
   const idle = [base, idle1];
 
   // talk: 2 frames (base, open small mouth)
   const talk1 = [...base];
-  talk1[17] = ".....KYYPPYYYYKRRKYYYYYYPPYYK..."; // small coral mouth (RR)
-  talk1[18] = "......KYYYYYYYYKKYYYYYYYYYYK....";
+  talk1[17] = ".....KCCPPCCCCKRRKCCCCCCPPCCK..."; // small coral mouth (RR)
+  talk1[18] = "......KCCCCCCCCKKCCCCCCCCCCK....";
   const talk = [base, talk1];
 
-  // walk: 4 frames
-  const walk0 = base;
-  const walk1 = shiftFrame(base, 1);
-  walk1[28] = "...KYYYYKKKKYYYYYYYYYYYYYYK.....";
-  walk1[29] = "....KKKKYYYYKKKYYYYYYYYKKK......";
-  const walk2 = base;
-  const walk3 = shiftFrame(base, 1);
-  walk3[28] = "...KYYYYYYYYYYYYYYKKKKYYYYK.....";
-  walk3[29] = "....KKKYYYYYYYYKKKYYYYKKKK......";
+  // walk: 4 frames (trot: alternating foot crossing + 2px vertical bob)
+  const walk0 = [...base];
+  walk0[27] = "..KCCKCCCCCCCOOOOOCCCCCCKKKK...."; // left paw forward
+  walk0[28] = "...KKKCCCCCCCCCCCCCCCCCCCCK.....";
+  walk0[29] = "....KCCCCKKKKCCCCCCCCCCKKK......"; // left foot forward
+  walk0[30] = ".....KKKK..............KK.......";
+
+  const walk1 = shiftFrame(base, 2);
+  walk1[30] = "....KKKCCCCCCCCCCCCCCCCKKK......";
+  walk1[31] = "......KKKKKKKKKKKKKKKK..........";
+
+  const walk2 = [...base];
+  walk2[22] = "....KCCCCCCCCCLLCCCCCCCCCK.KKK..";
+  walk2[23] = "...KCCCCCCCCCCCCCCCCCCCCCCCKKOYK";
+  walk2[27] = "..KKKKCCCCCCCOOOOOCCCCCCKCCK...."; // right paw forward
+  walk2[28] = "...KCCCCCCCCCCCCCCCCCCCCKKK.....";
+  walk2[29] = "....KKKCCCCCCCCCCKKKKCCCCK......"; // right foot forward
+  walk2[30] = "......KK..............KKKK......";
+
+  const walk3 = shiftFrame(base, 2);
+  walk3[30] = "....KKKCCCCCCCCCCCCCCCCKKK......";
+  walk3[31] = "......KKKKKKKKKKKKKKKK..........";
+
   const walk = [walk0, walk1, walk2, walk3];
 
   // rest: 2 frames
   const rest0 = [...base];
-  rest0[10] = "..KBBBOYYKKKYYYYYYYYKKKYYYOBBBK.";
-  rest0[11] = "..KBBBOYKKKKKYYYYYYKKKKKYYOBBBK.";
-  rest0[12] = "..KBBBOYYKKKYYYYYYYYKKKYYYOBBBK.";
+  rest0[10] = "..KDDBBCCKKKCCCCCCCCKKKCCCBBDDK.";
+  rest0[11] = "..KDDBBCCKKKKKCCCCCCKKKKKCCBBDDK";
+  rest0[12] = "..KDDBBCCKKKCCCCCCCCKKKCCCBBDDK.";
 
   const rest1 = [...rest0];
-  rest1[2] = ".......KKBYYYYYYYYYYYYBK.....KG.";
-  rest1[3] = "......KBOYYYYYYYYYYYYYYOBK..KGG.";
-  rest1[4] = "....KKBOYYYYYYYYYYYYYYYYOBKK.KG.";
+  rest1[2] = ".......KKDCCCCCCCCCCCCDK.....KG.";
+  rest1[3] = "......KDBCCCCCCCCCCCCCCDDK..KGG.";
+  rest1[4] = "....KKDBBCCCCCCCCCCCCCCBBDKK.KG.";
   const rest = [rest0, rest1];
 
   // celebrate: 4 frames
   const cel0 = shiftFrame(base, 1);
-  cel0[11] = "..KBBBOYKKKKKYYYYYYKKKKKYYOBBBK.";
+  cel0[11] = "..KDDBBCCKKKKKCCCCCCKKKKKCCBBDDK";
 
   const cel1 = shiftFrame(base, -2);
-  cel1[11] = "..KBBBOYKKKKKYYYYYYKKKKKYYOBBBK.";
+  cel1[11] = "..KDDBBCCKKKKKCCCCCCKKKKKCCBBDDK";
   cel1[0] = "..KLK......................KLK..";
   cel1[1] = ".KLLLK...KKKKKKKKKKKKKK...KLLLK.";
 
   const cel2 = shiftFrame(base, -2);
-  cel2[11] = "..KBBBOYKKKKKYYYYYYKKKKKYYOBBBK.";
+  cel2[11] = "..KDDBBCCKKKKKCCCCCCKKKKKCCBBDDK";
   cel2[0] = ".KLLLK....................KLLLK.";
   cel2[1] = "KLYYYLK..KKKKKKKKKKKKKK..KLYYYLK";
 
   const cel3 = [...base];
-  cel3[11] = "..KBBBOYKKKKKYYYYYYKKKKKYYOBBBK.";
+  cel3[11] = "..KDDBBCCKKKKKCCCCCCKKKKKCCBBDDK";
 
   const celebrate = [cel0, cel1, cel2, cel3];
 
   return { idle, talk, walk, rest, celebrate };
 }
 
-// 3. OWL (Rich brown, Feather horns, Big wise eyes, Golden beak, Wings)
+// 3. OWL (Dark brown body, feather horns, wise golden eyes, cream belly, yellow talons)
 const OWL_BASE = [
   "................................", // 0
   "...KKK....................KKK...", // 1: pointed feather horns
   "..KDBKK..................KKBDK..", // 2
-  ".KDBBKK..................KKBBDK.", // 3: feather tufts
+  ".KDBBKK..................KKBBDK.", // 3: dark feather tufts (D/B)
   ".KDBBBKKKKKKKKKKKKKKKKKKKKBBBDK.", // 4
-  ".KDBBBYOOOOOOOOOOOOOOOOOYYBBBDK.", // 5: head top with golden highlights
-  ".KDBBYYYYYYYYYYYYYYYYYYYYYYBBDK.", // 6
-  ".KDBYYYYYYYYYYYYYYYYYYYYYYYYBDK.", // 7
-  "KDBYYYYYYKKKKKKYYKKKKKKYYYYYYBDK", // 8: eye top outline
-  "KDBYYYYKKYYWWYYKKYYWWYYKKYYYYBDK", // 9: golden rim & top sparkle (W)
-  "KDBYYYKYYKKWWKKYYKKWWKKYYKYYYBDK", // 10: pupils (KK) with glint (WW)
-  "KDBYYYKYYKKKKKKYYKKKKKKYYKYYYBDK", // 11: pupils
-  "KDBYYYYKKYYYYYYKKYYYYYYKKYYYYBDK", // 12: eye bottom golden rim
-  "KDBYYYYYYKKKKKKYYKKKKKKYYYYYYBDK", // 13: eye bottom outline
-  "KDBYYYYYYYYYYYLLYYYYYYYYYYYYYBDK", // 14: golden beak top (LL)
-  "KDBYYYYYYYYYYLLLLYYYYYYYYYYYYBDK", // 15: golden beak (LLLL)
-  "KDBYYYYYYYYYYYLLYYYYYYYYYYYYYBDK", // 16: beak point (LL)
-  "KDBBYYYYYYYYYYYYYYYYYYYYYYYYBBDK", // 17: round chin
-  ".KDBBYYYYYYYYYYYYYYYYYYYYYYBBDK.", // 18
-  ".KDBBBYYYYYYYYYYYYYYYYYYYYBBBDK.", // 19
-  "..KDBBBYYYKKKKKKKKKKYYYYBBBDK...", // 20: chest boundary
-  "..KDBBBYKCCCCCCCCCCCCKYBBBDK....", // 21: cream chest with chevron feathers
-  "..KDBBBYKCCBKCCCCKBCCKYBBBDK....", // 22: brown feather chevrons
-  "..KDBBBYKCCCCBKKBCCCCKYBBBDK....", // 23: chevrons
-  "...KDBBYKCCCCCCCCCCCCKYBBDK.....", // 24: cream chest
-  "...KDBBYKCCBKCCCCKBCCKYBBDK.....", // 25: chevrons
-  "....KDBYKCCCCBKKBCCCCKYBDK......", // 26
-  "....KKKYYKCCCCCCCCCCKYYKKK......", // 27: lower chest
-  ".....KYYYYKKKKKKKKKKYYYYK.......", // 28
+  ".KDBBBDDDDDDDDDDDDDDDDDDDDBBBDK.", // 5: dark brown head top
+  ".KDBBDBBBBBBBBBBBBBBBBBBBBDBBDK.", // 6: rich medium brown feathers
+  ".KDBDBBBBBBBBBBBBBBBBBBBBBBBDK..", // 7
+  "KDBDBBBBBKKKKKKYYKKKKKKBBBBBBDK.", // 8: eye top outline
+  "KDBDBBKKYYWWYYKKYYWWYYKKBBBBBDK.", // 9: golden rim & top sparkle
+  "KDBDBKYYKKWWKKYYKKWWKKYYKBBBBDK.", // 10: pupils (KK) with glint (WW)
+  "KDBDBKYYKKKKKKYYKKKKKKYYKBBBBDK.", // 11: pupils
+  "KDBDBBKKYYYYYYKKYYYYYYKKBBBBBDK.", // 12: eye bottom golden rim
+  "KDBDBBBBBKKKKKKYYKKKKKKBBBBBBDK.", // 13: eye bottom outline
+  "KDBDBBBBBBBBBBLLYYYYYYYYBBBBBDK.", // 14: golden beak top (LL)
+  "KDBDBBBBBBBBBLLLLYYYYYYYBBBBBDK.", // 15: golden beak (LLLL)
+  "KDBDBBBBBBBBBBLLYYYYYYYYBBBBBDK.", // 16: beak point (LL)
+  "KDBBDBBBBBBBBBBBBBBBBBBBBBDBBDK.", // 17: round chin
+  ".KDBBDBBBBBBBBBBBBBBBBBBBBDBBDK.", // 18
+  ".KDBBBDDDDDDDDDDDDDDDDDDDDBBBDK.", // 19: dark brown chest boundary
+  "..KDBBBDDDKKKKKKKKKKDDDBBBDK....", // 20
+  "..KDBBBDKCCCCCCCCCCCCKDBBBDK....", // 21: CREAM CHEST (C) on brown body!
+  "..KDBBBDKCCBKCCCCKBCCKDBBBDK....", // 22: brown feather chevrons (B)
+  "..KDBBBDKCCCCBKKBCCCCKDBBBDK....", // 23: chevrons
+  "...KDBBDKCCCCCCCCCCCCKDBBDK.....", // 24: cream chest
+  "...KDBBDKCCBKCCCCKBCCKDBBDK.....", // 25: chevrons
+  "....KDBDKCCCCBKKBCCCCKDBDK......", // 26
+  "....KKKDKCCCCCCCCCCKDKKK........", // 27: lower chest
+  ".....KDBBKKKKKKKKKKDBBK.........", // 28
   ".....KYYKYYYYKYYKYYYYKYYK.......", // 29: cute yellow talons (Y)
   "......KKKYYYYKKKKYYYYKKK........", // 30: talons
   "................................", // 31
@@ -602,32 +628,46 @@ function buildOwlFrames() {
 
   // idle: 2 frames (base, wise blink)
   const idle1 = [...base];
-  idle1[9]  = "KDBYYYYYYKKKKKKYYKKKKKKYYYYYYBDK";
-  idle1[10] = "KDBYYYYKKKKKKKKKKKKKKKKYYYYYYBDK"; // eyes closed calm happy slit ^^
-  idle1[11] = "KDBYYYYYYKKKKKKYYKKKKKKYYYYYYBDK";
+  idle1[9]  = "KDBDBBKKKKKKKKKKKKKKKKKKBBBBBDK.";
+  idle1[10] = "KDBDBKKKKKKKKKKKKKKKKKKKKBBBBDK."; // eyes closed calm happy slit ^^
+  idle1[11] = "KDBDBBKKKKKKKKKKKKKKKKKKBBBBBDK.";
   const idle = [base, idle1];
 
   // talk: 2 frames (base, beak open hoot)
   const talk1 = [...base];
-  talk1[14] = "KDBYYYYYYYYYYKLLKYYYYYYYYYYYYBDK";
-  talk1[15] = "KDBYYYYYYYYYKOLLOKYYYYYYYYYYYBDK"; // open hoot beak (OLL)
-  talk1[16] = "KDBYYYYYYYYYYKLLKYYYYYYYYYYYYBDK";
+  talk1[14] = "KDBDBBBBBBBBBBLLYYYYYYYYBBBBBDK.";
+  talk1[15] = "KDBDBBBBBBBBBKOLLOKYYYYYBBBBBDK."; // open hoot beak (KOLLOK)
+  talk1[16] = "KDBDBBBBBBBBBBLLYYYYYYYYBBBBBDK.";
   const talk = [base, talk1];
 
-  // walk: 4 frames (owl waddle)
-  const walk0 = base;
-  const walk1 = shiftFrame(base, 1);
-  walk1[29] = "....KYYKYYYYKYYKYYYYKYYK........"; // tilt left
-  const walk2 = base;
-  const walk3 = shiftFrame(base, 1);
-  walk3[29] = "......KYYKYYYYKYYKYYYYKYYK......"; // tilt right
+  // walk: 4 frames (owl waddle: alternating foot step + wing lift + 2px bob)
+  const walk0 = [...base];
+  walk0[7]  = "KDBDBBBBBBBBBBBBBBBBBBBBBBBDK..."; // left wing spreads slightly
+  walk0[28] = "..KDBBKKKKKKKKKKDBBK............";
+  walk0[29] = "..KYYKYYYYKYYKYYYYKYYK.........."; // left talons stepping forward
+  walk0[30] = "...KKKYYYYKKKKYYYYKKK...........";
+
+  const walk1 = shiftFrame(base, 2);
+  walk1[30] = ".....KYYKYYYYKYYKYYYYKYYK.......";
+  walk1[31] = "......KKKYYYYKKKKYYYYKKK........";
+
+  const walk2 = [...base];
+  walk2[7]  = "...KDBDBBBBBBBBBBBBBBBBBBBBBBBDK"; // right wing spreads slightly
+  walk2[28] = "............KDBBKKKKKKKKKKDBBK..";
+  walk2[29] = "..........KYYKYYYYKYYKYYYYKYYK.."; // right talons stepping forward
+  walk2[30] = "...........KKKYYYYKKKKYYYYKKK...";
+
+  const walk3 = shiftFrame(base, 2);
+  walk3[30] = ".....KYYKYYYYKYYKYYYYKYYK.......";
+  walk3[31] = "......KKKYYYYKKKKYYYYKKK........";
+
   const walk = [walk0, walk1, walk2, walk3];
 
   // rest: 2 frames
   const rest0 = [...base];
-  rest0[9]  = "KDBYYYYYYKKKKKKYYKKKKKKYYYYYYBDK";
-  rest0[10] = "KDBYYYYKKKKKKKKKKKKKKKKYYYYYYBDK";
-  rest0[11] = "KDBYYYYYYKKKKKKYYKKKKKKYYYYYYBDK";
+  rest0[9]  = "KDBDBBKKKKKKKKKKKKKKKKKKBBBBBDK.";
+  rest0[10] = "KDBDBKKKKKKKKKKKKKKKKKKKKBBBBDK.";
+  rest0[11] = "KDBDBBKKKKKKKKKKKKKKKKKKBBBBBDK.";
 
   const rest1 = [...rest0];
   rest1[1] = "...KKK....................KKK.KG";
@@ -637,20 +677,20 @@ function buildOwlFrames() {
 
   // celebrate: 4 frames
   const cel0 = shiftFrame(base, 1);
-  cel0[10] = "KDBYYYYKKKKKKKKKKKKKKKKYYYYYYBDK";
+  cel0[10] = "KDBDBKKKKKKKKKKKKKKKKKKKKBBBBDK.";
 
   const cel1 = shiftFrame(base, -2);
-  cel1[10] = "KDBYYYYKKKKKKKKKKKKKKKKYYYYYYBDK";
+  cel1[10] = "KDBDBKKKKKKKKKKKKKKKKKKKKBBBBDK.";
   cel1[0] = "..KLK......................KLK..";
   cel1[1] = ".KLLLK...KKK........KKK...KLLLK.";
 
   const cel2 = shiftFrame(base, -2);
-  cel2[10] = "KDBYYYYKKKKKKKKKKKKKKKKYYYYYYBDK";
+  cel2[10] = "KDBDBKKKKKKKKKKKKKKKKKKKKBBBBDK.";
   cel2[0] = ".KLLLK....................KLLLK.";
   cel2[1] = "KLYYYLK..KKK........KKK..KLYYYLK";
 
   const cel3 = [...base];
-  cel3[10] = "KDBYYYYKKKKKKKKKKKKKKKKYYYYYYBDK";
+  cel3[10] = "KDBDBKKKKKKKKKKKKKKKKKKKKBBBBDK.";
 
   const celebrate = [cel0, cel1, cel2, cel3];
 
@@ -712,11 +752,27 @@ function buildRabbitFrames() {
   talk1[17] = ".KWWPPWWWWWWWWKKWWWWWWWWPPWWK...";
   const talk = [base, talk1];
 
-  // walk: 4 frames (bunny hop)
-  const walk0 = base;
-  const walk1 = shiftFrame(base, 1);
+  // walk: 4 frames (bunny hop: crouch, airborne leap UP 2px, stretch, touchdown)
+  const walk0 = shiftFrame(base, 2);
+  walk0[30] = "....KKKWWWWWWWWWWWWWWWWKKK......";
+  walk0[31] = "......KKKKKKKKKKKKKKKK..........";
+
+  const walk1 = shiftFrame(base, -2);
+  walk1[26] = "..KWWKWWWWWCCCCCCCCWWWWWKKKKKK..";
+  walk1[27] = "..KKKKWWWWWCCCCCCCCWWWWKWWKKWWK."; // paws reaching forward
+  walk1[28] = "...KWWWWWWWWWWWWWWWWWWWKWWKKWWK.";
+
   const walk2 = shiftFrame(base, -2);
+  walk2[26] = "..KWWKWWWWWCCCCCCCCWWWWWKWWKKWWK";
+  walk2[27] = "..KKKKWWWWWCCCCCCCCWWWWWKWWKKWWK";
+  walk2[28] = "...KWWWWWWWWWWWWWWWWWWWWWWK.KK..";
+  walk2[29] = "....KKKWWWWWWWWWWWWWWWWKKK......";
+
   const walk3 = [...base];
+  walk3[28] = "...KWWWWWWWWWWWWWWWWWWWWWWK.....";
+  walk3[29] = "....KKKWWWWWWWWWWWWWWWWKKK......";
+  walk3[30] = "......KKKKKKKKKKKKKKKK..........";
+
   const walk = [walk0, walk1, walk2, walk3];
 
   // rest: 2 frames (loaf)
