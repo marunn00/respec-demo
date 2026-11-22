@@ -10,6 +10,7 @@ import type {
   Task,
   PlanDraft,
   PetState,
+  InterviewQuestion,
 } from "@/lib/contractTypes";
 import type {
   PlacedRoomItem,
@@ -26,7 +27,9 @@ import { MissionCard } from "@/components/hud/MissionCard";
 import { ActionBar, type ActiveTab } from "@/components/hud/ActionBar";
 import { PetMenu } from "@/components/hud/PetMenu";
 import { SpeechBubble } from "@/components/bubble/SpeechBubble";
-import { placeBubble } from "@/components/bubble/bubbleUtils";
+import { placeBubble, getPetSceneRect } from "@/components/bubble/bubbleUtils";
+import { ReplyChips } from "@/components/bubble/ReplyChips";
+import { usePetBehavior } from "@/components/scene/usePetBehavior";
 import { TasksDrawer } from "@/components/sheets/TasksDrawer";
 import { PlanSheet } from "@/components/sheets/PlanSheet";
 import { LogSheet, type LogMessage } from "@/components/sheets/LogSheet";
@@ -77,7 +80,7 @@ export default function RoomPage({
   // Tasks & Plan State
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activePlan, setActivePlan] = useState<PlanDraft | null>(null);
-  const [activePetState, setActivePetState] = useState<PetState>("idle");
+  const [activePetState, setActivePetState] = useState<PetState | null>(null);
 
   // Active Modals / Sheets
   const [activeSheet, setActiveSheet] = useState<SheetType>(null);
@@ -98,6 +101,15 @@ export default function RoomPage({
   const [replyPartIdx, setReplyPartIdx] = useState(0);
   const [chatInputText, setChatInputText] = useState("");
   const [isSendingChat, setIsSendingChat] = useState(false);
+
+  // In-Room Interview State
+  const [isInterviewing, setIsInterviewing] = useState(false);
+  const [interviewStep, setInterviewStep] = useState(1);
+  const [currentQuestion, setCurrentQuestion] = useState<InterviewQuestion | null>(null);
+  const [flyingAnswer, setFlyingAnswer] = useState<string | null>(null);
+  const [isThinking, setIsThinking] = useState(false);
+  const [thinkingCaption, setThinkingCaption] = useState("생각 중...");
+  const [isPlanning, setIsPlanning] = useState(false);
 
   // Notices & Juice animations
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -249,7 +261,7 @@ export default function RoomPage({
 
         // Pet celebrates!
         setActivePetState("celebrate");
-        setTimeout(() => setActivePetState("idle"), 2400);
+        setTimeout(() => setActivePetState(null), 2400);
 
         setStreak(res.streak);
         setUserData((prev) => ({ ...prev, points: res.points }));
@@ -307,7 +319,7 @@ export default function RoomPage({
       setCurrentBubbleText("잠시 생각 중이야... 조금 뒤에 다시 말해줘!");
     } finally {
       setIsSendingChat(false);
-      setTimeout(() => setActivePetState("idle"), 3000);
+      setTimeout(() => setActivePetState(null), 3000);
     }
   };
 
@@ -456,10 +468,38 @@ export default function RoomPage({
 
       if (res.ok && res.goal) {
         setActiveSheet(null);
+        // Put pet in state immediately so it is rendered in the room scene during interview
+        const adoptedPet: RoomPet = {
+          goalId: res.goal.id,
+          petSpecies: data.petSpecies,
+          petName: data.petName,
+          status: "interview",
+          zone: { x: 2, y: 3 },
+        };
+        setPets([adoptedPet]);
+        setActiveGoalId(res.goal.id);
+        setIsInterviewing(true);
         setInterviewGoalId(res.goal.id);
         setPlanningGoalId(res.goal.id);
-        setActiveSheet("interview");
-        loadGoals();
+        setInterviewStep(1);
+        setIsThinking(false);
+        setIsPlanning(false);
+        setActivePetState("talk");
+
+        await loadGoals();
+        await loadRoomData();
+
+        // Fetch Question 1
+        try {
+          const qRes = await httpGameClient.interview(res.goal.id, nickname);
+          if (qRes.next) {
+            setCurrentQuestion(qRes.next);
+            setCurrentBubbleText(qRes.next.question);
+          }
+        } catch {
+          showNotice("⚠️ 인터뷰 질문을 불러오지 못했습니다.");
+        }
+
         return { success: true };
       }
       return { success: false, error: "목표 생성 실패" };
@@ -471,20 +511,96 @@ export default function RoomPage({
     }
   };
 
+  // In-Room Interview Answer Handler
+  const handleSelectInterviewChoice = async (choiceLabel: string) => {
+    if (!interviewGoalId || !currentQuestion) return;
+    const qKey = currentQuestion.key;
+    setFlyingAnswer(choiceLabel);
+    setIsThinking(true);
+    setThinkingCaption(`${activePet?.petName || "모디"}가 생각 중...`);
+    setActivePetState("talk");
+
+    const userLog: LogMessage = {
+      role: "user",
+      speakerName: nickname,
+      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      content: choiceLabel,
+    };
+    setDialogueMessages((prev) => [...prev, userLog]);
+
+    await new Promise((r) => setTimeout(r, 600));
+
+    try {
+      const res = await httpGameClient.interview(interviewGoalId, nickname, qKey, choiceLabel);
+      if (res.done || !res.next) {
+        // Complete interview -> generate plan
+        setFlyingAnswer(null);
+        setThinkingCaption(`${activePet?.petName || "모디"}가 로드맵을 설계 중...`);
+        try {
+          const planRes = await httpGameClient.getPlan(interviewGoalId, nickname);
+          setActivePlan(planRes.plan);
+          setIsThinking(false);
+          setIsPlanning(true);
+          setPlanningGoalId(interviewGoalId);
+          setCurrentBubbleText(
+            `"${planRes.plan.summary}"\n1단계: ${planRes.plan.phases[0]?.title} 등 총 ${planRes.plan.phases.length}단계 계획을 준비했어!`
+          );
+
+          const petLog: LogMessage = {
+            role: "pet",
+            speakerName: activePet?.petName || "모디",
+            time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            content: planRes.plan.summary,
+          };
+          setDialogueMessages((prev) => [...prev, petLog]);
+        } catch {
+          setIsThinking(false);
+          showNotice("⚠️ 계획 생성에 실패했습니다.");
+        }
+      } else {
+        // Next question
+        setFlyingAnswer(null);
+        setIsThinking(false);
+        setInterviewStep((prev) => prev + 1);
+        setCurrentQuestion(res.next);
+        setCurrentBubbleText(res.next.question);
+
+        const petLog: LogMessage = {
+          role: "pet",
+          speakerName: activePet?.petName || "모디",
+          time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          content: res.next.question,
+        };
+        setDialogueMessages((prev) => [...prev, petLog]);
+      }
+    } catch {
+      setFlyingAnswer(null);
+      setIsThinking(false);
+      showNotice("⚠️ 질문을 불러오지 못했습니다.");
+    }
+  };
+
   // Plan Confirmation Handler
   const handleConfirmPlan = async () => {
-    const targetGoalId = planningGoalId || activeGoalId || goals.find((g) => g.status === "planning")?.id;
+    const targetGoalId = planningGoalId || interviewGoalId || activeGoalId || goals.find((g) => g.status === "planning")?.id;
     if (!targetGoalId) return;
 
     try {
       const res = await httpGameClient.confirmPlan(targetGoalId, nickname);
       if (res.ok) {
         showNotice(`🎉 계획 확정 완료! 50P 축하 보너스가 지급되었습니다.`);
+        setFlyingReward("+50P");
+        setTimeout(() => setFlyingReward(null), 2500);
+
         setPlanningGoalId(null);
+        setIsInterviewing(false);
+        setIsPlanning(false);
+        setInterviewGoalId(null);
+        setCurrentBubbleText(null);
         setActiveSheet(null);
         setActiveGoalId(targetGoalId);
         setActivePetState("celebrate");
-        setTimeout(() => setActivePetState("idle"), 2500);
+        setTimeout(() => setActivePetState(null), 2500);
 
         loadRoomData();
         loadGoals();
@@ -500,16 +616,31 @@ export default function RoomPage({
   const activePet = pets.find((p) => p.goalId === activeGoalId) || pets[0];
   const firstIncompleteTask = tasks.find((t) => t.status === "todo");
 
-  // Speech bubble position
+  // Autonomous Pet Behavior
+  const petBehavior = usePetBehavior({
+    initialX: activePet?.zone?.x ?? 2,
+    initialY: activePet?.zone?.y ?? 3,
+    overrideState: isInterviewing || currentBubbleText ? (activePetState === "celebrate" ? "celebrate" : "talk") : undefined,
+    enabled: !!activePet,
+  });
+
+  const currentPetGridX = petBehavior.gridX;
+  const currentPetGridY = petBehavior.gridY;
+  const currentPetFacing = petBehavior.facing;
+  const currentPetMoving = petBehavior.isMoving;
+  const currentPetState = activePetState || petBehavior.state;
+
+  // Speech bubble position relative to real pet position in room scene
+  const petRect = getPetSceneRect(currentPetGridX, currentPetGridY);
   const bubblePlacement = placeBubble(
+    petRect,
+    { width: 260, height: 95 },
+    { width: 390, height: 844 },
     {
-      x: activePet ? activePet.zone.x * 45 : 90,
-      y: activePet ? activePet.zone.y * 45 : 180,
-      width: 48,
-      height: 48,
-    },
-    { width: 260, height: 90 },
-    { width: 390, height: 844 }
+      topHudHeight: 64,
+      bottomHudHeight: isInterviewing ? 230 : 135,
+      margin: 8,
+    }
   );
 
   return (
@@ -563,7 +694,13 @@ export default function RoomPage({
         furniture={placedItems}
         pets={pets}
         activeGoalId={activeGoalId}
-        activePetState={activePetState}
+        activePetState={currentPetState}
+        activePetPos={{
+          gridX: currentPetGridX,
+          gridY: currentPetGridY,
+          facing: currentPetFacing,
+          isMoving: currentPetMoving,
+        }}
         onTileClick={selectedInventoryItem ? handleTileClick : undefined}
         onFurnitureClick={handleFurnitureClick}
         onPetClick={(pet) => {
@@ -572,14 +709,17 @@ export default function RoomPage({
         }}
       >
         {/* In-Scene Speech Bubble */}
-        {currentBubbleText && (
+        {(currentBubbleText || isThinking) && (
           <SpeechBubble
             placement={bubblePlacement}
-            speakerName={activePet?.petName || "펫"}
-            text={currentBubbleText}
-            onClick={handleNextReplyPart}
+            speakerName={activePet?.petName || "모디"}
+            stepBadge={isInterviewing ? (isPlanning ? "계획 확정" : `인터뷰 ${interviewStep}/3`) : "대화"}
+            text={currentBubbleText || undefined}
+            isThinking={isThinking}
+            thinkingCaption={thinkingCaption}
+            onClick={isInterviewing ? undefined : handleNextReplyPart}
           >
-            {replyParts.length > 1 && (
+            {!isInterviewing && replyParts.length > 1 && (
               <div
                 style={{
                   fontSize: "9.5px",
@@ -613,64 +753,96 @@ export default function RoomPage({
           onOpenLog={() => setActiveSheet("log")}
         />
 
-        {/* Center / Context: Mission Card */}
-        <div style={{ marginTop: "auto", marginBottom: "6px" }}>
-          {firstIncompleteTask ? (
-            <MissionCard
-              title={firstIncompleteTask.title}
-              progressText={`오늘 과제 (${todaySummary.done}/${todaySummary.total})`}
-              rewardText={`+${firstIncompleteTask.points}P`}
-              isCompleted={false}
-              onCardClick={() => setActiveSheet("tasks")}
-              onComplete={() => handleCompleteTask(firstIncompleteTask.id)}
-            />
-          ) : activeGoal ? (
-            <MissionCard
-              title="오늘의 모든 과제를 완수했습니다!"
-              progressText={`달성 완료 (${todaySummary.done}/${todaySummary.total})`}
-              rewardText="완료됨"
-              isCompleted={true}
-              onCardClick={() => setActiveSheet("tasks")}
-            />
-          ) : (
-            <div
-              onClick={() => setActiveSheet("create_goal")}
-              role="button"
-              tabIndex={0}
-              className="today-mission-card"
-              style={{ cursor: "pointer" }}
-            >
-              <span className="mission-badge">목표 없음</span>
-              <div className="mission-text-col">
-                <div className="mission-title">새 펫을 입양하고 목표를 설정해보세요!</div>
-                <div className="mission-sub">
-                  <span>탭하여 입양 시작하기</span>
-                  <span>·</span>
-                  <span style={{ color: "var(--px-lamp)" }}>+50P 보너스</span>
+        {/* Bottom Interface: Either ReplyChips (docked during interview) or MissionCard + ActionBar */}
+        {isInterviewing ? (
+          isPlanning && activePlan ? (
+            <div className="hud-interactive" style={{ width: "100%" }}>
+              <ReplyChips
+                mode="confirm"
+                onConfirmPlan={handleConfirmPlan}
+                onModifyPlan={() => setActiveSheet("plan")}
+              />
+            </div>
+          ) : currentQuestion ? (
+            <div className="hud-interactive" style={{ width: "100%" }}>
+              <ReplyChips
+                mode="choices"
+                title={`${activePet?.petName || "모디"}의 질문에 답하기`}
+                stepInfo={`질문 ${interviewStep}/3`}
+                options={currentQuestion.options || []}
+                flyingText={flyingAnswer}
+                onSelectChoice={handleSelectInterviewChoice}
+              />
+            </div>
+          ) : null
+        ) : (
+          <div style={{ marginTop: "auto", marginBottom: "6px" }}>
+            {firstIncompleteTask ? (
+              <MissionCard
+                title={firstIncompleteTask.title}
+                progressText={`오늘 과제 (${todaySummary.done}/${todaySummary.total})`}
+                rewardText={`+${firstIncompleteTask.points}P`}
+                isCompleted={false}
+                onCardClick={() => setActiveSheet("tasks")}
+                onComplete={() => handleCompleteTask(firstIncompleteTask.id)}
+              />
+            ) : activeGoal ? (
+              <MissionCard
+                title="오늘의 모든 과제를 완수했습니다!"
+                progressText={`달성 완료 (${todaySummary.done}/${todaySummary.total})`}
+                rewardText="완료됨"
+                isCompleted={true}
+                onCardClick={() => setActiveSheet("tasks")}
+              />
+            ) : (
+              <div
+                onClick={() => setActiveSheet("create_goal")}
+                role="button"
+                tabIndex={0}
+                className="today-mission-card"
+                style={{ cursor: "pointer" }}
+              >
+                <span className="mission-badge">목표 없음</span>
+                <div className="mission-text-col">
+                  <div className="mission-title">새 펫을 입양하고 목표를 설정해보세요!</div>
+                  <div className="mission-sub">
+                    <span>탭하여 입양 시작하기</span>
+                    <span>·</span>
+                    <span style={{ color: "var(--px-lamp)" }}>+50P 보너스</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Bottom Action Tab Bar */}
-          <ActionBar
-            activeTab={activeSheet as ActiveTab}
-            onTabSelect={(tab) => {
-              if (tab === "talk") {
-                // Open pet dialog or say greeting
-                if (currentBubbleText) {
-                  setCurrentBubbleText(null);
-                } else {
-                  handleSendChat("안녕! 오늘 공부 준비됐어?");
-                }
-              } else if (tab === "decorate") {
-                setActiveSheet("inventory");
-              } else {
-                setActiveSheet(tab);
+            {/* Bottom Action Tab Bar */}
+            <ActionBar
+              activeTab={
+                activeSheet === "tasks"
+                  ? "tasks"
+                  : activeSheet === "inventory" || activeSheet === "shop"
+                  ? "decorate"
+                  : activeSheet === "friends"
+                  ? "friends"
+                  : activeSheet === "plan"
+                  ? "plan"
+                  : null
               }
-            }}
-          />
-        </div>
+              onTabSelect={(tab) => {
+                if (tab === "talk") {
+                  if (currentBubbleText) {
+                    setCurrentBubbleText(null);
+                  } else {
+                    handleSendChat("안녕! 오늘 공부 준비됐어?");
+                  }
+                } else if (tab === "decorate") {
+                  setActiveSheet("inventory");
+                } else {
+                  setActiveSheet(tab);
+                }
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Pet Interaction Menu (When pet is tapped) */}
@@ -700,7 +872,7 @@ export default function RoomPage({
                 setShowPetMenu(false);
                 setActivePetState("celebrate");
                 showNotice(`${selectedPet.petName}를 쓰다듬었습니다! 💕`);
-                setTimeout(() => setActivePetState("idle"), 2000);
+                setTimeout(() => setActivePetState(null), 2000);
               }}
               onTasks={() => {
                 setShowPetMenu(false);
@@ -785,30 +957,6 @@ export default function RoomPage({
         onClose={() => setActiveSheet(null)}
         onCreateGoal={handleCreateGoal}
       />
-
-      {/* 8. Goal Interview Flow */}
-      {interviewGoalId && (
-        <InterviewFlow
-          client={httpGameClient}
-          nickname={nickname}
-          goalId={interviewGoalId}
-          petName={activePet?.petName || "모디"}
-          petSpecies={activePet?.petSpecies || "cat"}
-          onPlanReady={(plan) => {
-            setActivePlan(plan);
-            setInterviewGoalId(null);
-            setActiveSheet("plan");
-          }}
-          onError={(err) => {
-            showNotice(`⚠️ ${err}`);
-            setActiveSheet(null);
-          }}
-          onClose={() => {
-            setInterviewGoalId(null);
-            setActiveSheet(null);
-          }}
-        />
-      )}
     </div>
   );
 }

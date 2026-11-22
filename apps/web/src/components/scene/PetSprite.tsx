@@ -12,6 +12,9 @@ export interface PetSpriteProps {
   isActive?: boolean;
   state?: PetState;
   flipX?: boolean;
+  isMoving?: boolean;
+  offsetX?: number;
+  offsetY?: number;
   onClick?: (e: React.MouseEvent) => void;
 }
 
@@ -23,6 +26,9 @@ export function PetSprite({
   isActive = false,
   state = "idle",
   flipX = false,
+  isMoving = false,
+  offsetX = 0,
+  offsetY = 0,
   onClick,
 }: PetSpriteProps) {
   const validSpecies: PetSpecies =
@@ -40,9 +46,10 @@ export function PetSprite({
     <div
       className="pet-container"
       style={{
-        left: `${gridX * 45}px`,
-        top: `${gridY * 45}px`,
-        zIndex: gridY * 8 + gridX + 2,
+        left: `${gridX * 45 + offsetX}px`,
+        top: `${gridY * 45 + offsetY}px`,
+        zIndex: Math.round(gridY) * 8 + Math.round(gridX) + 2,
+        transition: isMoving ? "left 1.2s ease-in-out, top 1.2s ease-in-out" : "none",
       }}
       onClick={onClick}
       title={`${name} (${validSpecies}) - 탭하여 상호작용`}
@@ -52,7 +59,7 @@ export function PetSprite({
       <div className="pet-shadow" />
       {isActive && <div className="pet-active-halo" />}
       <div
-        className={`pet-sprite-anim state-${validState} species-${validSpecies}`}
+        className={`pet-sprite-anim state-${validState} species-${validSpecies} ${flipX ? "flip-x" : ""}`}
         style={{
           backgroundImage: `url(${spriteUrl})`,
           transform: flipX ? "scaleX(-1)" : undefined,

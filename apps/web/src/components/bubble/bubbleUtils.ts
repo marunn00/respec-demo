@@ -28,6 +28,29 @@ export interface PlaceBubbleOptions {
   topHudHeight?: number;
   bottomHudHeight?: number;
   margin?: number;
+  preferSideIfNearRightEdge?: boolean;
+}
+
+export const TILEMAP_TOP = 266;
+export const TILEMAP_LEFT = 15;
+export const TILE_SIZE = 45;
+export const PET_SIZE = 48;
+
+/**
+ * Computes bounding rect of a pet in room-scene-layer coordinate space (390x844).
+ */
+export function getPetSceneRect(
+  gridX: number,
+  gridY: number,
+  offsetX: number = 0,
+  offsetY: number = 0
+): Rect {
+  return {
+    x: TILEMAP_LEFT + gridX * TILE_SIZE + offsetX,
+    y: TILEMAP_TOP + gridY * TILE_SIZE + offsetY,
+    width: PET_SIZE,
+    height: PET_SIZE,
+  };
 }
 
 /**

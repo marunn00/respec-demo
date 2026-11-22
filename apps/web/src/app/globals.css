@@ -459,6 +459,12 @@ body.capture-clean .app-screen {
 .pet-sprite-anim:hover {
   transform: scale(1.1);
 }
+.pet-sprite-anim.flip-x {
+  transform: scaleX(-1);
+}
+.pet-sprite-anim.flip-x:hover {
+  transform: scaleX(-1) scale(1.1);
+}
 
 /* 2-frame horizontal strip (512x256 frame 256x256 -> 96px x 48px display) */
 .pet-sprite-anim.state-idle {
@@ -1425,4 +1431,20 @@ div[data-nextjs-dialog-overlay],
   pointer-events: none !important;
   width: 0 !important;
   height: 0 !important;
+}
+
+/* Accessibility: prefers-reduced-motion stops all continuous pixel animations */
+@media (prefers-reduced-motion: reduce) {
+  .pet-sprite-anim,
+  .pet-active-halo,
+  .user-flying-answer,
+  .thinking-dots-box .dot-square,
+  .bubble-text-content,
+  .flying-reward-juice {
+    animation: none !important;
+    transition: none !important;
+  }
+  .pet-container {
+    transition: none !important;
+  }
 }
