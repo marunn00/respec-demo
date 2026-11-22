@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { callOpenClaw } from "@/lib/openclaw";
+import { callPet } from "@/lib/pet-chat";
 
 export async function POST(request: Request) {
   try {
@@ -16,7 +16,12 @@ export async function POST(request: Request) {
 
     const user = await prisma.user.findUnique({
       where: { nickname },
-      include: { quests: { where: { isCompleted: false } } },
+      include: {
+        quests: {
+          where: { isCompleted: false },
+          orderBy: { createdAt: "desc" },
+        },
+      },
     });
 
     if (!user) {
@@ -26,14 +31,26 @@ export async function POST(request: Request) {
       );
     }
 
-    // OpenClaw 호출 (8초 타임아웃, 실패 시 폴백)
-    const openclawResponse = await callOpenClaw(nickname, message);
+    // 펫 백엔드 호출 (Ollama / OpenClaw, 실패 시 폴백)
+    const petResponse = await callPet(nickname, message);
+
+    // 퀘스트 생성/완료로 변경된 유저 최신 상태 조회
+    const currentUser =
+      (await prisma.user.findUnique({
+        where: { nickname },
+        include: {
+          quests: {
+            where: { isCompleted: false },
+            orderBy: { createdAt: "desc" },
+          },
+        },
+      })) ?? user;
 
     return NextResponse.json({
       ok: true,
-      reply: openclawResponse.reply,
-      points: user.points,
-      quests: user.quests.map((q) => ({
+      reply: petResponse.reply,
+      points: currentUser.points,
+      quests: currentUser.quests.map((q) => ({
         id: q.id,
         title: q.title,
         isCompleted: q.isCompleted,
