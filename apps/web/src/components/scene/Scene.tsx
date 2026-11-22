@@ -1,0 +1,108 @@
+"use client";
+
+import React from "react";
+import type { PlacedRoomItem } from "@/components/types";
+import type { RoomPet, PetState } from "@/lib/contractTypes";
+import { FurnitureLayer } from "./FurnitureLayer";
+import { PetSprite } from "./PetSprite";
+
+export interface SceneProps {
+  furniture: PlacedRoomItem[];
+  pets: RoomPet[];
+  activeGoalId: number | null;
+  activePetState?: PetState;
+  onPetClick?: (pet: RoomPet) => void;
+  children?: React.ReactNode;
+}
+
+export function Scene({
+  furniture,
+  pets,
+  activeGoalId,
+  activePetState = "idle",
+  onPetClick,
+  children,
+}: SceneProps) {
+  // Edge test adjustments: if pets collide with furniture coords, hide the furniture beneath
+  const petCoords = pets.map((p) => p.zone);
+
+  return (
+    <div className="room-scene-layer">
+      {/* 1. 상부 뒷벽 */}
+      <div className="room-wall">
+        <div className="wall-top-trim" />
+
+        {/* 창문 & 구름 */}
+        <div className="pixel-window">
+          <div className="window-sky" />
+          <div className="window-cloud" />
+          <div className="window-frame-cross" />
+        </div>
+        <div className="window-sill" />
+
+        {/* 벽 선반 & 책/화분 */}
+        <div className="pixel-wall-shelf" />
+        <div className="shelf-books">
+          <div className="shelf-book" style={{ height: "14px", background: "var(--px-terracotta)" }} />
+          <div className="shelf-book" style={{ height: "17px", background: "var(--px-denim)" }} />
+          <div className="shelf-book" style={{ height: "12px", background: "var(--px-green-leaf)" }} />
+        </div>
+        <svg className="shelf-succulent" viewBox="0 0 14 16" shapeRendering="crispEdges">
+          <rect x="2" y="8" width="10" height="8" fill="var(--px-wood-mid)" />
+          <rect x="3" y="10" width="8" height="5" fill="var(--px-oak)" />
+          <rect x="5" y="3" width="4" height="6" fill="var(--px-green-leaf)" />
+          <rect x="3" y="5" width="2" height="4" fill="var(--px-green-dark)" />
+          <rect x="9" y="5" width="2" height="4" fill="var(--px-green-dark)" />
+        </svg>
+
+        {/* 벽 액자 */}
+        <div className="pixel-wall-frame">
+          <svg width="46" height="52" viewBox="0 0 24 28" shapeRendering="crispEdges">
+            <rect x="2" y="2" width="20" height="24" fill="#ede4d1" />
+            <polygon points="12,6 5,20 19,20" fill="var(--px-dark-grey)" />
+            <polygon points="12,6 9,12 15,12" fill="var(--px-white)" />
+            <rect x="11" y="4" width="2" height="4" fill="var(--px-ink)" />
+            <polygon points="13,4 17,5 13,7" fill="var(--px-oak)" />
+          </svg>
+        </div>
+      </div>
+
+      {/* 걸레받이 몰딩 */}
+      <div className="room-baseboard" />
+
+      {/* 2. 하부 바닥 타일 */}
+      <div className="room-floor-layer" />
+      <div className="room-floor-tint" />
+
+      {/* 창문 햇살 광선 */}
+      <div className="sunlight-beam" />
+
+      {/* 3. 8x8 놓기 가능 구역 */}
+      <div className="room-tilemap" id="tilemap">
+        <FurnitureLayer items={furniture} hiddenCoords={petCoords} />
+
+        {pets.map((pet) => {
+          const isActive = pet.goalId === activeGoalId;
+          return (
+            <PetSprite
+              key={pet.goalId}
+              goalId={pet.goalId}
+              species={pet.petSpecies}
+              name={pet.petName}
+              gridX={pet.zone.x}
+              gridY={pet.zone.y}
+              isActive={isActive}
+              state={isActive ? activePetState : "idle"}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPetClick?.(pet);
+              }}
+            />
+          );
+        })}
+      </div>
+
+      {children}
+    </div>
+  );
+}
