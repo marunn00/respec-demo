@@ -542,4 +542,59 @@ describe("Goal APIs & Rules", () => {
       else if (t.difficulty === 3) expect(t.points).toBe(30);
     }
   });
+
+  it("interview answers are saved and retrieved in GET /api/goals/[id] (interviewJson and interview fields)", async () => {
+    const user = await prisma.user.create({
+      data: { nickname: "interview_save_user", birthYear: 1998 },
+    });
+
+    const d = await post(createGoal, {
+      nickname: user.nickname,
+      category: "diet",
+      petSpecies: "cat",
+      petName: "냥이",
+      title: "식습관 개선",
+    });
+    const goalId = d.json.goal.id;
+
+    // 1. Submit interview answer
+    const reqInterview = new Request("http://localhost:3000", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nickname: user.nickname,
+        key: "motivation",
+        answer: "건강한 일상을 되찾고 싶어",
+      }),
+    });
+    const resInterview = await interviewGoal(reqInterview, {
+      params: Promise.resolve({ id: String(goalId) }),
+    });
+    expect(resInterview.status).toBe(200);
+    const jsonInterview = await resInterview.json();
+    expect(jsonInterview.ok).toBe(true);
+    expect(jsonInterview.interview).toBeDefined();
+    expect(jsonInterview.interview.motivation).toBe("건강한 일상을 되찾고 싶어");
+    expect(jsonInterview.interviewJson).toContain("건강한 일상을 되찾고 싶어");
+
+    // 2. Query GET /api/goals/[id]?nickname=
+    const reqGet = new Request(
+      `http://localhost:3000/api/goals/${goalId}?nickname=${user.nickname}`
+    );
+    const resGet = await getGoal(reqGet, {
+      params: Promise.resolve({ id: String(goalId) }),
+    });
+    expect(resGet.status).toBe(200);
+    const jsonGet = await resGet.json();
+    expect(jsonGet.ok).toBe(true);
+    expect(jsonGet.goal).toBeDefined();
+
+    // Check that interviewJson is present in GET response
+    expect(jsonGet.goal.interviewJson).toBeDefined();
+    expect(jsonGet.goal.interviewJson).toContain("건강한 일상을 되찾고 싶어");
+
+    // Check that parsed interview object is also present in GET response
+    expect(jsonGet.goal.interview).toBeDefined();
+    expect(jsonGet.goal.interview.motivation).toBe("건강한 일상을 되찾고 싶어");
+  });
 });

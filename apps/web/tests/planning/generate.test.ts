@@ -130,4 +130,69 @@ describe("Plan Generation Engine", () => {
       expect(result.plan.summary).toBeTruthy();
     }
   });
+
+  it("cleans meta-sentences, English field names, and overly long text from summary and titles while keeping valid tasks", async () => {
+    const minorDietInput: PlanInput = {
+      category: "diet",
+      title: "콩이의 다이어트",
+      ageYears: 15,
+      answers: {
+        goal_type: "건강한 식습관 형성",
+      },
+    };
+
+    const fakeMetaPlan = {
+      summary:
+        "사용자님께서 제공해주신 정보(목표 카테고리: diet, 목표 제목: 콩이의 다이어트, 사용자 나이: 15)만으로는 맞춤형 식단을 완전히 구성하기에 정보가 부족합니다. 지속 가능한 습관을 추천합니다.",
+      phases: [
+        {
+          index: 1,
+          title: "category diet 1단계 루틴",
+          weeks: 2,
+          tasks: [
+            { title: "사용자 나이 15세 맞춤 물마시기 루틴", difficulty: 1 },
+            { title: "아침 기상 후 가벼운 스트레칭", difficulty: 1 },
+          ],
+        },
+        {
+          index: 2,
+          title: "활동량 늘리기 및 건강 식단",
+          weeks: 2,
+          tasks: [
+            { title: "제공해주신 목표에 맞춘 채소 섭취", difficulty: 2 },
+            { title: "매일 30분 산책하기", difficulty: 2 },
+          ],
+        },
+      ],
+    };
+
+    const result = await generatePlan(minorDietInput, {
+      callModel: async () => fakeMetaPlan,
+    });
+
+    // Valid plan structure should be preserved with source: 'llm'
+    expect(result.source).toBe("llm");
+
+    // Summary should be replaced with clean pet tone template summary (<= 120 chars, no meta text)
+    expect(result.plan.summary).not.toContain("제공해주신");
+    expect(result.plan.summary).not.toContain("카테고리");
+    expect(result.plan.summary).not.toContain("사용자 나이");
+    expect(result.plan.summary).not.toContain("diet");
+    expect(result.plan.summary).not.toContain("정보가 부족");
+    expect(result.plan.summary.length).toBeLessThanOrEqual(120);
+    expect(result.plan.summary).toBe("지속 가능한 식습관과 규칙적인 신체 활동으로 건강한 생활 루틴을 함께 만들어가자!");
+
+    // Phase 1 title (which had English 'category diet') should be replaced by template phase title
+    expect(result.plan.phases[0].title).not.toContain("category");
+    expect(result.plan.phases[0].title).toBe("기초 식습관 및 수분 섭취 루틴");
+
+    // Task 1 of Phase 1 (which had '사용자 나이') replaced by template task
+    expect(result.plan.phases[0].tasks[0].title).not.toContain("사용자 나이");
+    expect(result.plan.phases[0].tasks[0].title).toBe("아침 기상 후 미온수 한 잔 마시기");
+
+    // Valid tasks should be preserved!
+    expect(result.plan.phases[0].tasks[1].title).toBe("아침 기상 후 가벼운 스트레칭");
+    expect(result.plan.phases[1].tasks[0].title).toBe("매 끼니 채소 한 접시 함께 먹기");
+    expect(result.plan.phases[1].tasks[1].title).toBe("매일 30분 산책하기");
+  });
 });
