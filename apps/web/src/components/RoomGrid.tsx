@@ -91,6 +91,10 @@ export function RoomGrid({
                 style={{
                   width: "100%",
                   height: "100%",
+                  backgroundImage: "url('/assets/tile_floor.png')",
+                  backgroundSize: "cover",
+                  backgroundRepeat: "no-repeat",
+                  imageRendering: "pixelated",
                   backgroundColor:
                     (x + y) % 2 === 0 ? "#f7eedd" : "#ede1cd",
                   borderRadius: 6,

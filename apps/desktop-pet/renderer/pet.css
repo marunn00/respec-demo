@@ -190,6 +190,9 @@ body {
   object-fit: contain;
   pointer-events: none;
   -webkit-user-drag: none;
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 .pet__fallback {
   position: absolute;
