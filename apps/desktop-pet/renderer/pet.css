@@ -18,7 +18,7 @@ html, body {
 }
 
 body {
-  background: transparent; /* 창 투명(transparent:true) — 본문도 투명 유지 */
+  background: transparent;
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI', sans-serif;
   font-size: 12px;
@@ -42,9 +42,10 @@ body {
 /* ── 말풍선 ───────────────────────────────── */
 .bubble {
   position: relative;
+  z-index: 10;
   flex: none;
-  max-width: 240px;
-  padding: 6px 10px;
+  max-width: 260px;
+  padding: 6px 12px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -52,6 +53,7 @@ body {
   line-height: 1.4;
   text-align: center;
   box-shadow: 0 6px 16px rgba(80, 45, 10, 0.16);
+  word-break: break-word;
 }
 .bubble::after {
   content: '';
@@ -66,16 +68,16 @@ body {
   transform: translateX(-50%) rotate(45deg);
 }
 
-/* 미니 대화창 — 펫 위쪽으로 펼쳐짐 */
+/* ── 미니 대화창 — 펫 위쪽으로 펼쳐짐 ────── */
 .dialog {
   position: relative;
-  z-index: 3;
+  z-index: 20;
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   width: 292px;
-  padding: 7px 9px;
+  padding: 8px 10px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -93,22 +95,116 @@ body {
 .head-points { color: var(--accent-deep); font-weight: 700; }
 .dialog__head .btn:first-of-type { margin-left: auto; }
 
-.quest {
+/* 목표 전환 드롭다운 */
+.goal-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  background: rgba(255, 255, 255, 0.7);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.goal-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.goal-select {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 4px;
+  background: transparent;
+  border: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--ink);
+  outline: none;
+  cursor: pointer;
+}
+
+/* 오늘의 할 일 컨테이너 */
+.tasks-container {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 4px 7px;
-  background: rgba(255, 255, 255, 0.6);
+  padding: 5px 7px;
+  background: rgba(255, 255, 255, 0.65);
   border-radius: 9px;
+  border: 1px solid var(--line);
 }
-.quest__label { font-size: 9.5px; letter-spacing: 0.02em; color: var(--ink-soft); }
-.quest__text { margin: 0; font-size: 11px; line-height: 1.3; word-break: break-word; }
+.tasks-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.quest__label { font-size: 9.5px; letter-spacing: 0.02em; color: var(--ink-soft); font-weight: 700; }
+.tasks-summary { font-size: 9.5px; color: var(--accent-deep); font-weight: 700; }
+
+.tasks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 64px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.tasks-empty {
+  font-size: 10.5px;
+  color: var(--ink-soft);
+  padding: 3px 0;
+  text-align: center;
+}
+.task-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 4px;
+  background: rgba(255, 255, 255, 0.7);
+  border-radius: 6px;
+  font-size: 11px;
+}
+.task-item__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-item__points {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent-deep);
+}
+.btn--task-check {
+  flex: none;
+  padding: 1px 5px;
+  font-size: 10px;
+  line-height: 1.3;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+}
+.btn--task-check:hover:not(:disabled) {
+  background: var(--accent-deep);
+}
+.btn--task-check.is-done {
+  background: #cfc7c0;
+  color: #7a6558;
+  cursor: default;
+}
 
 .chat {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 64px;
+  max-height: 56px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -154,7 +250,7 @@ body {
 
 /* ── 서버 오류 배너 ─────────────────────────── */
 .net-banner {
-  z-index: 4;
+  z-index: 30;
   flex: none;
   width: 292px;
   display: flex;
@@ -171,10 +267,10 @@ body {
 }
 .net-banner .btn { flex: none; font-size: 11px; padding: 2px 5px; }
 
-/* ── 펫 ───────────────────────────────────── */
+/* ── 펫 & 스프라이트 시트 애니메이션 ──────── */
 .pet {
   position: relative;
-  z-index: 2;
+  z-index: 15;
   flex: none;
   width: 104px;
   height: 104px;
@@ -183,17 +279,47 @@ body {
   -webkit-user-drag: none;
 }
 .pet.is-dragging { cursor: grabbing; }
-.pet__img {
+
+.pet__sprite {
   display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  width: 104px;
+  height: 104px;
+  background-repeat: no-repeat;
   pointer-events: none;
   -webkit-user-drag: none;
   image-rendering: -webkit-optimize-contrast;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  transform-origin: center center;
+  transition: transform 0.1s ease;
 }
+
+.pet.is-flipped .pet__sprite {
+  transform: scaleX(-1);
+}
+
+/* 2프레임 가로 스트립 (idle, talk, rest) */
+.pet-anim-2 {
+  background-size: 208px 104px;
+  animation: pet-steps-2 0.8s steps(2) infinite;
+}
+
+@keyframes pet-steps-2 {
+  from { background-position: 0 0; }
+  to { background-position: -208px 0; }
+}
+
+/* 4프레임 가로 스트립 (walk, celebrate) */
+.pet-anim-4 {
+  background-size: 416px 104px;
+  animation: pet-steps-4 0.8s steps(4) infinite;
+}
+
+@keyframes pet-steps-4 {
+  from { background-position: 0 0; }
+  to { background-position: -416px 0; }
+}
+
 .pet__fallback {
   position: absolute;
   inset: 0;
@@ -235,21 +361,13 @@ body {
   transform: translateX(-50%);
   border-bottom: 3px solid #3d2415;
   border-radius: 0 0 30px 30px;
-  transition: all 0.15s ease;
-}
-.pet.is-talking .pet__mouth {
-  height: 16px;
-  bottom: 23%;
-  background: #c0392b;
-  border: 2px solid #3d2415;
-  border-radius: 10px;
 }
 
-/* ── 닉네임 입장 ───────────────────────────── */
+/* ── 닉네임 & 출생연도 입장 ─────────────────── */
 .entry {
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 50;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -259,7 +377,7 @@ body {
 .entry__form {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   width: 262px;
   padding: 14px;
   background: var(--panel);
@@ -271,13 +389,14 @@ body {
 .entry__label { margin: 0; font-size: 12.5px; font-weight: 700; }
 .entry__input {
   width: 100%;
-  height: 26px;
+  height: 28px;
   padding: 0 8px;
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 8px;
   font: inherit;
   color: inherit;
+  font-size: 11.5px;
 }
 .entry__input:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
 .entry__error { margin: 0; color: #9c2b22; font-size: 11px; }
@@ -286,7 +405,7 @@ body {
 .modal {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 60;
   display: flex;
   align-items: center;
   justify-content: center;

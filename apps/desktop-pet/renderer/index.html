@@ -19,10 +19,19 @@
         <button id="btn-close-dialog" class="btn btn--ghost" type="button" title="대화창 접기">[접기]</button>
       </header>
 
-      <div class="quest">
-        <span class="quest__label">오늘의 목표</span>
-        <p id="quest-text" class="quest__text">—</p>
-        <button id="btn-complete" class="btn btn--primary" type="button">[완료 체크]</button>
+      <div class="goal-switcher">
+        <label for="goal-select" class="goal-label">목표</label>
+        <select id="goal-select" class="goal-select" aria-label="활성 목표 선택"></select>
+      </div>
+
+      <div class="tasks-container">
+        <div class="tasks-head">
+          <span class="quest__label">오늘의 할 일</span>
+          <span id="tasks-summary" class="tasks-summary">0/0</span>
+        </div>
+        <div id="tasks-list" class="tasks-list">
+          <div class="tasks-empty">할 일을 불러오는 중…</div>
+        </div>
       </div>
 
       <div id="chat" class="chat" role="log" aria-live="polite"></div>
@@ -39,8 +48,8 @@
     </div>
 
     <div id="pet" class="pet" title="드래그해서 이동 · 클릭해서 대화">
-      <img id="pet-img" class="pet__img" alt="공부펫" draggable="false" hidden />
-      <div id="pet-fallback" class="pet__fallback" aria-hidden="true">
+      <div id="pet-sprite" class="pet__sprite"></div>
+      <div id="pet-fallback" class="pet__fallback" aria-hidden="true" hidden>
         <span class="pet__ear pet__ear--l"></span>
         <span class="pet__ear pet__ear--r"></span>
         <span class="pet__eye pet__eye--l"></span>
@@ -53,8 +62,9 @@
 
     <div id="entry" class="entry" hidden>
       <form id="entry-form" class="entry__form">
-        <p class="entry__label">닉네임을 입력하고 시작하기</p>
-        <input id="entry-input" class="entry__input" type="text" maxlength="20" placeholder="예: 예별" autocomplete="off" />
+        <p class="entry__label">시작하기</p>
+        <input id="entry-input" class="entry__input" type="text" maxlength="20" placeholder="닉네임 (예: 지수)" autocomplete="off" required />
+        <input id="entry-birth-year" class="entry__input" type="number" min="1900" max="2026" placeholder="출생연도 (예: 2000)" autocomplete="off" required />
         <button class="btn btn--primary" type="submit">[시작하기]</button>
         <p id="entry-error" class="entry__error" hidden></p>
       </form>
