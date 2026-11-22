@@ -4,7 +4,8 @@ import type { AddressInfo } from "net";
 import path from "path";
 import fs from "fs";
 import { resetDb, post, prisma } from "../helpers/db";
-import { callPet } from "@/lib/pet-chat";
+import { callPet, parseToolText } from "@/lib/pet-chat";
+import { PET_SYSTEM_PROMPT } from "@/lib/pet-prompt";
 import { POST as chatHandler } from "@/app/api/pet/chat/route";
 import { POST as createQuestHandler } from "@/app/api/quests/create/route";
 import { POST as completeQuestHandler } from "@/app/api/quests/complete/route";
@@ -656,6 +657,472 @@ describe("Pet Chat Bridge & /api/pet/chat", () => {
 
       const result = await callPet("demo", "목표");
       expect(result.source).toBe("fallback");
+    });
+
+    it("ollama_text_tool_call_brace_and_special_token_executes_and_cleans", async () => {
+      const user = await prisma.user.findUnique({ where: { nickname: "demo" } });
+      await prisma.quest.create({
+        data: {
+          userId: user!.id,
+          title: "수학 10쪽",
+          isCompleted: false,
+        },
+      });
+
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "gemma4:e4b",
+            message: {
+              role: "assistant",
+              content: 'complete_quest{nickname:<|"|>demo<|"|>} 수고했어! 목표 완료 축하해 🎉',
+            },
+            done: true,
+          })
+        );
+      };
+
+      const result = await callPet("demo", "수학 다 풀었어");
+      expect(result.source).toBe("ollama");
+      expect(result.reply).not.toContain("complete_quest");
+      expect(result.reply).not.toContain("<|");
+      expect(result.reply).toContain("수고했어! 목표 완료 축하해 🎉");
+
+      const quest = await prisma.quest.findFirst({
+        where: { userId: user!.id, title: "수학 10쪽" },
+      });
+      expect(quest?.isCompleted).toBe(true);
+    });
+
+    it("ollama_text_tool_call_json_format_executes_and_cleans", async () => {
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "gemma4:e4b",
+            message: {
+              role: "assistant",
+              content: '{"name":"create_quest","parameters":{"title":"영어 단어 50개"}} 좋아 등록했어!',
+            },
+            done: true,
+          })
+        );
+      };
+
+      const result = await callPet("demo", "영어 단어 50개 외울래");
+      expect(result.source).toBe("ollama");
+      expect(result.reply).not.toContain("create_quest");
+      expect(result.reply).not.toContain("parameters");
+      expect(result.reply).toContain("좋아 등록했어!");
+
+      const quest = await prisma.quest.findFirst({
+        where: { title: "영어 단어 50개" },
+      });
+      expect(quest).not.toBeNull();
+    });
+
+    it("ollama_tool_result_distinguishes_reward_and_total_points", async () => {
+      const user = await prisma.user.findUnique({ where: { nickname: "demo" } });
+      await prisma.quest.create({
+        data: {
+          userId: user!.id,
+          title: "수학 10쪽",
+          isCompleted: false,
+        },
+      });
+
+      let turn = 0;
+      fakeOllamaHandler = (_req, res, body) => {
+        turn++;
+        if (turn === 1) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  {
+                    id: "call_comp_1",
+                    function: {
+                      name: "complete_quest",
+                      arguments: { nickname: "demo" },
+                    },
+                  },
+                ],
+              },
+              done: true,
+            })
+          );
+        } else {
+          const typedBody = body as { messages?: ChatMessage[] };
+          const messages = typedBody.messages || [];
+          const toolMsg = messages.find((m) => m.role === "tool");
+          expect(toolMsg).toBeDefined();
+
+          const parsedContent = JSON.parse(toolMsg!.content);
+          expect(parsedContent.ok).toBe(true);
+          expect(parsedContent.reward).toBe(100);
+          expect(parsedContent.total_points).toBe(100);
+          expect(parsedContent.summary).toBeDefined();
+
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "100P 획득했어! 멋지다 🎉",
+              },
+              done: true,
+            })
+          );
+        }
+      };
+
+      const result = await callPet("demo", "다 풀었어");
+      expect(result.source).toBe("ollama");
+      expect(result.reply).toBe("100P 획득했어! 멋지다 🎉");
+    });
+
+    it("system_prompt_instructs_reward_and_total_points_distinction", () => {
+      expect(PET_SYSTEM_PROMPT).toContain("방금 받은 포인트는 reward, 가진 전체는 total_points");
+    });
+
+    it("ollama_native_create_quest_second_turn_500_returns_result_reply", async () => {
+      let turn = 0;
+      fakeOllamaHandler = (_req, res) => {
+        turn++;
+        if (turn === 1) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  {
+                    id: "call_create_err",
+                    function: {
+                      name: "create_quest",
+                      arguments: { nickname: "demo", title: "한국사 공부" },
+                    },
+                  },
+                ],
+              },
+              done: true,
+            })
+          );
+        } else {
+          res.writeHead(500);
+          res.end("Internal Server Error");
+        }
+      };
+
+      const result = await callPet("demo", "한국사 공부할게");
+      expect(result.reply).toBe("목표 등록했어! 💪");
+      expect(result.source).toBe("ollama");
+
+      const quest = await prisma.quest.findFirst({
+        where: { title: "한국사 공부" },
+      });
+      expect(quest).not.toBeNull();
+    });
+
+    it("ollama_native_complete_quest_second_turn_500_returns_result_reply", async () => {
+      const user = await prisma.user.findUnique({ where: { nickname: "demo" } });
+      await prisma.quest.create({
+        data: {
+          userId: user!.id,
+          title: "수학 10쪽",
+          isCompleted: false,
+        },
+      });
+
+      let turn = 0;
+      fakeOllamaHandler = (_req, res) => {
+        turn++;
+        if (turn === 1) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  {
+                    id: "call_comp_err",
+                    function: {
+                      name: "complete_quest",
+                      arguments: { nickname: "demo" },
+                    },
+                  },
+                ],
+              },
+              done: true,
+            })
+          );
+        } else {
+          res.writeHead(500);
+          res.end("Internal Server Error");
+        }
+      };
+
+      const result = await callPet("demo", "수학 다 풀었어");
+      expect(result.reply).toBe("완료했어, +100P 받았어 🎉");
+      expect(result.source).toBe("ollama");
+
+      const updatedUser = await prisma.user.findUnique({ where: { id: user!.id } });
+      expect(updatedUser?.points).toBe(100);
+    });
+
+    it("ollama_native_complete_quest_already_completed_second_turn_500_returns_guidance", async () => {
+      const user = await prisma.user.findUnique({ where: { nickname: "demo" } });
+      await prisma.quest.create({
+        data: {
+          userId: user!.id,
+          title: "수학 10쪽",
+          isCompleted: true,
+        },
+      });
+
+      let turn = 0;
+      fakeOllamaHandler = (_req, res) => {
+        turn++;
+        if (turn === 1) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  {
+                    id: "call_already_err",
+                    function: {
+                      name: "complete_quest",
+                      arguments: { nickname: "demo" },
+                    },
+                  },
+                ],
+              },
+              done: true,
+            })
+          );
+        } else {
+          res.writeHead(500);
+          res.end("Internal Server Error");
+        }
+      };
+
+      const result = await callPet("demo", "다 풀었어");
+      expect(result.reply).toBe("이미 완료한 목표야, 중복 포인트는 안 돼 😅");
+      expect(result.source).toBe("ollama");
+    });
+
+    it("ollama_native_create_quest_second_turn_timeout_returns_result_reply_within_limit", async () => {
+      process.env.PET_TIMEOUT_MS = "500";
+      let turn = 0;
+      fakeOllamaHandler = (_req, res) => {
+        turn++;
+        if (turn === 1) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  {
+                    id: "call_timeout_create",
+                    function: {
+                      name: "create_quest",
+                      arguments: { nickname: "demo", title: "영어 단어 100개" },
+                    },
+                  },
+                ],
+              },
+              done: true,
+            })
+          );
+        } else {
+          setTimeout(() => {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                model: "gemma4:e4b",
+                message: { role: "assistant", content: "너무 늦게 온 답" },
+                done: true,
+              })
+            );
+          }, 3000);
+        }
+      };
+
+      const start = Date.now();
+      const result = await callPet("demo", "영어 단어 100개 외울게");
+      const elapsed = Date.now() - start;
+
+      expect(result.reply).toBe("목표 등록했어! 💪");
+      expect(result.source).toBe("ollama");
+      expect(elapsed).toBeLessThan(1500);
+
+      const quest = await prisma.quest.findFirst({
+        where: { title: "영어 단어 100개" },
+      });
+      expect(quest).not.toBeNull();
+    });
+
+    it("ollama_native_complete_quest_second_turn_timeout_returns_result_reply_within_limit", async () => {
+      process.env.PET_TIMEOUT_MS = "500";
+      const user = await prisma.user.findUnique({ where: { nickname: "demo" } });
+      await prisma.quest.create({
+        data: {
+          userId: user!.id,
+          title: "수학 10쪽",
+          isCompleted: false,
+        },
+      });
+
+      let turn = 0;
+      fakeOllamaHandler = (_req, res) => {
+        turn++;
+        if (turn === 1) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              model: "gemma4:e4b",
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  {
+                    id: "call_timeout_complete",
+                    function: {
+                      name: "complete_quest",
+                      arguments: { nickname: "demo" },
+                    },
+                  },
+                ],
+              },
+              done: true,
+            })
+          );
+        } else {
+          setTimeout(() => {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                model: "gemma4:e4b",
+                message: { role: "assistant", content: "너무 늦게 온 답" },
+                done: true,
+              })
+            );
+          }, 3000);
+        }
+      };
+
+      const start = Date.now();
+      const result = await callPet("demo", "수학 다 풀었어");
+      const elapsed = Date.now() - start;
+
+      expect(result.reply).toBe("완료했어, +100P 받았어 🎉");
+      expect(result.source).toBe("ollama");
+      expect(elapsed).toBeLessThan(1500);
+
+      const updatedUser = await prisma.user.findUnique({ where: { id: user!.id } });
+      expect(updatedUser?.points).toBe(100);
+    });
+  });
+
+  describe("parseToolText parser unit tests", () => {
+    it("parses 1: parenthesis with positional title", () => {
+      const res = parseToolText("create_quest(수학 문제집 10쪽 풀기)");
+      expect(res).toEqual({ tool: "create_quest", title: "수학 문제집 10쪽 풀기" });
+    });
+
+    it("parses 2: parenthesis with title= argument", () => {
+      const res = parseToolText('create_quest(title="영어 단어 30개 외우기")');
+      expect(res).toEqual({ tool: "create_quest", title: "영어 단어 30개 외우기" });
+    });
+
+    it("parses 3: parenthesis with nickname and title", () => {
+      const res = parseToolText("create_quest(demo, 한국사 인강 2강)");
+      expect(res).toEqual({ tool: "create_quest", title: "한국사 인강 2강" });
+    });
+
+    it("parses 4: complete_quest with parenthesis", () => {
+      const res1 = parseToolText("complete_quest()");
+      expect(res1).toEqual({ tool: "complete_quest" });
+
+      const res2 = parseToolText('complete_quest(nickname="demo")');
+      expect(res2).toEqual({ tool: "complete_quest" });
+    });
+
+    it("parses 5: curly braces for complete_quest", () => {
+      const res = parseToolText("complete_quest{nickname:demo}");
+      expect(res).toEqual({ tool: "complete_quest" });
+    });
+
+    it("parses 6: curly braces for create_quest", () => {
+      const res = parseToolText("create_quest{title: 알고리즘 3문제 풀기}");
+      expect(res).toEqual({ tool: "create_quest", title: "알고리즘 3문제 풀기" });
+    });
+
+    it("parses 7: colon with curly braces for complete_quest", () => {
+      const res = parseToolText('complete_quest:{"nickname":"demo"}');
+      expect(res).toEqual({ tool: "complete_quest" });
+    });
+
+    it("parses 8: colon with curly braces for create_quest", () => {
+      const res = parseToolText('create_quest:{"title":"화학 레포트 작성"}');
+      expect(res).toEqual({ tool: "create_quest", title: "화학 레포트 작성" });
+    });
+
+    it("parses 9: JSON object with name and parameters for create_quest", () => {
+      const res = parseToolText('{"name":"create_quest","parameters":{"title":"물리 숙제"}}');
+      expect(res).toEqual({ tool: "create_quest", title: "물리 숙제" });
+    });
+
+    it("parses 10: JSON object with name and parameters for complete_quest", () => {
+      const res = parseToolText('{"name":"complete_quest","parameters":{}}');
+      expect(res).toEqual({ tool: "complete_quest" });
+    });
+
+    it("parses 11: model special tokens in curly braces for complete_quest", () => {
+      const res = parseToolText('complete_quest{nickname:<|"|>demo<|"|>}');
+      expect(res).toEqual({ tool: "complete_quest" });
+    });
+
+    it("parses 12: model special tokens in curly braces for create_quest", () => {
+      const res = parseToolText('create_quest{title:<|"|>코딩테스트 1문제<|"|>}');
+      expect(res).toEqual({ tool: "create_quest", title: "코딩테스트 1문제" });
+    });
+
+    it("parses 13: prefix tool name with extra chatter", () => {
+      const res = parseToolText('좋아! respec-pet__create_quest(title="책 읽기") 등록할게');
+      expect(res).toEqual({ tool: "create_quest", title: "책 읽기" });
+    });
+
+    it("parses 14: special token tags wrapping tool call", () => {
+      const res = parseToolText('<|tool_call|>create_quest(title="영단어 외우기")<|/tool_call|>');
+      expect(res).toEqual({ tool: "create_quest", title: "영단어 외우기" });
+    });
+
+    it("parses 15: create_quest missing title returns null or missing title", () => {
+      const res = parseToolText("create_quest()");
+      expect(res?.title).toBeUndefined();
+    });
+
+    it("parses 16: normal text without tool call returns null", () => {
+      const res = parseToolText("오늘 날씨 정말 맑고 좋다!");
+      expect(res).toBeNull();
     });
   });
 
