@@ -5,9 +5,14 @@
 ## 0. 전제
 
 - OpenClaw가 설치되어 있고 `openclaw` 명령이 `PATH`에 있다.
-- 이 저장소를 `$REPO`라고 부른다. 예: `cd ~/respec-skill`.
+- 이 저장소를 `$REPO`라고 부른다. 실제 경로로 지정한다.
+
+```bash
+export REPO="$HOME/respec-skill"   # 실제 경로로 바꾼다
+```
+
 - 통합 서버는 `http://localhost:3000`에서 실행된다. (`cd apps/web && npm run dev`)
-- 개발 중 OpenClaw 기본 모델은 이미 `exaone/k-exaone_v2.5`로 설정되어 있다.
+- 개발 중 OpenClaw 기본 모델은 이미 `exaone/k-exaone_v2.5`(사용자 지정 호환 API 프로바이더)로 설정되어 있다.
 
 확인용(읽기만):
 
@@ -40,20 +45,29 @@ OpenClaw의 스킬은 `SKILL.md` 지침 묶음이고, 도구는 스킬 파일에
 
 ### 권장: MCP stdio 서버로 노출
 
-두 도구를 노출하는 MCP 서버를 준비한 뒤 등록한다. 서버는 `tools.json`의 요청/응답 계약대로 `http://localhost:3000`을 호출하면 된다.
+두 도구를 노출하는 MCP stdio 서버는 `openclaw-skills/respec-pet/mcp/`에 있다. 먼저 의존성을 설치한다. `npm install`은 `mcp/node_modules`를 만들므로, 스킬 설치(1절)를 먼저 끝내면 이 폴더가 스킬 복사에 포함되지 않는다.
 
 ```bash
+cd "$REPO/openclaw-skills/respec-pet/mcp" && npm install
+cd "$REPO"
+
+# mcp add/doctor --probe는 게이트웨이가 실행 중이면 거부한다. 먼저 중지한다.
+openclaw gateway stop
+
 openclaw mcp add respec-pet \
   --command node \
-  --arg /ABS/PATH/respec-pet-mcp.mjs \
-  --env RESPEC_API=http://localhost:3000
+  --arg "$REPO/openclaw-skills/respec-pet/mcp/respec-pet-mcp.mjs" \
+  --env RESPEC_API_BASE=http://localhost:3000
 openclaw mcp doctor respec-pet --probe
 openclaw mcp probe respec-pet --json
+
+openclaw gateway start
 ```
 
+- `RESPEC_API_BASE`를 생략하면 기본값 `http://localhost:3000`을 쓴다. 다른 포트면 이 값을 바꾼다.
 - `doctor --probe`가 연결과 도구 목록을 확인한다. `create_quest`, `complete_quest`가 보여야 한다.
 - 서버 정의는 `~/.openclaw/openclaw.json`의 `mcp.servers.respec-pet`에 저장된다.
-- 해제: `openclaw mcp unset respec-pet`
+- 해제: `openclaw gateway stop && openclaw mcp unset respec-pet && openclaw gateway start`
 
 MCP 서버가 노출해야 하는 도구는 `tools.json`과 정확히 같다.
 
@@ -144,11 +158,14 @@ openclaw agent --message "ㅎㅇ 뭐 해?"
 2. 두 번째: `complete_quest` 호출, +100P 지급, 칭찬. 같은 목표를 다시 완료하면 중복 지급 없이 안내.
 3. 세 번째: 도구 호출 없이 잡담 응답.
 
+안전망: 응답이 8초를 넘거나 오류면 서버가 기본 응원 문구를 반환하고, 사용자는 대화창 상단 [완료 체크] 버튼으로 수동 완료할 수 있다.
+
 ## 5. 되돌리기
 
 ```bash
+openclaw gateway stop
 openclaw mcp unset respec-pet
-openclaw gateway restart
+openclaw gateway start
 ```
 
 스킬을 빼려면 설치 폴더(`~/.openclaw/workspace/skills/respec-pet`)를 `trash`로 옮긴다. `rm -rf`는 쓰지 않는다.
@@ -163,6 +180,6 @@ openclaw gateway restart
 
 ## 남은 문제
 
-- 이 저장소에는 `create_quest` / `complete_quest`를 노출하는 MCP 서버(또는 플러그인)가 아직 없다. `tools.json`만으로는 도구가 등록되지 않는다.
+- MCP 서버(`openclaw-skills/respec-pet/mcp/`)는 포함되어 있지만, 사용자가 `npm install` 후 `openclaw mcp add`로 등록해야 OpenClaw가 도구를 본다.
 - 게이트웨이 시작, 모델 전환, 스킬 설치는 이 문서를 보고 사용자가 직접 실행해야 한다.
 - 통합 서버 API가 아직 없으면 4절의 curl 확인은 서버 구현 후에 가능하다.
