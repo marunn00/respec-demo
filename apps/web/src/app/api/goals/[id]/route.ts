@@ -46,10 +46,21 @@ export async function GET(
       );
     }
 
+    let interviewObj: Record<string, string> = {};
+    if (goal.interviewJson) {
+      try {
+        interviewObj = JSON.parse(goal.interviewJson);
+      } catch {
+        interviewObj = {};
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       goal: {
         ...goal,
+        interviewJson: goal.interviewJson,
+        interview: interviewObj,
         plan: goal.planJson ? JSON.parse(goal.planJson) : null,
       },
     });

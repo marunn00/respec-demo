@@ -80,6 +80,8 @@ export async function POST(
       ok: true,
       next: nextQ,
       done: nextQ === null,
+      interview: answers,
+      interviewJson: JSON.stringify(answers),
     });
   } catch (error) {
     console.error("Error in POST /api/goals/[id]/interview:", error);

@@ -1,4 +1,4 @@
-import type { PlanDraft, PlanInput } from "./types";
+import type { Category, PlanDraft, PlanInput } from "./types";
 import { getTemplatePlan } from "./templates";
 import { checkRisk, validatePlanRequest } from "./safety";
 
@@ -111,6 +111,105 @@ function containsUnsafeContent(plan: PlanDraft): boolean {
   return false;
 }
 
+const META_EXPRESSIONS = [
+  "카테고리",
+  "사용자 나이",
+  "사용자나이",
+  "제공해주신",
+  "제공해 주신",
+  "정보가 부족",
+  "정보 부족",
+  "답변 부족",
+  "입력 정보",
+  "제공된 정보",
+  "프롬프트",
+  "시스템 지침",
+  "확인 필요",
+  "TODO",
+];
+
+const ENGLISH_FIELD_PATTERN = /\b(category|diet|study|cert|custom|summary|phases?|tasks?|difficulty|weeks?|age|ageYears|title|prompt|json|null|undefined)\b/i;
+
+export function isMetaOrInvalidText(text: string, maxLength: number): boolean {
+  if (!text || typeof text !== "string") return true;
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > maxLength) return true;
+
+  // 대괄호 메모 ([TODO], [개발자메모] 등) 검사
+  if (/\[.*?\]/.test(trimmed)) {
+    return true;
+  }
+
+  if (ENGLISH_FIELD_PATTERN.test(trimmed)) {
+    return true;
+  }
+
+  for (const meta of META_EXPRESSIONS) {
+    if (trimmed.includes(meta)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * 모델 생성 결과의 summary, phase title, task title 후처리 검증
+ * 메타 문장, 영어 필드명, 과도하게 긴 문장 등이 있으면 해당 항목만 템플릿(반말, 한 문장)으로 교체하고
+ * 유효한 플랜 구조와 개별 할 일들은 유지합니다.
+ */
+export function cleanPlanDraft(
+  plan: PlanDraft,
+  category: Category,
+  templatePlan: PlanDraft
+): PlanDraft {
+  const result: PlanDraft = {
+    summary: plan.summary,
+    phases: plan.phases.map((p) => ({
+      index: p.index,
+      title: p.title,
+      weeks: p.weeks,
+      tasks: p.tasks.map((t) => ({
+        title: t.title,
+        difficulty: t.difficulty,
+        weekday: t.weekday,
+      })),
+    })),
+  };
+
+  // 1. summary 검증 (120자 초과, 메타 문장, 영어 필드명, 빈 문자열이면 템플릿 요약으로 대체)
+  if (isMetaOrInvalidText(result.summary, 120)) {
+    result.summary = templatePlan.summary;
+  }
+
+  // 2. phase title 및 task title 검증
+  for (let pIdx = 0; pIdx < result.phases.length; pIdx++) {
+    const phase = result.phases[pIdx];
+    const templatePhase =
+      templatePlan.phases[pIdx] ||
+      templatePlan.phases[templatePlan.phases.length - 1];
+
+    if (isMetaOrInvalidText(phase.title, 40)) {
+      phase.title = templatePhase?.title || `${phase.index}단계 핵심 루틴 실천하기`;
+    }
+
+    for (let tIdx = 0; tIdx < phase.tasks.length; tIdx++) {
+      const task = phase.tasks[tIdx];
+      const templateTask =
+        templatePhase?.tasks[tIdx] ||
+        templatePhase?.tasks[0] ||
+        templatePlan.phases[0]?.tasks[0];
+
+      if (isMetaOrInvalidText(task.title, 50)) {
+        task.title = templateTask?.title || "오늘의 핵심 행동 실천하기";
+      }
+    }
+  }
+
+  return result;
+}
+
 export async function generatePlan(
   input: PlanInput,
   deps?: GeneratePlanDeps
@@ -214,7 +313,10 @@ ${JSON.stringify(input.answers || {}, null, 2)}
       return { plan: templatePlan, source: "template" };
     }
 
-    return { plan: parsed, source: "llm" };
+    // 후처리: 메타 표현 및 영어 필드명 정제 후 반환
+    const cleaned = cleanPlanDraft(parsed, input.category, templatePlan);
+
+    return { plan: cleaned, source: "llm" };
   } catch {
     return { plan: templatePlan, source: "template" };
   }

@@ -2,7 +2,7 @@ import type { Category, PlanDraft } from "./types";
 
 export const TEMPLATES: Record<Category, PlanDraft> = {
   diet: {
-    summary: "지속 가능한 식습관과 규칙적인 신체 활동을 통해 건강한 생활 루틴을 만들어가는 계획입니다.",
+    summary: "지속 가능한 식습관과 규칙적인 신체 활동으로 건강한 생활 루틴을 함께 만들어가자!",
     phases: [
       {
         index: 1,
@@ -37,7 +37,7 @@ export const TEMPLATES: Record<Category, PlanDraft> = {
     ],
   },
   study: {
-    summary: "매일 일정한 학습 시간을 확보하고 핵심 개념을 익혀 성취도를 높이는 단계별 학습 계획입니다.",
+    summary: "매일 일정한 학습 시간을 확보해서 원하는 목표를 차근차근 달성해보자!",
     phases: [
       {
         index: 1,
@@ -72,7 +72,7 @@ export const TEMPLATES: Record<Category, PlanDraft> = {
     ],
   },
   cert: {
-    summary: "출제 경향 파악부터 기출 분석, 실전 모의고사까지 자격증 취득을 위한 체계적인 대비 계획입니다.",
+    summary: "체계적인 개념 정리와 기출 풀이로 자격증 합격을 향해 함께 달려보자!",
     phases: [
       {
         index: 1,
@@ -107,7 +107,7 @@ export const TEMPLATES: Record<Category, PlanDraft> = {
     ],
   },
   custom: {
-    summary: "설정한 목표를 일상에서 지속 가능한 작은 습관으로 쪼개어 차근차근 달성하는 맞춤 계획입니다.",
+    summary: "작은 실천을 매일 반복하면서 일상 속에 단단한 긍정 습관을 형성해보자!",
     phases: [
       {
         index: 1,
@@ -145,14 +145,11 @@ export const TEMPLATES: Record<Category, PlanDraft> = {
 
 export function getTemplatePlan(
   category: Category,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   options?: { title?: string }
 ): PlanDraft {
   const base = TEMPLATES[category] || TEMPLATES.custom;
   const plan: PlanDraft = JSON.parse(JSON.stringify(base));
-
-  if (options?.title) {
-    plan.summary = `[${options.title}] ${plan.summary}`;
-  }
 
   return plan;
 }

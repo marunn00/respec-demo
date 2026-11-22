@@ -93,7 +93,7 @@ describe("Planning Safety Engine", () => {
       const msg = fixedSafetyMessage("crisis");
       expect(msg).toBeTruthy();
       expect(msg).toContain("109"); // 자살예방 상담전화 109
-      expect(msg).toContain("출시 전 공식 자료로 확인 필요");
+      expect(msg).toContain("1577-0199");
       // Must not contain medical assertions or prescription advice
       expect(msg).not.toContain("치료법");
       expect(msg).not.toContain("복용");
@@ -103,9 +103,45 @@ describe("Planning Safety Engine", () => {
       const msg = fixedSafetyMessage("eating_disorder");
       expect(msg).toBeTruthy();
       expect(msg).toContain("전문가");
-      expect(msg).toContain("출시 전 공식 자료로 확인 필요");
+      expect(msg).toContain("1388");
       // Must not contain medical assertions
       expect(msg).not.toContain("진단");
+    });
+
+    it("ensures all user-facing safety messages do not contain developer notes, English keys, or bracket notes", () => {
+      const messages = [
+        fixedSafetyMessage("crisis"),
+        fixedSafetyMessage("eating_disorder"),
+        validatePlanRequest({
+          category: "diet",
+          rawText: "단식 500kcal",
+        }).reason || "",
+        validatePlanRequest({
+          category: "diet",
+          ageYears: 15,
+          weightKg: 60,
+          targetKg: 50,
+        }).reason || "",
+        validatePlanRequest({
+          category: "diet",
+          ageYears: 25,
+          weightKg: 70,
+          targetKg: 60,
+          weeks: 2,
+        }).reason || "",
+      ];
+
+      for (const msg of messages) {
+        expect(msg.length).toBeGreaterThan(0);
+        // Does not contain developer notes or '확인 필요'
+        expect(msg).not.toContain("확인 필요");
+        expect(msg).not.toContain("확인필요");
+        expect(msg).not.toContain("TODO");
+        // Does not contain English field names
+        expect(msg).not.toMatch(/\b(diet|category|crisis|eating_disorder|TODO)\b/i);
+        // Does not contain bracket notes like [메모] or [TODO]
+        expect(msg).not.toMatch(/\[.*?\]/);
+      }
     });
   });
 
