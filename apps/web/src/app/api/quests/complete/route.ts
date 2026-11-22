@@ -35,6 +35,21 @@ export async function POST(request: Request) {
         where: { userId: user.id, isCompleted: false },
         orderBy: { createdAt: "desc" },
       });
+      if (!quest) {
+        // 미완료 목표가 없으면 가장 최근 완료된 목표 확인
+        const latestCompleted = await prisma.quest.findFirst({
+          where: { userId: user.id, isCompleted: true },
+          orderBy: { createdAt: "desc" },
+        });
+        if (latestCompleted) {
+          return NextResponse.json({
+            ok: true,
+            points: user.points,
+            reward: 0,
+            alreadyCompleted: true,
+          });
+        }
+      }
     }
 
     if (!quest) {

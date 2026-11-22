@@ -4,9 +4,18 @@ import { prisma } from "@/lib/db";
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { nickname } = body;
+    const rawNickname = body?.nickname;
 
-    if (!nickname || typeof nickname !== "string") {
+    if (!rawNickname || typeof rawNickname !== "string") {
+      return NextResponse.json(
+        { ok: false, error: "닉네임이 필요합니다" },
+        { status: 400 }
+      );
+    }
+
+    const nickname = rawNickname.trim().slice(0, 20);
+
+    if (!nickname) {
       return NextResponse.json(
         { ok: false, error: "닉네임이 필요합니다" },
         { status: 400 }

@@ -35,21 +35,22 @@ export async function POST(request: Request) {
       );
     }
 
-    // 잔액 부족 체크
-    if (user.points < item.price) {
-      return NextResponse.json(
-        { ok: false, error: "포인트가 부족합니다" },
-        { status: 400 }
-      );
-    }
-
-    // 트랜잭션: 잔액 차감 + RoomItem 생성
+    // 트랜잭션: 조건부 잔액 차감 + RoomItem 생성
     const result = await prisma.$transaction(async (tx) => {
-      // 포인트 차감
-      const updatedUser = await tx.user.update({
-        where: { id: user.id },
-        data: { points: { decrement: item.price } },
+      // 포인트 잔액 확인 및 차감을 단일 조건부 업데이트로 수행
+      const updateResult = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          points: { gte: item.price },
+        },
+        data: {
+          points: { decrement: item.price },
+        },
       });
+
+      if (updateResult.count === 0) {
+        throw new Error("INSUFFICIENT_POINTS");
+      }
 
       // 인벤토리에 아이템 추가 (미배치 상태)
       await tx.roomItem.create({
@@ -60,14 +61,22 @@ export async function POST(request: Request) {
         },
       });
 
-      return updatedUser;
+      return tx.user.findUnique({
+        where: { id: user.id },
+      });
     });
 
     return NextResponse.json({
       ok: true,
-      points: result.points,
+      points: result?.points ?? 0,
     });
   } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_POINTS") {
+      return NextResponse.json(
+        { ok: false, error: "포인트가 부족합니다" },
+        { status: 400 }
+      );
+    }
     console.error("Error in /api/shop/buy:", error);
     return NextResponse.json(
       { ok: false, error: "서버 오류가 발생했습니다" },
