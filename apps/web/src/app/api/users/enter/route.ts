@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { listGoals } from "@/lib/goals";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const rawNickname = body?.nickname;
+    const rawBirthYear = body?.birthYear;
 
     if (!rawNickname || typeof rawNickname !== "string") {
       return NextResponse.json(
@@ -29,11 +31,29 @@ export async function POST(request: Request) {
     });
 
     if (!user) {
+      if (rawBirthYear === undefined || rawBirthYear === null || typeof rawBirthYear !== "number" || isNaN(rawBirthYear)) {
+        return NextResponse.json(
+          { ok: false, error: "birthyear_required" },
+          { status: 400 }
+        );
+      }
+
+      const birthYear = Math.floor(rawBirthYear);
+      const currentYear = new Date().getFullYear();
+      if (currentYear - birthYear < 14) {
+        return NextResponse.json(
+          { ok: false, error: "under_age" },
+          { status: 403 }
+        );
+      }
+
       user = await prisma.user.create({
-        data: { nickname },
+        data: { nickname, birthYear },
         include: { quests: true },
       });
     }
+
+    const goals = await listGoals(user.id);
 
     return NextResponse.json({
       ok: true,
@@ -41,7 +61,11 @@ export async function POST(request: Request) {
         nickname: user.nickname,
         points: user.points,
         petType: user.petType,
+        birthYear: user.birthYear,
+        activeGoalId: user.activeGoalId,
       },
+      activeGoalId: user.activeGoalId,
+      goals,
       quests: user.quests.map((q) => ({
         id: q.id,
         title: q.title,

@@ -30,11 +30,15 @@ export async function resetDb(): Promise<void> {
   await prisma.guestbook.deleteMany();
   await prisma.roomItem.deleteMany();
   await prisma.quest.deleteMany();
+  await prisma.pointLog.deleteMany();
+  await prisma.chatMessage.deleteMany();
+  await prisma.task.deleteMany();
+  await prisma.goal.deleteMany();
   await prisma.user.deleteMany();
   await prisma.itemCatalog.deleteMany();
 
   await prisma.itemCatalog.createMany({ data: CATALOG });
-  await prisma.user.create({ data: { nickname: "demo", points: 0 } });
+  await prisma.user.create({ data: { nickname: "demo", points: 0, birthYear: 1995 } });
 }
 
 export async function post(

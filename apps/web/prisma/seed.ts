@@ -15,15 +15,127 @@ async function main() {
   await prisma.guestbook.deleteMany();
   await prisma.roomItem.deleteMany();
   await prisma.quest.deleteMany();
+  await prisma.pointLog.deleteMany();
+  await prisma.chatMessage.deleteMany();
+  await prisma.task.deleteMany();
+  await prisma.goal.deleteMany();
   await prisma.user.deleteMany();
   await prisma.itemCatalog.deleteMany();
 
   await prisma.itemCatalog.createMany({ data: CATALOG });
 
-  await prisma.user.create({ data: { nickname: "demo", points: 0 } });
+  await prisma.user.create({ data: { nickname: "demo", points: 0, birthYear: 1995 } });
 
-  const jisu = await prisma.user.create({ data: { nickname: "jisu", points: 250 } });
-  const hyunwoo = await prisma.user.create({ data: { nickname: "hyunwoo", points: 120 } });
+  const jisu = await prisma.user.create({ data: { nickname: "jisu", points: 250, birthYear: 2000 } });
+  const hyunwoo = await prisma.user.create({ data: { nickname: "hyunwoo", points: 120, birthYear: 2002 } });
+
+  const jisuGoal = await prisma.goal.create({
+    data: {
+      userId: jisu.id,
+      title: "매일 코딩 공부",
+      category: "study",
+      petSpecies: "cat",
+      petName: "냥이",
+      status: "active",
+      planJson: JSON.stringify({
+        summary: "매일 1시간씩 코딩하기",
+        phases: [
+          {
+            index: 1,
+            title: "기초 다지기",
+            weeks: 2,
+            tasks: [
+              { title: "타입스크립트 기본 문법 복습", difficulty: 1 },
+              { title: "알고리즘 문제 1개 풀기", difficulty: 2 },
+            ],
+          },
+        ],
+      }),
+    },
+  });
+
+  await prisma.user.update({
+    where: { id: jisu.id },
+    data: { activeGoalId: jisuGoal.id },
+  });
+
+  const today = new Date();
+  await prisma.task.createMany({
+    data: [
+      {
+        goalId: jisuGoal.id,
+        title: "타입스크립트 기본 문법 복습",
+        phase: 1,
+        dueDate: today,
+        difficulty: 1,
+        points: 10,
+        status: "done",
+        completedAt: today,
+      },
+      {
+        goalId: jisuGoal.id,
+        title: "알고리즘 문제 1개 풀기",
+        phase: 1,
+        dueDate: today,
+        difficulty: 2,
+        points: 20,
+        status: "todo",
+      },
+    ],
+  });
+
+  const hyunwooGoal = await prisma.goal.create({
+    data: {
+      userId: hyunwoo.id,
+      title: "건강한 다이어트",
+      category: "diet",
+      petSpecies: "dog",
+      petName: "댕댕이",
+      status: "active",
+      planJson: JSON.stringify({
+        summary: "가벼운 운동과 수분 섭취",
+        phases: [
+          {
+            index: 1,
+            title: "습관 형성",
+            weeks: 2,
+            tasks: [
+              { title: "물 2L 마시기", difficulty: 1 },
+              { title: "저녁 가벼운 산책 30분", difficulty: 2 },
+            ],
+          },
+        ],
+      }),
+    },
+  });
+
+  await prisma.user.update({
+    where: { id: hyunwoo.id },
+    data: { activeGoalId: hyunwooGoal.id },
+  });
+
+  await prisma.task.createMany({
+    data: [
+      {
+        goalId: hyunwooGoal.id,
+        title: "물 2L 마시기",
+        phase: 1,
+        dueDate: today,
+        difficulty: 1,
+        points: 10,
+        status: "todo",
+      },
+      {
+        goalId: hyunwooGoal.id,
+        title: "저녁 가벼운 산책 30분",
+        phase: 1,
+        dueDate: today,
+        difficulty: 2,
+        points: 20,
+        status: "todo",
+      },
+    ],
+  });
 
   await prisma.roomItem.createMany({
     data: [

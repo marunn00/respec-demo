@@ -8,14 +8,18 @@ datasource db {
 }
 
 model User {
-  id        Int        @id @default(autoincrement())
-  nickname  String     @unique
-  points    Int        @default(0)
-  petType   String     @default("study")
-  createdAt DateTime   @default(now())
-  quests    Quest[]
-  items     RoomItem[]
-  guestbook Guestbook[] @relation("GuestbookOwner")
+  id           Int         @id @default(autoincrement())
+  nickname     String      @unique
+  points       Int         @default(0)
+  petType      String      @default("study")
+  birthYear    Int?
+  activeGoalId Int?
+  createdAt    DateTime    @default(now())
+  quests       Quest[]
+  items        RoomItem[]
+  guestbook    Guestbook[] @relation("GuestbookOwner")
+  goals        Goal[]
+  pointLogs    PointLog[]
 }
 
 model Quest {
@@ -26,6 +30,59 @@ model Quest {
   isCompleted  Boolean  @default(false)
   rewardPoints Int      @default(100)
   createdAt    DateTime @default(now())
+}
+
+model Goal {
+  id            Int           @id @default(autoincrement())
+  userId        Int
+  user          User          @relation(fields: [userId], references: [id])
+  title         String
+  category      String
+  petSpecies    String
+  petName       String
+  status        String        @default("interview")
+  deadline      DateTime?
+  interviewJson String?
+  planJson      String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  tasks         Task[]
+  messages      ChatMessage[]
+}
+
+model Task {
+  id          Int       @id @default(autoincrement())
+  goalId      Int
+  goal        Goal      @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  title       String
+  phase       Int       @default(1)
+  dueDate     DateTime
+  difficulty  Int       @default(1)
+  points      Int       @default(10)
+  status      String    @default("todo")
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  pointLog    PointLog?
+}
+
+model ChatMessage {
+  id        Int      @id @default(autoincrement())
+  goalId    Int
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  role      String
+  content   String
+  createdAt DateTime @default(now())
+}
+
+model PointLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  delta     Int
+  reason    String
+  taskId    Int?     @unique
+  task      Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
 }
 
 model ItemCatalog {
