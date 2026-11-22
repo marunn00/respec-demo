@@ -51,6 +51,209 @@ function cleanToken(token: string): string {
   return t.trim();
 }
 
+export interface ParsedToolCall {
+  tool: "create_quest" | "complete_quest";
+  title?: string;
+}
+
+function extractJsonObjects(text: string): Record<string, unknown>[] {
+  const results: Record<string, unknown>[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escape = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (char === "\\") {
+      escape = true;
+      continue;
+    }
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (!inString) {
+      if (char === "{") {
+        if (depth === 0) start = i;
+        depth++;
+      } else if (char === "}") {
+        if (depth > 0) {
+          depth--;
+          if (depth === 0 && start !== -1) {
+            const candidate = text.slice(start, i + 1);
+            try {
+              const parsed = JSON.parse(candidate);
+              if (parsed && typeof parsed === "object") {
+                results.push(parsed);
+              }
+            } catch {
+              // Not strict JSON
+            }
+          }
+        }
+      }
+    }
+  }
+  return results;
+}
+
+export function parseToolText(content: string): ParsedToolCall | null {
+  if (!content || typeof content !== "string") return null;
+
+  const normalized = content.replace(/<\|"\|>/g, '"');
+
+  // 1. JSON object parsing
+  const jsonMatches = extractJsonObjects(normalized);
+  for (const obj of jsonMatches) {
+    const name =
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (obj as any)?.name ||
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (obj as any)?.tool ||
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (obj as any)?.function?.name ||
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (obj as any)?.action;
+    if (name === "complete_quest" || String(name).endsWith("__complete_quest")) {
+      return { tool: "complete_quest" };
+    }
+    if (name === "create_quest" || String(name).endsWith("__create_quest")) {
+      const rawTitle =
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (obj as any)?.parameters?.title ||
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (obj as any)?.arguments?.title ||
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (obj as any)?.params?.title ||
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (obj as any)?.function?.arguments?.title ||
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (obj as any)?.title;
+      const title = typeof rawTitle === "string" ? rawTitle.trim() : undefined;
+      return { tool: "create_quest", ...(title ? { title } : {}) };
+    }
+  }
+
+  // 2. Function syntax parsing:
+  // e.g. create_quest(...), complete_quest{...}, respec-pet__create_quest:{...}
+  const funcRegex =
+    /(?:[a-zA-Z0-9_.-]+(?:__|:))?(create_quest|complete_quest)\s*:?\s*(\([^\)]*\)|\{[^\}]*\})/i;
+  const match = normalized.match(funcRegex);
+
+  if (match) {
+    const toolName = match[1].toLowerCase() as "create_quest" | "complete_quest";
+    const wrapper = match[2].trim();
+    const rawArgs = wrapper.slice(1, -1).trim();
+
+    if (toolName === "complete_quest") {
+      return { tool: "complete_quest" };
+    }
+
+    // create_quest: extract title
+    const titleMatch = rawArgs.match(
+      /title\s*[:=]\s*(?:"([^"]+)"|'([^']+)'|([^,}\)]+))/i
+    );
+    if (titleMatch) {
+      const extracted = (titleMatch[1] || titleMatch[2] || titleMatch[3] || "").trim();
+      const clean = cleanToken(extracted);
+      if (clean) {
+        return { tool: "create_quest", title: clean };
+      }
+    }
+
+    // Check positional arguments
+    const parts = splitCsv(rawArgs);
+    if (parts.length >= 2) {
+      const title = parts.slice(1).join(",").replace(/^title\s*[:=]\s*/i, "").trim();
+      const clean = cleanToken(title);
+      if (clean) {
+        return { tool: "create_quest", title: clean };
+      }
+    } else if (parts.length === 1) {
+      const single = parts[0].replace(/^title\s*[:=]\s*/i, "").trim();
+      if (!single.toLowerCase().startsWith("nickname")) {
+        const clean = cleanToken(single);
+        if (clean) {
+          return { tool: "create_quest", title: clean };
+        }
+      }
+    }
+
+    return { tool: "create_quest" };
+  }
+
+  return null;
+}
+
+export function stripToolText(content: string): string {
+  let text = content.replace(/<\|"\|>/g, '"');
+
+  // 1. Strip tool call blocks wrapped in tags like <|tool_call|>...<|/tool_call|>
+  text = text.replace(/<\|tool_call\|>[\s\S]*?<\|\/tool_call\|>/gi, "");
+  text = text.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "");
+  text = text.replace(/<\/?(?:tool_call|function_call)>/gi, "");
+
+  // 2. Strip JSON objects matching create_quest or complete_quest
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escape = false;
+  const jsonRanges: Array<[number, number]> = [];
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (char === "\\") {
+      escape = true;
+      continue;
+    }
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (!inString) {
+      if (char === "{") {
+        if (depth === 0) start = i;
+        depth++;
+      } else if (char === "}") {
+        if (depth > 0) {
+          depth--;
+          if (depth === 0 && start !== -1) {
+            const candidate = text.slice(start, i + 1);
+            if (candidate.includes("create_quest") || candidate.includes("complete_quest")) {
+              jsonRanges.push([start, i + 1]);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (let k = jsonRanges.length - 1; k >= 0; k--) {
+    const [s, e] = jsonRanges[k];
+    text = text.slice(0, s) + " " + text.slice(e);
+  }
+
+  // 3. Strip function call syntax:
+  text = text.replace(
+    /(?:[a-zA-Z0-9_.-]+(?:__|:))?(create_quest|complete_quest)\s*:?\s*(?:\([^\)]*\)|\{[^\}]*\})/gi,
+    ""
+  );
+
+  // 4. Strip any dangling special tokens like <|...|>
+  text = text.replace(/<\|.*?\|>/g, "");
+
+  return text.replace(/\s{2,}/g, " ").trim();
+}
+
 export function parseCreateQuestArgs(raw: string): { nickname?: string; title?: string } | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -275,89 +478,130 @@ async function callOllamaBackend(
         restJson = await restRes.json().catch(() => ({ ok: false, error: "응답 파싱 실패" }));
       }
 
+      let toolResultForModel: Record<string, unknown> = restJson;
+      if (fnName === "complete_quest") {
+        if (restJson.alreadyCompleted) {
+          toolResultForModel = {
+            ok: true,
+            alreadyCompleted: true,
+            reward: 0,
+            total_points: restJson.points,
+            summary: `이미 완료한 목표야. 방금 받은 포인트(reward)는 0, 가진 전체 포인트(total_points)는 ${restJson.points}점이야.`,
+          };
+        } else if (restJson.ok) {
+          toolResultForModel = {
+            ok: true,
+            reward: restJson.reward,
+            total_points: restJson.points,
+            summary: `목표 완료 성공! 방금 받은 포인트(reward)는 ${restJson.reward}점, 가진 전체 포인트(total_points)는 ${restJson.points}점이야.`,
+          };
+        }
+      } else if (fnName === "create_quest") {
+        if (restJson.ok) {
+          toolResultForModel = {
+            ...restJson,
+            summary: `새로운 목표 '${restJson.quest?.title}' 등록 완료!`,
+          };
+        }
+      }
+
       const secondMessages = [
         ...initialMessages,
         assistantMessage,
         {
           role: "tool",
-          content: JSON.stringify(restJson),
+          content: JSON.stringify(toolResultForModel),
           ...(toolCall.id ? { tool_call_id: toolCall.id } : {}),
         },
       ];
 
-      const res2 = await fetch(`${options.ollamaUrl}/api/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: options.ollamaModel,
-          messages: secondMessages,
-          stream: false,
-          think: false,
-          options: {
-            temperature: 0.3,
-            num_predict: 200,
-          },
-        }),
-        signal: controller.signal,
-      });
+      let finalReply: string | null = null;
+      try {
+        const res2 = await fetch(`${options.ollamaUrl}/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: options.ollamaModel,
+            messages: secondMessages,
+            stream: false,
+            think: false,
+            options: {
+              temperature: 0.3,
+              num_predict: 200,
+            },
+          }),
+          signal: controller.signal,
+        });
 
-      if (!res2.ok) {
+        if (res2.ok) {
+          const data2 = await res2.json();
+          if (
+            typeof data2?.message?.content === "string" &&
+            data2.message.content.trim().length > 0
+          ) {
+            finalReply = data2.message.content.trim();
+          }
+        }
+      } catch {
+        // Second call failed, timed out, or aborted
+      }
+
+      if (!finalReply) {
+        if (restJson?.alreadyCompleted) {
+          return { reply: "이미 완료한 목표야, 중복 포인트는 안 돼 😅", source: "ollama" };
+        }
+        if (restJson?.ok) {
+          const recoveryReply =
+            fnName === "create_quest"
+              ? "목표 등록했어! 💪"
+              : "완료했어, +100P 받았어 🎉";
+          return { reply: recoveryReply, source: "ollama" };
+        }
         return { reply: FALLBACK_REPLY, source: "fallback" };
       }
 
-      const data2 = await res2.json();
-      let finalReply = data2?.message?.content;
-      if (typeof finalReply === "string" && finalReply.trim().length > 0) {
-        finalReply = finalReply.trim();
-
-        // Check if model falsely claimed success when tool failed or was already completed
-        if (restJson?.alreadyCompleted) {
-          if (!finalReply.includes("이미 완료") && !finalReply.includes("중복")) {
-            finalReply = "이미 완료한 목표야, 중복 포인트는 안 돼 😅";
-          }
-        } else if (!restJson?.ok) {
-          const claimsSuccess =
-            /완료|축하|성공|지급|받았|해냈|등록했|100P/i.test(finalReply) &&
-            !/못했|실패|안 되|없어|사과/i.test(finalReply);
-          if (claimsSuccess) {
-            if (
-              fnName === "complete_quest" &&
-              (restJson?.error?.includes("목표") || restJson?.error?.includes("찾을 수 없"))
-            ) {
-              finalReply = "목표가 아직 없어, 먼저 목표를 말해줘 🙂";
-            } else {
-              finalReply = "잠깐 연결이 안 되네 😢";
-            }
+      // Check if model falsely claimed success when tool failed or was already completed
+      if (restJson?.alreadyCompleted) {
+        if (!finalReply.includes("이미 완료") && !finalReply.includes("중복")) {
+          finalReply = "이미 완료한 목표야, 중복 포인트는 안 돼 😅";
+        }
+      } else if (!restJson?.ok) {
+        const claimsSuccess =
+          /완료|축하|성공|지급|받았|해냈|등록했|100P/i.test(finalReply) &&
+          !/못했|실패|안 되|없어|사과/i.test(finalReply);
+        if (claimsSuccess) {
+          if (
+            fnName === "complete_quest" &&
+            (restJson?.error?.includes("목표") || restJson?.error?.includes("찾을 수 없"))
+          ) {
+            finalReply = "목표가 아직 없어, 먼저 목표를 말해줘 🙂";
+          } else {
+            finalReply = "잠깐 연결이 안 되네 😢";
           }
         }
-
-        return { reply: finalReply, source: "ollama" };
       }
-      return { reply: FALLBACK_REPLY, source: "fallback" };
+
+      return { reply: finalReply, source: "ollama" };
     }
 
     // 2. Text response: check for text-printed tool calls
     const content = assistantMessage.content || "";
-    const textToolMatch = content.match(
-      /(?:[a-zA-Z0-9_-]+__)?(create_quest|complete_quest)\s*\(([^)]*)\)/
-    );
+    const parsedTool = parseToolText(content);
 
-    if (textToolMatch) {
-      const toolName = textToolMatch[1];
-      const rawArgs = textToolMatch[2];
+    if (parsedTool) {
+      const toolName = parsedTool.tool;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       let restJson: any = { ok: false, error: "파싱 실패" };
 
       if (toolName === "create_quest") {
-        const parsed = parseCreateQuestArgs(rawArgs);
-        if (!parsed || !parsed.title) {
+        if (!parsedTool.title) {
           return { reply: FALLBACK_REPLY, source: "fallback" };
         }
 
         const restRes = await fetch(`${options.respecApiBase}/api/quests/create`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ nickname, title: parsed.title }),
+          body: JSON.stringify({ nickname, title: parsedTool.title }),
           signal: controller.signal,
         });
         restJson = await restRes.json().catch(() => ({ ok: false, error: "응답 파싱 실패" }));
@@ -371,12 +615,14 @@ async function callOllamaBackend(
         restJson = await restRes.json().catch(() => ({ ok: false, error: "응답 파싱 실패" }));
       }
 
-      let cleanedReply = content.replace(textToolMatch[0], "").trim();
-      cleanedReply = cleanedReply.replace(/\s{2,}/g, " ").trim();
-
+      const cleanedReply = stripToolText(content);
       const finalReply = resolveToolReply(toolName, restJson, cleanedReply);
 
       return { reply: finalReply, source: "ollama" };
+    }
+
+    if (/(?:create_quest|complete_quest)\s*[\(\{]/i.test(content)) {
+      return { reply: FALLBACK_REPLY, source: "fallback" };
     }
 
     // 3. Normal text reply

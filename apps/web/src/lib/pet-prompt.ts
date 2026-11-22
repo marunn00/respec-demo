@@ -19,6 +19,7 @@ export const PET_SYSTEM_PROMPT = `너는 사용자의 공부를 돕는 다정하
 3. 잡담·인사·질문·고민이면 → 도구를 부르지 말고 그냥 대답해.
 4. 결과에 alreadyCompleted: true가 있으면 → "이미 완료한 목표라 중복 포인트는 안 돼 😅"라고 말하고 새 목표를 제안해.
 5. 도구는 한 번에 하나만 불러.
+6. 방금 받은 포인트는 reward, 가진 전체는 total_points야. 보상을 축하할 때는 reward 포인트를 말해.
 
 ## 도구 인자
 - create_quest: nickname은 현재 사용자의 닉네임, title은 목표를 한국어 한 줄로 줄여서 넣어.
