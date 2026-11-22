@@ -5,17 +5,20 @@
 // 역할:
 //  - 투명·프레임 없음·그림자 없음·항상 최상단 창(320x380) 생성
 //  - macOS: setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+//  - 메인 프로세스 타이머로 FSM 틱 실행 및 창 자율 이동 (workArea 내 클램프)
+//  - 마우스 클릭 투과 (setIgnoreMouseEvents) 제어
+//  - 절전/화면 잠금 시 FSM 및 이동 일시정지 (powerMonitor)
 //  - 렌더러에 서버 설정(PUBLIC_HOST/PORT) 전달 + IPC 제공
-//    · pet:http      → 서버 API 프록시(렌더러는 file:// 오리진이라 CORS 영향 없음)
-//    · pet:state     → 닉네임 로컬 저장(userData/pet-state.json)
-//    · pet:drag      → 펫 몸체 드래그(화면 밖으로 완전히 나가지 않게 클램프)
-//  - 시작 로그에 창 옵션 검증값을 남겨 "투명·최상단 적용" 증거로 사용
-//
-// 로컬 전용 앱이라 렌더러에서 Node(qrcode/상태 저장)를 쓴다. 원격 콘텐츠는 로드하지 않는다.
+//    · pet:http        → 서버 API 프록시 (8초 타임아웃)
+//    · pet:state       → 닉네임 로컬 저장 (userData/pet-state.json)
+//    · pet:drag        → 펫 몸체 드래그
+//    · pet:fsm-event   → 렌더러 FSM 이벤트 수신
+//    · pet:mouse-ignore → 마우스 클릭 투과 여부 토글
 
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, powerMonitor } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const { createFsm } = require('./fsm.js');
 
 const WINDOW_OPTIONS = Object.freeze({
   width: 320,
@@ -37,6 +40,11 @@ const DRAG_KEEP_VISIBLE = 32; // 드래그 시 화면 밖으로 완전히 나가
 const SERVER = readServerConfig();
 const baseUrl = () => SERVER.baseUrl;
 const log = (...args) => console.log('[pet]', ...args);
+
+let petWindow = null;
+let fsm = null;
+let moveTimer = null;
+let isScreenLocked = false;
 
 function readServerConfig() {
   try {
@@ -114,16 +122,56 @@ function clampToDisplays(bounds) {
   return { x, y, width: bounds.width, height: bounds.height };
 }
 
-let petWindow = null;
+function startFsmLoop(win) {
+  if (moveTimer) clearInterval(moveTimer);
+  moveTimer = setInterval(() => {
+    if (!win || win.isDestroyed() || isScreenLocked) return;
+    try {
+      const bounds = win.getBounds();
+      const currentPoint = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+      const display = screen.getDisplayNearestPoint(currentPoint);
+      const { workArea } = display;
+      const minX = workArea.x;
+      const maxX = workArea.x + workArea.width - bounds.width;
+
+      if (fsm) {
+        fsm.setBounds({ minX, maxX });
+        const res = fsm.tick(100);
+
+        if (res.dx !== 0) {
+          const targetX = bounds.x + Math.round(res.dx);
+          const newX = Math.round(Math.min(Math.max(targetX, minX), maxX));
+          if (newX !== bounds.x) {
+            log('window move:', { fromX: bounds.x, toX: newX, dx: newX - bounds.x, state: res.state, flip: res.flip });
+            win.setBounds({ x: newX, y: bounds.y, width: bounds.width, height: bounds.height });
+          }
+        }
+
+        if (!win.isDestroyed()) {
+          win.webContents.send('pet:fsm-update', { state: res.state, flip: res.flip, dx: res.dx });
+        }
+      }
+    } catch (err) {
+      log('fsm loop err:', err.message);
+    }
+  }, 100);
+}
 
 function createPetWindow() {
   let initialX = undefined;
   let initialY = undefined;
+  let primaryBounds = { minX: 0, maxX: 1000, x: 0 };
+
   try {
     const primaryDisplay = screen.getPrimaryDisplay();
     const { workArea } = primaryDisplay;
     initialX = Math.round(workArea.x + workArea.width - WINDOW_OPTIONS.width - 24);
     initialY = Math.round(workArea.y + workArea.height - WINDOW_OPTIONS.height - 24);
+    primaryBounds = {
+      minX: workArea.x,
+      maxX: workArea.x + workArea.width - WINDOW_OPTIONS.width,
+      x: initialX,
+    };
   } catch { /* noop */ }
 
   const win = new BrowserWindow({
@@ -133,7 +181,6 @@ function createPetWindow() {
       nodeIntegration: true,
       contextIsolation: false,
       sandbox: false,
-      // 로컬 file:// UI 전용 — 원격 콘텐츠/원격 모듈 없음
     },
   });
 
@@ -154,6 +201,22 @@ function createPetWindow() {
       log('window: setAlwaysOnTop floating 실패', err.message);
     }
   }
+
+  // 투명 배경 영역 마우스 투과 기본 활성화 (렌더러 히트박스에서 해제)
+  try {
+    win.setIgnoreMouseEvents(true, { forward: true });
+  } catch (err) {
+    log('window: setIgnoreMouseEvents 실패', err.message);
+  }
+
+  // FSM 인스턴스 생성 및 메인 이동 타이머 기동
+  const quickMove = process.env.PET_QUICK_MOVE === '1';
+  fsm = createFsm({
+    bounds: primaryBounds,
+    initialIdleMs: quickMove ? 1000 : undefined,
+    forceFirstWalk: quickMove,
+  });
+  startFsmLoop(win);
 
   logWindowVerification(win);
   win.webContents.on('did-finish-load', () => {
@@ -188,11 +251,10 @@ function logWindowVerification(win) {
   }));
 }
 
-// 렌더러 → 메인: 서버 설정(환경변수 PUBLIC_HOST/PORT) 전달
+// 렌더러 → 메인: 서버 설정 전달
 ipcMain.handle('pet:config', () => ({ host: SERVER.host, port: SERVER.port, baseUrl: SERVER.baseUrl }));
 
 // ── IPC: pet:http (서버 API 프록시, 8초 타임아웃) ────────────────────────────
-// 응답은 컨트랙트 형상 {ok:boolean, ...} 그대로 전달, 실패는 {ok:false,error}
 ipcMain.handle('pet:http', async (_event, { method = 'GET', path: reqPath = '', body } = {}) => {
   if (typeof reqPath !== 'string' || !reqPath.startsWith('/api/')) {
     return { ok: false, error: '허용되지 않은 경로' };
@@ -218,7 +280,7 @@ ipcMain.handle('pet:http', async (_event, { method = 'GET', path: reqPath = '', 
   }
 });
 
-// 최초 실행 닉네임은 userData/pet-state.json 에만 저장 (1회 입력 후 재사용)
+// 닉네임 로컬 저장 (userData/pet-state.json)
 ipcMain.handle('pet:state:load', () => ({ nickname: loadNickname() }));
 ipcMain.handle('pet:state:save', (_event, nickname) => {
   try {
@@ -237,8 +299,47 @@ ipcMain.on('pet:drag', (_event, dx, dy) => {
   if (!win || win.isDestroyed() || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
   if (dx === 0 && dy === 0) return;
   const bounds = win.getBounds();
-  win.setBounds(clampToDisplays({ x: bounds.x + Math.round(dx), y: bounds.y + Math.round(dy), width: bounds.width, height: bounds.height }));
+  const clamped = clampToDisplays({ x: bounds.x + Math.round(dx), y: bounds.y + Math.round(dy), width: bounds.width, height: bounds.height });
+  win.setBounds(clamped);
+  if (fsm) {
+    fsm.setX(clamped.x);
+    fsm.on('userinput');
+  }
 });
+
+// 렌더러 → 메인: 마우스 투과 제어 (setIgnoreMouseEvents)
+ipcMain.on('pet:mouse-ignore', (_event, ignore) => {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  try {
+    petWindow.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
+  } catch { /* noop */ }
+});
+
+// 렌더러 → 메인: FSM 이벤트 전달
+ipcMain.on('pet:fsm-event', (_event, eventName) => {
+  if (fsm && typeof fsm.on === 'function') {
+    fsm.on(eventName);
+  }
+});
+
+// 시스템 절전 및 화면 잠금 감지 (powerMonitor)
+if (powerMonitor) {
+  powerMonitor.on('lock-screen', () => {
+    isScreenLocked = true;
+    log('power: screen locked — movement paused');
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.webContents.send('pet:power', 'paused');
+    }
+  });
+
+  powerMonitor.on('unlock-screen', () => {
+    isScreenLocked = false;
+    log('power: screen unlocked — movement resumed');
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.webContents.send('pet:power', 'resumed');
+    }
+  });
+}
 
 app.on('second-instance', () => {
   if (petWindow && !petWindow.isDestroyed()) {
@@ -247,8 +348,15 @@ app.on('second-instance', () => {
   }
 });
 
-app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => log('app: 종료'));
+app.on('window-all-closed', () => {
+  if (moveTimer) clearInterval(moveTimer);
+  app.quit();
+});
+
+app.on('before-quit', () => {
+  if (moveTimer) clearInterval(moveTimer);
+  log('app: 종료');
+});
 
 app.whenReady().then(() => {
   if (!app.requestSingleInstanceLock()) {
