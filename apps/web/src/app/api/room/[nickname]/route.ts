@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { computeStreak } from "@/lib/streak";
 
 export async function GET(
   request: Request,
@@ -16,6 +17,10 @@ export async function GET(
         },
         guestbook: {
           orderBy: { createdAt: "desc" },
+        },
+        goals: {
+          where: { status: "active" },
+          orderBy: { createdAt: "asc" },
         },
       },
     });
@@ -50,16 +55,59 @@ export async function GET(
       createdAt: entry.createdAt.toISOString(),
     }));
 
+    const zones = [
+      { x: 2, y: 3 },
+      { x: 5, y: 3 },
+      { x: 3, y: 5 },
+    ];
+
+    const pets = user.goals.map((g, idx) => ({
+      goalId: g.id,
+      petSpecies: g.petSpecies,
+      petName: g.petName,
+      status: g.status,
+      zone: zones[idx % zones.length],
+    }));
+
+    const now = new Date();
+    const streak = await computeStreak(user.id, now);
+
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    const activeGoalIds = user.goals.map((g) => g.id);
+    const todayTasks =
+      activeGoalIds.length > 0
+        ? await prisma.task.findMany({
+            where: {
+              goalId: { in: activeGoalIds },
+              dueDate: { gte: startOfDay, lte: endOfDay },
+            },
+          })
+        : [];
+
+    const todayDone = todayTasks.filter((t) => t.status === "done").length;
+    const todaySummary = {
+      done: todayDone,
+      total: todayTasks.length,
+    };
+
     return NextResponse.json({
       ok: true,
       user: {
         nickname: user.nickname,
         points: user.points,
         petType: user.petType,
+        birthYear: user.birthYear,
+        activeGoalId: user.activeGoalId,
       },
       placed,
       inventory,
       guestbook,
+      pets,
+      activeGoalId: user.activeGoalId,
+      streak,
+      todaySummary,
     });
   } catch (error) {
     console.error("Error in /api/room/[nickname]:", error);

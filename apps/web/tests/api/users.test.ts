@@ -33,7 +33,7 @@ describe("POST /api/users/enter", () => {
     const longName = "a".repeat(100);
     const expectedName = "a".repeat(20);
 
-    const res = await post(POST, { nickname: longName });
+    const res = await post(POST, { nickname: longName, birthYear: 2000 });
     expect(res.status).toBe(200);
     expect(res.json.ok).toBe(true);
     expect(res.json.user.nickname).toBe(expectedName);

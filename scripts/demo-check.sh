@@ -184,4 +184,83 @@ else
   exit 1
 fi
 
+echo "--- Running Goal Pets new flow check ---"
+
+# 13. enter with birthYear (new user)
+http_req POST "$BASE_URL/api/users/enter" '{"nickname":"demouser","birthYear":2000}'
+OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok && d.user && d.user.nickname === "demouser" ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
+if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
+  echo "OK enter new user with birthYear: $HTTP_BODY"
+else
+  echo "FAIL enter new user with birthYear: (status $HTTP_STATUS) $HTTP_BODY"
+  exit 1
+fi
+
+# 14. create goal
+http_req POST "$BASE_URL/api/goals" '{"nickname":"demouser","category":"study","petSpecies":"cat","petName":"나비","title":"알고리즘 정복"}'
+GOAL_ID=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok && d.goal && d.goal.id ? d.goal.id : ""); } catch { console.log(""); }' "$HTTP_BODY")
+if [ "$HTTP_STATUS" -eq 200 ] && [ -n "$GOAL_ID" ]; then
+  echo "OK create goal: $HTTP_BODY"
+else
+  echo "FAIL create goal: (status $HTTP_STATUS) $HTTP_BODY"
+  exit 1
+fi
+
+# 15. interview stub
+http_req POST "$BASE_URL/api/goals/$GOAL_ID/interview" '{"nickname":"demouser","key":"target","answer":"알고리즘"}'
+OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
+if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
+  echo "OK goal interview: $HTTP_BODY"
+else
+  echo "FAIL goal interview: (status $HTTP_STATUS) $HTTP_BODY"
+  exit 1
+fi
+
+# 16. plan stub
+http_req POST "$BASE_URL/api/goals/$GOAL_ID/plan" '{"nickname":"demouser"}'
+OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true && d.plan ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
+if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
+  echo "OK goal plan: $HTTP_BODY"
+else
+  echo "FAIL goal plan: (status $HTTP_STATUS) $HTTP_BODY"
+  exit 1
+fi
+
+# 17. confirm plan
+http_req POST "$BASE_URL/api/goals/$GOAL_ID/confirm" '{"nickname":"demouser"}'
+OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true && d.bonusPaid === 50 ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
+if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
+  echo "OK confirm goal plan: $HTTP_BODY"
+else
+  echo "FAIL confirm goal plan: (status $HTTP_STATUS) $HTTP_BODY"
+  exit 1
+fi
+
+# 18. fetch tasks and complete first task
+http_req GET "$BASE_URL/api/tasks?nickname=demouser"
+DEMO_TASK_ID=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok && d.tasks && d.tasks.length > 0 ? d.tasks[0].id : ""); } catch { console.log(""); }' "$HTTP_BODY")
+if [ -z "$DEMO_TASK_ID" ]; then
+  echo "FAIL find task for demouser: $HTTP_BODY"
+  exit 1
+fi
+
+http_req POST "$BASE_URL/api/tasks/complete" "{\"nickname\":\"demouser\",\"taskId\":$DEMO_TASK_ID}"
+OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true && d.reward > 0 ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
+if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
+  echo "OK complete task: $HTTP_BODY"
+else
+  echo "FAIL complete task: (status $HTTP_STATUS) $HTTP_BODY"
+  exit 1
+fi
+
+# 19. room shows pets and todaySummary
+http_req GET "$BASE_URL/api/room/demouser"
+OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true && Array.isArray(d.pets) && d.pets.length > 0 && d.todaySummary ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
+if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
+  echo "OK room shows pets and todaySummary: $HTTP_BODY"
+else
+  echo "FAIL room shows pets and todaySummary: (status $HTTP_STATUS) $HTTP_BODY"
+  exit 1
+fi
+
 echo "All smoke check steps PASSED."

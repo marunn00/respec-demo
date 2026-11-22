@@ -18,16 +18,45 @@
 - `cd apps/web && npm run dev` (0.0.0.0:3000), `npm run seed` (1초 초기화)
 - 시드: 가구 6종, 친구 `jisu`/`hyunwoo`(방+방명록), 시연 계정 `demo`(0P, 빈 방)
 
-## REST API 9종 (JSON, 항상 `{ ok: boolean, ... }`, 에러는 `{ ok:false, error:string }` + 4xx)
-1. `POST /api/users/enter` `{nickname}` → `{ok,user:{nickname,points,petType},quests:[...]}` (없으면 생성)
-2. `POST /api/pet/chat` `{nickname,message}` → `{ok,reply,points,quests}` (OpenClaw 호출, 8초 타임아웃 시 기본 응원 문구)
-3. `POST /api/quests/create` `{nickname,title}` → `{ok,quest}` (OpenClaw 스킬 전용)
-4. `POST /api/quests/complete` `{nickname,questId?}` → `{ok,points,reward,alreadyCompleted?}` (questId 없으면 가장 최근 미완료 목표. 이미 완료면 중복 지급 금지)
-5. `GET /api/room/[nickname]` → `{ok,user,placed:[{id,itemCode,x,y}],inventory:[{id,itemCode}],guestbook:[...최신순]}`
-6. `GET /api/shop` → `{ok,items:[{code,name,price,imageUrl}]}`
-7. `POST /api/shop/buy` `{nickname,itemCode}` → 잔액 확인 → 차감+RoomItem 생성을 한 트랜잭션으로 → `{ok,points}`. 부족하면 400.
-8. `POST /api/room/place` `{roomItemId,x,y,isPlaced}` → 좌표 0~7, 같은 칸 중복 배치 차단, `isPlaced:false`면 회수
-9. `POST /api/guestbook` `{ownerNickname,authorName,message}` → `{ok,guestbook:[...최신순]}`
+## 데이터 모델
+- `User`: `id, nickname, points, petType, birthYear?, activeGoalId?, createdAt`
+- `Goal`: `id, userId, title, category, petSpecies, petName, status, deadline?, interviewJson, planJson, createdAt, updatedAt` (category: diet|study|cert|custom, status: interview|planning|active|done|archived)
+- `Task`: `id, goalId, title, phase, dueDate, difficulty(1|2|3), points(10|20|30), status(todo|done|skipped), completedAt?, createdAt`
+- `ChatMessage`: `id, goalId, role(user|pet), content, createdAt`
+- `PointLog`: `id, userId, delta, reason, taskId? unique, createdAt`
+- `Quest`, `ItemCatalog`, `RoomItem`, `Guestbook` (기존 유지)
+
+## 규칙 및 제약
+- 만 14세 미만 가입 제한: 새 사용자 등록 시 `birthYear` 필수(없으면 400 `birthyear_required`, 14세 미만 403 `under_age`).
+- 사용자당 활성 목표 최대 3개, 임시 목표(draft: interview|planning) 최대 2개.
+- 목표별 API에서 `goalId` 생략 시 `User.activeGoalId`로 처리.
+- 다른 사용자의 `goalId`, `taskId` 접근 차단(404).
+- 할 일 완료 포인트 지급은 `PointLog.taskId` 유니크 제약 기반 단 1회(중복/동시 완료 시 1번만 지급, 이후 `alreadyCompleted: true`).
+- 계획 확정 시 50P 축하 보너스 1회 지급.
+
+## REST API (JSON, 항상 `{ ok: boolean, ... }`, 에러는 `{ ok:false, error:string }` + 4xx)
+1. `POST /api/users/enter` `{nickname, birthYear?}` → `{ok,user:{nickname,points,petType,birthYear,activeGoalId},activeGoalId,goals:[...],quests:[...]}`
+2. `GET /api/goals?nickname=` → `{ok, goals: GoalSummary[]}`
+3. `POST /api/goals` `{nickname,category,petSpecies,petName,title?}` → `{ok, goal}`
+4. `POST /api/goals/delete` `{nickname,goalId}` → `{ok}`
+5. `POST /api/goals/active` `{nickname,goalId}` → `{ok, activeGoalId}`
+6. `GET /api/goals/[id]?nickname=` → `{ok, goal: {..., plan, tasks}}`
+7. `POST /api/goals/[id]/interview` `{nickname, key?, answer?}` → `{ok, next: {key,question,options}|null, done}`
+8. `POST /api/goals/[id]/plan` `{nickname}` → `{ok, plan, source}`
+9. `POST /api/goals/[id]/plan/adjust` `{nickname, instruction}` → `{ok, plan, source}`
+10. `POST /api/goals/[id]/confirm` `{nickname, plan?}` → `{ok, goal, bonusPaid}`
+11. `GET /api/tasks?nickname=&goalId?=&date?=` → `{ok, tasks, summary:{done,total}}`
+12. `POST /api/tasks/complete` `{nickname, taskId}` → `{ok, points, reward, alreadyCompleted, streak}`
+13. `POST /api/tasks/add` `{nickname, goalId?, title, difficulty, dueDate?}` → `{ok, task}`
+14. `POST /api/tasks/update` `{nickname, taskId, title?, difficulty?, status?}` → `{ok, task}`
+15. `GET /api/room/[nickname]` → `{ok, user, placed, inventory, guestbook, pets:[{goalId,petSpecies,petName,status,zone:{x,y}}], activeGoalId, streak, todaySummary:{done,total}}`
+16. `POST /api/pet/chat` `{nickname,message,goalId?}` → `{ok,reply,points,quests}`
+17. `POST /api/quests/create` `{nickname,title}` → `{ok,quest}`
+18. `POST /api/quests/complete` `{nickname,questId?}` → `{ok,points,reward,alreadyCompleted?}`
+19. `GET /api/shop` → `{ok,items:[{code,name,price,imageUrl}]}`
+20. `POST /api/shop/buy` `{nickname,itemCode}` → `{ok,points}`
+21. `POST /api/room/place` `{roomItemId,x,y,isPlaced}` → `{ok}`
+22. `POST /api/guestbook` `{ownerNickname,authorName,message}` → `{ok,guestbook}`
 
 ## 규칙
 - 모바일은 3초 폴링으로 `GET /api/room/[nickname]`을 갱신한다.
