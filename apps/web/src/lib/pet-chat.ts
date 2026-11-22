@@ -1,11 +1,12 @@
 import { execFile } from "child_process";
 import { PET_SYSTEM_PROMPT } from "./pet-prompt";
+import { callPetStructured } from "./pet-structured";
 
 export const FALLBACK_REPLY = "오늘도 힘내보자! 함께라면 해낼 수 있어 💪";
 
 export interface PetChatResponse {
   reply: string;
-  source: "ollama" | "openclaw" | "fallback";
+  source: "ollama" | "openclaw" | "fallback" | "ollama-structured";
 }
 
 export function getTimeoutMs(): number {
@@ -647,6 +648,10 @@ async function callOllamaBackend(
 export async function callPet(nickname: string, message: string): Promise<PetChatResponse> {
   const backend = process.env.PET_BACKEND || "ollama";
   const timeoutMs = getTimeoutMs();
+
+  if (backend === "ollama-structured") {
+    return callPetStructured(nickname, message);
+  }
 
   if (backend === "openclaw") {
     const bin = process.env.OPENCLAW_BIN || "openclaw";

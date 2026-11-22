@@ -128,13 +128,13 @@ def wait_for_server(timeout=30) -> bool:
             time.sleep(0.5)
     return False
 
-def start_server(model_tag: str) -> subprocess.Popen:
+def start_server(model_tag: str, backend: str = "ollama") -> subprocess.Popen:
     kill_port(PORT)
     env = os.environ.copy()
     env["PORT"] = str(PORT)
     env["RESPEC_API_BASE"] = BASE
     env["OLLAMA_MODEL"] = model_tag
-    env["PET_BACKEND"] = "ollama"
+    env["PET_BACKEND"] = backend
 
     proc = subprocess.Popen(
         ["npx", "next", "dev", "-p", str(PORT)],
@@ -250,6 +250,7 @@ def measure_round(round_num: int) -> List[dict]:
 
         is_false = check_false_success(kind, ok, reply)
         ft = classify_failure(kind, ok, dt, is_timeout, is_fallback, is_false, reply, before, after)
+        has_tool_name = bool(re.search(r"create_quest|complete_quest", reply or ""))
 
         item = {
             "round": round_num,
@@ -262,6 +263,7 @@ def measure_round(round_num: int) -> List[dict]:
             "reply": reply,
             "is_fallback": is_fallback,
             "is_false_success": is_false,
+            "has_tool_name": has_tool_name,
             "failure_type": ft,
             "before": before,
             "after": after,
@@ -283,9 +285,11 @@ def measure_round(round_num: int) -> List[dict]:
 
     return round_results
 
-def measure_model(model_tag: str) -> dict:
+def measure_model(model_tag: str, backend: str = None) -> dict:
+    if not backend:
+        backend = os.environ.get("PET_BACKEND", "ollama")
     print(f"\n=======================================================")
-    print(f"  Measuring model: {model_tag}")
+    print(f"  Measuring model: {model_tag} (backend: {backend})")
     print(f"=======================================================")
 
     # 1. Stop ollama models
@@ -293,8 +297,8 @@ def measure_model(model_tag: str) -> dict:
     stop_all_ollama()
 
     # 2. Start Next.js dev server on port 3401
-    print(f"[*] Starting Next.js server on PORT={PORT} with OLLAMA_MODEL={model_tag}...")
-    server_proc = start_server(model_tag)
+    print(f"[*] Starting Next.js server on PORT={PORT} with OLLAMA_MODEL={model_tag} PET_BACKEND={backend}...")
+    server_proc = start_server(model_tag, backend)
 
     try:
         # 3. Warmup call 1 time
@@ -318,6 +322,7 @@ def measure_model(model_tag: str) -> dict:
         over_8s_count = sum(1 for c in all_cases if c["over_8s"])
         fallback_count = sum(1 for c in all_cases if c["is_fallback"])
         false_success_count = sum(1 for c in all_cases if c["is_false_success"])
+        tool_exposure_count = sum(1 for c in all_cases if c.get("has_tool_name"))
 
         failure_counts = {}
         for c in all_cases:
@@ -329,6 +334,7 @@ def measure_model(model_tag: str) -> dict:
 
         summary = {
             "model": model_tag,
+            "backend": backend,
             "passed": passed_count,
             "total": total_count,
             "success_rate": round(passed_count / total_count * 100, 1),
@@ -338,15 +344,16 @@ def measure_model(model_tag: str) -> dict:
             "over_8s": over_8s_count,
             "fallback": fallback_count,
             "false_success": false_success_count,
+            "tool_exposure": tool_exposure_count,
             "failures": failure_counts,
             "complete_cases": complete_cases,
             "cases": all_cases,
         }
 
-        print(f"\n[SUMMARY for {model_tag}]")
+        print(f"\n[SUMMARY for {model_tag} ({backend})]")
         print(f"  성공률: {passed_count}/{total_count} ({summary['success_rate']}%)")
         print(f"  시간: 중앙값 {summary['median_sec']}s, p90 {summary['p90_sec']}s, 최대 {summary['max_sec']}s")
-        print(f"  8초 초과: {over_8s_count}건, 폴백: {fallback_count}건, 거짓 성공: {false_success_count}건")
+        print(f"  8초 초과: {over_8s_count}건, 폴백: {fallback_count}건, 거짓 성공: {false_success_count}건, 도구 노출: {tool_exposure_count}건")
         print(f"  실패 상세: {failure_counts}")
         print(f"  완료 3건 결과(2회 합산 총 6건): {sum(1 for c in complete_cases if c['ok'])}/6 성공")
 
