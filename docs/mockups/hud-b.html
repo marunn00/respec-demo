@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=390, height=844, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>re:spec HUD Mockup B - 좌측 세로 도구함 + 하단 미니 티커</title>
+  <style>
+    :root {
+      --px-ink: #222034;
+      --px-white: #ffffff;
+      --px-cream: #f2f0e6;
+      --px-cream-dark: #e5e2d3;
+      --px-grey: #9badb7;
+      --px-dark-grey: #5b6e78;
+      --px-wood-dark: #45283c;
+      --px-wood-mid: #8a4836;
+      --px-oak: #cf6536;
+      --px-honey: #e89f41;
+      --px-lamp: #ffea6c;
+      --px-green-dark: #32533d;
+      --px-green-leaf: #5a944c;
+      --px-terracotta: #b55038;
+      --px-navy: #323e59;
+      --px-denim: #5b7faa;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: #12101a;
+      color: var(--px-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      font-size: 13px;
+      line-height: 1.3;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* 캡처 모드: 정확히 390x844 (0,0)에 고정 및 애니메이션 즉시 완료 */
+    body.capture-clean {
+      display: block !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #222034 !important;
+    }
+    body.capture-clean *,
+    body.capture-clean *::before,
+    body.capture-clean *::after {
+      animation-duration: 0s !important;
+      animation-delay: 0s !important;
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+    }
+    body.capture-clean .state-switcher-bar {
+      display: none !important;
+    }
+    body.capture-clean .app-screen {
+      position: absolute !important;
+      top: 0 !important;
+      left: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+    }
+
+    /* 상단 상태 전환 컨트롤러 바 */
+    .state-switcher-bar {
+      position: sticky;
+      top: 6px;
+      z-index: 9999;
+      display: flex;
+      gap: 4px;
+      background: var(--px-ink);
+      padding: 6px 8px;
+      border: 2px solid var(--px-grey);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+      margin-bottom: 8px;
+    }
+    .state-btn {
+      background: var(--px-cream);
+      border: 1px solid var(--px-ink);
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--px-ink);
+      transition: all 0.1s ease;
+    }
+    .state-btn.active {
+      background: var(--px-honey);
+      color: var(--px-ink);
+      border-color: var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white);
+    }
+
+    /* 모바일 390x844 고정 뷰포트 컨테이너 */
+    .app-screen {
+      position: relative;
+      width: 390px;
+      height: 844px;
+      background-color: #222034;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 0 30px rgba(0,0,0,0.8);
+      image-rendering: pixelated;
+      image-rendering: -webkit-optimize-contrast;
+      flex-shrink: 0;
+    }
+
+    /* 픽셀 버튼 */
+    .pixel-btn {
+      background-color: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: 
+        inset -2px -2px 0 0 var(--px-grey),
+        inset 2px 2px 0 0 var(--px-white),
+        2px 2px 0 0 var(--px-ink);
+      color: var(--px-ink);
+      font-weight: 700;
+      cursor: pointer;
+      min-height: 44px;
+      min-width: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .pixel-btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: inset 2px 2px 0 0 var(--px-ink);
+    }
+    .pixel-btn-action {
+      background-color: var(--px-green-leaf);
+      color: var(--px-white);
+      box-shadow: 
+        inset -2px -2px 0 0 var(--px-green-dark),
+        inset 2px 2px 0 0 #8ad076,
+        2px 2px 0 0 var(--px-ink);
+    }
+
+    /* ========================================================
+       LAYER 0: 390x844 전체 화면 방 장면 (Full-Screen Room Scene)
+       ======================================================== */
+    .room-scene-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 390px;
+      height: 844px;
+      overflow: hidden;
+      z-index: 10;
+      pointer-events: auto;
+    }
+
+    /* (1) 상부 뒷벽 (y: 0 ~ 254px) */
+    .room-wall {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 390px;
+      height: 254px;
+      background-color: #e8ddcb;
+      background-image: repeating-linear-gradient(90deg, #dfd2be 0px, #dfd2be 2px, #e8ddcb 2px, #e8ddcb 16px);
+      z-index: 1;
+    }
+    .wall-top-trim {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 6px;
+      background: #45283c;
+      border-bottom: 2px solid #8a4836;
+      z-index: 2;
+    }
+
+    /* 픽셀 창문 (중앙 벽면: 도구함이 좌측 벽에 있으므로 시각 균형을 위해 창문 배치) */
+    .pixel-window {
+      position: absolute;
+      left: 120px;
+      top: 64px;
+      width: 84px;
+      height: 98px;
+      border: 4px solid var(--px-ink);
+      background: #7ec4e8;
+      box-shadow: 
+        inset 2px 2px 0 #ffffff,
+        inset -2px -2px 0 #4c8cb3,
+        3px 3px 0 rgba(34,32,52,0.4);
+      z-index: 2;
+      overflow: hidden;
+    }
+    .window-sky {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(180deg, #68aed4 0%, #b2e0f8 70%, #d8f1ff 100%);
+    }
+    .window-cloud {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      width: 34px;
+      height: 12px;
+      background: #ffffff;
+      box-shadow: 4px -4px 0 #ffffff, 12px -2px 0 #ffffff;
+      opacity: 0.9;
+    }
+    .window-frame-cross {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .window-frame-cross::before {
+      content: '';
+      position: absolute;
+      left: 38px;
+      top: 0;
+      width: 4px;
+      height: 100%;
+      background: #cf6536;
+      border-left: 1px solid var(--px-ink);
+      border-right: 1px solid var(--px-ink);
+    }
+    .window-frame-cross::after {
+      content: '';
+      position: absolute;
+      top: 46px;
+      left: 0;
+      width: 100%;
+      height: 4px;
+      background: #cf6536;
+      border-top: 1px solid var(--px-ink);
+      border-bottom: 1px solid var(--px-ink);
+    }
+    .window-sill {
+      position: absolute;
+      left: 116px;
+      top: 164px;
+      width: 92px;
+      height: 8px;
+      background: #8a4836;
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 0 2px 0 #cf6536, 0 3px 0 rgba(34,32,52,0.4);
+      z-index: 3;
+    }
+
+    /* 창문에서 들어오는 대각선 픽셀 햇살 */
+    .sunlight-beam {
+      position: absolute;
+      left: 130px;
+      top: 96px;
+      width: 250px;
+      height: 520px;
+      background: linear-gradient(135deg, rgba(255, 245, 160, 0.22) 0%, rgba(255, 240, 140, 0.12) 45%, rgba(255, 235, 120, 0.02) 100%);
+      clip-path: polygon(0% 0%, 55px 0%, 250px 100%, 40px 100%);
+      pointer-events: none;
+      mix-blend-mode: screen;
+      z-index: 25;
+    }
+
+    /* 우측 벽 액자 */
+    .pixel-wall-frame {
+      position: absolute;
+      right: 20px;
+      top: 72px;
+      width: 58px;
+      height: 66px;
+      border: 3px solid var(--px-ink);
+      background: #f2f0e6;
+      box-shadow: 
+        inset 2px 2px 0 #ffea6c,
+        inset -2px -2px 0 #cf6536,
+        2px 2px 0 rgba(34,32,52,0.3);
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+    }
+
+    /* 벽 걸레받이 몰딩 (Baseboard Molding - y: 242~256px) */
+    .room-baseboard {
+      position: absolute;
+      top: 242px;
+      left: 0;
+      width: 390px;
+      height: 14px;
+      background: #6e3d2a;
+      border-top: 2px solid #cf6536;
+      border-bottom: 2px solid var(--px-ink);
+      box-shadow: inset 0 2px 0 #8a4836;
+      z-index: 4;
+    }
+
+    /* (2) 하부 바닥 타일 전체 (화면 바닥 끝까지 이어짐) */
+    .room-floor-layer {
+      position: absolute;
+      top: 254px;
+      left: 0;
+      width: 390px;
+      height: 590px;
+      background-image: url('../../apps/web/public/assets/tile_floor.png');
+      background-size: 45px 45px;
+      background-repeat: repeat;
+      image-rendering: pixelated;
+      /* (3) 바닥 타일 채도/줄무늬 대비 톤다운: 가구와 펫이 선명히 분리 */
+      filter: saturate(0.55) brightness(0.92) contrast(0.82);
+      z-index: 5;
+    }
+    .room-floor-tint {
+      position: absolute;
+      top: 254px;
+      left: 0;
+      width: 390px;
+      height: 590px;
+      background: rgba(238, 224, 205, 0.2);
+      mix-blend-mode: soft-light;
+      pointer-events: none;
+      z-index: 6;
+    }
+
+    /* (3) 8x8 놓기 가능 구역 (Placable Grid Zone) */
+    .room-tilemap {
+      position: absolute;
+      top: 260px;
+      left: 15px;
+      width: 360px;
+      height: 360px;
+      display: grid;
+      grid-template-columns: repeat(8, 45px);
+      grid-template-rows: repeat(8, 45px);
+      z-index: 10;
+      outline: 1px dashed rgba(69, 40, 60, 0.18);
+    }
+
+    .tile-cell {
+      width: 45px;
+      height: 45px;
+      position: relative;
+      box-shadow: inset 0 0 0 0.5px rgba(69, 40, 60, 0.08);
+    }
+
+    .furniture-sprite {
+      position: absolute;
+      image-rendering: pixelated;
+      pointer-events: none;
+      filter: drop-shadow(0 3px 0 rgba(34,32,52,0.45));
+    }
+    
+    /* (4) 펫 크기 축소 (48x48) & 다중 펫 배치 */
+    .pet-container {
+      position: absolute;
+      width: 45px;
+      height: 45px;
+      cursor: pointer;
+      pointer-events: auto;
+      z-index: 45;
+    }
+    .pet-img {
+      position: absolute;
+      width: 48px;
+      height: 48px;
+      left: -1px;
+      top: -5px;
+      image-rendering: pixelated;
+      animation: petIdleFloat 2s infinite ease-in-out;
+      filter: drop-shadow(0 2px 0 rgba(34,32,52,0.4));
+    }
+    .pet-img.coral-pet {
+      filter: hue-rotate(145deg) saturate(1.25) drop-shadow(0 2px 0 rgba(34,32,52,0.4));
+    }
+    @keyframes petIdleFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-3px); }
+    }
+    .pet-shadow {
+      position: absolute;
+      bottom: 2px;
+      left: 8px;
+      width: 28px;
+      height: 6px;
+      background: rgba(34,32,52,0.45);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .pet-active-halo {
+      position: absolute;
+      top: -8px;
+      left: 16px;
+      width: 12px;
+      height: 4px;
+      background: var(--px-lamp);
+      border: 1px solid var(--px-ink);
+      box-shadow: 0 0 6px var(--px-lamp);
+      animation: haloPulse 1.2s infinite alternate;
+    }
+    @keyframes haloPulse {
+      0% { transform: translateY(0) scaleX(1); opacity: 0.8; }
+      100% { transform: translateY(-2px) scaleX(1.2); opacity: 1; }
+    }
+
+    /* ========================================================
+       LAYER 2: 상시 HUD (초슬림: 지속 면적 약 10.6%)
+       ======================================================== */
+    .hud-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 390px;
+      height: 844px;
+      pointer-events: none;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .hud-interactive {
+      pointer-events: auto;
+    }
+
+    /* 초슬림 상단 티커 바 (높이 ~44px) */
+    .slim-top-bar {
+      padding-top: max(10px, env(safe-area-inset-top));
+      padding-left: 10px;
+      padding-right: 10px;
+      padding-bottom: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: linear-gradient(to bottom, rgba(34,32,52,0.92) 0%, rgba(34,32,52,0.6) 70%, rgba(34,32,52,0) 100%);
+    }
+
+    /* 드롭다운형 목표 선택 칩 */
+    .goal-dropdown-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 var(--px-ink);
+      padding: 3px 8px;
+      min-height: 44px;
+      cursor: pointer;
+    }
+    .goal-dropdown-pill:active {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0 var(--px-ink);
+    }
+    .pet-face-icon {
+      width: 22px;
+      height: 22px;
+      image-rendering: pixelated;
+    }
+    .goal-current-title {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--px-ink);
+    }
+    .dropdown-arrow {
+      font-size: 9px;
+      color: var(--px-dark-grey);
+    }
+
+    /* 목표 드롭다운 메뉴 (탭 시 펼쳐짐) */
+    .goal-dropdown-menu {
+      position: absolute;
+      top: 56px;
+      left: 10px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: 3px 3px 0 var(--px-ink);
+      display: none;
+      flex-direction: column;
+      z-index: 100;
+      width: 190px;
+    }
+    .goal-dropdown-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--px-ink);
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 700;
+      min-height: 44px;
+    }
+    .goal-dropdown-item:last-child {
+      border-bottom: none;
+    }
+    .goal-dropdown-item:hover, .goal-dropdown-item.active {
+      background: var(--px-honey);
+    }
+
+    /* 슬림 스탯 그룹 */
+    .slim-stats-group {
+      display: flex;
+      gap: 4px;
+    }
+    .slim-stat-chip {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: 1px 1px 0 var(--px-ink);
+      padding: 4px 6px;
+      font-size: 11px;
+      font-weight: 800;
+      min-height: 44px;
+      white-space: nowrap;
+    }
+
+    /* ========================================================
+       (2) 후보 B 개선: 벽면 도구함 (Wall Tool Rack)
+       - 방 구역(y: 260px+) 밖인 상단 벽면(y: 54px~226px)에만 완벽히 안착하여 
+         바닥 가구 및 펫을 100% 가리지 않음!
+       - 필요 시 접을 수 있는 [◀] 토글 탭 지원
+       ======================================================== */
+    .left-vertical-toolrail {
+      position: absolute;
+      left: 8px;
+      top: 54px;
+      z-index: 55;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: rgba(34, 32, 52, 0.9);
+      padding: 4px;
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 rgba(0,0,0,0.4);
+      transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+    .left-vertical-toolrail.collapsed {
+      transform: translateX(-48px);
+    }
+    .toolrail-toggle-tab {
+      position: absolute;
+      right: -22px;
+      top: 4px;
+      width: 22px;
+      height: 32px;
+      background: var(--px-oak);
+      color: var(--px-white);
+      border: 2px solid var(--px-ink);
+      border-left: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 2px 2px 0 rgba(0,0,0,0.3);
+    }
+    .tool-btn {
+      width: 42px;
+      height: 36px;
+      min-height: 36px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: 
+        inset 1px 1px 0 var(--px-white),
+        inset -1px -1px 0 var(--px-grey),
+        1px 1px 0 var(--px-ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      cursor: pointer;
+      font-size: 9px;
+      font-weight: 800;
+      color: var(--px-ink);
+      transition: transform 0.05s ease;
+    }
+    .tool-btn:active {
+      transform: translate(1px, 1px);
+      box-shadow: inset 1px 1px 0 var(--px-ink);
+    }
+    .tool-btn.active {
+      background: var(--px-honey);
+      box-shadow: inset 1px 1px 0 var(--px-lamp);
+    }
+    .tool-icon {
+      width: 16px;
+      height: 16px;
+    }
+
+    /* 하단 미니 퀘스트 티커 (높이 ~46px) */
+    .bottom-ticker-bar {
+      margin-left: 10px;
+      margin-right: 10px;
+      margin-bottom: max(10px, env(safe-area-inset-bottom));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: 0 4px 0 var(--px-ink), inset 1px 1px 0 var(--px-white);
+      padding: 4px 10px;
+      min-height: 46px;
+      cursor: pointer;
+    }
+    .ticker-left-tag {
+      background: var(--px-ink);
+      color: var(--px-honey);
+      font-size: 9px;
+      font-weight: 900;
+      padding: 3px 5px;
+      white-space: nowrap;
+    }
+    .ticker-content-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      overflow: hidden;
+    }
+    .ticker-headline {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--px-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ticker-sub {
+      font-size: 9px;
+      color: var(--px-dark-grey);
+      display: flex;
+      gap: 6px;
+    }
+    .ticker-chevron-btn {
+      background: var(--px-oak);
+      color: var(--px-white);
+      border: 1px solid var(--px-ink);
+      padding: 4px 8px;
+      font-size: 10px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    /* LAYER 3: 펫 탭 인터랙션 (State 2) - 벽면(y: 130~225px)에 위치하여 가구와 펫을 가리지 않음 */
+    .pet-quick-panel {
+      position: absolute;
+      top: 130px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      pointer-events: auto;
+      width: 320px;
+    }
+    .rpg-speech-bubble {
+      background: var(--px-white);
+      border: 2px solid var(--px-ink);
+      padding: 8px 12px;
+      box-shadow: 2px 2px 0 var(--px-ink);
+      font-size: 11px;
+      font-weight: 700;
+      text-align: center;
+      width: 100%;
+    }
+    .rpg-bubble-tail {
+      width: 0;
+      height: 0;
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      border-top: 6px solid var(--px-ink);
+      margin-top: -2px;
+    }
+    .rpg-quick-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    /* LAYER 4: 서랍 & 전체 화면 모달 */
+    .rpg-modal-backdrop {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 390px;
+      height: 844px;
+      background: rgba(18, 16, 26, 0.7);
+      z-index: 80;
+      pointer-events: auto;
+      display: flex;
+      align-items: flex-end;
+    }
+    .rpg-modal-drawer {
+      width: 100%;
+      background: var(--px-cream);
+      border-top: 4px solid var(--px-ink);
+      box-shadow: 0 -8px 24px rgba(0,0,0,0.6);
+      padding: 12px 14px max(24px, env(safe-area-inset-bottom)) 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      animation: slideUp 0.18s ease-out;
+    }
+    .drawer-top-handle {
+      width: 40px;
+      height: 4px;
+      background: var(--px-grey);
+      align-self: center;
+      margin-bottom: 4px;
+    }
+    .drawer-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 2px solid var(--px-ink);
+      padding-bottom: 8px;
+    }
+    .drawer-title-text {
+      font-size: 13px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .close-btn-rpg {
+      width: 44px;
+      height: 44px;
+      background: var(--px-cream-dark);
+      border: 2px solid var(--px-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .drawer-scroll-body {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 460px;
+      overflow-y: auto;
+    }
+
+    /* State 3: 퀘스트 카드 */
+    .quest-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px;
+      background: var(--px-white);
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 var(--px-ink);
+      min-height: 48px;
+    }
+    .quest-card.completed {
+      background: #eef7ec;
+      border-color: var(--px-green-dark);
+      opacity: 0.85;
+    }
+    .quest-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .quest-checkbox {
+      width: 24px;
+      height: 24px;
+      background: var(--px-white);
+      border: 2px solid var(--px-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .quest-checkbox.checked {
+      background: var(--px-green-leaf);
+    }
+    .quest-title-text {
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .quest-reward {
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--px-green-dark);
+      background: #daf0d4;
+      padding: 2px 6px;
+      border: 1px solid var(--px-green-dark);
+    }
+
+    /* State 4: 계획 화면 (로드맵) */
+    .roadmap-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .roadmap-node {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      background: var(--px-white);
+      border: 2px solid var(--px-ink);
+      box-shadow: 2px 2px 0 var(--px-ink);
+    }
+    .roadmap-node.active-node {
+      background: #fffdf5;
+      border-color: var(--px-honey);
+      box-shadow: 2px 2px 0 var(--px-honey);
+    }
+    .node-badge {
+      width: 32px;
+      height: 32px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 11px;
+    }
+    .node-badge.done {
+      background: var(--px-green-leaf);
+      color: var(--px-white);
+    }
+    .node-badge.cur {
+      background: var(--px-honey);
+      color: var(--px-ink);
+    }
+
+    /* State 5: 클래식 RPG 대화 박스 */
+    .dialogue-box-rpg {
+      background: var(--px-ink);
+      border: 4px solid var(--px-cream);
+      box-shadow: 0 0 0 2px var(--px-ink);
+      padding: 12px;
+      color: var(--px-white);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dialogue-speaker-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px dashed var(--px-grey);
+      padding-bottom: 8px;
+    }
+    .dialogue-face {
+      width: 44px;
+      height: 44px;
+      border: 2px solid var(--px-white);
+      background: var(--px-cream);
+      image-rendering: pixelated;
+    }
+    .dialogue-text-body {
+      font-size: 12px;
+      line-height: 1.4;
+      font-weight: 600;
+    }
+    .rpg-options-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .rpg-option-item {
+      padding: 8px 12px;
+      background: rgba(255,255,255,0.1);
+      border: 1px solid var(--px-grey);
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--px-cream);
+      display: flex;
+      justify-content: space-between;
+      min-height: 44px;
+      align-items: center;
+    }
+    .rpg-option-item:hover, .rpg-option-item:active {
+      background: var(--px-honey);
+      color: var(--px-ink);
+      border-color: var(--px-white);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 상태 전환 상단 바 -->
+  <div class="state-switcher-bar">
+    <button class="state-btn active" onclick="setScreenState(1)">1. 기본 방</button>
+    <button class="state-btn" onclick="setScreenState(2)">2. 펫 탭</button>
+    <button class="state-btn" onclick="setScreenState(3)">3. 할일 서랍</button>
+    <button class="state-btn" onclick="setScreenState(4)">4. 계획 로드맵</button>
+    <button class="state-btn" onclick="setScreenState(5)">5. RPG 대화</button>
+  </div>
+
+  <!-- 모바일 390x844 고정 뷰포트 컨테이너 -->
+  <div class="app-screen" id="appScreen">
+
+    <!-- LAYER 0: 390x844 전체 화면 방 장면 -->
+    <div class="room-scene-layer">
+      <!-- (1) 상부 뒷벽 -->
+      <div class="room-wall">
+        <div class="wall-top-trim"></div>
+
+        <!-- 중앙 창문 & 외부 풍경 -->
+        <div class="pixel-window">
+          <div class="window-sky"></div>
+          <div class="window-cloud"></div>
+          <div class="window-frame-cross"></div>
+        </div>
+        <div class="window-sill"></div>
+
+        <!-- 우측 벽 액자 -->
+        <div class="pixel-wall-frame">
+          <svg width="46" height="52" viewBox="0 0 24 28" shape-rendering="crispEdges">
+            <rect x="2" y="2" width="20" height="24" fill="#ede4d1"/>
+            <polygon points="12,6 5,20 19,20" fill="#5b6e78"/>
+            <polygon points="12,6 9,12 15,12" fill="#ffffff"/>
+            <rect x="11" y="4" width="2" height="4" fill="#222034"/>
+            <polygon points="13,4 17,5 13,7" fill="#cf6536"/>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 걸레받이 몰딩 -->
+      <div class="room-baseboard"></div>
+
+      <!-- (2) 하부 바닥 타일 전체 (화면 바닥 끝까지 이어짐) -->
+      <div class="room-floor-layer"></div>
+      <div class="room-floor-tint"></div>
+
+      <!-- 창문 햇살 광선 -->
+      <div class="sunlight-beam"></div>
+
+      <!-- (3) 8x8 놓기 가능 구역 (Placable Grid Zone) -->
+      <div class="room-tilemap" id="tilemap"></div>
+    </div>
+
+    <!-- LAYER 2: 상시 HUD -->
+    <div class="hud-layer">
+      <!-- 초슬림 상단 티커 바 -->
+      <div class="slim-top-bar hud-interactive">
+        <div class="goal-dropdown-pill" onclick="toggleGoalDropdown()">
+          <svg class="pet-face-icon" id="topPetIcon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+            <rect x="3" y="2" width="10" height="12" fill="#e89f41"/>
+            <rect x="4" y="4" width="3" height="3" fill="#222034"/>
+            <rect x="9" y="4" width="3" height="3" fill="#222034"/>
+            <rect x="5" y="5" width="1" height="1" fill="#ffffff"/>
+            <rect x="10" y="5" width="1" height="1" fill="#ffffff"/>
+            <rect x="3" y="8" width="2" height="2" fill="#f4a69a"/>
+            <rect x="11" y="8" width="2" height="2" fill="#f4a69a"/>
+            <rect x="6" y="10" width="4" height="2" fill="#ffffff"/>
+          </svg>
+          <span class="goal-current-title" id="currentGoalName">모디: 정처기 실기</span>
+          <span class="dropdown-arrow">▼</span>
+        </div>
+
+        <div class="slim-stats-group">
+          <div class="slim-stat-chip">
+            <svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges">
+              <rect x="2" y="1" width="6" height="8" fill="#e89f41"/>
+              <rect x="3" y="2" width="4" height="6" fill="#ffea6c"/>
+            </svg>
+            <span>1,250P</span>
+          </div>
+          <div class="slim-stat-chip" style="color:var(--px-terracotta);">
+            <svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges">
+              <rect x="4" y="1" width="2" height="3" fill="#cf6536"/>
+              <rect x="2" y="4" width="6" height="5" fill="#cf6536"/>
+            </svg>
+            <span>7일</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 상단 목표 드롭다운 메뉴 (토글형) -->
+      <div class="goal-dropdown-menu hud-interactive" id="goalDropdownMenu">
+        <div class="goal-dropdown-item active" id="ddItem1" onclick="selectGoalDropdown(1)">
+          <span style="color:var(--px-navy)">공부</span>
+          <span>모디: 정보처리기사</span>
+        </div>
+        <div class="goal-dropdown-item" id="ddItem2" onclick="selectGoalDropdown(2)">
+          <span style="color:var(--px-oak)">운동</span>
+          <span>루비: 10km 마라톤</span>
+        </div>
+      </div>
+
+      <!-- ========================================================
+           (2) 벽면 픽셀 도구함 (Wall Tool Rack)
+           - y: 54px ~ 215px 벽면 상단에 위치하여 바닥 가구(0,0 조명 등)를 전혀 가리지 않음!
+           - [◀] 토글 탭으로 접기/펼치기 가능
+           ======================================================== -->
+      <nav class="left-vertical-toolrail hud-interactive" id="wallToolRail">
+        <div class="toolrail-toggle-tab" onclick="toggleToolRail()" title="도구함 접기/펼치기">◀</div>
+
+        <button class="tool-btn active" id="btnHome" onclick="setScreenState(1)" title="마이룸 홈">
+          <svg class="tool-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+            <polygon points="8,2 2,7 14,7" fill="#cf6536"/>
+            <rect x="4" y="7" width="8" height="7" fill="#f2f0e6"/>
+            <rect x="6" y="9" width="4" height="5" fill="#8a4836"/>
+          </svg>
+          <span>홈</span>
+        </button>
+
+        <button class="tool-btn" id="btnQuest" onclick="setScreenState(3)" title="오늘의 퀘스트">
+          <svg class="tool-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+            <rect x="3" y="2" width="10" height="12" fill="#5a944c"/>
+            <rect x="5" y="5" width="6" height="2" fill="#ffffff"/>
+            <rect x="5" y="8" width="4" height="2" fill="#ffffff"/>
+          </svg>
+          <span>퀘스트</span>
+        </button>
+
+        <button class="tool-btn" id="btnMap" onclick="setScreenState(4)" title="목표 로드맵">
+          <svg class="tool-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+            <rect x="2" y="2" width="12" height="12" fill="#e89f41"/>
+            <rect x="5" y="4" width="2" height="8" fill="#222034"/>
+            <polygon points="7,4 11,6 7,8" fill="#cf6536"/>
+          </svg>
+          <span>계획</span>
+        </button>
+
+        <button class="tool-btn" id="btnTalk" onclick="setScreenState(5)" title="펫과 대화">
+          <svg class="tool-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+            <rect x="2" y="3" width="12" height="8" fill="#ffffff"/>
+            <rect x="4" y="11" width="3" height="2" fill="#ffffff"/>
+            <rect x="5" y="6" width="2" height="2" fill="#222034"/>
+            <rect x="9" y="6" width="2" height="2" fill="#222034"/>
+          </svg>
+          <span>대화</span>
+        </button>
+      </nav>
+
+      <!-- 하단 1줄 미니 퀘스트 티커 -->
+      <div class="bottom-ticker-bar hud-interactive" onclick="setScreenState(3)">
+        <span class="ticker-left-tag">퀘스트</span>
+        <div class="ticker-content-col">
+          <div class="ticker-headline" id="tickerHeadlineText">[모디] 기출 2023년 1회 1과목 풀기</div>
+          <div class="ticker-sub">
+            <span>2/3 달성</span>
+            <span>·</span>
+            <span style="color:var(--px-oak)">보상 +30P</span>
+          </div>
+        </div>
+        <div class="ticker-chevron-btn">서랍 열기 ❯</div>
+      </div>
+    </div>
+
+    <!-- LAYER 3: 펫 탭 인터랙션 (State 2) -->
+    <div class="pet-quick-panel" id="petQuickPanel" style="display: none;">
+      <div class="rpg-speech-bubble" id="rpgBubbleText">
+        "기출 2023년 1회 오답 정리는 끝냈어? 딱 1개 남았으니 힘내자!"
+      </div>
+      <div class="rpg-bubble-tail"></div>
+      <div class="rpg-quick-actions">
+        <button class="pixel-btn pixel-btn-action" style="padding:4px 8px; font-size:10px; min-height:44px;" onclick="setScreenState(5)">대화하기</button>
+        <button class="pixel-btn" style="padding:4px 8px; font-size:10px; min-height:44px;" onclick="alert('펫에게 간식을 주었습니다! (+5 친밀도)')">간식 주기</button>
+        <button class="pixel-btn" style="padding:4px 8px; font-size:10px; min-height:44px;" onclick="setScreenState(3)">퀘스트 확인</button>
+      </div>
+    </div>
+
+    <!-- LAYER 4: State 3 - 퀘스트 북 서랍 -->
+    <div class="rpg-modal-backdrop" id="drawerModalB" style="display: none;" onclick="handleModalBackdrop(event, 3)">
+      <div class="rpg-modal-drawer">
+        <div class="drawer-top-handle"></div>
+        <div class="drawer-title-row">
+          <div class="drawer-title-text">
+            <span id="drawerTitleB">오늘의 모험 퀘스트 (모디: 2/3 완료)</span>
+          </div>
+          <button class="close-btn-rpg" onclick="setScreenState(1)">✕</button>
+        </div>
+        <div class="drawer-scroll-body">
+          <div class="quest-card completed">
+            <div class="quest-left">
+              <div class="quest-checkbox checked">
+                <svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges">
+                  <rect x="1" y="5" width="2" height="2" fill="#ffffff"/>
+                  <rect x="3" y="7" width="2" height="2" fill="#ffffff"/>
+                  <rect x="5" y="5" width="2" height="2" fill="#ffffff"/>
+                  <rect x="7" y="3" width="2" height="2" fill="#ffffff"/>
+                </svg>
+              </div>
+              <div>
+                <div class="quest-title-text">기출 2023년 1회 1과목 풀기</div>
+                <div style="font-size:10px; color:var(--px-dark-grey)">난이도 ★★★ · 필기 필수</div>
+              </div>
+            </div>
+            <span class="quest-reward">+30P 완료</span>
+          </div>
+
+          <div class="quest-card completed">
+            <div class="quest-left">
+              <div class="quest-checkbox checked">
+                <svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges">
+                  <rect x="1" y="5" width="2" height="2" fill="#ffffff"/>
+                  <rect x="3" y="7" width="2" height="2" fill="#ffffff"/>
+                  <rect x="5" y="5" width="2" height="2" fill="#ffffff"/>
+                  <rect x="7" y="3" width="2" height="2" fill="#ffffff"/>
+                </svg>
+              </div>
+              <div>
+                <div class="quest-title-text">데이터베이스 정규화 개념 복습</div>
+                <div style="font-size:10px; color:var(--px-dark-grey)">난이도 ★★☆ · 암기 필수</div>
+              </div>
+            </div>
+            <span class="quest-reward">+20P 완료</span>
+          </div>
+
+          <div class="quest-card" style="border-color:var(--px-oak);">
+            <div class="quest-left">
+              <div class="quest-checkbox" onclick="completeQuest()"></div>
+              <div>
+                <div class="quest-title-text" style="color:var(--px-oak)">컴퓨터구조 3강 핵심 요약 노트</div>
+                <div style="font-size:10px; color:var(--px-dark-grey)">난이도 ★★☆ · 오늘 마감</div>
+              </div>
+            </div>
+            <button class="pixel-btn pixel-btn-action" style="padding:2px 8px; font-size:10px; min-height:36px;" onclick="completeQuest()">실천 완료</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LAYER 4: State 4 - 목표 계획 로드맵 -->
+    <div class="rpg-modal-backdrop" id="planModalB" style="display: none;" onclick="handleModalBackdrop(event, 4)">
+      <div class="rpg-modal-drawer" style="max-height: 80%;">
+        <div class="drawer-top-handle"></div>
+        <div class="drawer-title-row">
+          <div class="drawer-title-text">
+            <span id="planTitleB">목표 달성 로드맵 (모디: 정보처리기사)</span>
+          </div>
+          <button class="close-btn-rpg" onclick="setScreenState(1)">✕</button>
+        </div>
+        <div class="drawer-scroll-body">
+          <div class="roadmap-list">
+            <div class="roadmap-node">
+              <div class="node-badge done">✓</div>
+              <div style="flex:1;">
+                <div style="font-size:10px; color:var(--px-green-dark); font-weight:800;">1주차 (완료)</div>
+                <div style="font-size:11px; font-weight:700;">필기 전 과목 핵심 이론 다지기</div>
+              </div>
+            </div>
+
+            <div class="roadmap-node active-node">
+              <div class="node-badge cur">2</div>
+              <div style="flex:1;">
+                <div style="font-size:10px; color:var(--px-oak); font-weight:800;">2주차 (현재 진행 중)</div>
+                <div style="font-size:11px; font-weight:800;">단원별 기출문제 500제 풀이 (진행률 67%)</div>
+              </div>
+            </div>
+
+            <div class="roadmap-node" style="opacity:0.65;">
+              <div class="node-badge">3</div>
+              <div style="flex:1;">
+                <div style="font-size:10px; color:var(--px-dark-grey); font-weight:800;">3주차 (잠김)</div>
+                <div style="font-size:11px; font-weight:700;">최신 3개년 오답 집중 분석</div>
+              </div>
+            </div>
+
+            <div class="roadmap-node" style="opacity:0.65;">
+              <div class="node-badge">4</div>
+              <div style="flex:1;">
+                <div style="font-size:10px; color:var(--px-dark-grey); font-weight:800;">4주차 (파이널)</div>
+                <div style="font-size:11px; font-weight:700;">실전 CBT 모의고사 3회 & 합격</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LAYER 4: State 5 - 클래식 RPG 대화 박스 -->
+    <div class="rpg-modal-backdrop" id="dialogueModalB" style="display: none;" onclick="handleModalBackdrop(event, 5)">
+      <div class="rpg-modal-drawer" style="padding-bottom: max(20px, env(safe-area-inset-bottom));">
+        <div class="dialogue-box-rpg">
+          <div class="dialogue-speaker-row">
+            <img src="../../apps/web/public/assets/pet_study_talk.png" id="rpgPortraitImg" class="dialogue-face" alt="대화 펫">
+            <div>
+              <div style="font-size:11px; color:var(--px-honey); font-weight:800;" id="rpgSpeakerName">모디 (동반자 펫)</div>
+              <div style="font-size:9px; color:var(--px-grey);">Lv.3 신뢰 관계</div>
+            </div>
+            <button style="margin-left:auto; background:transparent; border:none; color:var(--px-white); font-size:14px; cursor:pointer;" onclick="setScreenState(1)">✕</button>
+          </div>
+          <div class="dialogue-text-body" id="rpgQuestionText">
+            "평일에 하루 몇 시간 정도 공부에 쓸 수 있어? 네 생활 패턴에 꼭 맞춘 계획을 만들어 줄게!"
+          </div>
+          <div class="rpg-options-grid">
+            <div class="rpg-option-item" onclick="handleRpgChoice('30분~1시간')">
+              <span>▶ 1. 가볍게 하루 30분 ~ 1시간</span>
+              <span style="font-size:9px; color:var(--px-grey)">[직장인]</span>
+            </div>
+            <div class="rpg-option-item" onclick="handleRpgChoice('1~2시간')" style="border-color:var(--px-honey); background:rgba(232,159,65,0.15)">
+              <span style="color:var(--px-honey); font-weight:800;">▶ 2. 매일 1~2시간 꾸준히 (추천)</span>
+              <span style="font-size:9px; color:var(--px-honey)">[밸런스]</span>
+            </div>
+            <div class="rpg-option-item" onclick="handleRpgChoice('3시간 이상')">
+              <span>▶ 3. 하루 3시간 이상 집중 몰입!</span>
+              <span style="font-size:9px; color:var(--px-grey)">[스파르타]</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // 가구 배치 (조명은 우측 침대 옆(7,1)으로 배치하여 좌측 도구함 아래 영역(0,0)과 완전 분리)
+    const placedFurniture = [
+      { code: 'item_desk', x: 1, y: 0, img: '../../apps/web/public/assets/item_desk.png', size: 45 },
+      { code: 'item_bed', x: 5, y: 0, img: '../../apps/web/public/assets/item_bed.png', size: 45 },
+      { code: 'item_lamp', x: 7, y: 1, img: '../../apps/web/public/assets/item_lamp.png', size: 45 },
+      { code: 'item_rug', x: 4, y: 4, img: '../../apps/web/public/assets/item_rug.png', size: 45 },
+      { code: 'item_cat', x: 5, y: 4, img: '../../apps/web/public/assets/item_cat.png', size: 34, offset: 6 },
+      { code: 'item_plant', x: 6, y: 6, img: '../../apps/web/public/assets/item_plant.png', size: 45 }
+    ];
+
+    let activeGoalId = 1;
+
+    function initTilemap() {
+      const tilemap = document.getElementById('tilemap');
+      tilemap.innerHTML = '';
+
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          const cell = document.createElement('div');
+          cell.className = 'tile-cell';
+          cell.dataset.x = x;
+          cell.dataset.y = y;
+
+          const furniture = placedFurniture.find(f => f.x === x && f.y === y);
+          if (furniture) {
+            const img = document.createElement('img');
+            img.src = furniture.img;
+            img.className = 'furniture-sprite';
+            img.style.width = furniture.size + 'px';
+            img.style.height = furniture.size + 'px';
+            img.style.left = (furniture.offset || 0) + 'px';
+            img.style.top = (furniture.offset || 0) + 'px';
+            img.style.zIndex = y * 8 + x + 1;
+            cell.appendChild(img);
+          }
+
+          // 펫 1: 모디 (공부 펫 (3,1))
+          if (x === 3 && y === 1) {
+            const petContainer = document.createElement('div');
+            petContainer.className = 'pet-container';
+            petContainer.id = 'roomPet1';
+            petContainer.title = '공부 펫 모디 (탭하여 상호작용)';
+            petContainer.onclick = (e) => {
+              e.stopPropagation();
+              selectGoalDropdown(1);
+              setScreenState(currentScreenState === 2 ? 1 : 2);
+            };
+
+            const shadow = document.createElement('div');
+            shadow.className = 'pet-shadow';
+
+            const halo = document.createElement('div');
+            halo.className = 'pet-active-halo';
+            halo.id = 'pet1HaloB';
+
+            const petImg = document.createElement('img');
+            petImg.id = 'petSpriteImg1B';
+            petImg.src = '../../apps/web/public/assets/pet_study_idle.png';
+            petImg.className = 'pet-img';
+            petImg.alt = '공부 펫 모디';
+
+            petContainer.appendChild(shadow);
+            petContainer.appendChild(halo);
+            petContainer.appendChild(petImg);
+            cell.appendChild(petContainer);
+          }
+
+          // 펫 2: 루비 (운동 펫 (2,5) - 코랄 색조)
+          if (x === 2 && y === 5) {
+            const petContainer = document.createElement('div');
+            petContainer.className = 'pet-container';
+            petContainer.id = 'roomPet2';
+            petContainer.title = '운동 펫 루비 (탭하여 상호작용)';
+            petContainer.onclick = (e) => {
+              e.stopPropagation();
+              selectGoalDropdown(2);
+              setScreenState(currentScreenState === 2 ? 1 : 2);
+            };
+
+            const shadow = document.createElement('div');
+            shadow.className = 'pet-shadow';
+
+            const halo = document.createElement('div');
+            halo.className = 'pet-active-halo';
+            halo.id = 'pet2HaloB';
+            halo.style.display = 'none';
+
+            const petImg = document.createElement('img');
+            petImg.id = 'petSpriteImg2B';
+            petImg.src = '../../apps/web/public/assets/pet_study_idle.png';
+            petImg.className = 'pet-img coral-pet';
+            petImg.alt = '운동 펫 루비';
+
+            petContainer.appendChild(shadow);
+            petContainer.appendChild(halo);
+            petContainer.appendChild(petImg);
+            cell.appendChild(petContainer);
+          }
+
+          tilemap.appendChild(cell);
+        }
+      }
+    }
+
+    function toggleGoalDropdown() {
+      const menu = document.getElementById('goalDropdownMenu');
+      menu.style.display = menu.style.display === 'flex' ? 'none' : 'flex';
+    }
+
+    function selectGoalDropdown(goalId) {
+      activeGoalId = goalId;
+      document.getElementById('goalDropdownMenu').style.display = 'none';
+      document.getElementById('ddItem1').classList.toggle('active', goalId === 1);
+      document.getElementById('ddItem2').classList.toggle('active', goalId === 2);
+
+      const halo1 = document.getElementById('pet1HaloB');
+      const halo2 = document.getElementById('pet2HaloB');
+      if (halo1) halo1.style.display = goalId === 1 ? 'block' : 'none';
+      if (halo2) halo2.style.display = goalId === 2 ? 'block' : 'none';
+
+      const goalName = document.getElementById('currentGoalName');
+      const bubble = document.getElementById('rpgBubbleText');
+      const headline = document.getElementById('tickerHeadlineText');
+      const drawerTitle = document.getElementById('drawerTitleB');
+      const planTitle = document.getElementById('planTitleB');
+      const speakerName = document.getElementById('rpgSpeakerName');
+      const questionText = document.getElementById('rpgQuestionText');
+      const portrait = document.getElementById('rpgPortraitImg');
+
+      if (goalId === 1) {
+        goalName.innerText = "모디: 정처기 실기";
+        document.getElementById('topPetIcon').querySelector('rect').setAttribute('fill', '#e89f41');
+        bubble.innerText = `"기출 2023년 1회 오답 정리는 끝냈어? 딱 1개 남았으니 힘내자!"`;
+        headline.innerText = "[모디] 기출 2023년 1회 1과목 풀기";
+        drawerTitle.innerText = "오늘의 모험 퀘스트 (모디: 2/3 완료)";
+        planTitle.innerText = "목표 달성 로드맵 (모디: 정보처리기사)";
+        speakerName.innerText = "모디 (공부 펫)";
+        questionText.innerText = `"평일에 하루 몇 시간 정도 공부에 쓸 수 있어? 네 생활 패턴에 꼭 맞춘 계획을 만들어 줄게!"`;
+        portrait.style.filter = "none";
+      } else {
+        goalName.innerText = "루비: 10km 마라톤";
+        document.getElementById('topPetIcon').querySelector('rect').setAttribute('fill', '#4fc3b8');
+        bubble.innerText = `"오늘 저녁 3km 조깅 잊지 마! 가볍게 뛰고 오자!"`;
+        headline.innerText = "[루비] 인터벌 러닝 3km 가볍게 질주";
+        drawerTitle.innerText = "오늘의 모험 퀘스트 (루비: 1/2 완료)";
+        planTitle.innerText = "목표 달성 로드맵 (루비: 10km 마라톤)";
+        speakerName.innerText = "루비 (운동 펫)";
+        questionText.innerText = `"일주일에 며칠 정도 달릴 수 있어? 무릎에 무리 없는 페이스로 시작하자!"`;
+        portrait.style.filter = "hue-rotate(145deg) saturate(1.25)";
+      }
+    }
+
+    function toggleToolRail() {
+      const rail = document.getElementById('wallToolRail');
+      const isCollapsed = rail.classList.toggle('collapsed');
+      const tab = rail.querySelector('.toolrail-toggle-tab');
+      tab.innerText = isCollapsed ? '▶' : '◀';
+    }
+
+    let currentScreenState = 1;
+
+    function setScreenState(state) {
+      currentScreenState = state;
+      const petPanel = document.getElementById('petQuickPanel');
+      const drawerModal = document.getElementById('drawerModalB');
+      const planModal = document.getElementById('planModalB');
+      const dialogueModal = document.getElementById('dialogueModalB');
+      const pet1 = document.getElementById('petSpriteImg1B');
+      const pet2 = document.getElementById('petSpriteImg2B');
+
+      petPanel.style.display = 'none';
+      drawerModal.style.display = 'none';
+      planModal.style.display = 'none';
+      dialogueModal.style.display = 'none';
+
+      document.querySelectorAll('.tool-btn').forEach(btn => btn.classList.remove('active'));
+
+      if (pet1 && pet2) {
+        if (state === 2 || state === 5) {
+          if (activeGoalId === 1) {
+            pet1.src = '../../apps/web/public/assets/pet_study_talk.png';
+            pet2.src = '../../apps/web/public/assets/pet_study_idle.png';
+          } else {
+            pet1.src = '../../apps/web/public/assets/pet_study_idle.png';
+            pet2.src = '../../apps/web/public/assets/pet_study_talk.png';
+          }
+        } else {
+          pet1.src = '../../apps/web/public/assets/pet_study_idle.png';
+          pet2.src = '../../apps/web/public/assets/pet_study_idle.png';
+        }
+      }
+
+      switch(state) {
+        case 1:
+          document.getElementById('btnHome').classList.add('active');
+          break;
+        case 2:
+          petPanel.style.display = 'flex';
+          break;
+        case 3:
+          drawerModal.style.display = 'flex';
+          document.getElementById('btnQuest').classList.add('active');
+          break;
+        case 4:
+          planModal.style.display = 'flex';
+          document.getElementById('btnMap').classList.add('active');
+          break;
+        case 5:
+          dialogueModal.style.display = 'flex';
+          document.getElementById('btnTalk').classList.add('active');
+          break;
+      }
+
+      document.querySelectorAll('.state-btn').forEach((btn, idx) => {
+        btn.classList.toggle('active', idx + 1 === state);
+      });
+
+      if (window.location.hash !== `#state=${state}`) {
+        window.history.replaceState(null, '', `#state=${state}${window.location.search}`);
+      }
+    }
+
+    function handleModalBackdrop(event, state) {
+      if (event.target.classList.contains('rpg-modal-backdrop')) {
+        setScreenState(1);
+      }
+    }
+
+    function completeQuest() {
+      alert('퀘스트 완료! +20P 보상이 지급되었습니다.');
+      setScreenState(1);
+    }
+
+    function handleRpgChoice(choice) {
+      alert(`[${choice}]을(를) 선택했습니다. 맞춤형 로드맵을 설계합니다!`);
+      setScreenState(4);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initTilemap();
+
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('capture') === '1') {
+        document.body.classList.add('capture-clean');
+      }
+
+      const match = window.location.hash.match(/state=(\d+)/);
+      if (match) {
+        setScreenState(parseInt(match[1], 10));
+      } else {
+        setScreenState(1);
+      }
+    });
+
+    window.addEventListener('hashchange', () => {
+      const match = window.location.hash.match(/state=(\d+)/);
+      if (match) {
+        setScreenState(parseInt(match[1], 10));
+      }
+    });
+  </script>
+</body>
+</html>
