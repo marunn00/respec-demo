@@ -8,6 +8,7 @@ import { PetSprite } from "./PetSprite";
 
 export interface SceneProps {
   furniture: PlacedRoomItem[];
+  landingItemIds?: number[];
   pets: RoomPet[];
   activeGoalId: number | null;
   activePetState?: PetState;
@@ -20,6 +21,7 @@ export interface SceneProps {
 
 export function Scene({
   furniture,
+  landingItemIds,
   pets,
   activeGoalId,
   activePetState = "idle",
@@ -106,7 +108,7 @@ export function Scene({
       >
         <FurnitureLayer
           items={furniture}
-          hiddenCoords={petCoords}
+          landingItemIds={landingItemIds}
           onItemClick={onFurnitureClick}
         />
 

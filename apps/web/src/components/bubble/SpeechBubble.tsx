@@ -17,6 +17,7 @@ export interface SpeechBubbleProps {
   visible?: boolean;
   onClick?: () => void;
   style?: React.CSSProperties;
+  bubbleRef?: React.Ref<HTMLDivElement>;
 }
 
 export function SpeechBubble({
@@ -33,6 +34,7 @@ export function SpeechBubble({
   visible = true,
   onClick,
   style,
+  bubbleRef,
 }: SpeechBubbleProps) {
   if (!visible) return null;
 
@@ -66,6 +68,7 @@ export function SpeechBubble({
 
   return (
     <div
+      ref={bubbleRef}
       className="speech-bubble-anchor"
       style={{
         top: placement?.top !== undefined ? `${placement.top}px` : undefined,

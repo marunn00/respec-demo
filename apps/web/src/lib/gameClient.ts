@@ -8,6 +8,8 @@ import type {
   GoalSummary,
   PlanDraft,
   InterviewQuestion,
+  InterviewSafetyAlert,
+  StarterItem,
   RoomData,
 } from "./contractTypes";
 import { splitBubbleText } from "@/components/bubble/bubbleUtils";
@@ -28,12 +30,14 @@ export interface ChatResult {
   quests?: unknown[];
   tasks?: Task[];
   intent?: string;
+  action?: { type: "open_goal_create" | "open_plan" | "open_tasks" } | string | null;
 }
 
 export interface InterviewResult {
   ok: boolean;
   next: InterviewQuestion | null;
   done: boolean;
+  safety?: InterviewSafetyAlert;
 }
 
 export interface PlanResult {
@@ -44,8 +48,11 @@ export interface PlanResult {
 
 export interface ConfirmPlanResult {
   ok: boolean;
-  bonusPoints: number;
-  tasks: Task[];
+  bonusPoints?: number;
+  bonusPaid?: number;
+  goal?: unknown;
+  tasks?: Task[];
+  starterItems?: StarterItem[];
 }
 
 export interface GameClient {
@@ -249,16 +256,22 @@ export class HttpGameClient implements GameClient {
     const data = await this.request<{
       ok: boolean;
       goal?: { tasks?: Task[] };
-      bonusPaid?: boolean;
+      bonusPaid?: boolean | number;
+      starterItems?: StarterItem[];
     }>(`/api/goals/${goalId}/confirm`, {
       method: "POST",
       body: JSON.stringify({ nickname, plan }),
     });
 
+    const bonusNumber = typeof data.bonusPaid === "number" ? data.bonusPaid : (data.bonusPaid ? 50 : 0);
+
     return {
       ok: data.ok,
-      bonusPoints: data.bonusPaid ? 50 : 0,
+      bonusPoints: bonusNumber,
+      bonusPaid: bonusNumber,
+      goal: data.goal,
       tasks: data.goal?.tasks || [],
+      starterItems: data.starterItems,
     };
   }
 
@@ -321,6 +334,7 @@ export class HttpGameClient implements GameClient {
       quests?: unknown[];
       tasks?: Task[];
       intent?: string;
+      action?: { type: "open_goal_create" | "open_plan" | "open_tasks" } | string | null;
     }>("/api/pet/chat", {
       method: "POST",
       body: JSON.stringify({ nickname, message, goalId }),
@@ -339,6 +353,7 @@ export class HttpGameClient implements GameClient {
       quests: data.quests,
       tasks: data.tasks,
       intent: data.intent,
+      action: data.action ?? null,
     };
   }
 }

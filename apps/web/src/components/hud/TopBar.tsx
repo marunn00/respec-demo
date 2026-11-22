@@ -11,6 +11,8 @@ export interface TopBarProps {
   onSwitchGoal: (goalId: number) => void;
   onAddGoal?: () => void;
   onOpenLog?: () => void;
+  onResumeGoal?: (goal: GoalSummary) => void;
+  onDeleteGoal?: (goalId: number) => void;
 }
 
 export function TopBar({
@@ -21,6 +23,8 @@ export function TopBar({
   onSwitchGoal,
   onAddGoal,
   onOpenLog,
+  onResumeGoal,
+  onDeleteGoal,
 }: TopBarProps) {
   return (
     <div className="top-hud-bar hud-interactive">
@@ -28,6 +32,7 @@ export function TopBar({
       <div className="goal-pet-switcher">
         {goals.map((goal) => {
           const isActive = goal.id === activeGoalId;
+          const isDraft = goal.status === "interview" || goal.status === "planning";
           const isCat = goal.petSpecies === "cat";
           const categoryTag =
             goal.category === "study"
@@ -42,9 +47,19 @@ export function TopBar({
           return (
             <div
               key={goal.id}
-              className={`pet-avatar-tab ${isActive ? "active" : "inactive"}`}
-              onClick={() => onSwitchGoal(goal.id)}
-              title={`${goal.title} (${goal.petName})`}
+              className={`pet-avatar-tab ${isActive ? "active" : "inactive"} ${isDraft ? "draft" : ""}`}
+              onClick={() => {
+                if (isDraft && onResumeGoal) {
+                  onResumeGoal(goal);
+                } else {
+                  onSwitchGoal(goal.id);
+                }
+              }}
+              title={
+                isDraft
+                  ? `${goal.title || goal.petName} (준비 중 - 탭하여 계속)`
+                  : `${goal.title} (${goal.petName})`
+              }
               role="button"
               tabIndex={0}
             >
@@ -61,11 +76,50 @@ export function TopBar({
               />
 
               <div className="goal-tab-label-col">
-                <span className="goal-tag" style={{ color: tagColor }}>
-                  {categoryTag}
+                <span
+                  className="goal-tag"
+                  style={{ color: isDraft ? "var(--px-oak)" : tagColor, whiteSpace: "nowrap" }}
+                >
+                  {isDraft ? "준비중" : categoryTag}
                 </span>
-                <span>{goal.petName}</span>
+                <span
+                  style={{
+                    maxWidth: "54px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    display: "inline-block",
+                  }}
+                >
+                  {goal.petName}
+                </span>
               </div>
+
+              {isDraft && onDeleteGoal && (
+                <button
+                  type="button"
+                  className="btn-delete-draft-goal"
+                  title="임시 목표 삭제"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteGoal(goal.id);
+                  }}
+                  style={{
+                    padding: "2px 5px",
+                    fontSize: "10px",
+                    color: "var(--px-coral)",
+                    fontWeight: 900,
+                    background: "rgba(34,32,52,0.85)",
+                    border: "1px solid var(--px-coral)",
+                    borderRadius: "2px",
+                    marginLeft: "2px",
+                    cursor: "pointer",
+                    lineHeight: 1,
+                  }}
+                >
+                  ✕
+                </button>
+              )}
             </div>
           );
         })}

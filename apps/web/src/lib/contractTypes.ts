@@ -56,6 +56,18 @@ export interface InterviewOption {
   tag?: string;
 }
 
+export interface InterviewSafetyAlert {
+  kind: "crisis" | "eating_disorder" | string;
+  message: string;
+}
+
+export interface StarterItem {
+  id: number;
+  itemCode: string;
+  x: number;
+  y: number;
+}
+
 export interface InterviewQuestion {
   key: string;
   question: string;
