@@ -11,6 +11,7 @@ export interface PetSpriteProps {
   gridY: number;
   isActive?: boolean;
   state?: PetState;
+  flipX?: boolean;
   onClick?: (e: React.MouseEvent) => void;
 }
 
@@ -21,22 +22,19 @@ export function PetSprite({
   gridY,
   isActive = false,
   state = "idle",
+  flipX = false,
   onClick,
 }: PetSpriteProps) {
-  const isTalking = state === "talk";
+  const validSpecies: PetSpecies =
+    species === "dog" || species === "owl" || species === "rabbit" || species === "cat"
+      ? species
+      : "cat";
+  const validState: PetState =
+    state === "talk" || state === "walk" || state === "rest" || state === "celebrate" || state === "idle"
+      ? state
+      : "idle";
 
-  // Task 2 placeholder sprite path:
-  // Cat uses pet_study_talk / pet_study_idle, others use study with CSS tint or specific species assets if present
-  const defaultSprite = isTalking ? "/assets/pet_study_talk.png" : "/assets/pet_study_idle.png";
-
-  const speciesClass =
-    species === "dog"
-      ? "coral-pet pet-dog"
-      : species === "owl"
-      ? "owl-pet pet-owl"
-      : species === "rabbit"
-      ? "rabbit-pet pet-rabbit"
-      : "pet-cat";
+  const spriteUrl = `/assets/pet_${validSpecies}_${validState}.png`;
 
   return (
     <div
@@ -47,16 +45,20 @@ export function PetSprite({
         zIndex: gridY * 8 + gridX + 2,
       }}
       onClick={onClick}
-      title={`${name} (${species}) - 탭하여 상호작용`}
+      title={`${name} (${validSpecies}) - 탭하여 상호작용`}
       role="button"
       tabIndex={0}
     >
       <div className="pet-shadow" />
       {isActive && <div className="pet-active-halo" />}
-      <img
-        src={defaultSprite}
-        alt={`${name} sprite`}
-        className={`pet-img ${speciesClass}`}
+      <div
+        className={`pet-sprite-anim state-${validState} species-${validSpecies}`}
+        style={{
+          backgroundImage: `url(${spriteUrl})`,
+          transform: flipX ? "scaleX(-1)" : undefined,
+        }}
+        role="img"
+        aria-label={`${name} (${validSpecies}) ${validState}`}
       />
     </div>
   );

@@ -12,6 +12,8 @@ export interface SceneProps {
   activeGoalId: number | null;
   activePetState?: PetState;
   onPetClick?: (pet: RoomPet) => void;
+  onTileClick?: (x: number, y: number) => void;
+  onFurnitureClick?: (item: PlacedRoomItem) => void;
   children?: React.ReactNode;
 }
 
@@ -21,10 +23,24 @@ export function Scene({
   activeGoalId,
   activePetState = "idle",
   onPetClick,
+  onTileClick,
+  onFurnitureClick,
   children,
 }: SceneProps) {
   // Edge test adjustments: if pets collide with furniture coords, hide the furniture beneath
   const petCoords = pets.map((p) => p.zone);
+
+  const handleTilemapClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!onTileClick) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+    const gridX = Math.floor(clickX / 45);
+    const gridY = Math.floor(clickY / 45);
+    if (gridX >= 0 && gridX < 8 && gridY >= 0 && gridY < 8) {
+      onTileClick(gridX, gridY);
+    }
+  };
 
   return (
     <div className="room-scene-layer">
@@ -78,8 +94,17 @@ export function Scene({
       <div className="sunlight-beam" />
 
       {/* 3. 8x8 놓기 가능 구역 */}
-      <div className="room-tilemap" id="tilemap">
-        <FurnitureLayer items={furniture} hiddenCoords={petCoords} />
+      <div
+        className="room-tilemap"
+        id="tilemap"
+        onClick={handleTilemapClick}
+        style={{ cursor: onTileClick ? "pointer" : "default" }}
+      >
+        <FurnitureLayer
+          items={furniture}
+          hiddenCoords={petCoords}
+          onItemClick={onFurnitureClick}
+        />
 
         {pets.map((pet) => {
           const isActive = pet.goalId === activeGoalId;

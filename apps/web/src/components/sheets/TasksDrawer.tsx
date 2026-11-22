@@ -33,11 +33,12 @@ export function TasksDrawer({
         {/* Header */}
         <div className="sheet-header">
           <div className="sheet-title">
-            <svg width="16" height="16" viewBox="0 0 16 16" shapeRendering="crispEdges">
-              <rect x="2" y="2" width="12" height="12" fill="var(--px-ink)" />
-              <rect x="4" y="4" width="8" height="8" fill="var(--px-white)" />
-              <rect x="6" y="6" width="4" height="4" fill="var(--px-oak)" />
-            </svg>
+            <img
+              src="/assets/icon_tasks.png"
+              alt=""
+              className="icon-pixel-md"
+              style={{ marginRight: 6 }}
+            />
             <span>
               오늘의 실천 과제 ({petName}: {doneCount}/{tasks.length} 완료)
             </span>
@@ -48,7 +49,7 @@ export function TasksDrawer({
             onClick={onClose}
             title="닫기"
           >
-            ✕
+            <img src="/assets/icon_close.png" alt="닫기" className="icon-pixel-sm" />
           </button>
         </div>
 
@@ -65,7 +66,9 @@ export function TasksDrawer({
                 tabIndex={0}
               >
                 <div className={`task-checkbox-box ${isDone ? "checked" : ""}`}>
-                  {isDone ? "✓" : ""}
+                  {isDone ? (
+                    <img src="/assets/icon_check.png" alt="완료" className="icon-pixel-sm" />
+                  ) : null}
                 </div>
 
                 <div className="task-content-col">
@@ -79,8 +82,22 @@ export function TasksDrawer({
                     {task.title}
                   </div>
                   <div className="task-meta-text">
-                    난이도 {"★".repeat(task.difficulty)}
-                    {"☆".repeat(3 - task.difficulty)} · {isDone ? "완료됨" : "오늘 마감"}
+                    난이도{" "}
+                    <span className="pixel-difficulty-dots">
+                      {Array.from({ length: 3 }).map((_, i) => (
+                        <img
+                          key={i}
+                          src={i < task.difficulty ? "/assets/icon_points.png" : "/assets/icon_plus.png"}
+                          alt={i < task.difficulty ? "★" : "☆"}
+                          style={{
+                            opacity: i < task.difficulty ? 1 : 0.3,
+                            filter: i < task.difficulty ? "none" : "grayscale(1)",
+                          }}
+                        />
+                      ))}
+                    </span>
+                    {" · "}
+                    {isDone ? "완료됨" : "오늘 마감"}
                   </div>
                 </div>
 

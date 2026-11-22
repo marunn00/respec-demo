@@ -43,7 +43,19 @@ export function MissionCard({
           onComplete?.();
         }}
       >
-        {isCompleted ? "✓ 완료!" : "완료"}
+        {isCompleted ? (
+          <>
+            <img
+              src="/assets/icon_check.png"
+              alt=""
+              className="icon-pixel-sm"
+              style={{ marginRight: 4, verticalAlign: "middle" }}
+            />
+            완료!
+          </>
+        ) : (
+          "완료"
+        )}
       </button>
     </div>
   );
