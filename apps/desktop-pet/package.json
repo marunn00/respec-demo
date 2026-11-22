@@ -1,0 +1,16 @@
+{
+  "name": "desktop-pet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "re:spec (리스펙) MacBook 투명 2D 공부펫 — Electron 데스크톱 펫 앱",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "electron": "^45.4.1"
+  }
+}
