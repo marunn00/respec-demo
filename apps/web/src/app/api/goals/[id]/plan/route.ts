@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { generatePlan } from "@/lib/planning/stub";
+import { generatePlan, Category } from "@/lib/planning";
 
 export async function POST(
   request: Request,
@@ -42,6 +42,9 @@ export async function POST(
       );
     }
 
+    const currentYear = new Date().getFullYear();
+    const ageYears = user.birthYear ? currentYear - user.birthYear : 20;
+
     let answers: Record<string, string> = {};
     if (goal.interviewJson) {
       try {
@@ -52,7 +55,9 @@ export async function POST(
     }
 
     const { plan, source } = await generatePlan({
-      category: goal.category,
+      category: goal.category as Category,
+      title: goal.title || undefined,
+      ageYears,
       answers,
     });
 

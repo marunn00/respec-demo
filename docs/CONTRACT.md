@@ -41,7 +41,7 @@
 4. `POST /api/goals/delete` `{nickname,goalId}` → `{ok}`
 5. `POST /api/goals/active` `{nickname,goalId}` → `{ok, activeGoalId}`
 6. `GET /api/goals/[id]?nickname=` → `{ok, goal: {..., plan, tasks}}`
-7. `POST /api/goals/[id]/interview` `{nickname, key?, answer?}` → `{ok, next: {key,question,options}|null, done}`
+7. `POST /api/goals/[id]/interview` `{nickname, key?, answer?}` → `{ok, next: {key,question,options}|null, done, safety?: {kind, message}}` (위기/섭식 신호 감지 시 DB 저장 없이 safety 응답 반환)
 8. `POST /api/goals/[id]/plan` `{nickname}` → `{ok, plan, source}`
 9. `POST /api/goals/[id]/plan/adjust` `{nickname, instruction}` → `{ok, plan, source}`
 10. `POST /api/goals/[id]/confirm` `{nickname, plan?}` → `{ok, goal, bonusPaid}`

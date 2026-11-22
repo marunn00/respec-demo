@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { nextQuestion } from "@/lib/planning/stub";
+import { nextQuestion, checkRisk, fixedSafetyMessage, Category } from "@/lib/planning";
 
 export async function POST(
   request: Request,
@@ -42,6 +42,21 @@ export async function POST(
       );
     }
 
+    // Safety check: if answer contains crisis or eating disorder keywords
+    if (answer !== undefined && answer !== null && String(answer).trim()) {
+      const riskCheck = checkRisk(String(answer));
+      if (riskCheck.risk && riskCheck.kind) {
+        // Do NOT save to interviewJson; return { ok: true, safety: { kind, message } }
+        return NextResponse.json({
+          ok: true,
+          safety: {
+            kind: riskCheck.kind,
+            message: fixedSafetyMessage(riskCheck.kind),
+          },
+        });
+      }
+    }
+
     let answers: Record<string, string> = {};
     if (goal.interviewJson) {
       try {
@@ -59,7 +74,7 @@ export async function POST(
       });
     }
 
-    const nextQ = nextQuestion(goal.category, answers);
+    const nextQ = nextQuestion(goal.category as Category, answers);
 
     return NextResponse.json({
       ok: true,

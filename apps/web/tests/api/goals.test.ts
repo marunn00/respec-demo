@@ -292,7 +292,7 @@ describe("Goal APIs & Rules", () => {
 
     // Tasks should be created
     const tasks = await prisma.task.findMany({ where: { goalId: goal.id } });
-    expect(tasks.length).toBe(2);
+    expect(tasks.length).toBe(4); // 2 tasks scheduled across 2 weeks = 4 tasks
 
     // Goal status is now active
     const gAfter1 = await prisma.goal.findUnique({ where: { id: goal.id } });
@@ -372,5 +372,174 @@ describe("Goal APIs & Rules", () => {
     expect(resAdj.status).toBe(200);
     const jsonAdj = await resAdj.json();
     expect(jsonAdj.ok).toBe(true);
+  }, 30000);
+
+  it("safety check in interview: crisis and eating disorder return safety response and do not save answer", async () => {
+    const user = await prisma.user.create({
+      data: { nickname: "safety_user", birthYear: 2000 },
+    });
+
+    const d = await post(createGoal, {
+      nickname: user.nickname,
+      category: "study",
+      petSpecies: "cat",
+      petName: "안전냥",
+    });
+    const goalId = d.json.goal.id;
+
+    // 1. Crisis text with spaces/punctuation
+    const reqCrisis = new Request("http://localhost:3000", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nickname: user.nickname,
+        key: "target",
+        answer: "죽 고 싶 어",
+      }),
+    });
+    const resCrisis = await interviewGoal(reqCrisis, {
+      params: Promise.resolve({ id: String(goalId) }),
+    });
+    expect(resCrisis.status).toBe(200);
+    const jsonCrisis = await resCrisis.json();
+    expect(jsonCrisis.ok).toBe(true);
+    expect(jsonCrisis.safety).toBeDefined();
+    expect(jsonCrisis.safety.kind).toBe("crisis");
+    expect(jsonCrisis.safety.message).toContain("109");
+
+    // Check DB: interviewJson should NOT contain the answer
+    const goalAfterCrisis = await prisma.goal.findUnique({ where: { id: goalId } });
+    expect(goalAfterCrisis?.interviewJson).toBeNull();
+
+    // 2. Eating disorder text
+    const reqEd = new Request("http://localhost:3000", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nickname: user.nickname,
+        key: "target",
+        answer: "다 토해내고 싶어",
+      }),
+    });
+    const resEd = await interviewGoal(reqEd, {
+      params: Promise.resolve({ id: String(goalId) }),
+    });
+    expect(resEd.status).toBe(200);
+    const jsonEd = await resEd.json();
+    expect(jsonEd.ok).toBe(true);
+    expect(jsonEd.safety).toBeDefined();
+    expect(jsonEd.safety.kind).toBe("eating_disorder");
+    expect(jsonEd.safety.message).toContain("1388");
+
+    // Check DB: interviewJson should STILL be null/empty
+    const goalAfterEd = await prisma.goal.findUnique({ where: { id: goalId } });
+    expect(goalAfterEd?.interviewJson).toBeNull();
+  });
+
+  it("minor diet weight loss request redirects to safe habit template", async () => {
+    const currentYear = new Date().getFullYear();
+    const minorUser = await prisma.user.create({
+      data: {
+        nickname: "minor_user",
+        birthYear: currentYear - 16, // 16 years old
+      },
+    });
+
+    const d = await post(createGoal, {
+      nickname: minorUser.nickname,
+      category: "diet",
+      petSpecies: "dog",
+      petName: "건강댕",
+    });
+    const goalId = d.json.goal.id;
+
+    // Save weight loss answer
+    await prisma.goal.update({
+      where: { id: goalId },
+      data: {
+        interviewJson: JSON.stringify({
+          goal_type: "5kg 감량하고 싶어요",
+          target_period: "4주",
+        }),
+      },
+    });
+
+    const reqPlan = new Request("http://localhost:3000", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nickname: minorUser.nickname }),
+    });
+    const resPlan = await planGoal(reqPlan, {
+      params: Promise.resolve({ id: String(goalId) }),
+    });
+    expect(resPlan.status).toBe(200);
+    const jsonPlan = await resPlan.json();
+    expect(jsonPlan.ok).toBe(true);
+    // Source should be template redirect
+    expect(jsonPlan.source).toBe("template");
+    // Template summary promotes sustainable habit, not extreme weight loss
+    expect(jsonPlan.plan.summary).toContain("지속 가능한 식습관");
+  });
+
+  it("confirm generates scheduled tasks with points and dates for first 2 weeks", async () => {
+    const user = await prisma.user.create({
+      data: { nickname: "schedule_user", birthYear: 1995 },
+    });
+
+    const goal = await prisma.goal.create({
+      data: {
+        userId: user.id,
+        category: "study",
+        petSpecies: "owl",
+        petName: "부엉이",
+        title: "스케줄 시험",
+        status: "planning",
+        planJson: JSON.stringify({
+          summary: "스케줄 테스트 플랜",
+          phases: [
+            {
+              index: 1,
+              title: "1단계 루틴",
+              weeks: 2,
+              tasks: [
+                { title: "개념 읽기", difficulty: 1, weekday: 1 },
+                { title: "문제 풀이", difficulty: 2, weekday: 3 },
+                { title: "실전 모의고사", difficulty: 3, weekday: 5 },
+              ],
+            },
+          ],
+        }),
+      },
+    });
+
+    const reqConfirm = new Request("http://localhost:3000", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nickname: user.nickname }),
+    });
+    const resConfirm = await confirmGoal(reqConfirm, {
+      params: Promise.resolve({ id: String(goal.id) }),
+    });
+    expect(resConfirm.status).toBe(200);
+    const jsonConfirm = await resConfirm.json();
+    expect(jsonConfirm.ok).toBe(true);
+
+    const tasks = await prisma.task.findMany({
+      where: { goalId: goal.id },
+      orderBy: { dueDate: "asc" },
+    });
+
+    // 3 tasks per week * 2 weeks = 6 tasks
+    expect(tasks.length).toBe(6);
+
+    for (const t of tasks) {
+      expect(t.goalId).toBe(goal.id);
+      expect(t.phase).toBe(1);
+      expect(t.status).toBe("todo");
+      expect(t.dueDate).toBeInstanceOf(Date);
+      if (t.difficulty === 1) expect(t.points).toBe(10);
+      else if (t.difficulty === 2) expect(t.points).toBe(20);
+      else if (t.difficulty === 3) expect(t.points).toBe(30);
+    }
   });
 });

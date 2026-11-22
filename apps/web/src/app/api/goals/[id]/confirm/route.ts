@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { PlanDraft } from "@/lib/planning/stub";
-import { difficultyToPoints } from "@/lib/tasks";
+import { PlanDraft, schedulePlan } from "@/lib/planning";
 
 export async function POST(
   request: Request,
@@ -101,33 +100,17 @@ export async function POST(
         });
       }
 
-      // 3. Create the first two weeks of tasks (phase 1)
-      const tasksToCreate: {
-        goalId: number;
-        title: string;
-        phase: number;
-        dueDate: Date;
-        difficulty: number;
-        points: number;
-        status: string;
-      }[] = [];
-
-      for (const phase of planObj.phases) {
-        if (phase.index === 1 || phase.weeks <= 2) {
-          for (const t of phase.tasks) {
-            const diff = t.difficulty === 2 ? 2 : t.difficulty === 3 ? 3 : 1;
-            tasksToCreate.push({
-              goalId,
-              title: t.title,
-              phase: phase.index,
-              dueDate: today,
-              difficulty: diff,
-              points: difficultyToPoints(diff),
-              status: "todo",
-            });
-          }
-        }
-      }
+      // 3. Create the first two weeks of tasks using schedulePlan
+      const scheduled = schedulePlan(planObj, today, { maxWeeks: 2 });
+      const tasksToCreate = scheduled.map((st) => ({
+        goalId,
+        title: st.title,
+        phase: st.phase,
+        dueDate: new Date(st.dueDate),
+        difficulty: st.difficulty,
+        points: st.points,
+        status: "todo",
+      }));
 
       if (tasksToCreate.length > 0) {
         await tx.task.createMany({
