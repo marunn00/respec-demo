@@ -1,48 +1,87 @@
 {
   "skill": "respec-pet",
-  "description": "respec-pet 스킬이 호출하는 도구 2종의 API 계약 스키마. 설계서(7쪽: '통합 서버 내부 API 호출 스키마 정의') 및 docs/CONTRACT.md 의 API 9종 중 3·4번과 대조해 작성.",
-  "baseUrl": "http://localhost:3000",
+  "version": 1,
+  "description": "공부펫 스킬이 호출하는 통합 서버 내부 API 도구 2종의 계약",
+  "server": "http://localhost:3000",
+  "protocol": "REST/JSON",
+  "note": "이 파일은 도구 계약 참조용이다. OpenClaw는 SKILL.md를 프롬프트로 읽으며 tools.json을 자동으로 도구로 등록하지 않는다. 실제 등록은 MCP 서버 또는 플러그인으로 한다. 자세한 절차는 docs/openclaw-setup.md 참고.",
   "tools": [
     {
       "name": "create_quest",
-      "summary": "새 공부 목표를 등록한다.",
-      "when": "사용자가 새로운 공부 실천 목표를 말했을 때 (SKILL.md 규칙 1)",
-      "parameters": {
-        "nickname": { "type": "string", "required": true, "description": "사용자 닉네임" },
-        "title": { "type": "string", "required": true, "description": "목표 내용" }
+      "description": "새 공부 목표를 등록한다. 사용자가 새로운 목표를 말할 때만 호출한다.",
+      "method": "POST",
+      "path": "/api/quests/create",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string",
+            "description": "사용자 닉네임. 로그인 없이 사용자를 식별한다."
+          },
+          "title": {
+            "type": "string",
+            "description": "등록할 공부 목표 한 줄. 예: \"영어 단어 30개 외우기\""
+          }
+        },
+        "required": ["nickname", "title"],
+        "additionalProperties": false
       },
       "request": {
-        "method": "POST",
-        "url": "http://localhost:3000/api/quests/create",
-        "contentType": "application/json",
-        "body": { "nickname": "string", "title": "string" }
+        "nickname": "demo",
+        "title": "영어 단어 30개 외우기"
       },
-      "response": { "ok": true, "quest": "등록된 퀘스트 (객체)" },
-      "error": { "ok": false, "error": "string (4xx)" },
-      "contract": "CONTRACT.md — REST API 9종 3번: POST /api/quests/create {nickname,title} → {ok,quest} (OpenClaw 스킬 전용)"
+      "success": {
+        "ok": true,
+        "quest": {
+          "id": 1,
+          "title": "영어 단어 30개 외우기",
+          "isCompleted": false,
+          "rewardPoints": 100
+        }
+      },
+      "failure": {
+        "ok": false,
+        "error": "string"
+      }
     },
     {
       "name": "complete_quest",
-      "summary": "끝낸 목표를 완료 처리하고 포인트를 지급한다.",
-      "when": "사용자가 진행 중인 목표를 끝냈다고 보고할 때 (SKILL.md 규칙 2)",
-      "parameters": {
-        "nickname": { "type": "string", "required": true, "description": "사용자 닉네임" },
-        "questId": { "type": "string", "required": false, "description": "완료할 퀘스트 ID. 생략하면 가장 최근 미완료 목표를 완료 처리" }
+      "description": "진행 중인 목표를 완료 처리하고 포인트를 지급한다. 사용자가 목표를 끝냈다고 말할 때만 호출한다.",
+      "method": "POST",
+      "path": "/api/quests/complete",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string",
+            "description": "사용자 닉네임. 로그인 없이 사용자를 식별한다."
+          },
+          "questId": {
+            "type": "integer",
+            "description": "완료할 목표 id. 생략하면 가장 최근 미완료 목표를 완료 처리한다."
+          }
+        },
+        "required": ["nickname"],
+        "additionalProperties": false
       },
       "request": {
-        "method": "POST",
-        "url": "http://localhost:3000/api/quests/complete",
-        "contentType": "application/json",
-        "body": { "nickname": "string", "questId": "string (선택)" }
+        "nickname": "demo"
       },
-      "response": { "ok": true, "points": "숫자", "reward": "보상 정보", "alreadyCompleted": "이미 완료된 경우 중복 지급 방지 플래그 (선택)" },
-      "error": { "ok": false, "error": "string (4xx)" },
-      "contract": "CONTRACT.md — REST API 9종 4번: POST /api/quests/complete {nickname,questId?} → {ok,points,reward,alreadyCompleted?}. questId 없으면 가장 최근 미완료 목표, 이미 완료면 중복 지급 금지",
-      "designNote": "설계서 5쪽: 완료 호출 후 +100P 적립 결과와 현재 총 포인트를 반환"
+      "success": {
+        "ok": true,
+        "points": 100,
+        "reward": 100
+      },
+      "failure": {
+        "ok": false,
+        "error": "string"
+      }
     }
   ],
   "notes": [
-    "OpenClaw 코어의 스킬 포맷(공식 문서 'Creating skills'/'Skills', AgentSkills 규격)은 SKILL.md(YAML 프론트매터 + 본문)로 '도구 쓰는 법'을 가르칠 뿐 tools.json 을 자동 로드하지 않는다. 이 파일은 스킬 도구의 API 계약을 담은 저장소 로컬 스키마 문서이며, 실제 도구 노출(플러그인/HTTP 도구/exec 등)은 게이트웨이·런타임 구성에 달려 있다.",
-    "서버(0.0.0.0:3000)가 아직 없어도 무방 — 본 작업은 계약 대조까지만 수행."
+    "모든 응답은 { ok: boolean, ... } 형태이고, 실패는 { ok:false, error:string } + 4xx 이다.",
+    "complete_quest는 이미 완료된 목표에 중복 지급하지 않는다. 그 경우 alreadyCompleted: true 를 확인해 안내한다.",
+    "nickname은 로그인 없이 사용자를 식별하는 키이므로, 대화에 나온 값을 그대로 사용한다.",
+    "서버가 아직 없어도 이 파일은 API 계약 문서로 유효하다."
   ]
 }
