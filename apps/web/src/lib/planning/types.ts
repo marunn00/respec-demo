@@ -35,6 +35,7 @@ export interface PlanInput {
   weeks?: number;
   answers?: Record<string, string>;
   rawText?: string;
+  instruction?: string;
 }
 
 export interface InterviewOption {

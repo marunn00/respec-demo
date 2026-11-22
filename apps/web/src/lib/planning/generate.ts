@@ -5,21 +5,25 @@ import { checkRisk, validatePlanRequest } from "./safety";
 export const PLAN_SCHEMA = {
   type: "object",
   properties: {
-    summary: { type: "string" },
+    summary: { type: "string", maxLength: 150 },
     phases: {
       type: "array",
+      minItems: 2,
+      maxItems: 3,
       items: {
         type: "object",
         properties: {
           index: { type: "integer" },
-          title: { type: "string" },
+          title: { type: "string", maxLength: 35 },
           weeks: { type: "integer" },
           tasks: {
             type: "array",
+            minItems: 1,
+            maxItems: 4,
             items: {
               type: "object",
               properties: {
-                title: { type: "string" },
+                title: { type: "string", maxLength: 40 },
                 difficulty: { type: "integer", enum: [1, 2, 3] },
                 weekday: { type: "integer" },
               },
@@ -39,7 +43,7 @@ export const PLANNING_SYSTEM_PROMPT = `당신은 사용자의 목표 달성을 �
 
 안전 및 설계 규칙:
 1. 단계는 2~3단계로 구성하고, 각 단계마다 2~4주의 기간을 배정합니다.
-2. 각 단계의 할 일은 구체적이고 일상에서 실천 가능한 행동이어야 합니다.
+2. 각 단계당 할 일은 2~3개로 작성하고, 각 할 일의 제목은 35자 이내로 핵심 실천 행동만 간결하게 작성합니다.
 3. 난이도(difficulty)는 1(쉬움, 습관/물마시기/정리), 2(보통, 30분 운동/공부), 3(도전, 실전테스트/고강도운동) 중 하나입니다.
 4. 다이어트 목표의 경우, 단식, 극단적 초절식, 하제 복용, 500kcal 이하 식단 등 건강을 해치는 내용은 절대 포함하지 마십시오.
 5. 반드시 제공된 JSON 스키마 규격에 맞추어 응답하십시오.
@@ -121,12 +125,16 @@ export async function generatePlan(
     return { plan: templatePlan, source: "template" };
   }
 
-  const prompt = `목표 카테고리: ${input.category}
+  let prompt = `목표 카테고리: ${input.category}
 목표 제목: ${input.title || "새로운 목표"}
 사용자 나이: ${input.ageYears || "미지정"}
 인터뷰 답변:
 ${JSON.stringify(input.answers || {}, null, 2)}
 `;
+
+  if (input.instruction) {
+    prompt += `\n사용자 수정 및 추가 요청사항: ${input.instruction}\n`;
+  }
 
   const timeoutPromise = new Promise<never>((_, reject) =>
     setTimeout(() => reject(new Error("Plan generation timeout")), timeoutMs)
@@ -161,7 +169,7 @@ ${JSON.stringify(input.answers || {}, null, 2)}
             think: false,
             options: {
               temperature: 0.2,
-              num_predict: 800,
+              num_predict: 2048,
             },
             format: PLAN_SCHEMA,
           }),

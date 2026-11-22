@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { generatePlan } from "@/lib/planning/stub";
+import {
+  generatePlan,
+  checkRisk,
+  fixedSafetyMessage,
+  getTemplatePlan,
+  Category,
+  PlanDraft,
+} from "@/lib/planning";
 
 export async function POST(
   request: Request,
@@ -42,6 +49,23 @@ export async function POST(
       );
     }
 
+    // Safety check on instruction
+    if (instruction && typeof instruction === "string" && instruction.trim()) {
+      const riskCheck = checkRisk(instruction);
+      if (riskCheck.risk && riskCheck.kind) {
+        return NextResponse.json({
+          ok: true,
+          safety: {
+            kind: riskCheck.kind,
+            message: fixedSafetyMessage(riskCheck.kind),
+          },
+        });
+      }
+    }
+
+    const currentYear = new Date().getFullYear();
+    const ageYears = user.birthYear ? currentYear - user.birthYear : 20;
+
     let answers: Record<string, string> = {};
     if (goal.interviewJson) {
       try {
@@ -51,23 +75,52 @@ export async function POST(
       }
     }
 
-    const { plan, source } = await generatePlan({
-      category: goal.category,
-      answers,
-      instruction,
-    });
+    let existingPlan: PlanDraft | null = null;
+    if (goal.planJson) {
+      try {
+        existingPlan = JSON.parse(goal.planJson);
+      } catch {
+        existingPlan = null;
+      }
+    }
+
+    let resultPlan: PlanDraft;
+    let resultSource: "llm" | "template" = "template";
+
+    try {
+      const genResult = await generatePlan(
+        {
+          category: goal.category as Category,
+          title: goal.title || undefined,
+          ageYears,
+          answers,
+          instruction: typeof instruction === "string" ? instruction : undefined,
+        },
+        { timeoutMs: 30000 }
+      );
+      resultPlan = genResult.plan;
+      resultSource = genResult.source;
+    } catch {
+      // LLM failure/timeout: keep previous plan if exists, else template
+      resultPlan =
+        existingPlan ||
+        getTemplatePlan(goal.category as Category, {
+          title: goal.title || undefined,
+        });
+      resultSource = "template";
+    }
 
     await prisma.goal.update({
       where: { id: goalId },
       data: {
-        planJson: JSON.stringify(plan),
+        planJson: JSON.stringify(resultPlan),
       },
     });
 
     return NextResponse.json({
       ok: true,
-      plan,
-      source,
+      plan: resultPlan,
+      source: resultSource,
     });
   } catch (error) {
     console.error("Error in POST /api/goals/[id]/plan/adjust:", error);

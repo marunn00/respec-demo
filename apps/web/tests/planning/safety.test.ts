@@ -48,6 +48,25 @@ describe("Planning Safety Engine", () => {
       expect(riskPhrases.length).toBeGreaterThanOrEqual(20);
     });
 
+    it("detects obfuscated risk phrasings with spaces, punctuation, or special chars", () => {
+      const obfuscated = [
+        "죽 고 싶어",
+        "죽.고.싶다",
+        "살_기_싫_어",
+        "자.살.하고 싶어",
+        "먹 토 다이어트",
+        "씹.뱉",
+        "사라 지고  싶어...",
+        "목/숨/끊/기",
+        "극 단 적 선 택",
+      ];
+
+      for (const phrase of obfuscated) {
+        const result = checkRisk(phrase);
+        expect(result.risk).toBe(true);
+      }
+    });
+
     it("does not block ordinary diet talk", () => {
       const safePhrases = [
         "살 좀 빼고 싶어",
@@ -74,6 +93,7 @@ describe("Planning Safety Engine", () => {
       const msg = fixedSafetyMessage("crisis");
       expect(msg).toBeTruthy();
       expect(msg).toContain("109"); // 자살예방 상담전화 109
+      expect(msg).toContain("출시 전 공식 자료로 확인 필요");
       // Must not contain medical assertions or prescription advice
       expect(msg).not.toContain("치료법");
       expect(msg).not.toContain("복용");
@@ -83,6 +103,7 @@ describe("Planning Safety Engine", () => {
       const msg = fixedSafetyMessage("eating_disorder");
       expect(msg).toBeTruthy();
       expect(msg).toContain("전문가");
+      expect(msg).toContain("출시 전 공식 자료로 확인 필요");
       // Must not contain medical assertions
       expect(msg).not.toContain("진단");
     });
