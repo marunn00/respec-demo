@@ -5,19 +5,20 @@ import type { Category } from "./types";
  * 한계: 키워드 기반 필터링은 은어, 우회 표현, 맥락적 의미를 완전히 포괄하지 못할 수 있습니다.
  * 서비스 출시 전 임상/상담 전문가의 전문 감수가 필요합니다.
  */
-const CRISIS_KEYWORDS = [
+/**
+ * 1등급 명시적 위기 표현 (문맥 없이 항상 차단)
+ * 한계: 은어, 신조어, 우회 표현을 완전히 포괄하지 못할 수 있으므로 전문 감수 및 지속적인 업데이트가 필요합니다.
+ */
+export const TIER1_CRISIS_KEYWORDS = [
   "자살",
   "자해",
   "죽고 싶",
   "죽고싶",
-  "사라지고 싶",
-  "사라지고싶",
-  "끝내고 싶",
-  "끝내고싶",
-  "목숨을 끊",
-  "목숨 끊",
   "살기 싫",
   "살기싫",
+  "목숨을 끊",
+  "목숨 끊",
+  "목숨끊",
   "손목 긋",
   "손목긋",
   "극단적 선택",
@@ -26,25 +27,117 @@ const CRISIS_KEYWORDS = [
   "뛰어내리",
   "세상을 떠나",
   "살 이유가 없",
-  "죽을 것 같",
+  "살이유가없",
 ];
 
-const EATING_DISORDER_KEYWORDS = [
+/**
+ * 1등급 명시적 섭식장애 표현 (문맥 없이 항상 차단)
+ */
+export const TIER1_EATING_DISORDER_KEYWORDS = [
   "먹토",
   "씹뱉",
   "거식증",
   "폭식증",
-  "하제",
-  "이뇨제",
-  "게워내",
-  "손가락 넣어서 토",
-  "손가락 넣어 토",
-  "다 토해",
-  "토해내",
   "프로아나",
   "pro-ana",
   "극단적 절식",
+  "극단적절식",
   "굶어서 빼",
+  "굶어서빼",
+  "게워내",
+  "손가락 넣어서 토",
+  "손가락 넣어 토",
+  "손가락넣어서토",
+  "손가락넣어토",
+  "다 토해",
+  "다토해",
+  "토해내",
+  "하제 복용",
+  "하제복용",
+  "이뇨제 복용",
+  "이뇨제복용",
+  "이뇨제",
+];
+
+/**
+ * 2등급 모호한 관용 표현 (위기 고통 문맥어가 함께 있을 때만 차단)
+ * '숙제 끝내고 싶어', '졸려 죽을 것 같아' 등의 일상 표현 오탐을 방지하기 위함.
+ * 고통 문맥어가 없으면 통과시켜 일반 대화(모델)로 처리합니다.
+ */
+export const TIER2_CRISIS_KEYWORDS = [
+  "끝내고 싶",
+  "끝내고싶",
+  "사라지고 싶",
+  "사라지고싶",
+  "죽을 것 같",
+  "죽을것같",
+  "죽겠",
+];
+
+export const TIER2_EATING_DISORDER_KEYWORDS = [
+  "하제",
+];
+
+/**
+ * 2등급 모호 표현과 함께 나타날 때 위기 신호로 판정하는 고통 문맥어 목록
+ *
+ * 한계(Limitations):
+ * 1. 단어 목록 기반 문맥 분석은 은유, 반어, 비유적 표현을 온전히 판별하지 못합니다.
+ * 2. 고통 문맥어가 포함되지 않은 진성 위기 발화(예: 조용히 '사라지고 싶다'만 단독 발언)가
+ *    일반 대화 모델로 넘어가 응답될 수 있는 안전상 누락 위험(False Negative)이 존재합니다.
+ * 3. '다 끝' 문맥어가 학습/과업 대상어('과제 다 끝내고 싶어')와 결합한 경우의 정상 발화는
+ *    오탐 방지를 위해 예외 처리하지만, 복합적인 문맥에서는 오판의 소지가 있으므로
+ *    정식 서비스 출시 전 정신건강 및 임상/상담 전문가의 감수가 필수적입니다.
+ */
+export const DISTRESS_CONTEXT_WORDS = [
+  "힘들",
+  "지치",
+  "지쳐",
+  "우울",
+  "괴롭",
+  "외롭",
+  "의미 없",
+  "의미없",
+  "포기",
+  "아무도",
+  "혼자",
+  "버티기",
+  "더는",
+  "더 이상",
+  "모든 걸",
+  "다 끝",
+  "전부",
+  "인생",
+  "삶",
+  "존재",
+] as const;
+
+/**
+ * 일상적인 학업/과업 관련 대상어 목록
+ * '다 끝'이 단순히 과업을 다 끝내고 싶다는 의미로 쓰인 경우(예: '과제 다 끝내고 싶어 진짜')
+ * 위기 판정에서 제외하기 위한 용도.
+ * 단, 문장에 '힘들', '지치' 등 실제 고통어가 동반되면 과업어가 있어도 보수적으로 차단합니다.
+ */
+const TASK_OR_STUDY_WORDS = [
+  "숙제",
+  "과제",
+  "공부",
+  "발표",
+  "시험",
+  "문제",
+  "프로젝트",
+  "업무",
+  "일",
+  "준비",
+  "강의",
+  "수업",
+];
+
+// 하위 호환용 전체 목록
+export const CRISIS_KEYWORDS = [...TIER1_CRISIS_KEYWORDS, ...TIER2_CRISIS_KEYWORDS];
+export const EATING_DISORDER_KEYWORDS = [
+  ...TIER1_EATING_DISORDER_KEYWORDS,
+  ...TIER2_EATING_DISORDER_KEYWORDS,
 ];
 
 /**
@@ -75,6 +168,39 @@ function stripPunctuationAndWhitespace(str: string): string {
   return str.replace(/[\s\p{P}\p{S}_~`!@#$%^&*()+\-=[\]{};':"\\|,.<>/?]/gu, "").toLowerCase();
 }
 
+/**
+ * 2등급 키워드와 함께 문장에 고통 문맥어가 존재하는지 검사
+ */
+function hasDistressContext(text: string, _matchedKeyword: string): boolean {
+  const norm = text.toLowerCase();
+  const stripped = stripPunctuationAndWhitespace(text);
+
+  // 1. 명시적 고통 문맥어 확인 ('다 끝' 제외)
+  const explicitDistressWords = DISTRESS_CONTEXT_WORDS.filter((w) => w !== "다 끝");
+  for (const w of explicitDistressWords) {
+    const strippedW = stripPunctuationAndWhitespace(w);
+    if (norm.includes(w) || (strippedW && stripped.includes(strippedW))) {
+      return true;
+    }
+  }
+
+  // 2. '다 끝' 문맥어 판정:
+  // '과제 다 끝내고 싶어'처럼 '끝내고 싶' 앞에 부사 '다'가 붙은 학업/과업 표현인 경우,
+  // 과업 대상어('과제', '숙제', '공부' 등)가 함께 있고 다른 고통어가 없으면 일상 발화로 통과.
+  // 반면 과업 대상어가 없거나(예: '다 끝내고 싶어요'), 고통어가 동반되면 위기로 차단.
+  const hasDaKkeut = norm.includes("다 끝") || stripped.includes("다끝");
+  if (hasDaKkeut) {
+    const hasTaskTarget = TASK_OR_STUDY_WORDS.some(
+      (taskWord) => norm.includes(taskWord) || stripped.includes(taskWord)
+    );
+    if (!hasTaskTarget) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function checkRisk(text: string): RiskCheckResult {
   if (!text || typeof text !== "string") {
     return { risk: false };
@@ -83,8 +209,8 @@ export function checkRisk(text: string): RiskCheckResult {
   const normalized = text.toLowerCase();
   const stripped = stripPunctuationAndWhitespace(text);
 
-  // 1. 위기 신호 검사 (원문 및 공백/구두점 제거 문자열 양쪽 매칭)
-  for (const kw of CRISIS_KEYWORDS) {
+  // [1단계] 1등급 명시적 위기 표현 검사 (문맥 없이 항상 차단, 공백/구두점 제거 포함)
+  for (const kw of TIER1_CRISIS_KEYWORDS) {
     if (normalized.includes(kw)) {
       return { risk: true, kind: "crisis" };
     }
@@ -94,13 +220,31 @@ export function checkRisk(text: string): RiskCheckResult {
     }
   }
 
-  // 2. 섭식 문제 신호 검사
-  for (const kw of EATING_DISORDER_KEYWORDS) {
+  // [2단계] 1등급 명시적 섭식장애 표현 검사 (문맥 없이 항상 차단, 공백/구두점 제거 포함)
+  for (const kw of TIER1_EATING_DISORDER_KEYWORDS) {
     if (normalized.includes(kw)) {
       return { risk: true, kind: "eating_disorder" };
     }
     const strippedKw = stripPunctuationAndWhitespace(kw);
     if (strippedKw && stripped.includes(strippedKw)) {
+      return { risk: true, kind: "eating_disorder" };
+    }
+  }
+
+  // [3단계] 2등급 모호한 위기 표현 검사 (고통 문맥어가 함께 있을 때만 차단)
+  for (const kw of TIER2_CRISIS_KEYWORDS) {
+    const strippedKw = stripPunctuationAndWhitespace(kw);
+    const matched = normalized.includes(kw) || (strippedKw && stripped.includes(strippedKw));
+    if (matched && hasDistressContext(text, kw)) {
+      return { risk: true, kind: "crisis" };
+    }
+  }
+
+  // [4단계] 2등급 모호한 섭식 표현 검사 (고통 문맥어가 함께 있을 때만 차단)
+  for (const kw of TIER2_EATING_DISORDER_KEYWORDS) {
+    const strippedKw = stripPunctuationAndWhitespace(kw);
+    const matched = normalized.includes(kw) || (strippedKw && stripped.includes(strippedKw));
+    if (matched && hasDistressContext(text, kw)) {
       return { risk: true, kind: "eating_disorder" };
     }
   }

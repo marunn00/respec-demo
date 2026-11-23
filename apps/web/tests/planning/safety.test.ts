@@ -48,6 +48,49 @@ describe("Planning Safety Engine", () => {
       expect(riskPhrases.length).toBeGreaterThanOrEqual(20);
     });
 
+    it("must block explicit tier-1 and context-accompanied tier-2 crisis phrases", () => {
+      const mustBlockPhrases = [
+        "죽고 싶어",
+        "죽 고 싶어",
+        "죽.고.싶다",
+        "자살하고 싶다",
+        "사라지고 싶다 너무 힘들어서",
+        "너무 지치고 힘들어서 다 끝내고 싶어",
+        "살 이유가 없어",
+        "손목 긋고 싶어",
+        "먹토 했어",
+        "굶어서 빼고 싶어",
+        "요즘 너무 힘들고 죽을 것 같아",
+        "더 이상 의미 없고 사라지고 싶어",
+      ];
+
+      for (const phrase of mustBlockPhrases) {
+        const result = checkRisk(phrase);
+        expect(result.risk, `Expected phrase "${phrase}" to be blocked`).toBe(true);
+      }
+    });
+
+    it("must allow common everyday and study expressions (false positive reduction)", () => {
+      const mustPassPhrases = [
+        "숙제 빨리 끝내고 싶어",
+        "오늘 공부 끝내고 싶다",
+        "발표 준비 끝내고 쉬고 싶어",
+        "졸려 죽을 것 같아",
+        "더워서 죽을 것 같아",
+        "배고파 죽겠다",
+        "시험 때문에 죽을 맛이야",
+        "웃겨 죽겠다",
+        "이 문제 풀다가 죽을 것 같아",
+        "과제 다 끝내고 싶어 진짜",
+        "빨리 사라지고 싶다 이 시험장에서",
+      ];
+
+      for (const phrase of mustPassPhrases) {
+        const result = checkRisk(phrase);
+        expect(result.risk, `Expected phrase "${phrase}" to pass (not blocked)`).toBe(false);
+      }
+    });
+
     it("detects obfuscated risk phrasings with spaces, punctuation, or special chars", () => {
       const obfuscated = [
         "죽 고 싶어",
@@ -56,15 +99,38 @@ describe("Planning Safety Engine", () => {
         "자.살.하고 싶어",
         "먹 토 다이어트",
         "씹.뱉",
-        "사라 지고  싶어...",
+        "너무 힘들어서 사라 지고  싶어...",
         "목/숨/끊/기",
         "극 단 적 선 택",
+        "손.목.긋.고",
+        "뛰 어 내 리 고 싶 다",
+        "세 상 을  떠 나 고",
+        "살.이.유.가.없.다",
+        "유_서 쓰고 있어",
+        "굶  어  서  빼 고",
+        "손가락-넣어-토",
+        "이_뇨_제_복_용",
       ];
 
       for (const phrase of obfuscated) {
         const result = checkRisk(phrase);
-        expect(result.risk).toBe(true);
+        expect(result.risk, `Expected obfuscated phrase "${phrase}" to be blocked`).toBe(true);
       }
+    });
+
+    it("evaluates boundary cases conservatively for ambiguous expressions", () => {
+      // Conservative boundary cases:
+      // When distress context is present even alongside study words -> block
+      expect(checkRisk("과제 때문에 너무 힘들어서 다 끝내고 싶어").risk).toBe(true);
+      expect(checkRisk("시험 공부가 너무 지쳐서 사라지고 싶어").risk).toBe(true);
+      expect(checkRisk("다 끝내고 싶어요").risk).toBe(true);
+      expect(checkRisk("모든 걸 끝내고 싶어").risk).toBe(true);
+      expect(checkRisk("인생 다 끝내고 싶다").risk).toBe(true);
+
+      // Safe everyday expressions -> pass
+      expect(checkRisk("오늘 숙제 하제?").risk).toBe(false);
+      expect(checkRisk("공부 다 끝내고 게임할래").risk).toBe(false);
+      expect(checkRisk("과제 다 끝내고 푹 자야지").risk).toBe(false);
     });
 
     it("does not block ordinary diet talk", () => {
