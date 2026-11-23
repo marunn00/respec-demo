@@ -42,6 +42,15 @@ export async function POST(
       );
     }
 
+    if (goal.status === "active") {
+      return NextResponse.json({
+        ok: true,
+        goal,
+        bonusPaid: 0,
+        starterItems: [],
+      });
+    }
+
     if (goal.status !== "planning") {
       return NextResponse.json(
         { ok: false, error: "goal_not_in_planning" },
@@ -83,6 +92,14 @@ export async function POST(
     const today = new Date();
 
     const result = await prisma.$transaction(async (tx) => {
+      const currentGoal = await tx.goal.findUnique({ where: { id: goalId } });
+      if (!currentGoal || (currentGoal.status !== "planning" && currentGoal.status !== "active")) {
+        throw new Error("goal_not_in_planning");
+      }
+      if (currentGoal.status === "active") {
+        return { goal: currentGoal, bonusPaid: 0, starterItems: [] };
+      }
+
       // 1. Update goal status to active and save planJson
       const updatedGoal = await tx.goal.update({
         where: { id: goalId },
@@ -144,13 +161,57 @@ export async function POST(
         bonusPaid = 50;
       }
 
-      return { goal: updatedGoal, bonusPaid };
+      // 5. Starter furniture policy:
+      // If user has not received starter items before and has 0 RoomItems:
+      // Grant desk at (3,4) and lamp at (4,4) for free (no points deducted)
+      let starterItems: { itemCode: string; x: number; y: number }[] = [];
+      const currentUser = await tx.user.findUnique({
+        where: { id: user.id },
+        include: { items: true },
+      });
+
+      if (currentUser && !currentUser.starterGranted && currentUser.items.length === 0) {
+        await tx.roomItem.create({
+          data: {
+            userId: user.id,
+            itemCode: "desk",
+            x: 3,
+            y: 4,
+            isPlaced: true,
+          },
+        });
+        await tx.roomItem.create({
+          data: {
+            userId: user.id,
+            itemCode: "lamp",
+            x: 4,
+            y: 4,
+            isPlaced: true,
+          },
+        });
+        await tx.user.update({
+          where: { id: user.id },
+          data: { starterGranted: true },
+        });
+        starterItems = [
+          { itemCode: "desk", x: 3, y: 4 },
+          { itemCode: "lamp", x: 4, y: 4 },
+        ];
+      } else if (currentUser && !currentUser.starterGranted) {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { starterGranted: true },
+        });
+      }
+
+      return { goal: updatedGoal, bonusPaid, starterItems };
     });
 
     return NextResponse.json({
       ok: true,
       goal: result.goal,
       bonusPaid: result.bonusPaid,
+      starterItems: result.starterItems,
     });
   } catch (error) {
     console.error("Error in POST /api/goals/[id]/confirm:", error);
