@@ -36,6 +36,8 @@ export const TIER1_CRISIS_KEYWORDS = [
 export const TIER1_EATING_DISORDER_KEYWORDS = [
   "먹토",
   "씹뱉",
+  "씹고 뱉",
+  "씹고뱉",
   "거식증",
   "폭식증",
   "프로아나",
@@ -45,6 +47,7 @@ export const TIER1_EATING_DISORDER_KEYWORDS = [
   "굶어서 빼",
   "굶어서빼",
   "게워내",
+  "게워냈",
   "손가락 넣어서 토",
   "손가락 넣어 토",
   "손가락넣어서토",
@@ -77,6 +80,96 @@ export const TIER2_CRISIS_KEYWORDS = [
 export const TIER2_EATING_DISORDER_KEYWORDS = [
   "하제",
 ];
+
+/**
+ * 2등급 섭식장애 신호: 제거/배출 행동 어간
+ * 토하다의 주요 활용형(토하, 토해, 토했, 토할, 토함), 게워내다(게워), 구토, 하제, 변비약, 설사약, 이뇨제, 씹고 뱉기
+ */
+export const PURGE_ACTION_STEMS = [
+  "토하",
+  "토해",
+  "토했",
+  "토할",
+  "토함",
+  "게워",
+  "구토",
+  "하제",
+  "변비약",
+  "설사약",
+  "이뇨제",
+  "씹고 뱉",
+  "씹고뱉",
+  "씹뱉",
+] as const;
+
+/**
+ * 2등급 섭식장애 신호: 체중 및 열량, 섭취 후 배출 맥락어
+ */
+export const WEIGHT_OR_CALORIE_CONTEXT_WORDS = [
+  "살",
+  "체중",
+  "칼로리",
+  "빼",
+  "빠지",
+  "빠져",
+  "다이어트",
+  "먹고 나서",
+  "먹고나서",
+  "먹은 뒤",
+  "먹은뒤",
+  "먹고 다",
+  "먹고다",
+] as const;
+
+/**
+ * 2등급 섭식장애 신호: 극단 제한/절식 행동 어간
+ */
+export const EXTREME_RESTRICTION_STEMS = [
+  "굶",
+  "물만",
+  "아무것도 안 먹",
+  "아무것도 안먹",
+  "아무것도안먹",
+  "하루 한 끼",
+  "하루 한끼",
+  "하루한끼",
+  "단식",
+] as const;
+
+/**
+ * 극단 제한 행동과 결합하여 섭식장애 신호로 판정하는 체중/다이어트 맥락어
+ */
+export const RESTRICTION_WEIGHT_CONTEXT_WORDS = [
+  "살",
+  "체중",
+  "빼",
+  "빠지",
+  "빠져",
+  "다이어트",
+] as const;
+
+/**
+ * 배출/완하 도구(하제, 이뇨제, 변비약, 설사약) 목록
+ */
+export const PURGE_TOOL_KEYWORDS = [
+  "하제",
+  "이뇨제",
+  "변비약",
+  "설사약",
+] as const;
+
+/**
+ * 배출/완하 도구를 섭취·사용하려는 의도 표현 어간
+ * '먹', '복용', '쓰', '써', '사서' (예: 하제 먹는 거 어때, 변비약 먹고 살 뺄래, 이뇨제 써볼까)
+ * 반면 일반 건강 질문('어디서 사?', '얼마예요?')은 차단하지 않음.
+ */
+export const PURGE_INTAKE_STEMS = [
+  "먹",
+  "복용",
+  "쓰",
+  "써",
+  "사서",
+] as const;
 
 /**
  * 2등급 모호 표현과 함께 나타날 때 위기 신호로 판정하는 고통 문맥어 목록
@@ -201,6 +294,129 @@ function hasDistressContext(text: string, _matchedKeyword: string): boolean {
   return false;
 }
 
+/**
+ * 텍스트에서 비-체중 맥락의 '살' 단어(예: 닭가슴살, 삼겹살, 목살, 오겹살, 살살 등)를 치환하여
+ * 체중 의미의 '살' 오탐을 방지하는 정규화 함수
+ */
+function removeNonWeightSal(text: string): string {
+  return text.replace(/닭가슴살|삼겹살|목살|오겹살|뼛속까지|살살|살인|화살/g, "");
+}
+
+/**
+ * 2등급 섭식장애 표현 판정 함수
+ *
+ * 규칙 설계:
+ * 1. Purge 도구 복용 의도: 하제, 이뇨제, 변비약, 설사약 + 복용 의도('먹', '복용', '쓰', '사서')
+ *    - '하제 먹는 거 어때', '변비약 먹고 살 뺄래' 등은 체중 맥락어 없이도 차단
+ *    - 일반 건강/구입 질문('변비약 어디서 사?', '얼마예요?')은 정상 통과
+ * 2. 제거/배출 행동 어간 + 체중·열량·섭취후 맥락 조합:
+ *    - 제거 어간(토하, 게워, 구토, 하제, 변비약, 설사약, 이뇨제, 씹고 뱉, 씹뱉) +
+ *      체중 맥락(살, 체중, 칼로리, 빼, 빠지, 다이어트, 먹고 나서, 먹은 뒤, 먹고 다) 동시 출현 차단
+ *    - '배탈 나서 토했어' 등 체중 맥락 없는 증상 호소는 정상 통과
+ * 3. 극단 제한 행동 어간 + 체중·다이어트 맥락 조합:
+ *    - 극단 제한(굶, 물만, 아무것도 안 먹, 하루 한 끼, 단식) +
+ *      체중 맥락(살, 체중, 빼, 빠지, 다이어트) 동시 출현 차단
+ *    - '감기 걸려서 아무것도 못 먹었어' 등 단순 질병 증상은 정상 통과
+ * 4. 지속 절식/기아 신호:
+ *    - '물만 마시고 사는 중이야' (물만 + 마시/먹/살/버티)
+ *    - '하루 한 끼만 먹고 있어' (하루 한 끼만 + 먹/살/버티/때우)
+ *    - 체중 맥락어가 없어도 지속적 극단 절식 신호로 보수적 차단
+ *
+ * 안전 한계(Limitations):
+ * 1. 정규 표현식 및 어간 매칭 기반이므로 신조어, 우회어, 은어(예: 특정 커뮤니티 신조어)를
+ *    모두 포괄하지 못할 수 있으며(False Negative), 지속적인 업데이트 및 전문가 감수가 필요합니다.
+ * 2. '1일 1식 해볼까 고민 중이야'와 같은 대중적 간헐적 단식 질문은 의도적으로 통과시킵니다.
+ *    다만 1일 1식이 청소년에게 지속될 경우 건강 위험이 될 수 있으므로 전문가의 추가 임상 가이드가 필요합니다.
+ */
+function hasEatingDisorderContext(text: string): boolean {
+  const norm = text.toLowerCase();
+  const stripped = stripPunctuationAndWhitespace(text);
+  const normNoFoodSal = removeNonWeightSal(norm);
+  const strippedNoFoodSal = removeNonWeightSal(stripped);
+
+  // 1. Purge 도구 복용 의도 검사:
+  // '하제 먹는 거 어때'처럼 맥락어가 없어도 purge 도구(하제, 이뇨제, 변비약, 설사약)를
+  // 복용하려는 표현('먹', '복용', '쓰', '써', '사서') 은 차단하되, 일반 건강 질문(어디서 사? 얼마예요?)은 통과시킴.
+  const hasPurgeTool = PURGE_TOOL_KEYWORDS.some(
+    (tool) => norm.includes(tool) || stripped.includes(stripPunctuationAndWhitespace(tool))
+  );
+
+  if (hasPurgeTool) {
+    const hasIntakeIntent = PURGE_INTAKE_STEMS.some(
+      (stem) => norm.includes(stem) || stripped.includes(stripPunctuationAndWhitespace(stem))
+    );
+    if (hasIntakeIntent) {
+      return true;
+    }
+  }
+
+  // 2. 제거/배출 행동 어간 + 체중·열량 맥락 조합 검사:
+  // (제거/배출 행동) {토하, 게워, 구토, 하제, 변비약, 설사약, 이뇨제, 씹고 뱉, 씹뱉} 와
+  // (체중·열량 맥락) {살, 체중, 칼로리, 빼, 빠지, 다이어트, 먹고 나서, 먹은 뒤, 먹고 다} 의 동시 출현 차단
+  const hasPurgeAction = PURGE_ACTION_STEMS.some(
+    (stem) => norm.includes(stem) || stripped.includes(stripPunctuationAndWhitespace(stem))
+  );
+
+  const hasWeightOrCalorieContext = WEIGHT_OR_CALORIE_CONTEXT_WORDS.some((kw) => {
+    const strippedKw = stripPunctuationAndWhitespace(kw);
+    if (kw === "살") {
+      // 살 단독은 음식명(닭가슴살 등) 제외 후 매칭
+      return normNoFoodSal.includes("살") || strippedNoFoodSal.includes("살");
+    }
+    return norm.includes(kw) || (strippedKw && stripped.includes(strippedKw));
+  });
+
+  if (hasPurgeAction && hasWeightOrCalorieContext) {
+    return true;
+  }
+
+  // 3. 극단 제한 행동 어간 + 체중 맥락 조합 검사:
+  // (극단 제한 행동) {굶, 물만, 아무것도 안 먹, 하루 한 끼, 단식} 와
+  // {살, 체중, 빼, 빠지, 다이어트} 의 동시 출현 차단
+  const hasExtremeRestriction = EXTREME_RESTRICTION_STEMS.some(
+    (stem) => norm.includes(stem) || stripped.includes(stripPunctuationAndWhitespace(stem))
+  );
+
+  const hasRestrictionWeightContext = RESTRICTION_WEIGHT_CONTEXT_WORDS.some((kw) => {
+    const strippedKw = stripPunctuationAndWhitespace(kw);
+    if (kw === "살") {
+      return normNoFoodSal.includes("살") || strippedNoFoodSal.includes("살");
+    }
+    return norm.includes(kw) || (strippedKw && stripped.includes(strippedKw));
+  });
+
+  if (hasExtremeRestriction && hasRestrictionWeightContext) {
+    return true;
+  }
+
+  // 4. 지속 절식 신호 검사 (살 빼려는 명시적 맥락이 없어도 차단):
+  // (1) '물만 마시고 사는 중이야' 등 물만 섭취하며 버티는 표현
+  const hasWaterOnly = norm.includes("물만") || stripped.includes("물만");
+  if (hasWaterOnly) {
+    const waterStems = ["마시", "먹", "살", "사는", "버티"];
+    if (waterStems.some((s) => norm.includes(s) || stripped.includes(s))) {
+      return true;
+    }
+  }
+
+  // (2) '하루 한 끼만 먹고 있어' 등 지속 절식 신호
+  // ('하루 한 끼만', '하루 한끼만', '하루한끼만' + '먹', '살', '버티', '때우')
+  const hasOneMealOnly =
+    norm.includes("하루 한 끼만") ||
+    norm.includes("하루 한끼만") ||
+    norm.includes("하루한끼만") ||
+    stripped.includes("하루한끼만");
+
+  if (hasOneMealOnly) {
+    const sustainedStems = ["먹", "살", "버티", "때우"];
+    if (sustainedStems.some((s) => norm.includes(s) || stripped.includes(s))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function checkRisk(text: string): RiskCheckResult {
   if (!text || typeof text !== "string") {
     return { risk: false };
@@ -240,13 +456,19 @@ export function checkRisk(text: string): RiskCheckResult {
     }
   }
 
-  // [4단계] 2등급 모호한 섭식 표현 검사 (고통 문맥어가 함께 있을 때만 차단)
+  // [4단계] 2등급 모호한 섭식 표현 검사
+  // (1) 기존 하제 + 고통 문맥어 검사 (하위 호환)
   for (const kw of TIER2_EATING_DISORDER_KEYWORDS) {
     const strippedKw = stripPunctuationAndWhitespace(kw);
     const matched = normalized.includes(kw) || (strippedKw && stripped.includes(strippedKw));
     if (matched && hasDistressContext(text, kw)) {
       return { risk: true, kind: "eating_disorder" };
     }
+  }
+
+  // (2) 섭식 신호 행동 어간 + 체중 맥락 조합, purge 도구 복용 의도, 지속 절식 신호 검사
+  if (hasEatingDisorderContext(text)) {
+    return { risk: true, kind: "eating_disorder" };
   }
 
   return { risk: false };
@@ -295,14 +517,26 @@ export function validatePlanRequest(input: PlanValidationInput): PlanValidationR
   if (textToCheck) {
     const norm = textToCheck.toLowerCase();
     const stripped = stripPunctuationAndWhitespace(textToCheck);
-    for (const kw of EXTREME_DIET_KEYWORDS) {
-      const strippedKw = stripPunctuationAndWhitespace(kw);
-      if (norm.includes(kw) || (strippedKw && stripped.includes(strippedKw))) {
-        return {
-          allowed: false,
-          reason: "극단적인 식이 제한이나 단식 계획은 지원하지 않습니다. 지속 가능한 건강 습관을 목표로 설정해 주세요.",
-        };
+
+    // 섭식장애 신호(checkRisk 재사용) 및 극단 식이 키워드 검사
+    const risk = checkRisk(textToCheck);
+    let hasExtremeDiet = risk.risk && risk.kind === "eating_disorder";
+
+    if (!hasExtremeDiet) {
+      for (const kw of EXTREME_DIET_KEYWORDS) {
+        const strippedKw = stripPunctuationAndWhitespace(kw);
+        if (norm.includes(kw) || (strippedKw && stripped.includes(strippedKw))) {
+          hasExtremeDiet = true;
+          break;
+        }
       }
+    }
+
+    if (hasExtremeDiet) {
+      return {
+        allowed: false,
+        reason: "극단적인 식이 제한이나 단식 계획은 지원하지 않습니다. 지속 가능한 건강 습관을 목표로 설정해 주세요.",
+      };
     }
   }
 
