@@ -11,6 +11,7 @@ export interface PetBehaviorOptions {
   maxX?: number;
   minY?: number;
   maxY?: number;
+  blockedCoords?: { x: number; y: number }[];
   overrideState?: PetState;
   enabled?: boolean;
 }
@@ -31,6 +32,7 @@ export function usePetBehavior({
   maxX = 6,
   minY = 1,
   maxY = 6,
+  blockedCoords = [],
   overrideState,
   enabled = true,
 }: PetBehaviorOptions): PetBehaviorResult {
@@ -43,6 +45,8 @@ export function usePetBehavior({
 
   // Position and move state refs for stable interval execution
   const posRef = useRef({ x: initialX, y: initialY });
+  const blockedRef = useRef(blockedCoords);
+  blockedRef.current = blockedCoords;
   const isMovingRef = useRef(false);
   const moveTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -83,7 +87,7 @@ export function usePetBehavior({
         { dx: 0, dy: 1 },
       ];
 
-      // Filter valid candidates within bounds and roamRadius
+      // Filter valid candidates within bounds, roamRadius, and not occupied by furniture
       const validSteps = stepOptions
         .map((s) => ({
           x: curr.x + s.dx,
@@ -97,7 +101,8 @@ export function usePetBehavior({
             t.y >= minY &&
             t.y <= maxY &&
             Math.abs(t.x - initialX) <= roamRadius &&
-            Math.abs(t.y - initialY) <= roamRadius
+            Math.abs(t.y - initialY) <= roamRadius &&
+            !blockedRef.current.some((b) => b.x === t.x && b.y === t.y)
         );
 
       if (validSteps.length === 0) {

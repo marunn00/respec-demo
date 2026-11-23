@@ -164,14 +164,14 @@ export async function POST(
       // 5. Starter furniture policy:
       // If user has not received starter items before and has 0 RoomItems:
       // Grant desk at (3,4) and lamp at (4,4) for free (no points deducted)
-      let starterItems: { itemCode: string; x: number; y: number }[] = [];
+      let starterItems: { id: number; itemCode: string; x: number; y: number }[] = [];
       const currentUser = await tx.user.findUnique({
         where: { id: user.id },
         include: { items: true },
       });
 
       if (currentUser && !currentUser.starterGranted && currentUser.items.length === 0) {
-        await tx.roomItem.create({
+        const desk = await tx.roomItem.create({
           data: {
             userId: user.id,
             itemCode: "desk",
@@ -180,7 +180,7 @@ export async function POST(
             isPlaced: true,
           },
         });
-        await tx.roomItem.create({
+        const lamp = await tx.roomItem.create({
           data: {
             userId: user.id,
             itemCode: "lamp",
@@ -194,8 +194,8 @@ export async function POST(
           data: { starterGranted: true },
         });
         starterItems = [
-          { itemCode: "desk", x: 3, y: 4 },
-          { itemCode: "lamp", x: 4, y: 4 },
+          { id: desk.id, itemCode: "desk", x: 3, y: 4 },
+          { id: lamp.id, itemCode: "lamp", x: 4, y: 4 },
         ];
       } else if (currentUser && !currentUser.starterGranted) {
         await tx.user.update({

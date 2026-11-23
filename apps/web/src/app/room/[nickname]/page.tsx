@@ -763,6 +763,7 @@ export default function RoomPage({
   const petBehavior = usePetBehavior({
     initialX: activePet?.zone?.x ?? 2,
     initialY: activePet?.zone?.y ?? 3,
+    blockedCoords: placedItems.map((item) => ({ x: item.x, y: item.y })),
     overrideState: isThinking
       ? "rest"
       : isInterviewing || currentBubbleText

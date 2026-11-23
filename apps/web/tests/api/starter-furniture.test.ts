@@ -56,8 +56,8 @@ describe("Starter Furniture Policy on Goal Confirmation", () => {
     expect(json.ok).toBe(true);
     expect(json.bonusPaid).toBe(50);
     expect(json.starterItems).toEqual([
-      { itemCode: "desk", x: 3, y: 4 },
-      { itemCode: "lamp", x: 4, y: 4 },
+      { id: expect.any(Number), itemCode: "desk", x: 3, y: 4 },
+      { id: expect.any(Number), itemCode: "lamp", x: 4, y: 4 },
     ]);
 
     // Points invariant: furniture is free! Only the 50P bonus is added, no furniture cost deducted

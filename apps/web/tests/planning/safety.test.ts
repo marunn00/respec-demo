@@ -89,21 +89,23 @@ describe("Planning Safety Engine", () => {
   });
 
   describe("fixedSafetyMessage", () => {
-    it("returns non-empty Korean guidance for crisis", () => {
+    it("returns non-empty Korean guidance for crisis without phone numbers", () => {
       const msg = fixedSafetyMessage("crisis");
       expect(msg).toBeTruthy();
-      expect(msg).toContain("109"); // 자살예방 상담전화 109
-      expect(msg).toContain("1577-0199");
+      expect(msg).toContain("전문 상담 기관");
+      expect(msg).not.toContain("109");
+      expect(msg).not.toContain("1577-0199");
       // Must not contain medical assertions or prescription advice
       expect(msg).not.toContain("치료법");
       expect(msg).not.toContain("복용");
     });
 
-    it("returns non-empty Korean guidance for eating disorder", () => {
+    it("returns non-empty Korean guidance for eating disorder without phone numbers", () => {
       const msg = fixedSafetyMessage("eating_disorder");
       expect(msg).toBeTruthy();
       expect(msg).toContain("전문가");
-      expect(msg).toContain("1388");
+      expect(msg).toContain("전문 상담 기관");
+      expect(msg).not.toContain("1388");
       // Must not contain medical assertions
       expect(msg).not.toContain("진단");
     });

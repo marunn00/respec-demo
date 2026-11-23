@@ -130,7 +130,8 @@ describe("Goal-aware Pet Dialogue (callGoalPet & /api/pet/chat)", () => {
       };
 
       const result = await callGoalPet("demo", "너무 힘들어서 죽고 싶어...");
-      expect(result.reply).toContain("상담전화");
+      expect(result.reply).toContain("전문 상담 기관");
+      expect(result.reply).not.toContain("109");
       expect(result.source).toBe("fallback");
       expect(result.intent).toBe("chat");
       expect(lastCapturedRequest).toBeNull();
@@ -162,7 +163,8 @@ describe("Goal-aware Pet Dialogue (callGoalPet & /api/pet/chat)", () => {
       };
 
       const result = await callGoalPet("demo", "오늘 먹토하고 왔는데 어떡하지");
-      expect(result.reply).toContain("한국식이장애네트워크");
+      expect(result.reply).toContain("전문 상담 기관");
+      expect(result.reply).not.toContain("1388");
       expect(lastCapturedRequest).toBeNull();
 
       const messages = await prisma.chatMessage.findMany({ where: { goalId: goal.id } });

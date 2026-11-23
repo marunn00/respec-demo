@@ -644,6 +644,7 @@ body.capture-clean .app-screen {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 .stat-badge {
   display: flex;
@@ -657,6 +658,8 @@ body.capture-clean .app-screen {
   font-weight: 700;
   color: var(--px-ink);
   min-height: 44px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .badge-points {
   color: var(--px-wood-mid);
@@ -680,6 +683,8 @@ body.capture-clean .app-screen {
   color: var(--px-ink);
   font-size: 9px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .btn-log-sheet:active {
   transform: translateY(2px);
