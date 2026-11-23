@@ -89,23 +89,28 @@ describe("Planning Safety Engine", () => {
   });
 
   describe("fixedSafetyMessage", () => {
-    it("returns non-empty Korean guidance for crisis without phone numbers", () => {
+    it("returns non-empty Korean guidance for crisis with official phone numbers 109 and 1577-0199", () => {
       const msg = fixedSafetyMessage("crisis");
       expect(msg).toBeTruthy();
-      expect(msg).toContain("전문 상담 기관");
-      expect(msg).not.toContain("109");
-      expect(msg).not.toContain("1577-0199");
+      expect(msg).toContain("24시간 상담전화 109(자살예방 상담전화)");
+      expect(msg).toContain("1577-0199(정신건강 위기상담전화)");
+      expect(msg).toBe(
+        "지금 많이 힘든 시간을 보내고 계신가요? 혼자 고민하지 마시고 언제든 도움을 요청해 주세요. 24시간 상담전화 109(자살예방 상담전화)나 1577-0199(정신건강 위기상담전화)에서 도움을 받으실 수 있어요."
+      );
       // Must not contain medical assertions or prescription advice
       expect(msg).not.toContain("치료법");
       expect(msg).not.toContain("복용");
     });
 
-    it("returns non-empty Korean guidance for eating disorder without phone numbers", () => {
+    it("returns non-empty Korean guidance for eating disorder with official phone numbers 1577-0199 and 1388", () => {
       const msg = fixedSafetyMessage("eating_disorder");
       expect(msg).toBeTruthy();
-      expect(msg).toContain("전문가");
-      expect(msg).toContain("전문 상담 기관");
-      expect(msg).not.toContain("1388");
+      expect(msg).toContain("정신건강 위기상담전화 1577-0199");
+      expect(msg).toContain("청소년상담 1388(만 9~24세, 24시간)");
+      expect(msg).not.toContain("한국식이장애네트워크");
+      expect(msg).toBe(
+        "건강하고 안전한 생활 습관을 돕고자 합니다. 섭식이나 식이와 관련하여 어려움이 있으시다면 정신건강 위기상담전화 1577-0199나 청소년상담 1388(만 9~24세, 24시간)에서 상담을 받아보시기를 권해드립니다."
+      );
       // Must not contain medical assertions
       expect(msg).not.toContain("진단");
     });

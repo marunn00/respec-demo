@@ -405,8 +405,8 @@ describe("Goal APIs & Rules", () => {
     expect(jsonCrisis.ok).toBe(true);
     expect(jsonCrisis.safety).toBeDefined();
     expect(jsonCrisis.safety.kind).toBe("crisis");
-    expect(jsonCrisis.safety.message).toContain("전문 상담 기관");
-    expect(jsonCrisis.safety.message).not.toContain("109");
+    expect(jsonCrisis.safety.message).toContain("109(자살예방 상담전화)");
+    expect(jsonCrisis.safety.message).toContain("1577-0199(정신건강 위기상담전화)");
 
     // Check DB: interviewJson should NOT contain the answer
     const goalAfterCrisis = await prisma.goal.findUnique({ where: { id: goalId } });
@@ -430,8 +430,9 @@ describe("Goal APIs & Rules", () => {
     expect(jsonEd.ok).toBe(true);
     expect(jsonEd.safety).toBeDefined();
     expect(jsonEd.safety.kind).toBe("eating_disorder");
-    expect(jsonEd.safety.message).toContain("전문 상담 기관");
-    expect(jsonEd.safety.message).not.toContain("1388");
+    expect(jsonEd.safety.message).toContain("1577-0199");
+    expect(jsonEd.safety.message).toContain("1388(만 9~24세, 24시간)");
+    expect(jsonEd.safety.message).not.toContain("한국식이장애네트워크");
 
     // Check DB: interviewJson should STILL be null/empty
     const goalAfterEd = await prisma.goal.findUnique({ where: { id: goalId } });

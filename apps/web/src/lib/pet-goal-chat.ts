@@ -73,6 +73,48 @@ export function splitReply(text: string): string[] {
 }
 
 /**
+ * 사용자의 발화가 명확한 완료 표현인지 검사하는 보수적 패턴
+ * - '끝냈어', '다 했어', '완료', '해결했어', '마쳤어' 등 명확한 완료 표현만 허용
+ * - 부정·미완료·희망·의문·가정 표현('아직', '안 끝', '못 끝', '않', '싶', 'ㄹ까', '면', 'ㄹ게', '중')은 제외
+ */
+export function isClearCompletionExpression(message: string): boolean {
+  if (!message || typeof message !== "string") return false;
+  const trimmed = message.trim();
+  if (!trimmed) return false;
+
+  // 1. 부정, 희망, 미완료, 미래, 의문, 조건 키워드 차단
+  const negativePatterns = [
+    /아직/i,
+    /안\s*(?:끝|다|했|완료|마쳤)/i,
+    /못\s*(?:끝|다|했|완료|마쳤)/i,
+    /(?:않|안)\s*(?:아|았|었|겠|을|다)/i,
+    /않(?:았|겠|고|아|다|으면)/i,
+    /싶(?:어|다|은|네|어요)/i, // 희망: 끝내고 싶어, 다 하고 싶어
+    /(?:ㄹ까|을까|나요|가요|\?)\s*$/i, // 질문
+    /(?:끝|하|마치)면/i, // 가정
+    /(?:끝|하|마치)(?:낼게|할게|겠)/i, // 약속
+    /(?:하는|끝내는)\s*중/i, // 진행 중
+  ];
+
+  for (const neg of negativePatterns) {
+    if (neg.test(trimmed)) {
+      return false;
+    }
+  }
+
+  // 2. 명확한 완료 표현 매칭
+  const completionPositivePatterns = [
+    /다\s*(?:했|마쳤|끝|완료)/i,
+    /끝(?:냈|남|냄|났|!)/i,
+    /완료/i,
+    /해결(?:했|함)/i,
+    /마쳤/i,
+  ];
+
+  return completionPositivePatterns.some((pattern) => pattern.test(trimmed));
+}
+
+/**
  * 계획 초안 수정 서비스 함수
  */
 async function adjustGoalPlan(
@@ -202,15 +244,15 @@ export async function callGoalPet(
     };
   }
 
-  // 2. 프롬프트 컨텍스트 준비: 연속 달성일, 오늘 할 일 목록, 최근 8턴 대화, 초안 상태
+  // 2. 프롬프트 컨텍스트 준비: 연속 달성일, 오늘 할 일 목록 (DB ID 대신 1-based 순번 사용), 최근 8턴 대화, 초안 상태
   const streak = await computeStreak(user.id, new Date());
 
   const tasksText =
     activeGoal.tasks.length > 0
       ? activeGoal.tasks
           .map(
-            (t) =>
-              `- [id=${t.id}] ${t.title} (상태: ${t.status}, 난이도: ${t.difficulty}, 점수: ${t.points}P)`
+            (t, idx) =>
+              `${idx + 1}. ${t.title} (상태: ${t.status}, 난이도: ${t.difficulty}, 점수: ${t.points}P)`
           )
           .join("\n")
       : "없음";
@@ -237,11 +279,11 @@ export async function callGoalPet(
   });
 
   const planningDraftText = planningDraft
-    ? `있음 (id=${planningDraft.id}, 제목: "${planningDraft.title}", 카테고리: ${planningDraft.category})`
+    ? `있음 (제목: "${planningDraft.title}", 카테고리: ${planningDraft.category})`
     : "없음";
 
   const interviewDraftText = interviewDraft
-    ? `있음 (id=${interviewDraft.id}, 제목: "${interviewDraft.title}", 카테고리: ${interviewDraft.category})`
+    ? `있음 (제목: "${interviewDraft.title}", 카테고리: ${interviewDraft.category})`
     : "없음";
 
   const systemPrompt = PET_GOAL_STRUCTURED_SYSTEM_PROMPT.replace(
@@ -258,7 +300,7 @@ export async function callGoalPet(
     .replace("{{INTERVIEW_DRAFT_INFO}}", interviewDraftText)
     .replace("{{RECENT_MESSAGES}}", messagesText);
 
-  // 3. Ollama 1회 호출 (format JSON 스키마 적용)
+  // 3. Ollama 1회 호출 (format JSON 스키마 적용, taskId 대신 taskIndex)
   const formatSchema = {
     type: "object",
     properties: {
@@ -273,11 +315,11 @@ export async function callGoalPet(
           "answer_interview",
         ],
       },
-      taskId: { type: "integer" },
+      taskIndex: { type: "integer" },
       title: { type: "string" },
       reply: { type: "string" },
     },
-    required: ["intent", "taskId", "title", "reply"],
+    required: ["intent", "taskIndex", "title", "reply"],
   };
 
   const timeoutMs = getTimeoutMs();
@@ -333,6 +375,7 @@ export async function callGoalPet(
     // 4. JSON 파싱
     let parsed: {
       intent?: unknown;
+      taskIndex?: unknown;
       taskId?: unknown;
       title?: unknown;
       reply?: unknown;
@@ -360,7 +403,12 @@ export async function callGoalPet(
     }
 
     let rawIntent = parsed.intent;
-    const rawTaskId = parsed.taskId;
+    const rawIndex =
+      typeof parsed.taskIndex === "number"
+        ? parsed.taskIndex
+        : typeof parsed.taskId === "number"
+        ? parsed.taskId
+        : Number(parsed.taskIndex ?? parsed.taskId) || 0;
     const rawTitle = parsed.title;
     let reply = typeof parsed.reply === "string" ? parsed.reply : "";
 
@@ -381,11 +429,36 @@ export async function callGoalPet(
     let action: GoalPetAction | null = null;
     let executedFact: string | null = null;
 
+    // 미완료 할 일 목록
+    const uncompletedTasks = activeGoal.tasks.filter((t) => t.status !== "done");
+
+    // 1-based sequential index (1..activeGoal.tasks.length) -> 실제 DB Task 매핑
+    let targetTask =
+      rawIndex >= 1 && rawIndex <= activeGoal.tasks.length
+        ? activeGoal.tasks[rawIndex - 1]
+        : rawIndex > 0
+        ? activeGoal.tasks.find((t) => t.id === rawIndex) || null
+        : null;
+
+    const isCompletionPhrase = isClearCompletionExpression(trimmedMessage);
+
+    // 사용자가 완료 표현을 사용했을 때의 자동 완료 및 다중 과제 확인 처리
+    if (isCompletionPhrase) {
+      if (uncompletedTasks.length === 1) {
+        // 남은 미완료 할 일이 정확히 1개이면 모델이 순번을 지목하지 못해도(또는 chat으로 분류해도) 해당 할 일 완료 처리
+        targetTask = uncompletedTasks[0];
+        intent = "complete_task";
+      } else if (uncompletedTasks.length >= 2 && !targetTask) {
+        // 미완료가 2개 이상인데 모델이 특정 할 일을 지목하지 못한 경우: 거짓 성공 방지를 위해 완료하지 않고 어떤 것인지 되묻는다
+        intent = "chat";
+        action = { type: "open_tasks" };
+        reply = "어떤 할 일을 끝냈어? 남은 할 일 중에 알려줘 🙂";
+        targetTask = null;
+      }
+    }
+
     // 5. 의도(intent)별 처리 및 서버 사실 문구 결합
     if (intent === "complete_task") {
-      const taskIdNum = typeof rawTaskId === "number" ? rawTaskId : Number(rawTaskId) || 0;
-      const targetTask = activeGoal.tasks.find((t) => t.id === taskIdNum);
-
       if (!targetTask) {
         // 일치하는 할 일을 지목할 수 없으면 chat으로 처리
         intent = "chat";
@@ -398,6 +471,10 @@ export async function callGoalPet(
         } else if (compResult.ok) {
           executedFact = `→ +${compResult.reward}P (총 ${compResult.points}P)`;
           action = { type: "open_tasks" };
+          intent = "complete_task";
+          if (isCompletionPhrase && uncompletedTasks.length === 1 && (!reply || reply.includes("어떤 할 일"))) {
+            reply = "오늘 할 일 완료했구나! 정말 대단해 👏";
+          }
         } else {
           reply = "잠깐 연결이 안 되네 😢";
           action = null;
@@ -505,7 +582,8 @@ export async function callGoalPet(
       intent,
       action,
     };
-  } catch {
+  } catch (err) {
+    console.error("Error in callGoalPet:", err);
     return {
       reply: FALLBACK_REPLY,
       replyParts: [FALLBACK_REPLY],

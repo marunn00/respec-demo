@@ -665,9 +665,17 @@ export async function callPet(
   if (trimmedNickname) {
     const user = await prisma.user.findUnique({
       where: { nickname: trimmedNickname },
-      select: { id: true, activeGoalId: true },
+      select: {
+        id: true,
+        activeGoalId: true,
+        goals: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { id: true },
+        },
+      },
     });
-    const effectiveGoalId = goalId ?? user?.activeGoalId ?? undefined;
+    const effectiveGoalId = goalId ?? user?.activeGoalId ?? user?.goals[0]?.id ?? undefined;
     if (effectiveGoalId && user) {
       const goal = await prisma.goal.findFirst({
         where: { id: effectiveGoalId, userId: user.id },

@@ -235,19 +235,25 @@ ${JSON.stringify(input.answers || {}, null, 2)}
     prompt += `\n사용자 수정 및 추가 요청사항: ${input.instruction}\n`;
   }
 
-  const timeoutPromise = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error("Plan generation timeout")), timeoutMs)
-  );
+  let timeoutTimer: NodeJS.Timeout | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutTimer = setTimeout(() => reject(new Error("Plan generation timeout")), timeoutMs);
+  });
 
   try {
     let rawOutput: unknown;
 
     if (deps?.callModel) {
-      rawOutput = await Promise.race([
-        deps.callModel(prompt, PLAN_SCHEMA),
-        timeoutPromise,
-      ]);
+      try {
+        rawOutput = await Promise.race([
+          deps.callModel(prompt, PLAN_SCHEMA),
+          timeoutPromise,
+        ]);
+      } finally {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+      }
     } else {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
       const ollamaUrl = deps?.ollamaUrl || process.env.OLLAMA_URL || "http://localhost:11434";
       const ollamaModel = deps?.ollamaModel || process.env.OLLAMA_MODEL || "gemma4:e4b";
 
