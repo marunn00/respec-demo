@@ -1,3 +1,5 @@
+import type { PlanDraft } from "@/lib/contractTypes";
+
 export interface Rect {
   x: number;
   y: number;
@@ -200,4 +202,60 @@ export function advanceTypewriter(
     done,
     index: nextIndex,
   };
+}
+
+/**
+ * Estimates rendered height of a speech bubble based on text length and line breaks.
+ * Standard container: width ~260px, font 11px, header + padding ~60px, line height ~18px.
+ */
+export function estimateBubbleHeight(text: string, width: number = 260): number {
+  if (!text || text.trim().length === 0) {
+    return 76;
+  }
+  const lines = text.split("\n");
+  let totalVisualLines = 0;
+  // Around 18 Korean characters per line in 260px width with 11px font
+  const charsPerLine = Math.max(12, Math.floor(width / 14));
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) {
+      totalVisualLines += 1;
+    } else {
+      totalVisualLines += Math.max(1, Math.ceil(trimmed.length / charsPerLine));
+    }
+  }
+
+  // Base padding (header tag ~26px, padding top/bottom 18px, tail/margin 14px) = ~58px
+  // Each line is ~18px
+  const calculatedHeight = 58 + totalVisualLines * 18;
+  return Math.max(76, calculatedHeight);
+}
+
+/**
+ * Formats plan proposal for speech bubble:
+ * - Natural pet tone using `plan.summary`
+ * - Strips duplicate "1단계:" prefixes from phase title
+ * - Includes phase count only if phases.length > 1
+ */
+export function formatPlanProposal(plan: PlanDraft): string {
+  const summary = (plan.summary || "").trim();
+  const rawFirstTitle = (plan.phases[0]?.title || "").trim();
+  // Strip any leading "1단계:", "1단계 : ", "1단계", "Step 1:" prefix
+  const cleanFirstTitle = rawFirstTitle.replace(/^(?:1단계|단계\s*1|step\s*1)\s*[:：\-.]?\s*/i, "").trim();
+
+  const phaseCount = plan.phases.length;
+
+  if (phaseCount > 1) {
+    const stepSummary = cleanFirstTitle
+      ? `1단계 '${cleanFirstTitle}' 등 총 ${phaseCount}단계 계획을 준비했어!`
+      : `총 ${phaseCount}단계 계획을 준비했어!`;
+    return summary ? `"${summary}"\n${stepSummary}` : stepSummary;
+  }
+
+  // Single phase plan: no "총 1단계" text
+  const stepSummary = cleanFirstTitle
+    ? `'${cleanFirstTitle}' 계획을 준비했어!`
+    : "계획을 준비했어!";
+  return summary ? `"${summary}"\n${stepSummary}` : stepSummary;
 }

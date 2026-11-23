@@ -11,6 +11,7 @@ import type {
   PlanDraft,
   PetState,
   InterviewQuestion,
+  InterviewSafetyAlert,
 } from "@/lib/contractTypes";
 import type {
   PlacedRoomItem,
@@ -27,7 +28,13 @@ import { MissionCard } from "@/components/hud/MissionCard";
 import { ActionBar, type ActiveTab } from "@/components/hud/ActionBar";
 import { PetMenu } from "@/components/hud/PetMenu";
 import { SpeechBubble } from "@/components/bubble/SpeechBubble";
-import { placeBubble, getPetSceneRect } from "@/components/bubble/bubbleUtils";
+import {
+  placeBubble,
+  getPetSceneRect,
+  formatPlanProposal,
+  estimateBubbleHeight,
+  splitBubbleText,
+} from "@/components/bubble/bubbleUtils";
 import { ReplyChips } from "@/components/bubble/ReplyChips";
 import { usePetBehavior } from "@/components/scene/usePetBehavior";
 import { TasksDrawer } from "@/components/sheets/TasksDrawer";
@@ -101,6 +108,7 @@ export default function RoomPage({
   const [replyPartIdx, setReplyPartIdx] = useState(0);
   const [chatInputText, setChatInputText] = useState("");
   const [isSendingChat, setIsSendingChat] = useState(false);
+  const [showChatInput, setShowChatInput] = useState(false);
 
   // In-Room Interview State
   const [isInterviewing, setIsInterviewing] = useState(false);
@@ -110,10 +118,22 @@ export default function RoomPage({
   const [isThinking, setIsThinking] = useState(false);
   const [thinkingCaption, setThinkingCaption] = useState("생각 중...");
   const [isPlanning, setIsPlanning] = useState(false);
+  const [safetyAlert, setSafetyAlert] = useState<InterviewSafetyAlert | null>(null);
 
-  // Notices & Juice animations
+  // Notices & Juice animations & Starter Items
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [flyingReward, setFlyingReward] = useState<string | null>(null);
+  const [landingItemIds, setLandingItemIds] = useState<number[]>([]);
+  const [measuredBubbleHeight, setMeasuredBubbleHeight] = useState<number>(95);
+
+  const bubbleRef = useCallback((node: HTMLDivElement | null) => {
+    if (node) {
+      const h = node.offsetHeight;
+      if (h > 0 && Math.abs(h - measuredBubbleHeight) > 2) {
+        setMeasuredBubbleHeight(h);
+      }
+    }
+  }, [measuredBubbleHeight]);
 
   const showNotice = (text: string) => {
     setActionNotice(text);
@@ -283,7 +303,11 @@ export default function RoomPage({
 
     setChatInputText("");
     setIsSendingChat(true);
-    setActivePetState("talk");
+    setIsThinking(true);
+    const targetPet = pets.find((p) => p.goalId === activeGoalId) || pets[0];
+    setThinkingCaption(`${targetPet?.petName || "펫"}가 생각 중...`);
+    setCurrentBubbleText(null);
+    setActivePetState(null); // Keep thinking sprite motion instead of talking
 
     // Add user message to history
     const userLog: LogMessage = {
@@ -294,18 +318,34 @@ export default function RoomPage({
     };
     setDialogueMessages((prev) => [...prev, userLog]);
 
+    let timeoutOccurred = false;
+    const timeoutTimer = setTimeout(() => {
+      timeoutOccurred = true;
+      setIsThinking(false);
+      setIsSendingChat(false);
+      setCurrentBubbleText("생각이 조금 길어졌네! 다시 한번 편하게 말해줘.");
+      showNotice("응답 시간이 초과되어 생각을 정리하지 못했어요.");
+    }, 30000);
+
     try {
       const res = await httpGameClient.chat(nickname, textToSend, activeGoalId || undefined);
+      clearTimeout(timeoutTimer);
+      if (timeoutOccurred) return;
+
+      setIsThinking(false);
       if (res.ok) {
-        const parts = res.replyParts && res.replyParts.length > 0 ? res.replyParts : [res.reply];
+        const parts =
+          res.replyParts && res.replyParts.length > 0
+            ? res.replyParts
+            : splitBubbleText(res.reply, 2);
         setReplyParts(parts);
         setReplyPartIdx(0);
         setCurrentBubbleText(parts[0]);
+        setActivePetState("talk");
 
-        const activePet = pets.find((p) => p.goalId === activeGoalId) || pets[0];
         const petLog: LogMessage = {
           role: "pet",
-          speakerName: activePet?.petName || "펫",
+          speakerName: targetPet?.petName || "펫",
           time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           content: res.reply,
         };
@@ -314,10 +354,27 @@ export default function RoomPage({
         if (res.points !== undefined && res.points !== userData.points) {
           setUserData((prev) => ({ ...prev, points: res.points }));
         }
+
+        // Action routing: open_goal_create, open_plan, open_tasks
+        if (res.action) {
+          const actionType = typeof res.action === "string" ? res.action : res.action.type;
+          if (actionType === "open_goal_create") {
+            setActiveSheet("create_goal");
+          } else if (actionType === "open_plan") {
+            setActiveSheet("plan");
+          } else if (actionType === "open_tasks") {
+            setActiveSheet("tasks");
+          }
+        }
       }
     } catch {
-      setCurrentBubbleText("잠시 생각 중이야... 조금 뒤에 다시 말해줘!");
+      clearTimeout(timeoutTimer);
+      if (!timeoutOccurred) {
+        setIsThinking(false);
+        setCurrentBubbleText("잠시 생각 중이야... 조금 뒤에 다시 말해줘!");
+      }
     } finally {
+      clearTimeout(timeoutTimer);
       setIsSendingChat(false);
       setTimeout(() => setActivePetState(null), 3000);
     }
@@ -532,6 +589,16 @@ export default function RoomPage({
 
     try {
       const res = await httpGameClient.interview(interviewGoalId, nickname, qKey, choiceLabel);
+      if (res.safety) {
+        setFlyingAnswer(null);
+        setIsThinking(false);
+        setIsInterviewing(false);
+        setCurrentQuestion(null);
+        setCurrentBubbleText(null);
+        setSafetyAlert(res.safety);
+        return;
+      }
+
       if (res.done || !res.next) {
         // Complete interview -> generate plan
         setFlyingAnswer(null);
@@ -542,9 +609,8 @@ export default function RoomPage({
           setIsThinking(false);
           setIsPlanning(true);
           setPlanningGoalId(interviewGoalId);
-          setCurrentBubbleText(
-            `"${planRes.plan.summary}"\n1단계: ${planRes.plan.phases[0]?.title} 등 총 ${planRes.plan.phases.length}단계 계획을 준비했어!`
-          );
+          const proposalText = formatPlanProposal(planRes.plan);
+          setCurrentBubbleText(proposalText);
 
           const petLog: LogMessage = {
             role: "pet",
@@ -582,13 +648,27 @@ export default function RoomPage({
 
   // Plan Confirmation Handler
   const handleConfirmPlan = async () => {
-    const targetGoalId = planningGoalId || interviewGoalId || activeGoalId || goals.find((g) => g.status === "planning")?.id;
+    const targetGoalId =
+      planningGoalId ||
+      interviewGoalId ||
+      activeGoalId ||
+      goals.find((g) => g.status === "planning")?.id;
     if (!targetGoalId) return;
 
     try {
       const res = await httpGameClient.confirmPlan(targetGoalId, nickname);
       if (res.ok) {
-        showNotice(`🎉 계획 확정 완료! 50P 축하 보너스가 지급되었습니다.`);
+        if (res.starterItems && res.starterItems.length > 0) {
+          setPlacedItems(res.starterItems);
+          setLandingItemIds(res.starterItems.map((item) => item.id));
+          setTimeout(() => setLandingItemIds([]), 2500);
+          setCurrentBubbleText("방에 책상과 조명을 놓아뒀어! 멋진 목표를 함께 이뤄보자!");
+          showNotice("🎉 계획 확정 완료! 50P 축하 보너스와 시작 가구가 지급되었습니다.");
+        } else {
+          showNotice(`🎉 계획 확정 완료! 50P 축하 보너스가 지급되었습니다.`);
+          setCurrentBubbleText(null);
+        }
+
         setFlyingReward("+50P");
         setTimeout(() => setFlyingReward(null), 2500);
 
@@ -596,7 +676,6 @@ export default function RoomPage({
         setIsInterviewing(false);
         setIsPlanning(false);
         setInterviewGoalId(null);
-        setCurrentBubbleText(null);
         setActiveSheet(null);
         setActiveGoalId(targetGoalId);
         setActivePetState("celebrate");
@@ -611,6 +690,70 @@ export default function RoomPage({
     }
   };
 
+  // Temporary Goal (Draft) Handlers: Resume and Delete
+  const handleResumeGoal = async (goal: GoalSummary) => {
+    setActiveGoalId(goal.id);
+    if (goal.status === "interview") {
+      setInterviewGoalId(goal.id);
+      setIsInterviewing(true);
+      setIsPlanning(false);
+      setActivePetState("talk");
+      try {
+        const qRes = await httpGameClient.interview(goal.id, nickname);
+        if (qRes.safety) {
+          setSafetyAlert(qRes.safety);
+          setIsInterviewing(false);
+          return;
+        }
+        if (qRes.next) {
+          setCurrentQuestion(qRes.next);
+          setCurrentBubbleText(qRes.next.question);
+        } else if (qRes.done) {
+          const planRes = await httpGameClient.getPlan(goal.id, nickname);
+          setActivePlan(planRes.plan);
+          setIsPlanning(true);
+          setPlanningGoalId(goal.id);
+          setCurrentBubbleText(formatPlanProposal(planRes.plan));
+        }
+      } catch {
+        showNotice("⚠️ 인터뷰 질문을 불러오지 못했습니다.");
+      }
+    } else if (goal.status === "planning") {
+      setPlanningGoalId(goal.id);
+      setIsInterviewing(true);
+      setIsPlanning(true);
+      setActivePetState("talk");
+      try {
+        const planRes = await httpGameClient.getPlan(goal.id, nickname);
+        setActivePlan(planRes.plan);
+        setCurrentBubbleText(formatPlanProposal(planRes.plan));
+      } catch {
+        showNotice("⚠️ 계획을 불러오지 못했습니다.");
+      }
+    }
+  };
+
+  const handleDeleteDraftGoal = async (goalId: number) => {
+    try {
+      const res = await httpGameClient.deleteGoal(nickname, goalId);
+      if (res.ok) {
+        showNotice("임시 목표를 삭제했습니다.");
+        if (interviewGoalId === goalId || planningGoalId === goalId) {
+          setIsInterviewing(false);
+          setIsPlanning(false);
+          setInterviewGoalId(null);
+          setPlanningGoalId(null);
+          setCurrentBubbleText(null);
+          setCurrentQuestion(null);
+        }
+        await loadGoals();
+        await loadRoomData();
+      }
+    } catch {
+      showNotice("⚠️ 임시 목표 삭제에 실패했습니다.");
+    }
+  };
+
   // Active pet & Active goal helpers
   const activeGoal = goals.find((g) => g.id === activeGoalId) || goals[0];
   const activePet = pets.find((p) => p.goalId === activeGoalId) || pets[0];
@@ -620,7 +763,13 @@ export default function RoomPage({
   const petBehavior = usePetBehavior({
     initialX: activePet?.zone?.x ?? 2,
     initialY: activePet?.zone?.y ?? 3,
-    overrideState: isInterviewing || currentBubbleText ? (activePetState === "celebrate" ? "celebrate" : "talk") : undefined,
+    overrideState: isThinking
+      ? "rest"
+      : isInterviewing || currentBubbleText
+      ? activePetState === "celebrate"
+        ? "celebrate"
+        : "talk"
+      : activePetState || undefined,
     enabled: !!activePet,
   });
 
@@ -632,13 +781,19 @@ export default function RoomPage({
 
   // Speech bubble position relative to real pet position in room scene
   const petRect = getPetSceneRect(currentPetGridX, currentPetGridY);
+  const estimatedBubbleH = estimateBubbleHeight(
+    currentBubbleText || (isThinking ? thinkingCaption : ""),
+    260
+  );
+  const effectiveBubbleHeight = Math.max(measuredBubbleHeight, estimatedBubbleH);
+
   const bubblePlacement = placeBubble(
     petRect,
-    { width: 260, height: 95 },
+    { width: 260, height: effectiveBubbleHeight },
     { width: 390, height: 844 },
     {
       topHudHeight: 64,
-      bottomHudHeight: isInterviewing ? 230 : 135,
+      bottomHudHeight: isInterviewing ? 230 : showChatInput ? 180 : 135,
       margin: 8,
     }
   );
@@ -692,6 +847,7 @@ export default function RoomPage({
       {/* LAYER 1: Full-Screen 2D Room Scene */}
       <Scene
         furniture={placedItems}
+        landingItemIds={landingItemIds}
         pets={pets}
         activeGoalId={activeGoalId}
         activePetState={currentPetState}
@@ -711,6 +867,7 @@ export default function RoomPage({
         {/* In-Scene Speech Bubble */}
         {(currentBubbleText || isThinking) && (
           <SpeechBubble
+            bubbleRef={bubbleRef}
             placement={bubblePlacement}
             speakerName={activePet?.petName || "모디"}
             stepBadge={isInterviewing ? (isPlanning ? "계획 확정" : `인터뷰 ${interviewStep}/3`) : "대화"}
@@ -744,13 +901,15 @@ export default function RoomPage({
 
         {/* Top Bar */}
         <TopBar
-          goals={goals.filter((g) => g.status === "active")}
+          goals={goals}
           activeGoalId={activeGoalId}
           points={userData.points}
           streak={streak}
           onSwitchGoal={handleSwitchGoal}
           onAddGoal={() => setActiveSheet("create_goal")}
           onOpenLog={() => setActiveSheet("log")}
+          onResumeGoal={handleResumeGoal}
+          onDeleteGoal={handleDeleteDraftGoal}
         />
 
         {/* Bottom Interface: Either ReplyChips (docked during interview) or MissionCard + ActionBar */}
@@ -814,10 +973,50 @@ export default function RoomPage({
               </div>
             )}
 
+            {/* Free Chat Bottom Input Bar */}
+            {showChatInput && (
+              <form
+                className="chat-dock-bar"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (chatInputText.trim() && !isSendingChat) {
+                    handleSendChat();
+                  }
+                }}
+              >
+                <input
+                  type="text"
+                  className="chat-dock-input"
+                  value={chatInputText}
+                  onChange={(e) => setChatInputText(e.target.value)}
+                  placeholder={`${activePet?.petName || "펫"}에게 말하기... (예: 오늘 할 일 끝냈어!)`}
+                  disabled={isSendingChat}
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  className="chat-dock-send-btn"
+                  disabled={isSendingChat || !chatInputText.trim()}
+                >
+                  {isSendingChat ? "생각중" : "전송"}
+                </button>
+                <button
+                  type="button"
+                  className="chat-dock-close-btn"
+                  onClick={() => setShowChatInput(false)}
+                  title="닫기"
+                >
+                  ✕
+                </button>
+              </form>
+            )}
+
             {/* Bottom Action Tab Bar */}
             <ActionBar
               activeTab={
-                activeSheet === "tasks"
+                showChatInput
+                  ? "talk"
+                  : activeSheet === "tasks"
                   ? "tasks"
                   : activeSheet === "inventory" || activeSheet === "shop"
                   ? "decorate"
@@ -829,14 +1028,12 @@ export default function RoomPage({
               }
               onTabSelect={(tab) => {
                 if (tab === "talk") {
-                  if (currentBubbleText) {
-                    setCurrentBubbleText(null);
-                  } else {
-                    handleSendChat("안녕! 오늘 공부 준비됐어?");
-                  }
+                  setShowChatInput((prev) => !prev);
                 } else if (tab === "decorate") {
+                  setShowChatInput(false);
                   setActiveSheet("inventory");
                 } else {
+                  setShowChatInput(false);
                   setActiveSheet(tab);
                 }
               }}
@@ -957,6 +1154,34 @@ export default function RoomPage({
         onClose={() => setActiveSheet(null)}
         onCreateGoal={handleCreateGoal}
       />
+
+      {/* 8. Calm Crisis & Safety Guidance Card */}
+      {safetyAlert && (
+        <div className="safety-alert-backdrop" onClick={() => setSafetyAlert(null)}>
+          <div className="safety-alert-card" onClick={(e) => e.stopPropagation()}>
+            <div className="safety-alert-header">
+              <svg width="14" height="14" viewBox="0 0 14 14" shapeRendering="crispEdges">
+                <rect x="2" y="1" width="10" height="12" fill="var(--px-terracotta)" />
+                <rect x="6" y="4" width="2" height="4" fill="var(--px-white)" />
+                <rect x="6" y="9" width="2" height="2" fill="var(--px-white)" />
+              </svg>
+              <span>안내 말씀 드립니다</span>
+            </div>
+            <div className="safety-alert-body">{safetyAlert.message}</div>
+            <button
+              type="button"
+              className="safety-alert-btn"
+              onClick={() => {
+                setSafetyAlert(null);
+                loadGoals();
+                loadRoomData();
+              }}
+            >
+              확인했습니다
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
