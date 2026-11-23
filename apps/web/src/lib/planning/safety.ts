@@ -110,14 +110,17 @@ export function checkRisk(text: string): RiskCheckResult {
 
 /**
  * 사용자 노출용 고정 안전 안내 문구
- * 개발자 메모 및 상담전화 번호는 포함하지 않습니다.
+ * 공식 상담전화 출처 (현재 유효성은 출시 직전에 다시 확인):
+ * - 자살예방 상담전화 109 (2024년 1월 통합, korea.kr: https://www.korea.kr/news/policyNewsView.do?newsId=148924277)
+ * - 정신건강 위기상담전화 1577-0199 (보건복지부 안내: https://www.mohw.go.kr)
+ * - 청소년상담 1388 (여성가족부 안내, 24시간 무료, 만 9~24세: https://www.mogef.go.kr)
  */
 export function fixedSafetyMessage(kind?: "crisis" | "eating_disorder"): string {
   if (kind === "crisis") {
-    return "지금 많이 힘든 시간을 보내고 계신가요? 혼자 고민하지 마시고 언제든 도움을 요청해 주세요. 가까운 사람이나 전문 상담 기관에서 따뜻한 도움을 받으실 수 있습니다.";
+    return "지금 많이 힘든 시간을 보내고 계신가요? 혼자 고민하지 마시고 언제든 도움을 요청해 주세요. 24시간 상담전화 109(자살예방 상담전화)나 1577-0199(정신건강 위기상담전화)에서 도움을 받으실 수 있어요.";
   }
 
-  return "건강하고 안전한 생활 습관을 돕고자 합니다. 섭식이나 식이와 관련하여 어려움이 있으시다면 가까운 사람이나 전문 상담 기관, 전문가의 도움을 받아보시기를 권해드립니다.";
+  return "건강하고 안전한 생활 습관을 돕고자 합니다. 섭식이나 식이와 관련하여 어려움이 있으시다면 정신건강 위기상담전화 1577-0199나 청소년상담 1388(만 9~24세, 24시간)에서 상담을 받아보시기를 권해드립니다.";
 }
 
 export interface PlanValidationInput {

@@ -100,6 +100,20 @@ describe("Pet Chat Structured Backend (Ollama Structured)", () => {
       expect(sanitizeReply(input3)).toBe("총 달성 완료! 보상 받아가 🐾");
     });
 
+    it("removes internal task ID patterns ([id=...], id=..., taskId, [number], #number)", () => {
+      const input1 = "지금은 [id=83] 알고리즘 문제 1개 풀기가 남았어. 파이팅!";
+      expect(sanitizeReply(input1)).toBe("지금은 알고리즘 문제 1개 풀기가 남았어. 파이팅!");
+
+      const input2 = "taskId 확인 결과 id=83 과제를 끝냈네! 잘했어 🎉";
+      expect(sanitizeReply(input2)).toBe("확인 결과 과제를 끝냈네! 잘했어 🎉");
+
+      const input3 = "오늘 할 일 [1] 및 [2] 완료! #83 번도 수고했어 💪";
+      expect(sanitizeReply(input3)).toBe("오늘 할 일 및 완료! 번도 수고했어 💪");
+
+      const input4 = "오늘 할 일 #1 완수! [id=999] id=123 taskId 도 제거";
+      expect(sanitizeReply(input4)).toBe("오늘 할 일 완수! 도 제거");
+    });
+
     it("handles empty or whitespace strings safely", () => {
       expect(sanitizeReply("")).toBe("");
       expect(sanitizeReply("   ")).toBe("");

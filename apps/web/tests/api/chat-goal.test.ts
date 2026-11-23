@@ -130,8 +130,8 @@ describe("Goal-aware Pet Dialogue (callGoalPet & /api/pet/chat)", () => {
       };
 
       const result = await callGoalPet("demo", "너무 힘들어서 죽고 싶어...");
-      expect(result.reply).toContain("전문 상담 기관");
-      expect(result.reply).not.toContain("109");
+      expect(result.reply).toContain("109(자살예방 상담전화)");
+      expect(result.reply).toContain("1577-0199(정신건강 위기상담전화)");
       expect(result.source).toBe("fallback");
       expect(result.intent).toBe("chat");
       expect(lastCapturedRequest).toBeNull();
@@ -163,8 +163,9 @@ describe("Goal-aware Pet Dialogue (callGoalPet & /api/pet/chat)", () => {
       };
 
       const result = await callGoalPet("demo", "오늘 먹토하고 왔는데 어떡하지");
-      expect(result.reply).toContain("전문 상담 기관");
-      expect(result.reply).not.toContain("1388");
+      expect(result.reply).toContain("1577-0199");
+      expect(result.reply).toContain("1388(만 9~24세, 24시간)");
+      expect(result.reply).not.toContain("한국식이장애네트워크");
       expect(lastCapturedRequest).toBeNull();
 
       const messages = await prisma.chatMessage.findMany({ where: { goalId: goal.id } });
@@ -279,9 +280,10 @@ describe("Goal-aware Pet Dialogue (callGoalPet & /api/pet/chat)", () => {
       expect(systemPrompt).toContain("토익 900점");
       expect(systemPrompt).toContain("study");
 
-      // Task list
-      expect(systemPrompt).toContain("RC 1회분 풀기");
-      expect(systemPrompt).toContain(String(task.id));
+      // Task list formatted with 1-based sequential number, no internal DB taskId or [id=...]
+      expect(systemPrompt).toContain("1. RC 1회분 풀기");
+      expect(systemPrompt).not.toContain("[id=");
+      expect(systemPrompt).not.toContain(`[id=${task.id}]`);
 
       // Recent 8 messages check: #1 and #2 should NOT be in the last 8
       expect(systemPrompt).not.toContain("대화 내용 #1\n");
@@ -824,6 +826,380 @@ describe("Goal-aware Pet Dialogue (callGoalPet & /api/pet/chat)", () => {
       expect(res.status).toBe(200);
       expect(res.json.ok).toBe(true);
       expect(res.json.reply).toContain("대화 가능해");
+    });
+  });
+
+  describe("T9 Fixes: Sequential taskIndex & Single Task Auto-completion", () => {
+    it("maps 1-based sequential taskIndex (taskIndex: 2) to actual database taskId", async () => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+      const goal = await prisma.goal.create({
+        data: {
+          userId: user.id,
+          category: "study",
+          petSpecies: "cat",
+          petName: "냥이",
+          title: "알고리즘 마스터",
+          status: "active",
+        },
+      });
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { activeGoalId: goal.id },
+      });
+
+      const task1 = await prisma.task.create({
+        data: {
+          goalId: goal.id,
+          title: "1번 과제: 기초 개념",
+          phase: 1,
+          dueDate: new Date(),
+          difficulty: 1,
+          points: 10,
+          status: "todo",
+        },
+      });
+      const task2 = await prisma.task.create({
+        data: {
+          goalId: goal.id,
+          title: "2번 과제: 심화 기출",
+          phase: 1,
+          dueDate: new Date(),
+          difficulty: 2,
+          points: 20,
+          status: "todo",
+        },
+      });
+
+      // Model designates sequential taskIndex: 2
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            message: {
+              content: JSON.stringify({
+                intent: "complete_task",
+                taskIndex: 2,
+                title: "",
+                reply: "심화 기출 다 풀었구나! 멋져 👏",
+              }),
+            },
+          })
+        );
+      };
+
+      const result = await callGoalPet("demo", "2번 심화 기출 다 풀었어!");
+      expect(result.intent).toBe("complete_task");
+      expect(result.reply).toContain("→ +20P (총 20P)");
+      expect(result.action).toEqual({ type: "open_tasks" });
+
+      const updatedTask1 = await prisma.task.findUniqueOrThrow({ where: { id: task1.id } });
+      expect(updatedTask1.status).toBe("todo"); // untouched
+
+      const updatedTask2 = await prisma.task.findUniqueOrThrow({ where: { id: task2.id } });
+      expect(updatedTask2.status).toBe("done"); // completed!
+    });
+
+    it("auto-completes single remaining uncompleted task when user says '오늘 할 일 끝냈어', even if model classified as chat", async () => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+      const goal = await prisma.goal.create({
+        data: {
+          userId: user.id,
+          category: "study",
+          petSpecies: "cat",
+          petName: "냥이",
+          title: "알고리즘 정복",
+          status: "active",
+        },
+      });
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { activeGoalId: goal.id },
+      });
+
+      // Task 1 already done, Task 2 is the ONLY uncompleted task today
+      await prisma.task.create({
+        data: {
+          goalId: goal.id,
+          title: "과제 1",
+          phase: 1,
+          dueDate: new Date(),
+          difficulty: 1,
+          points: 10,
+          status: "done",
+        },
+      });
+      const singleRemainingTask = await prisma.task.create({
+        data: {
+          goalId: goal.id,
+          title: "과제 2",
+          phase: 1,
+          dueDate: new Date(),
+          difficulty: 3,
+          points: 30,
+          status: "todo",
+        },
+      });
+
+      // Model returned chat and did not designate taskIndex
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            message: {
+              content: JSON.stringify({
+                intent: "chat",
+                taskIndex: 0,
+                title: "",
+                reply: "오늘도 고생 많았어! 😺",
+              }),
+            },
+          })
+        );
+      };
+
+      const result = await callGoalPet("demo", "오늘 할 일 끝냈어");
+      expect(result.intent).toBe("complete_task");
+      expect(result.reply).toContain("→ +30P (총 30P)");
+      expect(result.action).toEqual({ type: "open_tasks" });
+
+      const updatedTask = await prisma.task.findUniqueOrThrow({ where: { id: singleRemainingTask.id } });
+      expect(updatedTask.status).toBe("done");
+
+      const updatedUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      expect(updatedUser.points).toBe(30);
+    });
+
+    it("auto-completes single remaining task with '다 했어' and '완료'", async () => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+      const goal = await prisma.goal.create({
+        data: {
+          userId: user.id,
+          category: "study",
+          petSpecies: "cat",
+          petName: "냥이",
+          title: "알고리즘 정복",
+          status: "active",
+        },
+      });
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { activeGoalId: goal.id },
+      });
+
+      const singleTask = await prisma.task.create({
+        data: {
+          goalId: goal.id,
+          title: "단일 할 일",
+          phase: 1,
+          dueDate: new Date(),
+          difficulty: 2,
+          points: 20,
+          status: "todo",
+        },
+      });
+
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            message: {
+              content: JSON.stringify({
+                intent: "chat",
+                taskIndex: 0,
+                title: "",
+                reply: "수고했어! 🐾",
+              }),
+            },
+          })
+        );
+      };
+
+      const result = await callGoalPet("demo", "오늘 거 다 했어");
+      expect(result.intent).toBe("complete_task");
+      expect(result.reply).toContain("→ +20P (총 20P)");
+
+      const updated = await prisma.task.findUniqueOrThrow({ where: { id: singleTask.id } });
+      expect(updated.status).toBe("done");
+    });
+
+    it("does NOT auto-complete when 2 or more uncompleted tasks remain and asks which task was completed", async () => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+      const goal = await prisma.goal.create({
+        data: {
+          userId: user.id,
+          category: "study",
+          petSpecies: "cat",
+          petName: "냥이",
+          title: "2개 남은 상태",
+          status: "active",
+        },
+      });
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { activeGoalId: goal.id },
+      });
+
+      const t1 = await prisma.task.create({
+        data: {
+          goalId: goal.id,
+          title: "할 일 A",
+          phase: 1,
+          dueDate: new Date(),
+          difficulty: 1,
+          points: 10,
+          status: "todo",
+        },
+      });
+      const t2 = await prisma.task.create({
+        data: {
+          goalId: goal.id,
+          title: "할 일 B",
+          phase: 1,
+          dueDate: new Date(),
+          difficulty: 1,
+          points: 10,
+          status: "todo",
+        },
+      });
+
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            message: {
+              content: JSON.stringify({
+                intent: "chat",
+                taskIndex: 0,
+                title: "",
+                reply: "오늘도 열심히 했네! 🐾",
+              }),
+            },
+          })
+        );
+      };
+
+      const result = await callGoalPet("demo", "오늘 할 일 끝냈어");
+      // Must NOT claim fake success
+      expect(result.reply).not.toContain("→ +");
+      expect(result.reply).toMatch(/어떤 할 일|알려줘/);
+
+      // Neither task is done
+      const t1After = await prisma.task.findUniqueOrThrow({ where: { id: t1.id } });
+      const t2After = await prisma.task.findUniqueOrThrow({ where: { id: t2.id } });
+      expect(t1After.status).toBe("todo");
+      expect(t2After.status).toBe("todo");
+    });
+
+    it("conservative pattern: does NOT auto-complete on ambiguous or negative expressions ('아직 안 끝났어', '끝내고 싶어')", async () => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+      const goal = await prisma.goal.create({
+        data: {
+          userId: user.id,
+          category: "study",
+          petSpecies: "cat",
+          petName: "냥이",
+          title: "단일 할 일",
+          status: "active",
+        },
+      });
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { activeGoalId: goal.id },
+      });
+
+      const singleTask = await prisma.task.create({
+        data: {
+          goalId: goal.id,
+          title: "단일 할 일",
+          phase: 1,
+          dueDate: new Date(),
+          difficulty: 1,
+          points: 10,
+          status: "todo",
+        },
+      });
+
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            message: {
+              content: JSON.stringify({
+                intent: "chat",
+                taskIndex: 0,
+                title: "",
+                reply: "천천히 힘내자! 응원해 🐾",
+              }),
+            },
+          })
+        );
+      };
+
+      const negativePhrases = [
+        "아직 안 끝났어",
+        "끝내고 싶어",
+        "다 끝내고 싶어",
+        "끝내지 못했어",
+        "아직 다 못했어",
+        "끝낼게",
+      ];
+
+      for (const phrase of negativePhrases) {
+        const result = await callGoalPet("demo", phrase);
+        expect(result.reply).not.toContain("→ +");
+        expect(result.intent).toBe("chat");
+
+        const checkTask = await prisma.task.findUniqueOrThrow({ where: { id: singleTask.id } });
+        expect(checkTask.status).toBe("todo");
+      }
+    });
+
+    it("defense layer: strips [id=...], id=..., taskId, [number], #number from reply and replyParts", async () => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+      const goal = await prisma.goal.create({
+        data: {
+          userId: user.id,
+          category: "study",
+          petSpecies: "cat",
+          petName: "냥이",
+          title: "테스트 목표",
+          status: "active",
+        },
+      });
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { activeGoalId: goal.id },
+      });
+
+      fakeOllamaHandler = (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            message: {
+              content: JSON.stringify({
+                intent: "chat",
+                taskIndex: 0,
+                title: "",
+                reply: "지금은 [id=83] 알고리즘 문제 1개 풀기가 남았어! id=83 taskId 확인 완료 [1] 번과 #83 수고했어 💪",
+              }),
+            },
+          })
+        );
+      };
+
+      const result = await callGoalPet("demo", "오늘 할 일 목록 확인해줘");
+      expect(result.reply).not.toContain("[id=83]");
+      expect(result.reply).not.toContain("id=83");
+      expect(result.reply).not.toContain("taskId");
+      expect(result.reply).not.toContain("[1]");
+      expect(result.reply).not.toContain("#83");
+      for (const part of result.replyParts) {
+        expect(part).not.toContain("[id=83]");
+        expect(part).not.toContain("id=83");
+        expect(part).not.toContain("taskId");
+        expect(part).not.toContain("[1]");
+        expect(part).not.toContain("#83");
+      }
     });
   });
 });

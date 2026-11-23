@@ -6,14 +6,14 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, "..");
-const outDir = path.resolve(projectRoot, "docs/ui-shots/t8a");
-const altOutDir = path.resolve(projectRoot, "docs/ui-shots/task8a");
+const outDir = path.resolve(projectRoot, "docs/ui-shots/task8a");
+const task9OutDir = path.resolve(projectRoot, "docs/ui-shots/task9");
 
 if (!fs.existsSync(outDir)) {
   fs.mkdirSync(outDir, { recursive: true });
 }
-if (!fs.existsSync(altOutDir)) {
-  fs.mkdirSync(altOutDir, { recursive: true });
+if (!fs.existsSync(task9OutDir)) {
+  fs.mkdirSync(task9OutDir, { recursive: true });
 }
 
 function sleep(ms) {
@@ -69,9 +69,9 @@ class CDPClient {
     });
     const buf = Buffer.from(res.data, "base64");
     const filePath = path.join(outDir, filename);
-    const altFilePath = path.join(altOutDir, filename);
+    const task9FilePath = path.join(task9OutDir, filename);
     fs.writeFileSync(filePath, buf);
-    fs.writeFileSync(altFilePath, buf);
+    fs.writeFileSync(task9FilePath, buf);
     console.log(`📸 Saved screenshot: ${filename} (${buf.length} bytes)`);
   }
 
@@ -135,6 +135,19 @@ async function main() {
       mobile: true,
       screenOrientation: { angle: 0, type: "portraitPrimary" },
     });
+
+    // Model warmup to avoid cold-start timeout (>8s) on first LLM query
+    try {
+      console.log("🔥 Warming up model before walkthrough...");
+      await fetch(`http://localhost:${PORT}/api/pet/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nickname: "jisu", message: "안녕" }),
+      });
+      console.log("🔥 Model warmup finished.");
+    } catch (e) {
+      console.log("⚠️ Warmup ping failed (server may still be starting):", e.message);
+    }
 
     // 1. Entry Page (Home with birthYear & nickname)
     console.log("1️⃣ Navigating to Home Page (Entry & Birth Year)...");
@@ -283,6 +296,7 @@ async function main() {
           const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
           setter.call(el, val);
           el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
         }
         const input = document.querySelector('.chat-dock-input');
         if (input) {
@@ -294,19 +308,27 @@ async function main() {
     await cdp.eval(`
       (() => {
         const btn = document.querySelector('.chat-dock-send-btn');
-        if (btn && !btn.disabled) btn.click();
+        if (btn) btn.click();
       })()
     `);
-    // Wait for response to arrive
-    for (let i = 0; i < 20; i++) {
+    // First wait for request to initiate
+    await sleep(1000);
+    // Wait for response to arrive (wait up to 20s for model reply)
+    for (let i = 0; i < 40; i++) {
       await sleep(500);
       const isDone = await cdp.eval(`
         (() => {
           const btn = document.querySelector('.chat-dock-send-btn');
-          return btn && btn.textContent === '전송' && !btn.disabled;
+          const bubble = document.querySelector('.bubble-text-content');
+          const bubbleText = bubble ? bubble.textContent.trim() : '';
+          const isThinking = !!document.querySelector('.thinking-dots') || bubbleText.includes('생각 중');
+          return btn && btn.textContent === '전송' && !isThinking && bubbleText && !bubbleText.includes('방에 책상과 조명');
         })()
       `);
-      if (isDone) break;
+      if (isDone) {
+        console.log("🎉 Chat response arrived!");
+        break;
+      }
     }
     await sleep(800);
     await cdp.screenshot("08-pet-chat-response.png");

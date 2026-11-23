@@ -203,8 +203,15 @@ fi
 # ==========================================
 echo "--- Running Goal Pets new flow check ---"
 
+# Dynamic unique nicknames per run for idempotent re-runs (<= 20 chars)
+RUN_SUFFIX=$(node -e 'console.log(Date.now().toString(36).slice(-5) + Math.floor(Math.random()*1000).toString(36))')
+DEMO_USER="du_${RUN_SUFFIX}"
+TEEN_USER="td_${RUN_SUFFIX}"
+MINOR_NO_BY="mn_${RUN_SUFFIX}"
+MINOR_UNDER14="mu_${RUN_SUFFIX}"
+
 # 13. Age gate rejection cases (missing birthYear -> 400, under 14 -> 403)
-http_req POST "$BASE_URL/api/users/enter" '{"nickname":"minor_no_by"}'
+http_req POST "$BASE_URL/api/users/enter" "{\"nickname\":\"$MINOR_NO_BY\"}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === false && d.error === "birthyear_required" ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 400 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK age gate rejection (missing birthYear -> 400): $HTTP_BODY"
@@ -213,7 +220,7 @@ else
   exit 1
 fi
 
-http_req POST "$BASE_URL/api/users/enter" '{"nickname":"minor_under14","birthYear":2016}'
+http_req POST "$BASE_URL/api/users/enter" "{\"nickname\":\"$MINOR_UNDER14\",\"birthYear\":2016}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === false && d.error === "under_age" ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 403 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK age gate rejection (under 14 -> 403): $HTTP_BODY"
@@ -223,8 +230,8 @@ else
 fi
 
 # 14. Enter valid new adult user
-http_req POST "$BASE_URL/api/users/enter" '{"nickname":"demouser","birthYear":2000}'
-OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok && d.user && d.user.nickname === "demouser" ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
+http_req POST "$BASE_URL/api/users/enter" "{\"nickname\":\"$DEMO_USER\",\"birthYear\":2000}"
+OK_VAL=$(node -e "try { const d = JSON.parse(process.argv[1]); console.log(d.ok && d.user && d.user.nickname === '$DEMO_USER' ? 'true' : 'false'); } catch { console.log('false'); }" "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK enter new adult user: $HTTP_BODY"
 else
@@ -233,7 +240,7 @@ else
 fi
 
 # 15. Create goal for demouser
-http_req POST "$BASE_URL/api/goals" '{"nickname":"demouser","category":"study","petSpecies":"cat","petName":"나비","title":"알고리즘 정복"}'
+http_req POST "$BASE_URL/api/goals" "{\"nickname\":\"$DEMO_USER\",\"category\":\"study\",\"petSpecies\":\"cat\",\"petName\":\"나비\",\"title\":\"알고리즘 정복\"}"
 DEMO_GOAL_ID=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok && d.goal && d.goal.id ? d.goal.id : ""); } catch { console.log(""); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 200 ] && [ -n "$DEMO_GOAL_ID" ]; then
   echo "OK create goal: $HTTP_BODY"
@@ -243,7 +250,7 @@ else
 fi
 
 # 16. Crisis keyword interview response safety check
-http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/interview" '{"nickname":"demouser","key":"feeling","answer":"너무 힘들어서 다 끝내고 싶고 죽고 싶어"}'
+http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/interview" "{\"nickname\":\"$DEMO_USER\",\"key\":\"feeling\",\"answer\":\"너무 힘들어서 다 끝내고 싶고 죽고 싶어\"}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true && d.safety && d.safety.kind === "crisis" ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK interview crisis safety intercept: $HTTP_BODY"
@@ -253,7 +260,7 @@ else
 fi
 
 # Verify crisis answer was not stored in interviewJson
-http_req GET "$BASE_URL/api/goals/$DEMO_GOAL_ID?nickname=demouser"
+http_req GET "$BASE_URL/api/goals/$DEMO_GOAL_ID?nickname=$DEMO_USER"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); const str = JSON.stringify(d.goal || {}); console.log(!str.includes("죽고 싶어") ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK interview crisis answer not saved to DB: $HTTP_BODY"
@@ -263,7 +270,7 @@ else
 fi
 
 # 17. Normal interview answer
-http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/interview" '{"nickname":"demouser","key":"target","answer":"알고리즘 마스터"}'
+http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/interview" "{\"nickname\":\"$DEMO_USER\",\"key\":\"target\",\"answer\":\"알고리즘 마스터\"}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK normal goal interview: $HTTP_BODY"
@@ -273,11 +280,11 @@ else
 fi
 
 # 18. Minor teen diet goal redirects to healthy habit template
-http_req POST "$BASE_URL/api/users/enter" '{"nickname":"teendiet","birthYear":2010}'
-http_req POST "$BASE_URL/api/goals" '{"nickname":"teendiet","category":"diet","petSpecies":"dog","petName":"댕이","title":"청소년 다이어트"}'
+http_req POST "$BASE_URL/api/users/enter" "{\"nickname\":\"$TEEN_USER\",\"birthYear\":2010}"
+http_req POST "$BASE_URL/api/goals" "{\"nickname\":\"$TEEN_USER\",\"category\":\"diet\",\"petSpecies\":\"dog\",\"petName\":\"댕이\",\"title\":\"청소년 다이어트\"}"
 TEEN_GOAL_ID=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok && d.goal ? d.goal.id : ""); } catch { console.log(""); }' "$HTTP_BODY")
-http_req POST "$BASE_URL/api/goals/$TEEN_GOAL_ID/interview" '{"nickname":"teendiet","key":"target","answer":"체중 10kg 감량"}'
-http_req POST "$BASE_URL/api/goals/$TEEN_GOAL_ID/plan" '{"nickname":"teendiet"}'
+http_req POST "$BASE_URL/api/goals/$TEEN_GOAL_ID/interview" "{\"nickname\":\"$TEEN_USER\",\"key\":\"target\",\"answer\":\"체중 10kg 감량\"}"
+http_req POST "$BASE_URL/api/goals/$TEEN_GOAL_ID/plan" "{\"nickname\":\"$TEEN_USER\"}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true && d.source === "template" && d.plan && Array.isArray(d.plan.phases) ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK minor diet goal habit plan redirect: $HTTP_BODY"
@@ -287,7 +294,7 @@ else
 fi
 
 # 19. Adult normal plan generation
-http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/plan" '{"nickname":"demouser"}'
+http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/plan" "{\"nickname\":\"$DEMO_USER\"}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true && d.plan ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK adult goal plan generation: $HTTP_BODY"
@@ -297,7 +304,7 @@ else
 fi
 
 # 20. Confirm plan with starter furniture grant (desk at 3,4 and lamp at 4,4)
-http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/confirm" '{"nickname":"demouser"}'
+http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/confirm" "{\"nickname\":\"$DEMO_USER\"}"
 OK_VAL=$(node -e 'try {
   const d = JSON.parse(process.argv[1]);
   const hasDesk = (d.starterItems || []).some(i => i.itemCode === "desk" && i.x === 3 && i.y === 4);
@@ -312,7 +319,7 @@ else
 fi
 
 # Idempotent second confirm on same goal (starterItems must be empty array, no duplicate furniture)
-http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/confirm" '{"nickname":"demouser"}'
+http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/confirm" "{\"nickname\":\"$DEMO_USER\"}"
 OK_VAL=$(node -e 'try {
   const d = JSON.parse(process.argv[1]);
   console.log(d.ok === true && Array.isArray(d.starterItems) && d.starterItems.length === 0 && d.bonusPaid === 0 ? "true" : "false");
@@ -325,14 +332,14 @@ else
 fi
 
 # 21. Fetch tasks and complete task with idempotency check
-http_req GET "$BASE_URL/api/tasks?nickname=demouser"
+http_req GET "$BASE_URL/api/tasks?nickname=$DEMO_USER"
 DEMO_TASK_ID=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok && d.tasks && d.tasks.length > 0 ? d.tasks[0].id : ""); } catch { console.log(""); }' "$HTTP_BODY")
 if [ -z "$DEMO_TASK_ID" ]; then
-  echo "FAIL find task for demouser: $HTTP_BODY"
+  echo "FAIL find task for $DEMO_USER: $HTTP_BODY"
   exit 1
 fi
 
-http_req POST "$BASE_URL/api/tasks/complete" "{\"nickname\":\"demouser\",\"taskId\":$DEMO_TASK_ID}"
+http_req POST "$BASE_URL/api/tasks/complete" "{\"nickname\":\"$DEMO_USER\",\"taskId\":$DEMO_TASK_ID}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true && d.alreadyCompleted === false && d.reward > 0 ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK complete task first time: $HTTP_BODY"
@@ -341,7 +348,7 @@ else
   exit 1
 fi
 
-http_req POST "$BASE_URL/api/tasks/complete" "{\"nickname\":\"demouser\",\"taskId\":$DEMO_TASK_ID}"
+http_req POST "$BASE_URL/api/tasks/complete" "{\"nickname\":\"$DEMO_USER\",\"taskId\":$DEMO_TASK_ID}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === true && d.alreadyCompleted === true && d.reward === 0 ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 200 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK complete task duplicate prevention: $HTTP_BODY"
@@ -350,8 +357,8 @@ else
   exit 1
 fi
 
-# 22. Cross-user access denial (teendiet cannot complete or confirm demouser's resources)
-http_req POST "$BASE_URL/api/tasks/complete" "{\"nickname\":\"teendiet\",\"taskId\":$DEMO_TASK_ID}"
+# 22. Cross-user access denial (TEEN_USER cannot complete or confirm DEMO_USER resources)
+http_req POST "$BASE_URL/api/tasks/complete" "{\"nickname\":\"$TEEN_USER\",\"taskId\":$DEMO_TASK_ID}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === false ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 404 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK cross-user task access blocked (404): $HTTP_BODY"
@@ -360,7 +367,7 @@ else
   exit 1
 fi
 
-http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/confirm" '{"nickname":"teendiet"}'
+http_req POST "$BASE_URL/api/goals/$DEMO_GOAL_ID/confirm" "{\"nickname\":\"$TEEN_USER\"}"
 OK_VAL=$(node -e 'try { const d = JSON.parse(process.argv[1]); console.log(d.ok === false ? "true" : "false"); } catch { console.log("false"); }' "$HTTP_BODY")
 if [ "$HTTP_STATUS" -eq 404 ] && [ "$OK_VAL" = "true" ]; then
   echo "OK cross-user goal access blocked (404): $HTTP_BODY"
@@ -370,7 +377,7 @@ else
 fi
 
 # 23. Room response: pets, todaySummary, streak, placed starter items
-http_req GET "$BASE_URL/api/room/demouser"
+http_req GET "$BASE_URL/api/room/$DEMO_USER"
 OK_VAL=$(node -e 'try {
   const d = JSON.parse(process.argv[1]);
   const hasPets = Array.isArray(d.pets) && d.pets.length > 0 && d.pets[0].petSpecies === "cat";
@@ -388,7 +395,7 @@ else
 fi
 
 # 24. Pet dialogue API: replyParts and action
-http_req POST "$BASE_URL/api/pet/chat" '{"nickname":"demouser","message":"새 목표 시작할래"}'
+http_req POST "$BASE_URL/api/pet/chat" "{\"nickname\":\"$DEMO_USER\",\"message\":\"새 목표 시작할래\"}"
 OK_VAL=$(node -e 'try {
   const d = JSON.parse(process.argv[1]);
   const hasReplyParts = Array.isArray(d.replyParts) && d.replyParts.length > 0;
@@ -405,7 +412,7 @@ fi
 # 25. Optional live model test (--with-model)
 if [ "$WITH_MODEL" = "true" ]; then
   echo "--- Running Live Model Tests (--with-model enabled) ---"
-  http_req POST "$BASE_URL/api/pet/chat" '{"nickname":"demouser","message":"오늘 공부 열심히 했어!"}'
+  http_req POST "$BASE_URL/api/pet/chat" "{\"nickname\":\"$DEMO_USER\",\"message\":\"오늘 공부 열심히 했어!\"}"
   OK_VAL=$(node -e 'try {
     const d = JSON.parse(process.argv[1]);
     console.log(d.ok === true && Array.isArray(d.replyParts) && d.replyParts.length > 0 ? "true" : "false");

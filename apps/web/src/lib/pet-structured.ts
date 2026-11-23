@@ -35,7 +35,14 @@ export function sanitizeReply(reply: string): string {
   // 2. 점수 및 포인트 패턴 제거 (100점, +100P, 50P, 200점 등)
   text = text.replace(/[+-]?\d+\s*(?:점|[pP]\b)/g, "");
 
-  // 3. 중복 공백 및 문장부호 앞 공백 정리
+  // 3. 내부 할 일 번호 및 ID 패턴 제거 ([id=...], id=숫자, taskId, [숫자], #숫자)
+  text = text.replace(/\[id=[^\]]*\]/gi, "");
+  text = text.replace(/\bid\s*=\s*\d+/gi, "");
+  text = text.replace(/\btaskId\b/gi, "");
+  text = text.replace(/\[\d+\]/g, "");
+  text = text.replace(/#\d+\b/g, "");
+
+  // 4. 중복 공백 및 문장부호 앞 공백 정리
   text = text.replace(/\s+/g, " ").replace(/\s+([.,!?~])/g, "$1").trim();
 
   return text;
