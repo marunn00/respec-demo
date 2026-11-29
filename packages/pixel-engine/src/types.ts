@@ -3,6 +3,16 @@ export type FormStage = 1 | 2 | 3;
 export type Rarity = "common" | "rare" | "epic" | "shiny";
 export type AnimState = "idle" | "walk" | "talk" | "happy" | "rest";
 
+export const GRID_SIZE = 48;
+
+export const ANIMATION_FRAME_COUNTS: Record<AnimState, number> = {
+  idle: 2,
+  walk: 4,
+  talk: 2,
+  happy: 4,
+  rest: 2,
+};
+
 export interface PetTraits {
   headGear: string;
   tailBack: string;
