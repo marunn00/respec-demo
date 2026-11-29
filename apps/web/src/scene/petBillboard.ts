@@ -38,6 +38,162 @@ interface CachedFrame {
   topRatio: number;
 }
 
+function clampToBounds(
+  x: number,
+  z: number,
+  bounds: WanderBounds
+): { x: number; z: number } {
+  return {
+    x: Math.max(bounds.minX, Math.min(bounds.maxX, x)),
+    z: Math.max(bounds.minZ, Math.min(bounds.maxZ, z)),
+  };
+}
+
+function listUnblockedRoomTiles(
+  bounds: WanderBounds
+): { tx: number; tz: number; x: number; z: number }[] {
+  const tiles: { tx: number; tz: number; x: number; z: number }[] = [];
+  for (let tx = 0; tx < 8; tx++) {
+    for (let tz = 0; tz < 8; tz++) {
+      if (bounds.mode === "room" && bounds.blockedTiles.has(tileKey(tx, tz))) {
+        continue;
+      }
+      const clamped = clampToBounds(tileToWorld(tx), tileToWorld(tz), bounds);
+      tiles.push({ tx, tz, x: clamped.x, z: clamped.z });
+    }
+  }
+  return tiles;
+}
+
+/**
+ * Returns true when (x, z) lies inside a blocked 8x8 tile in room mode.
+ */
+export function isRoomTileBlocked(
+  x: number,
+  z: number,
+  bounds: WanderBounds
+): boolean {
+  if (bounds.mode !== "room") return false;
+  return bounds.blockedTiles.has(tileKey(worldToTile(x), worldToTile(z)));
+}
+
+/**
+ * Picks a guaranteed unblocked initial spawn coordinate biased toward the room center.
+ */
+export function pickInitialRoomPoint(
+  bounds: WanderBounds,
+  rng: () => number = Math.random
+): { x: number; z: number } {
+  const unblocked = listUnblockedRoomTiles(bounds);
+  if (unblocked.length === 0) {
+    return clampToBounds(0, 0.5, bounds);
+  }
+
+  // Bias toward inner tiles near room center (0, 0.25) while never picking a blocked tile
+  const sorted = [...unblocked].sort(
+    (a, b) => Math.hypot(a.x, a.z - 0.25) - Math.hypot(b.x, b.z - 0.25)
+  );
+  const poolSize = Math.min(sorted.length, 6);
+  const idx = Math.max(0, Math.min(poolSize - 1, Math.floor(rng() * poolSize)));
+  return { x: sorted[idx].x, z: sorted[idx].z };
+}
+
+/**
+ * Picks a random unblocked room tile world position for autonomous wandering.
+ */
+export function pickWalkableRoomPoint(
+  bounds: WanderBounds,
+  rng: () => number = Math.random
+): { x: number; z: number } {
+  const unblocked = listUnblockedRoomTiles(bounds);
+  if (unblocked.length === 0) {
+    return clampToBounds(0, 0.5, bounds);
+  }
+  const idx = Math.max(
+    0,
+    Math.min(unblocked.length - 1, Math.floor(rng() * unblocked.length))
+  );
+  return { x: unblocked[idx].x, z: unblocked[idx].z };
+}
+
+/**
+ * Finds the nearest unblocked tile center from the given world position.
+ */
+export function findNearestUnblockedPoint(
+  from: { x: number; z: number },
+  bounds: WanderBounds
+): { x: number; z: number } {
+  const unblocked = listUnblockedRoomTiles(bounds);
+  if (unblocked.length === 0) {
+    return clampToBounds(0, 0.5, bounds);
+  }
+  let best = unblocked[0];
+  let bestDist = Math.hypot(best.x - from.x, best.z - from.z);
+  for (let i = 1; i < unblocked.length; i++) {
+    const cand = unblocked[i];
+    const d = Math.hypot(cand.x - from.x, cand.z - from.z);
+    if (d < bestDist) {
+      best = cand;
+      bestDist = d;
+    }
+  }
+  return { x: best.x, z: best.z };
+}
+
+/**
+ * Advances a room movement step toward `target` while allowing a pet already standing
+ * on a blocked tile to walk out of that tile toward an unblocked target, and blocking
+ * entry into any other blocked tile.
+ */
+export function computeRoomMoveStep(
+  current: { x: number; z: number },
+  target: { x: number; z: number },
+  maxStep: number,
+  bounds: WanderBounds
+): { x: number; z: number; blocked: boolean } {
+  const dx = target.x - current.x;
+  const dz = target.z - current.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-6 || maxStep <= 0) {
+    return { ...clampToBounds(current.x, current.z, bounds), blocked: false };
+  }
+
+  const step = Math.min(dist, maxStep);
+  const next = clampToBounds(
+    current.x + (dx / dist) * step,
+    current.z + (dz / dist) * step,
+    bounds
+  );
+
+  if (bounds.mode !== "room") {
+    return { x: next.x, z: next.z, blocked: false };
+  }
+
+  const curTx = worldToTile(current.x);
+  const curTz = worldToTile(current.z);
+  const nextTx = worldToTile(next.x);
+  const nextTz = worldToTile(next.z);
+
+  const currentBlocked = bounds.blockedTiles.has(tileKey(curTx, curTz));
+  const nextBlocked = bounds.blockedTiles.has(tileKey(nextTx, nextTz));
+
+  if (!nextBlocked) {
+    return { x: next.x, z: next.z, blocked: false };
+  }
+
+  // Allow stepping within the same blocked tile so a trapped pet can walk out into an unblocked target
+  if (
+    currentBlocked &&
+    nextTx === curTx &&
+    nextTz === curTz &&
+    !isRoomTileBlocked(target.x, target.z, bounds)
+  ) {
+    return { x: next.x, z: next.z, blocked: false };
+  }
+
+  return { x: current.x, z: current.z, blocked: true };
+}
+
 function tileKey(tx: number, tz: number): string {
   return `${tx},${tz}`;
 }
@@ -175,8 +331,8 @@ export class PetActor {
         Math.sin(angle) * radius
       );
     } else {
-      const candidate = this.findWalkablePoint(bounds);
-      this.group.position.set(candidate.x * 0.4, 0, candidate.z * 0.4);
+      const pt = pickInitialRoomPoint(bounds);
+      this.group.position.set(pt.x, 0, pt.z);
     }
     this.targetPos.copy(this.group.position);
   }
@@ -267,16 +423,8 @@ export class PetActor {
       return new THREE.Vector3(2.1, 0, 1.8);
     }
 
-    for (let attempt = 0; attempt < 16; attempt++) {
-      const tx = Math.floor(Math.random() * 8);
-      const tz = Math.floor(Math.random() * 8);
-      if (!bounds.blockedTiles.has(tileKey(tx, tz))) {
-        const wx = Math.max(bounds.minX, Math.min(bounds.maxX, tileToWorld(tx)));
-        const wz = Math.max(bounds.minZ, Math.min(bounds.maxZ, tileToWorld(tz)));
-        return new THREE.Vector3(wx, 0, wz);
-      }
-    }
-    return new THREE.Vector3(0, 0, 0.5);
+    const pt = pickWalkableRoomPoint(bounds);
+    return new THREE.Vector3(pt.x, 0, pt.z);
   }
 
   private pickNextAutonomousBehavior(
@@ -334,6 +482,18 @@ export class PetActor {
     } else if (this.data.animState) {
       this.currentState = this.data.animState;
       this.hasTarget = false;
+    } else if (
+      bounds.mode === "room" &&
+      isRoomTileBlocked(this.group.position.x, this.group.position.z, bounds) &&
+      (!this.hasTarget ||
+        this.currentState !== "walk" ||
+        isRoomTileBlocked(this.targetPos.x, this.targetPos.z, bounds))
+    ) {
+      const escape = findNearestUnblockedPoint(this.group.position, bounds);
+      this.targetPos.set(escape.x, 0, escape.z);
+      this.currentState = "walk";
+      this.hasTarget = true;
+      this.stateTimer = 2.5;
     } else {
       this.stateTimer -= clampedDt;
       if (this.stateTimer <= 0) {
@@ -353,23 +513,26 @@ export class PetActor {
         this.stateTimer = 1.8 + Math.random() * 2.2;
       } else {
         const speed = period === "night" ? 0.72 : 1.05;
-        const step = Math.min(dist, speed * clampedDt);
-        const nx = this.group.position.x + (dx / dist) * step;
-        const nz = this.group.position.z + (dz / dist) * step;
-
         if (Math.abs(dx) > 0.04) {
           this.facingLeft = dx < 0;
         }
 
-        const nextTx = worldToTile(nx);
-        const nextTz = worldToTile(nz);
-        const blocked =
-          bounds.mode === "room" &&
-          bounds.blockedTiles.has(tileKey(nextTx, nextTz));
+        const moved = computeRoomMoveStep(
+          this.group.position,
+          this.targetPos,
+          speed * clampedDt,
+          bounds
+        );
 
-        if (!blocked) {
-          this.group.position.x = Math.max(bounds.minX, Math.min(bounds.maxX, nx));
-          this.group.position.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, nz));
+        if (!moved.blocked) {
+          this.group.position.x = moved.x;
+          this.group.position.z = moved.z;
+        } else if (
+          isRoomTileBlocked(this.group.position.x, this.group.position.z, bounds)
+        ) {
+          const escape = findNearestUnblockedPoint(this.group.position, bounds);
+          this.targetPos.set(escape.x, 0, escape.z);
+          this.stateTimer = 2.0;
         } else {
           this.hasTarget = false;
           this.currentState = "idle";
