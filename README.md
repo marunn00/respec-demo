@@ -1,102 +1,113 @@
-# re:spec (리스펙)
+# re:spec v2 (리스펙)
 
-AI 갓생 펫 소셜 플랫폼 — 7일 완성 목표 동반자 펫 (Goal Pets) MVP.
+인사이드 아웃식 멀티 AI 펫 · 2.5D HD-2D 테라리움 · 실시간 현실 시간 연동 · macOS 바탕화면 동반자 펫 플랫폼.
 
-사용자의 인생 목표(공부, 다이어트, 자격증 등)를 인터뷰하여 맞춤형 실천 계획을 세워주고, 세부 할 일을 달성할 때마다 포인트를 지급하여 8×8 픽셀 방을 꾸미며, macOS 바탕화면에서 함께 호흡하는 투명 데스크톱 펫 서비스입니다.
+사용자의 목표(`goal` 트랙: 공부·자격증·건강·여행·커스텀)와 일상(`life` 트랙: 사주·궁합·연애)마다 개별 AI 펫을 입양하고, 2.5D 마인드 허브와 8×8 개별 펫방에서 함께 성장·진화하며, 원하는 펫을 macOS 바탕화면 투명 창으로 꺼내 모바일/웹과 SSE로 실시간 동기화합니다.
 
 ---
 
-## 📁 프로젝트 구성 (Project Structure)
+## 📁 프로젝트 구성 (Monorepo Structure)
 
-```
-respecDev/
+```text
+damagochi/
+├── packages/
+│   └── pixel-engine/            # 공용 48×48 2D 픽셀 파츠 합성기 (웹 빌보드 + Electron 공용)
 ├── apps/
-│   ├── web/                     # Next.js 15 + Prisma 6 + SQLite 풀스택 웹 서버
-│   │   ├── src/app/             # 전체 화면 방 장면(room), HUD 오버레이, REST API
-│   │   ├── src/lib/             # 목표(goals), 할 일(tasks), 계획 엔진(planning), 대화(pet-goal-chat)
-│   │   ├── prisma/              # 스키마(schema.prisma), 시드(seed.ts), 마이그레이션
-│   │   └── tests/               # Vitest 테스트 스위트 (216+ 테스트)
-│   └── desktop-pet/             # Electron 기반 투명 프레임리스 macOS 데스크톱 펫
-│       ├── fsm.js               # 결정론적 상태 머신 (IDLE, WALK, REST, CELEBRATE 등)
-│       └── renderer/            # pure CSS steps() 스프라이트 애니메이션 및 미니 태스크 패널
-├── openclaw-skills/             # OpenClaw 펫 연동 스킬 (선택 백엔드)
+│   ├── web/                     # Next.js 15 + React 19 + Three.js 2.5D + Prisma 6 + SQLite
+│   │   ├── src/app/             # 엔트리(/), 2.5D 허브·마이룸(/hub), REST/SSE API
+│   │   ├── src/scene/           # 순수 Three.js 2.5D 디오라마, 실시간 4시간대 조명, 3D 가구
+│   │   ├── src/lib/             # LLM 오케스트레이터(qwen3.8-27b/Ollama), 만세력, 진화, 상점, 안전 필터
+│   │   ├── prisma/              # SQLite 스키마(schema.prisma) & v2 데모 시드(seed.ts)
+│   │   └── tests/               # Vitest 단위/통합/API/UI 테스트 스위트
+│   └── desktop/                 # Electron 기반 macOS Thin Client (메인 창 + 트레이 + 바탕화면 투명 펫)
+│       ├── main.js              # 트레이, 서버 연결/재연결, 투명 펫 창 제어, SSE 구독
+│       ├── fsm.js               # 바탕화면 펫 이동·휴식·수면·호버정지·드래그·축하 FSM
+│       ├── connection.js        # 서버 헬스체크, SSE 지수 백오프 재연결, 타임아웃 가드
+│       ├── renderer/            # 오프라인 연결 설정 화면 & 투명 펫 미니 말풍선/태스크 패널
+│       └── test/                # Node test runner 기반 데스크톱 단위 테스트
 ├── scripts/
-│   └── demo-check.sh            # E2E 스모크 체크 자동화 스크립트 (24단계 검증)
-└── docs/                        # 공통 계약, 시연 대본, 설계서 및 모델 측정 보고서
-    ├── CONTRACT.md              # 최신 시스템 및 REST API 계약서
-    ├── demo-script.md           # 3분 라이브 시연 대본 및 런북
-    ├── planning-evaluation.md   # 계획 설계 엔진 측정 및 최적화 보고서
-    └── model-comparison-goal.md # 목표 대화 모델 측정 및 지표 분석 보고서
+│   ├── demo-check-v2.sh         # v2 E2E API 스모크 검증 (재실행 가능, SSE/진화/상점/안전 포함)
+│   ├── walkthrough-v2.mjs       # 헤드리스 Chromium 390/768/1440 반응형 & WebGL 시각 감사
+│   └── measure-v2-llm.py        # qwen3.8-27b / Ollama(gemma4:e4b) + 429 폴백 실측 스크립트
+└── docs/
+    ├── demo-script-v2.md        # 5분 사전 점검 & 3분 라이브 시연 대본
+    ├── model-comparison-v2.md   # v2 LLM 품질 및 폴백 실측 보고서
+    ├── ui-shots/v2/             # 390/768/1440 반응형 시각 검증 스크린샷
+    └── superpowers/specs/       # v2 설계서 (2026-11-30-respec-v2-design.md)
 ```
 
 ---
 
-## 🚀 주요 실행 명령어
+## 🚀 설치 및 실행 명령어
 
-저장소 루트에서 다음 명령어를 사용할 수 있습니다:
-
+### 0. 의존성 및 Electron 바이너리 준비
 ```bash
-# 1. 데이터베이스 초기화 및 시연 시드 주입 (소요 시간: 1초)
-# demo(빈 방, 0P), jisu(공부 펫+가구 배치), hyunwoo(다이어트 펫) 초기화
-npm run seed
+npm install
+# npm allowScripts 정책으로 Electron 바이너리가 생략된 호스트에서는 아래 명령으로 로컬 바이너리 설치:
+node node_modules/electron/install.js
+```
 
-# 2. 통합 웹 서버 실행 (Next.js, 0.0.0.0:3000 바인딩)
+### 1. 환경변수 설정 (`apps/web/.env`)
+```env
+DATABASE_URL="file:./dev.db"
+# DGX Spark qwen3.8-27b 연동 시 주입 (미설정 시 맥북 로컬 Ollama gemma4:e4b로 자동 폴백)
+# LLM_API_KEY="<your-spark-api-key>"
+```
+
+### 2. 주요 실행 명령어 (저장소 루트 기준)
+```bash
+# 1) DB 초기화 및 v2 데모 시드 주입 (demo, jisu, minsu)
+cd apps/web && npx prisma db push --force-reset && npm run seed && cd ../..
+
+# 2) 통합 웹 서버 실행 (Next.js, 0.0.0.0:3000 바인딩)
 npm run dev:web
 
-# 3. macOS 투명 데스크톱 펫 실행 (Electron)
-npm run dev:pet
+# 3) macOS 데스크톱 펫 Thin Client 실행 (Electron)
+npm run dev:desktop
 
-# 4. E2E 데모 시나리오 스모크 체크 자동 검증 (24개 필수 단계)
-npm run check
-# 포트 지정 실행: npm run check -- http://localhost:3208
-# 실서버 Ollama 모델 연동 검증 포함: npm run check -- --with-model
+# 4) macOS 설치 패키지(.app / .dmg) 빌드
+npm run build:desktop:mac
 
-# 5. 전체 단위/통합 테스트 스위트 실행
-npm test --prefix apps/web
+# 5) 단위/통합 테스트 + 타입체크 + 린트 + 프로덕션 빌드
+cd apps/web && npm test && npx tsc --noEmit && npm run lint && npm run build && cd ../..
+node --test apps/desktop/test/*.test.js
 
-# 6. 타입 검사, 린트 및 프로덕션 빌드 검증
-cd apps/web && npx tsc --noEmit && npm run lint && npm run build
+# 6) v2 E2E 스모크 체크 (실행 중인 서버 대상, 연속 2회 재실행 가능)
+npm run check -- http://localhost:3000
+
+# 7) 반응형(390/768/1440) 헤드리스 Chromium 시각 감사 & LLM 실측
+PORT=3000 node scripts/walkthrough-v2.mjs
+python3 scripts/measure-v2-llm.py
 ```
 
 ---
 
-## 🌟 핵심 기능 및 비즈니스 정책
+## 🌟 v2 핵심 기능 및 아키텍처
 
-1. **연령 확인 게이트 (Age Gate)**:
-   - 만 14세 미만 가입 제한 (`birthYear` 필수, 만 14세 미만 403 `under_age` 거절).
-2. **목표 맞춤형 펫 인터뷰 및 계획 설계**:
-   - 목표 카테고리(공부, 다이어트, 자격증, 커스텀)별 펫 입양(고양이, 강아지, 올빼미, 토끼).
-   - 펫이 최대 5개의 질문을 던지며 사용자의 가용 시간과 목표를 인터뷰.
-   - 템플릿 구조와 로컬 Ollama 모델(`gemma4:e4b`)의 구조화 JSON 출력을 결합하여 4주 계획 설계 (실패 시 100% 템플릿 폴백).
-3. **시작 가구 정책 (Starter Furniture Policy)**:
-   - 사용자가 최초로 목표 계획을 확정할 때, 보유 가구가 없는 신규 사용자에게 **책상(`desk`, 3,4)과 조명(`lamp`, 4,4)**을 무료 기본 배치 (`User.starterGranted`로 멱등성 보장).
-   - 포인트 차감 없음, 50P 확정 축하 보너스 지급.
-4. **할 일 실천 및 포인트 보상 (Idempotent Rewards)**:
-   - 난이도별 포인트 차등 지급 (쉬움 10P, 보통 20P, 도전 30P).
-   - `PointLog.taskId` 유니크 제약 기반으로 중복/동시 완료 시에도 단 1회만 지급.
-5. **안전 규칙 사전 강제 (Safety First)**:
-   - 위기 신호(자살/자해) 및 섭식장애 키워드는 AI 호출 전에 서버가 사전 차단하여 전문 상담 전화(109, 1577-0199, 1388) 안내 고정 문구 출력 (DB 미저장).
-   - 청소년(만 14~17세)의 체중 감량 요청은 차단하고 건강 습관 목표로 유도.
-6. **동반 데스크톱 펫 (Walking Desktop Pet)**:
-   - macOS 작업 영역 하단을 천천히 산책하고 쉬며, 모바일에서 할 일 달성 시 점프 축하.
-
----
-
-## 🎨 활용 스킬 (Skills & Craftsmanship)
-
-- `pixel-web-gameui`: 풀스크린 8×8 픽셀 룸 씬과 오버레이 HUD 분리, 한글 픽셀 폰트, 정수 배율 스케일링.
-- `desktop-pixel-pet`: 투명 프레임리스 Electron 윈도우 이동 FSM, 클릭스루 및 마우스 히트박스 제어.
-- `respec-pixel-art`: 16색 공유 팔레트 기반 하드 엣지 2D 픽셀 에셋 제너레이터.
-- `game-feel` & `game-ui-ux`: 사운드리스 쥬스 파티클 애니메이션, 엄지 조작 하단 액션 바.
-- `test-driven-development` & `verification-before-completion`: 실패하는 테스트 선작성 후 구현 및 실측 검증.
+1. **투트랙 멀티 펫 & 연령 게이트**:
+   - 만 14세 미만 가입 차단(`birthYear` 필수, 403 `under_age`).
+   - 사용자당 최대 8마리의 목표(`goal`) · 라이프(`life`) 펫을 입양하고 2.5D 마인드 허브에서 함께 관리.
+2. **목표 플랜 · +50% 인증 보너스 · 원장 멱등성**:
+   - `POST /api/pets/[id]/plan`으로 단계별 계획 설계 및 조정, 확정 시 할 일 자동 생성.
+   - 한 줄 회고 또는 인증 사진 첨부 시 `+50%` 포인트/XP 보너스 지급, `PointLog.taskId` 유니크 제약으로 중복 완료 시에도 1회만 보상.
+3. **행동 가중치 기반 진화 & Evolution Dex**:
+   - Lv.5(200 XP) 또는 7일 연속 달성 시 Form II, Lv.10(450 XP) 시 Form III 진화 가능.
+   - 야간 완료, 인증 횟수, 스트릭, 사주 오행이 희귀도(`common`~`shiny`)와 파츠 변형 확률에 반영되며 `EvolutionLog` 도감에 영구 기록.
+4. **결정론적 만세력 사주·궁합 & 일일 보상 상한**:
+   - 날짜·간지·오행 계산은 서버 결정론적 엔진(`saju.ts`)이 담당하여 LLM 계산 환각을 제거하고, 라이프 펫 보상은 하루 2회(`dailyRewardLimit = 2`)로 제한.
+5. **혼합형 상점 · 8×8 3D 방 편집 & 실시간 시간대 조명**:
+   - `room_theme`은 계정당 1회 해금(중복 구매 409 `already_owned`), `furniture`/`wearable`은 개수제(`quantity`) 소유 및 펫/방 간 회수·이동(`recall` / `move_place`) 지원.
+   - 로컬 시계 연동(`[실시간 | 아침 | 낮 | 노을 | 밤]` 토글 포함)으로 밤 시간대 실내 `PointLight` 무드등 자동 점등.
+6. **`qwen3.8-27b` + Ollama 자동 폴백 & 안전 사전 필터**:
+   - Spark 동시성 세마포어(max 2) + 타임아웃/429 시 로컬 Ollama(`gemma4:e4b`) → 템플릿 자동 폴백.
+   - 자살·자해·섭식장애 발화는 LLM 호출 전에 서버가 즉시 차단(109 / 1577-0199 / 1388 안내)하며 `ChatMessage` DB에 저장하지 않음.
+7. **macOS Electron Thin Client & SSE 실시간 동기화**:
+   - 웹 UI와 동일한 공용 2D 픽셀 파츠 합성기(`@respec/pixel-engine`)를 사용해 진화 형태·착용 악세서리를 100% 동일하게 바탕화면 투명 창에 렌더링하며 `/api/events/stream` SSE로 즉시 동기화.
 
 ---
 
-## 📚 주요 문서 및 보고서 링크 (Documentation)
+## 📚 주요 문서 링크
 
-- [공통 계약 문서 (docs/CONTRACT.md)](docs/CONTRACT.md): 데이터 모델, 제약 사항 및 REST API 규격
-- [3분 라이브 시연 대본 (docs/demo-script.md)](docs/demo-script.md): 장면별 대본, 사전 점검 명령 및 체크리스트
-- [계획 설계 엔진 평가 보고서 (docs/planning-evaluation.md)](docs/planning-evaluation.md): 40개 케이스 100% JSON 유효율 달성 보고
-- [목표 대화 모델 측정 보고서 (docs/model-comparison-goal.md)](docs/model-comparison-goal.md): 거짓 성공 0건, 안전 차단 100% 실측 결과
-- [Goal Pets 전체 설계서 (docs/superpowers/specs/2026-11-22-goal-pets-design.md)](docs/superpowers/specs/2026-11-22-goal-pets-design.md)
-- [Goal Pets 구현 계획서 (docs/superpowers/plans/2026-11-22-goal-pets.md)](docs/superpowers/plans/2026-11-22-goal-pets.md)
+- [v2 3분 라이브 시연 대본 및 런북 (docs/demo-script-v2.md)](docs/demo-script-v2.md)
+- [v2 LLM 품질 및 폴백 실측 보고서 (docs/model-comparison-v2.md)](docs/model-comparison-v2.md)
+- [v2 전체 설계서 (docs/superpowers/specs/2026-11-30-respec-v2-design.md)](docs/superpowers/specs/2026-11-30-respec-v2-design.md)
