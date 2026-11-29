@@ -107,7 +107,15 @@ function parseGenomeJson(
   }
 }
 
-function parseWearablesJson(raw: string): PetWearables {
+export const PET_WITH_ROOM_INCLUDE = {
+  room: {
+    include: {
+      furniture: { orderBy: { id: "asc" as const } },
+    },
+  },
+} as const;
+
+export function parseWearablesJson(raw: string): PetWearables {
   try {
     const parsed = JSON.parse(raw) as Partial<PetWearables>;
     return {
