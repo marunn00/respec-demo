@@ -5,6 +5,8 @@ node_modules/
 *.db
 *.db-journal
 dist/
+apps/desktop/dist/
+apps/desktop/renderer/vendor/
 apps/web/public/uploads/
 
 .worktrees/
