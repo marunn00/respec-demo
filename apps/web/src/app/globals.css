@@ -1342,7 +1342,7 @@ button {
   .side-drawer-backdrop {
     align-items: stretch;
     justify-content: flex-end;
-    padding: 68px 14px 14px;
+    padding: 68px 14px 76px;
     background: rgba(6, 9, 15, 0.22);
   }
 
@@ -1351,6 +1351,12 @@ button {
     max-width: calc(100vw - 28px);
     max-height: none;
     height: 100%;
+  }
+}
+
+@media (min-width: 1400px) {
+  .side-drawer-backdrop {
+    padding: 68px 14px 14px;
   }
 }
 
@@ -2045,6 +2051,11 @@ button {
   gap: 6px;
   overflow-x: auto;
   padding-bottom: 2px;
+}
+
+.room-editor-bar__substrip .pixel-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .room-editor-chip {

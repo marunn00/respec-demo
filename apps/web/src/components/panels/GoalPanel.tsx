@@ -28,6 +28,35 @@ export function buildPlanChecklistSummary(
   return { done, total };
 }
 
+export interface NormalizedPlanPhase {
+  phase: number;
+  title: string;
+  tasks: Array<{ title: string; difficulty?: number }>;
+}
+
+/** Ensures seeded or partial GoalPlan drafts always expose an array of tasks per phase. */
+export function normalizePlanPhases(
+  draft:
+    | {
+        phases?: Array<{
+          phase?: number;
+          title?: string;
+          tasks?: Array<{ title: string; difficulty?: number }>;
+        }>;
+      }
+    | null
+    | undefined
+): NormalizedPlanPhase[] {
+  if (!draft || !Array.isArray(draft.phases)) {
+    return [];
+  }
+  return draft.phases.map((p, idx) => ({
+    phase: typeof p.phase === "number" ? p.phase : idx + 1,
+    title: typeof p.title === "string" ? p.title : `Phase ${idx + 1}`,
+    tasks: Array.isArray(p.tasks) ? p.tasks : [],
+  }));
+}
+
 export function createInitialGoalPanelState(): {
   plan: GoalPlanSummary | null;
   draft: GoalPlanDraft | null;
@@ -600,19 +629,23 @@ export function GoalPanel({
           ) : null}
 
           <div className="plan-phase-list">
-            {draft.phases.map((phase) => (
+            {normalizePlanPhases(draft).map((phase) => (
               <div key={phase.phase} className="plan-phase-item">
                 <div className="plan-phase-item__head font-pixel">
                   Phase {phase.phase}. {phase.title}
                 </div>
-                <ul className="plan-phase-item__tasks font-copy">
-                  {phase.tasks.map((t, idx) => (
-                    <li key={`${phase.phase}-${idx}`}>
-                      <span>{t.title}</span>
-                      <span className="diff-tag font-pixel">Lv.{t.difficulty}</span>
-                    </li>
-                  ))}
-                </ul>
+                {phase.tasks.length > 0 ? (
+                  <ul className="plan-phase-item__tasks font-copy">
+                    {phase.tasks.map((t, idx) => (
+                      <li key={`${phase.phase}-${idx}`}>
+                        <span>{t.title}</span>
+                        <span className="diff-tag font-pixel">
+                          Lv.{t.difficulty ?? 1}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
             ))}
           </div>

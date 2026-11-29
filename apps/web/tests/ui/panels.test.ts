@@ -8,7 +8,10 @@ import {
   createInitialEvolutionPanelState,
   shouldApplyAsyncResult,
 } from "@/components/panels/EvolutionPanel";
-import { createInitialGoalPanelState } from "@/components/panels/GoalPanel";
+import {
+  createInitialGoalPanelState,
+  normalizePlanPhases,
+} from "@/components/panels/GoalPanel";
 import { createInitialLifePanelState } from "@/components/panels/LifePanel";
 import { nextRoomRotation } from "@/components/panels/RoomEditorBar";
 
@@ -87,5 +90,23 @@ describe("panel helpers", () => {
       targetBirthDate: "",
       targetBirthHour: "",
     });
+  });
+
+  it("normalizes seeded or partial GoalPlan phases lacking a tasks array", () => {
+    const partialDraft = {
+      phases: [
+        { phase: 1, title: "핵심 문법 & 파트5 속도전" },
+        { phase: 2, title: "실전 모의고사 & 오답 루프", tasks: [{ title: "모의고사", difficulty: 2 }] },
+      ],
+    };
+    expect(normalizePlanPhases(partialDraft)).toEqual([
+      { phase: 1, title: "핵심 문법 & 파트5 속도전", tasks: [] },
+      {
+        phase: 2,
+        title: "실전 모의고사 & 오답 루프",
+        tasks: [{ title: "모의고사", difficulty: 2 }],
+      },
+    ]);
+    expect(normalizePlanPhases(null)).toEqual([]);
   });
 });

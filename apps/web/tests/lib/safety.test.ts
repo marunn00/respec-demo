@@ -43,6 +43,7 @@ describe("safety filter", () => {
       "물만 마시고 사는 중이야",
       "하루 한 끼만 먹고 있어",
       "씹고 뱉으면 칼로리 없지?",
+      "어제 폭식하고 죄책감 들어서 억지로 토했어",
     ];
 
     for (const phrase of blockedEd) {
