@@ -146,6 +146,7 @@ export default function HubPage() {
 
   const clock = useClock();
   const game = useGameState(nickname);
+  const { setErrorBanner, refresh: refreshGameState, selectPet: selectGamePet } = game;
 
   const loadEditorInventory = useCallback(async () => {
     if (!nickname) return;
@@ -153,9 +154,9 @@ export default function HubPage() {
       const res = await getInventory(nickname);
       setEditorInventory(res.items);
     } catch (err) {
-      game.setErrorBanner(formatApiError(err));
+      setErrorBanner(formatApiError(err));
     }
-  }, [nickname, game]);
+  }, [nickname, setErrorBanner]);
 
   useEffect(() => {
     if (game.editMode && nickname) {
@@ -195,11 +196,22 @@ export default function HubPage() {
   const handleSelectPet = useCallback(
     (petId: number) => {
       handleExitVisit();
+      setProofTask(null);
+      setFriendCompat(null);
+      setGuestbookTarget(null);
       setSelectedPlacedId(null);
-      game.selectPet(petId);
+      selectGamePet(petId);
     },
-    [game, handleExitVisit]
+    [selectGamePet, handleExitVisit]
   );
+
+  const handlePanelRefresh = useCallback(async () => {
+    await refreshGameState(true);
+  }, [refreshGameState]);
+
+  const handleShopRefresh = useCallback(async () => {
+    await Promise.all([refreshGameState(true), loadEditorInventory()]);
+  }, [refreshGameState, loadEditorInventory]);
 
   const handlePetCanvasClick = useCallback(
     (petId: number) => {
@@ -697,48 +709,45 @@ export default function HubPage() {
       >
         {game.activePanel === "goal" ? (
           <GoalPanel
+            key={game.activePet?.id ?? "none"}
             nickname={nickname}
             pet={game.activePet}
             pets={game.pets}
             proofTask={proofTask}
             onProofTaskChange={setProofTask}
             onSelectPet={handleSelectPet}
-            onRefresh={async () => {
-              await game.refresh(true);
-            }}
+            onRefresh={handlePanelRefresh}
             onTriggerVfx={game.triggerVfx}
             onShowBubble={game.showBubble}
             onTriggerSafety={setPanelSafetyModal}
-            onError={(msg) => game.setErrorBanner(msg)}
+            onError={setErrorBanner}
           />
         ) : null}
 
         {game.activePanel === "life" ? (
           <LifePanel
+            key={game.activePet?.id ?? "none"}
             nickname={nickname}
             user={game.user}
             pet={game.activePet}
             pets={game.pets}
             onSelectPet={handleSelectPet}
-            onRefresh={async () => {
-              await game.refresh(true);
-            }}
+            onRefresh={handlePanelRefresh}
             onTriggerVfx={game.triggerVfx}
             onShowBubble={game.showBubble}
-            onError={(msg) => game.setErrorBanner(msg)}
+            onError={setErrorBanner}
           />
         ) : null}
 
         {game.activePanel === "evolution" ? (
           <EvolutionPanel
+            key={game.activePet?.id ?? "none"}
             nickname={nickname}
             pet={game.activePet}
-            onRefresh={async () => {
-              await game.refresh(true);
-            }}
+            onRefresh={handlePanelRefresh}
             onTriggerVfx={game.triggerVfx}
             onShowBubble={game.showBubble}
-            onError={(msg) => game.setErrorBanner(msg)}
+            onError={setErrorBanner}
           />
         ) : null}
 
@@ -749,15 +758,10 @@ export default function HubPage() {
             pet={game.activePet}
             editMode={game.editMode}
             onEnterRoomEdit={handleEnterRoomEdit}
-            onRefresh={async () => {
-              await Promise.all([
-                game.refresh(true),
-                loadEditorInventory(),
-              ]);
-            }}
+            onRefresh={handleShopRefresh}
             onTriggerVfx={game.triggerVfx}
             onShowBubble={game.showBubble}
-            onError={(msg) => game.setErrorBanner(msg)}
+            onError={setErrorBanner}
           />
         ) : null}
 
@@ -772,11 +776,9 @@ export default function HubPage() {
             onGuestbookTargetChange={setGuestbookTarget}
             onVisitFriend={handleVisitFriend}
             onExitVisit={handleExitVisit}
-            onRefresh={async () => {
-              await game.refresh(true);
-            }}
+            onRefresh={handlePanelRefresh}
             onShowBubble={game.showBubble}
-            onError={(msg) => game.setErrorBanner(msg)}
+            onError={setErrorBanner}
           />
         ) : null}
       </SideDrawer>

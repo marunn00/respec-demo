@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPetSpriteDataUrl } from "@respec/pixel-engine";
 import {
   addFriend,
@@ -99,43 +99,65 @@ export function FriendsPanel({
   const [guestbookDraft, setGuestbookDraft] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const loadFriends = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await listFriends(nickname);
-      setFriends(res.friends);
-    } catch (err) {
-      onError(formatApiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [nickname, onError]);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
+  const loadFriends = useCallback(
+    async (isCancelled?: () => boolean) => {
+      setLoading(true);
+      try {
+        const res = await listFriends(nickname);
+        if (isCancelled?.()) return;
+        setFriends(res.friends);
+      } catch (err) {
+        if (!isCancelled?.()) {
+          onErrorRef.current(formatApiError(err));
+        }
+      } finally {
+        if (!isCancelled?.()) {
+          setLoading(false);
+        }
+      }
+    },
+    [nickname]
+  );
 
   useEffect(() => {
-    void loadFriends();
+    let cancelled = false;
+    void loadFriends(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [loadFriends]);
 
   const activeGuestbookFriend =
     guestbookTarget ?? visitingFriend?.friend.nickname ?? null;
 
   const loadGuestbook = useCallback(
-    async (targetNickname: string) => {
+    async (targetNickname: string, isCancelled?: () => boolean) => {
       try {
         const res = await listGuestbook(targetNickname);
+        if (isCancelled?.()) return;
         setGuestbookEntries(res.entries);
       } catch (err) {
-        onError(formatApiError(err));
+        if (!isCancelled?.()) {
+          onErrorRef.current(formatApiError(err));
+        }
       }
     },
-    [onError]
+    []
   );
 
   useEffect(() => {
-    if (activeGuestbookFriend) {
-      void loadGuestbook(activeGuestbookFriend);
-    } else {
+    if (!activeGuestbookFriend) {
       setGuestbookEntries([]);
+      return;
     }
+    let cancelled = false;
+    void loadGuestbook(activeGuestbookFriend, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [activeGuestbookFriend, loadGuestbook]);
 
   const handleAddFriend = async (e: React.FormEvent) => {
@@ -148,7 +170,7 @@ export function FriendsPanel({
       setFriendNicknameInput("");
       await loadFriends();
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyKey(null);
     }
@@ -181,7 +203,7 @@ export function FriendsPanel({
       }
       await onRefresh();
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyKey(null);
     }
@@ -202,7 +224,7 @@ export function FriendsPanel({
       setGuestbookDraft("");
       await loadGuestbook(activeGuestbookFriend);
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyKey(null);
     }

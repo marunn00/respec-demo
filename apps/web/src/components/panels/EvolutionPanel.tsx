@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPetSpriteDataUrl } from "@respec/pixel-engine";
 import {
   evolvePet,
@@ -26,6 +26,25 @@ export function computeEvolutionProgressPercent(
   const targetXp = formStage === 2 ? 450 : 200;
   const safeXp = Math.max(0, xp);
   return Math.min(100, Math.max(0, Math.round((safeXp / targetXp) * 100)));
+}
+
+export function shouldApplyAsyncResult(
+  requestPetId: number | null,
+  currentPetId: number | null
+): boolean {
+  return requestPetId !== null && requestPetId === currentPetId;
+}
+
+export function createInitialEvolutionPanelState(): {
+  eligibility: EvolutionEligibility | null;
+  history: EvolutionLogSummary[];
+  behaviorMetrics: { doneCount: number; proofCount: number; nightCount: number };
+} {
+  return {
+    eligibility: null,
+    history: [],
+    behaviorMetrics: { doneCount: 0, proofCount: 0, nightCount: 0 },
+  };
 }
 
 export interface EvolutionPanelProps {
@@ -84,61 +103,100 @@ export function EvolutionPanel({
   onShowBubble,
   onError,
 }: EvolutionPanelProps) {
+  const initialState = useMemo(() => createInitialEvolutionPanelState(), []);
   const [loading, setLoading] = useState(false);
   const [evolving, setEvolving] = useState(false);
   const [eligibility, setEligibility] = useState<EvolutionEligibility | null>(
-    null
+    initialState.eligibility
   );
-  const [history, setHistory] = useState<EvolutionLogSummary[]>([]);
-  const [behaviorMetrics, setBehaviorMetrics] = useState({
-    doneCount: 0,
-    proofCount: 0,
-    nightCount: 0,
-  });
+  const [history, setHistory] = useState<EvolutionLogSummary[]>(
+    initialState.history
+  );
+  const [behaviorMetrics, setBehaviorMetrics] = useState(
+    initialState.behaviorMetrics
+  );
   const [previewAnim, setPreviewAnim] = useState<AnimState>("idle");
 
-  const loadEvolution = useCallback(async () => {
-    if (!pet) return;
-    setLoading(true);
-    try {
-      const evoPromise = getPetEvolution(nickname, pet.id);
-      const tasksPromise =
-        pet.track === "goal"
-          ? getPetTasks(nickname, pet.id)
-          : Promise.resolve(null);
-
-      const [evoRes, tasksRes] = await Promise.all([evoPromise, tasksPromise]);
-      setEligibility(evoRes.eligibility);
-      setHistory(evoRes.evolutionHistory);
-
-      if (tasksRes) {
-        const doneTasks = tasksRes.tasks.filter((t) => t.status === "done");
-        let proofCount = 0;
-        let nightCount = 0;
-        for (const t of doneTasks) {
-          if (t.reflectionText || t.proofImagePath) proofCount += 1;
-          if (t.completedAt) {
-            const h = new Date(t.completedAt).getHours();
-            if (h >= 21 || h < 5) nightCount += 1;
-          }
-        }
-        setBehaviorMetrics({
-          doneCount: doneTasks.length,
-          proofCount,
-          nightCount,
-        });
-      } else {
-        setBehaviorMetrics({ doneCount: 0, proofCount: 0, nightCount: 0 });
-      }
-    } catch (err) {
-      onError(formatApiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [nickname, pet, onError]);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const activePetIdRef = useRef<number | null>(pet?.id ?? null);
+  activePetIdRef.current = pet?.id ?? null;
 
   useEffect(() => {
-    void loadEvolution();
+    const reset = createInitialEvolutionPanelState();
+    setEligibility(reset.eligibility);
+    setHistory(reset.history);
+    setBehaviorMetrics(reset.behaviorMetrics);
+    setPreviewAnim("idle");
+  }, [pet?.id]);
+
+  const loadEvolution = useCallback(
+    async (isCancelled?: () => boolean) => {
+      if (!pet) return;
+      const requestPetId = pet.id;
+      setLoading(true);
+      try {
+        const evoPromise = getPetEvolution(nickname, requestPetId);
+        const tasksPromise =
+          pet.track === "goal"
+            ? getPetTasks(nickname, requestPetId)
+            : Promise.resolve(null);
+
+        const [evoRes, tasksRes] = await Promise.all([evoPromise, tasksPromise]);
+        if (
+          isCancelled?.() ||
+          !shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
+        ) {
+          return;
+        }
+
+        setEligibility(evoRes.eligibility);
+        setHistory(evoRes.evolutionHistory);
+
+        if (tasksRes) {
+          const doneTasks = tasksRes.tasks.filter((t) => t.status === "done");
+          let proofCount = 0;
+          let nightCount = 0;
+          for (const t of doneTasks) {
+            if (t.reflectionText || t.proofImagePath) proofCount += 1;
+            if (t.completedAt) {
+              const h = new Date(t.completedAt).getHours();
+              if (h >= 21 || h < 5) nightCount += 1;
+            }
+          }
+          setBehaviorMetrics({
+            doneCount: doneTasks.length,
+            proofCount,
+            nightCount,
+          });
+        } else {
+          setBehaviorMetrics({ doneCount: 0, proofCount: 0, nightCount: 0 });
+        }
+      } catch (err) {
+        if (
+          !isCancelled?.() &&
+          shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
+        ) {
+          onErrorRef.current(formatApiError(err));
+        }
+      } finally {
+        if (
+          !isCancelled?.() &&
+          shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
+        ) {
+          setLoading(false);
+        }
+      }
+    },
+    [nickname, pet]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadEvolution(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [pet?.id, pet?.xp, pet?.formStage, nickname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const previewSrc = useMemo(() => {
@@ -189,7 +247,7 @@ export function EvolutionPanel({
       });
       await Promise.all([loadEvolution(), onRefresh()]);
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setEvolving(false);
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   computeFriendCompat,
   createLifeReading,
@@ -18,6 +18,31 @@ import type { CompatibilityResult, FiveElement, SajuProfile } from "@/lib/saju";
 import type { UserSummary } from "@/lib/users";
 import type { VfxKind } from "@/scene/petBillboard";
 import { PixelIcon } from "../hud/PixelIcon";
+import { shouldApplyAsyncResult } from "./EvolutionPanel";
+
+export function createInitialLifePanelState(): {
+  readings: LifeReadingSummary[];
+  memories: PetMemorySummary[];
+  latestCompat: {
+    compatibility: CompatibilityResult;
+    label: string;
+    summary?: string;
+  } | null;
+  topic: string;
+  targetName: string;
+  targetBirthDate: string;
+  targetBirthHour: string;
+} {
+  return {
+    readings: [],
+    memories: [],
+    latestCompat: null,
+    topic: "",
+    targetName: "",
+    targetBirthDate: "",
+    targetBirthHour: "",
+  };
+}
 
 export interface LifePanelProps {
   nickname: string;
@@ -120,12 +145,17 @@ export function LifePanel({
   onShowBubble,
   onError,
 }: LifePanelProps) {
+  const initialState = useMemo(() => createInitialLifePanelState(), []);
   const [subTab, setSubTab] = useState<"saju" | "love" | "compat" | "memories">(
     "saju"
   );
   const [loading, setLoading] = useState(false);
-  const [readings, setReadings] = useState<LifeReadingSummary[]>([]);
-  const [memories, setMemories] = useState<PetMemorySummary[]>([]);
+  const [readings, setReadings] = useState<LifeReadingSummary[]>(
+    initialState.readings
+  );
+  const [memories, setMemories] = useState<PetMemorySummary[]>(
+    initialState.memories
+  );
   const [friends, setFriends] = useState<FriendSummary[]>([]);
   const [dailyRewardsUsed, setDailyRewardsUsed] = useState(0);
   const [dailyRewardLimit, setDailyRewardLimit] = useState(2);
@@ -136,22 +166,42 @@ export function LifePanel({
       ? String(user.birthHour)
       : ""
   );
-  const [topic, setTopic] = useState("");
+  const [topic, setTopic] = useState(initialState.topic);
 
   const [compatSource, setCompatSource] = useState<"manual" | "friend">(
     "manual"
   );
   const [selectedFriendNickname, setSelectedFriendNickname] = useState("");
-  const [targetName, setTargetName] = useState("");
-  const [targetBirthDate, setTargetBirthDate] = useState("");
-  const [targetBirthHour, setTargetBirthHour] = useState("");
+  const [targetName, setTargetName] = useState(initialState.targetName);
+  const [targetBirthDate, setTargetBirthDate] = useState(
+    initialState.targetBirthDate
+  );
+  const [targetBirthHour, setTargetBirthHour] = useState(
+    initialState.targetBirthHour
+  );
 
   const [latestCompat, setLatestCompat] = useState<{
     compatibility: CompatibilityResult;
     label: string;
     summary?: string;
-  } | null>(null);
+  } | null>(initialState.latestCompat);
   const [busy, setBusy] = useState(false);
+
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const activePetIdRef = useRef<number | null>(pet?.id ?? null);
+  activePetIdRef.current = pet?.id ?? null;
+
+  useEffect(() => {
+    const reset = createInitialLifePanelState();
+    setReadings(reset.readings);
+    setMemories(reset.memories);
+    setLatestCompat(reset.latestCompat);
+    setTopic(reset.topic);
+    setTargetName(reset.targetName);
+    setTargetBirthDate(reset.targetBirthDate);
+    setTargetBirthHour(reset.targetBirthHour);
+  }, [pet?.id]);
 
   useEffect(() => {
     if (user?.birthDate && !birthDate) {
@@ -166,36 +216,61 @@ export function LifePanel({
     }
   }, [user?.birthDate, user?.birthHour]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadData = useCallback(async () => {
-    if (!pet || pet.track !== "life") {
-      setReadings([]);
-      setMemories([]);
-      return;
-    }
-    setLoading(true);
-    try {
-      const [readingsRes, memoriesRes, friendsRes] = await Promise.all([
-        getLifeReadings(nickname, pet.id),
-        getPetMemories(nickname, pet.id),
-        listFriends(nickname),
-      ]);
-      setReadings(readingsRes.readings);
-      setDailyRewardsUsed(readingsRes.dailyRewardsUsed);
-      setDailyRewardLimit(readingsRes.dailyRewardLimit);
-      setMemories(memoriesRes.memories);
-      setFriends(friendsRes.friends);
-      if (friendsRes.friends.length > 0 && !selectedFriendNickname) {
-        setSelectedFriendNickname(friendsRes.friends[0].nickname);
+  const loadData = useCallback(
+    async (isCancelled?: () => boolean) => {
+      if (!pet || pet.track !== "life") {
+        setReadings([]);
+        setMemories([]);
+        return;
       }
-    } catch (err) {
-      onError(formatApiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [nickname, pet, selectedFriendNickname, onError]);
+      const requestPetId = pet.id;
+      setLoading(true);
+      try {
+        const [readingsRes, memoriesRes, friendsRes] = await Promise.all([
+          getLifeReadings(nickname, requestPetId),
+          getPetMemories(nickname, requestPetId),
+          listFriends(nickname),
+        ]);
+        if (
+          isCancelled?.() ||
+          !shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
+        ) {
+          return;
+        }
+        setReadings(readingsRes.readings);
+        setDailyRewardsUsed(readingsRes.dailyRewardsUsed);
+        setDailyRewardLimit(readingsRes.dailyRewardLimit);
+        setMemories(memoriesRes.memories);
+        setFriends(friendsRes.friends);
+        if (friendsRes.friends.length > 0) {
+          const firstNick = friendsRes.friends[0].nickname;
+          setSelectedFriendNickname((prev) => prev || firstNick);
+        }
+      } catch (err) {
+        if (
+          !isCancelled?.() &&
+          shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
+        ) {
+          onErrorRef.current(formatApiError(err));
+        }
+      } finally {
+        if (
+          !isCancelled?.() &&
+          shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
+        ) {
+          setLoading(false);
+        }
+      }
+    },
+    [nickname, pet]
+  );
 
   useEffect(() => {
-    void loadData();
+    let cancelled = false;
+    void loadData(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [pet?.id, pet?.track, nickname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!pet) {
@@ -253,7 +328,7 @@ export function LifePanel({
     try {
       if (subTab === "compat" && compatSource === "friend") {
         if (!selectedFriendNickname) {
-          onError("궁합을 볼 친구를 먼저 선택해 주세요.");
+          onErrorRef.current("궁합을 볼 친구를 먼저 선택해 주세요.");
           return;
         }
         const res = await computeFriendCompat(
@@ -283,7 +358,7 @@ export function LifePanel({
         (subTab === "compat" || (subTab === "love" && targetBirthDate.trim())) &&
         !targetBirthDate.trim()
       ) {
-        onError("상대방 생년월일(YYYY-MM-DD)을 입력해 주세요.");
+        onErrorRef.current("상대방 생년월일(YYYY-MM-DD)을 입력해 주세요.");
         return;
       }
 
@@ -322,7 +397,7 @@ export function LifePanel({
       });
       await Promise.all([loadData(), onRefresh()]);
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusy(false);
     }

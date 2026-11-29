@@ -3,7 +3,13 @@ import {
   classifyOwnershipLabel,
   buildPlanChecklistSummary,
 } from "@/components/panels/ShopPanel";
-import { computeEvolutionProgressPercent } from "@/components/panels/EvolutionPanel";
+import {
+  computeEvolutionProgressPercent,
+  createInitialEvolutionPanelState,
+  shouldApplyAsyncResult,
+} from "@/components/panels/EvolutionPanel";
+import { createInitialGoalPanelState } from "@/components/panels/GoalPanel";
+import { createInitialLifePanelState } from "@/components/panels/LifePanel";
 import { nextRoomRotation } from "@/components/panels/RoomEditorBar";
 
 describe("panel helpers", () => {
@@ -47,5 +53,39 @@ describe("panel helpers", () => {
     expect(nextRoomRotation(90)).toBe(180);
     expect(nextRoomRotation(180)).toBe(270);
     expect(nextRoomRotation(270)).toBe(0);
+  });
+
+  it("guards async pet fetches against stale pet IDs and provides clean reset states", () => {
+    expect(shouldApplyAsyncResult(1, 1)).toBe(true);
+    expect(shouldApplyAsyncResult(1, 2)).toBe(false);
+    expect(shouldApplyAsyncResult(null, 1)).toBe(false);
+    expect(shouldApplyAsyncResult(1, null)).toBe(false);
+
+    expect(createInitialEvolutionPanelState()).toEqual({
+      eligibility: null,
+      history: [],
+      behaviorMetrics: { doneCount: 0, proofCount: 0, nightCount: 0 },
+    });
+
+    expect(createInitialGoalPanelState()).toEqual({
+      plan: null,
+      draft: null,
+      tasks: [],
+      goalTitleInput: "",
+      adjustInput: "",
+      newTaskTitle: "",
+      reflectionText: "",
+      proofFile: null,
+    });
+
+    expect(createInitialLifePanelState()).toEqual({
+      readings: [],
+      memories: [],
+      latestCompat: null,
+      topic: "",
+      targetName: "",
+      targetBirthDate: "",
+      targetBirthHour: "",
+    });
   });
 });

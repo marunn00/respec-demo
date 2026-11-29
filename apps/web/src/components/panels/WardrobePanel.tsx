@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { createPetSpriteDataUrl } from "@respec/pixel-engine";
 import { formatApiError, updatePetWearable } from "@/lib/apiClient";
 import type { SpeechBubbleState } from "@/hooks/useGameState";
@@ -33,6 +33,8 @@ export function WardrobePanel({
   onError,
 }: WardrobePanelProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   const previewSrc = useMemo(() => {
     if (!pet) return "";
@@ -77,7 +79,7 @@ export function WardrobePanel({
         isProactive: false,
       });
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyId(null);
     }

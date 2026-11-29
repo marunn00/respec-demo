@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   adjustGoalPlan,
   completeTask,
@@ -18,6 +18,7 @@ import type { PetSummary } from "@/lib/pets";
 import type { TaskSummary } from "@/lib/tasks";
 import type { VfxKind } from "@/scene/petBillboard";
 import { PixelIcon } from "../hud/PixelIcon";
+import { shouldApplyAsyncResult } from "./EvolutionPanel";
 
 export function buildPlanChecklistSummary(
   tasks: Array<{ status: string }>
@@ -25,6 +26,28 @@ export function buildPlanChecklistSummary(
   const total = tasks.length;
   const done = tasks.filter((task) => task.status === "done").length;
   return { done, total };
+}
+
+export function createInitialGoalPanelState(): {
+  plan: GoalPlanSummary | null;
+  draft: GoalPlanDraft | null;
+  tasks: TaskSummary[];
+  goalTitleInput: string;
+  adjustInput: string;
+  newTaskTitle: string;
+  reflectionText: string;
+  proofFile: File | null;
+} {
+  return {
+    plan: null,
+    draft: null,
+    tasks: [],
+    goalTitleInput: "",
+    adjustInput: "",
+    newTaskTitle: "",
+    reflectionText: "",
+    proofFile: null,
+  };
 }
 
 export interface GoalPanelProps {
@@ -56,48 +79,101 @@ export function GoalPanel({
   onTriggerSafety,
   onError,
 }: GoalPanelProps) {
+  const initialState = useMemo(() => createInitialGoalPanelState(), []);
   const [loading, setLoading] = useState(false);
-  const [plan, setPlan] = useState<GoalPlanSummary | null>(null);
-  const [draft, setDraft] = useState<GoalPlanDraft | null>(null);
-  const [tasks, setTasks] = useState<TaskSummary[]>([]);
+  const [plan, setPlan] = useState<GoalPlanSummary | null>(initialState.plan);
+  const [draft, setDraft] = useState<GoalPlanDraft | null>(initialState.draft);
+  const [tasks, setTasks] = useState<TaskSummary[]>(initialState.tasks);
 
-  const [goalTitleInput, setGoalTitleInput] = useState("");
+  const [goalTitleInput, setGoalTitleInput] = useState(
+    initialState.goalTitleInput
+  );
   const [weeklyPace, setWeeklyPace] = useState("매일 20분");
-  const [adjustInput, setAdjustInput] = useState("");
-  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [adjustInput, setAdjustInput] = useState(initialState.adjustInput);
+  const [newTaskTitle, setNewTaskTitle] = useState(initialState.newTaskTitle);
   const [newTaskDifficulty, setNewTaskDifficulty] = useState<1 | 2 | 3>(1);
 
-  const [reflectionText, setReflectionText] = useState("");
-  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [reflectionText, setReflectionText] = useState(
+    initialState.reflectionText
+  );
+  const [proofFile, setProofFile] = useState<File | null>(
+    initialState.proofFile
+  );
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [showPlanSetup, setShowPlanSetup] = useState(false);
 
-  const loadData = useCallback(async () => {
-    if (!pet || pet.track !== "goal") {
-      setPlan(null);
-      setDraft(null);
-      setTasks([]);
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await getPetPlan(nickname, pet.id);
-      setPlan(res.plan);
-      setDraft(res.plan?.plan ?? null);
-      setTasks(res.tasks);
-      setShowPlanSetup(!res.plan);
-      if (res.plan?.goalTitle && !goalTitleInput) {
-        setGoalTitleInput(res.plan.goalTitle);
-      }
-    } catch (err) {
-      onError(formatApiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [nickname, pet, goalTitleInput, onError]);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const onProofTaskChangeRef = useRef(onProofTaskChange);
+  onProofTaskChangeRef.current = onProofTaskChange;
+  const activePetIdRef = useRef<number | null>(pet?.id ?? null);
+  activePetIdRef.current = pet?.id ?? null;
 
   useEffect(() => {
-    void loadData();
+    const reset = createInitialGoalPanelState();
+    setPlan(reset.plan);
+    setDraft(reset.draft);
+    setTasks(reset.tasks);
+    setGoalTitleInput(reset.goalTitleInput);
+    setAdjustInput(reset.adjustInput);
+    setNewTaskTitle(reset.newTaskTitle);
+    setReflectionText(reset.reflectionText);
+    setProofFile(reset.proofFile);
+    setShowPlanSetup(false);
+    onProofTaskChangeRef.current(null);
+  }, [pet?.id]);
+
+  const loadData = useCallback(
+    async (isCancelled?: () => boolean) => {
+      if (!pet || pet.track !== "goal") {
+        setPlan(null);
+        setDraft(null);
+        setTasks([]);
+        return;
+      }
+      const requestPetId = pet.id;
+      setLoading(true);
+      try {
+        const res = await getPetPlan(nickname, requestPetId);
+        if (
+          isCancelled?.() ||
+          !shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
+        ) {
+          return;
+        }
+        setPlan(res.plan);
+        setDraft(res.plan?.plan ?? null);
+        setTasks(res.tasks);
+        setShowPlanSetup(!res.plan);
+        if (res.plan?.goalTitle) {
+          const nextTitle = res.plan.goalTitle;
+          setGoalTitleInput((prev) => prev || nextTitle);
+        }
+      } catch (err) {
+        if (
+          !isCancelled?.() &&
+          shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
+        ) {
+          onErrorRef.current(formatApiError(err));
+        }
+      } finally {
+        if (
+          !isCancelled?.() &&
+          shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
+        ) {
+          setLoading(false);
+        }
+      }
+    },
+    [nickname, pet]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadData(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [pet?.id, pet?.track, nickname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSafetyBlock = (res: {
@@ -167,7 +243,7 @@ export function GoalPanel({
     const handleSubmitProof = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!reflectionText.trim() && !proofFile) {
-        onError("한 줄 소감 또는 인증 이미지 중 하나 이상 입력해 주세요.");
+        onErrorRef.current("한 줄 소감 또는 인증 이미지 중 하나 이상 입력해 주세요.");
         return;
       }
       setBusyAction(`proof-${proofTask.id}`);
@@ -190,7 +266,7 @@ export function GoalPanel({
         onProofTaskChange(null);
         await Promise.all([loadData(), onRefresh()]);
       } catch (err) {
-        onError(formatApiError(err));
+        onErrorRef.current(formatApiError(err));
       } finally {
         setBusyAction(null);
       }
@@ -297,7 +373,7 @@ export function GoalPanel({
         isProactive: false,
       });
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyAction(null);
     }
@@ -316,7 +392,7 @@ export function GoalPanel({
       setAdjustInput("");
       await loadData();
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyAction(null);
     }
@@ -344,7 +420,7 @@ export function GoalPanel({
       });
       await onRefresh();
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyAction(null);
     }
@@ -363,7 +439,7 @@ export function GoalPanel({
       setNewTaskTitle("");
       await Promise.all([loadData(), onRefresh()]);
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyAction(null);
     }
@@ -384,7 +460,7 @@ export function GoalPanel({
       });
       await Promise.all([loadData(), onRefresh()]);
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyAction(null);
     }
@@ -396,7 +472,7 @@ export function GoalPanel({
       await deleteTask(nickname, taskId);
       await Promise.all([loadData(), onRefresh()]);
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyAction(null);
     }

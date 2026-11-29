@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   buyShopItem,
   formatApiError,
@@ -66,29 +66,44 @@ export function ShopPanel({
   const [currentPoints, setCurrentPoints] = useState(points);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
   useEffect(() => {
     setCurrentPoints(points);
   }, [points]);
 
-  const loadShopAndInventory = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [shopRes, invRes] = await Promise.all([
-        getShop(nickname),
-        getInventory(nickname),
-      ]);
-      setCatalog(shopRes.items);
-      setInventory(invRes.items);
-      setCurrentPoints(invRes.points);
-    } catch (err) {
-      onError(formatApiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [nickname, onError]);
+  const loadShopAndInventory = useCallback(
+    async (isCancelled?: () => boolean) => {
+      setLoading(true);
+      try {
+        const [shopRes, invRes] = await Promise.all([
+          getShop(nickname),
+          getInventory(nickname),
+        ]);
+        if (isCancelled?.()) return;
+        setCatalog(shopRes.items);
+        setInventory(invRes.items);
+        setCurrentPoints(invRes.points);
+      } catch (err) {
+        if (!isCancelled?.()) {
+          onErrorRef.current(formatApiError(err));
+        }
+      } finally {
+        if (!isCancelled?.()) {
+          setLoading(false);
+        }
+      }
+    },
+    [nickname]
+  );
 
   useEffect(() => {
-    void loadShopAndInventory();
+    let cancelled = false;
+    void loadShopAndInventory(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [loadShopAndInventory]);
 
   const inventoryMap = new Map(inventory.map((i) => [i.itemId, i]));
@@ -111,7 +126,7 @@ export function ShopPanel({
       }
       await Promise.all([loadShopAndInventory(), onRefresh()]);
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyId(null);
     }
@@ -132,7 +147,7 @@ export function ShopPanel({
       });
       await Promise.all([loadShopAndInventory(), onRefresh()]);
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyId(null);
     }
@@ -154,7 +169,7 @@ export function ShopPanel({
       });
       await Promise.all([loadShopAndInventory(), onRefresh()]);
     } catch (err) {
-      onError(formatApiError(err));
+      onErrorRef.current(formatApiError(err));
     } finally {
       setBusyId(null);
     }
