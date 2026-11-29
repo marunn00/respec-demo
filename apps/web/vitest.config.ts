@@ -4,6 +4,10 @@ import path from "path";
 export default defineConfig({
   test: {
     fileParallelism: false,
+    include: [
+      "tests/**/*.test.ts",
+      "../../packages/pixel-engine/tests/**/*.test.ts",
+    ],
     env: {
       DATABASE_URL: "file:./test.db",
     },
@@ -11,6 +15,10 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      "@respec/pixel-engine": path.resolve(
+        __dirname,
+        "../../packages/pixel-engine/src/index.ts"
+      ),
     },
   },
 });

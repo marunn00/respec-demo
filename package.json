@@ -2,10 +2,16 @@
   "name": "respec",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "seed": "npm --prefix apps/web run seed",
     "dev:web": "npm --prefix apps/web run dev",
-    "dev:pet": "npm --prefix apps/desktop-pet start",
-    "check": "bash scripts/demo-check.sh"
+    "dev:desktop": "npm --prefix apps/desktop run dev",
+    "build:desktop:mac": "npm --prefix apps/desktop run build:mac",
+    "test": "npm --prefix apps/web run test",
+    "check": "bash scripts/demo-check-v2.sh"
   }
 }

@@ -19,7 +19,9 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@respec/pixel-engine": ["../../packages/pixel-engine/src/index.ts"],
+      "@respec/pixel-engine/*": ["../../packages/pixel-engine/src/*"]
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],

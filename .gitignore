@@ -5,6 +5,7 @@ node_modules/
 *.db
 *.db-journal
 dist/
+apps/web/public/uploads/
 
 .worktrees/
 .superpowers/
