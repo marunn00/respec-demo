@@ -581,6 +581,144 @@ describe("hybrid shop economy (2-A), wardrobe, and 8x8 room editor API", () => {
     }
   });
 
+  it("emits_sse_events_for_both_source_and_target_pets_on_cross_pet_and_cross_room_transfers", async () => {
+    await setupUserWithPoints("sseMover", 500);
+    const pet1 = await createPetFor("sseMover", "루미", "study", "fox");
+    const pet2 = await createPetFor("sseMover", "모카", "diet", "cat");
+
+    await shopBuyPost(
+      createJsonRequest("http://localhost/api/shop/buy", {
+        nickname: "sseMover",
+        itemId: "hat_beret",
+      })
+    );
+    await shopBuyPost(
+      createJsonRequest("http://localhost/api/shop/buy", {
+        nickname: "sseMover",
+        itemId: "neon_sign",
+      })
+    );
+
+    // Prepare initial wearable on pet1 and initial furniture in pet1's room
+    await wearablesPatch(
+      createJsonRequest(
+        `http://localhost/api/pets/${pet1.id}/wearables`,
+        { nickname: "sseMover", slot: "head", itemId: "hat_beret" },
+        "PATCH"
+      ),
+      { params: Promise.resolve({ id: String(pet1.id) }) }
+    );
+    const placedRes = await roomPatch(
+      createJsonRequest(
+        `http://localhost/api/pets/${pet1.id}/room`,
+        {
+          nickname: "sseMover",
+          action: "place",
+          itemId: "neon_sign",
+          x: 2,
+          y: 2,
+          rotation: 0,
+        },
+        "PATCH"
+      ),
+      { params: Promise.resolve({ id: String(pet1.id) }) }
+    );
+    const placedRoom = (await placedRes.json()).room;
+    const placedSign = placedRoom.furniture.find(
+      (f: { itemId: string }) => f.itemId === "neon_sign"
+    );
+
+    const capturedEvents: UserEvent[] = [];
+    const unsubscribe = subscribeUserEvents("sseMover", (ev) => {
+      capturedEvents.push(ev);
+    });
+
+    try {
+      // 1. Cross-pet wearable move: pet1 -> pet2
+      const moveWearableRes = await wearablesPatch(
+        createJsonRequest(
+          `http://localhost/api/pets/${pet2.id}/wearables`,
+          {
+            nickname: "sseMover",
+            slot: "head",
+            itemId: "hat_beret",
+            moveFromPetId: pet1.id,
+          },
+          "PATCH"
+        ),
+        { params: Promise.resolve({ id: String(pet2.id) }) }
+      );
+      expect(moveWearableRes.status).toBe(200);
+
+      const wearableMoveEvents = capturedEvents.filter(
+        (e) => e.type === "pet_updated"
+      );
+      expect(wearableMoveEvents.some((e) => e.petId === pet2.id)).toBe(true);
+      expect(wearableMoveEvents.some((e) => e.petId === pet1.id)).toBe(true);
+      expect(
+        wearableMoveEvents.find((e) => e.petId === pet2.id)?.payload?.fromPetId
+      ).toBe(pet1.id);
+
+      capturedEvents.length = 0;
+
+      // 2. Cross-room move_place: pet1 -> pet2
+      const moveRoomRes = await roomPatch(
+        createJsonRequest(
+          `http://localhost/api/pets/${pet2.id}/room`,
+          {
+            nickname: "sseMover",
+            action: "move_place",
+            fromPetId: pet1.id,
+            itemId: "neon_sign",
+            x: 4,
+            y: 5,
+            rotation: 90,
+          },
+          "PATCH"
+        ),
+        { params: Promise.resolve({ id: String(pet2.id) }) }
+      );
+      expect(moveRoomRes.status).toBe(200);
+
+      const roomMoveEvents = capturedEvents.filter(
+        (e) => e.type === "room_updated"
+      );
+      expect(roomMoveEvents.some((e) => e.petId === pet2.id)).toBe(true);
+      expect(roomMoveEvents.some((e) => e.petId === pet1.id)).toBe(true);
+      expect(
+        roomMoveEvents.find((e) => e.petId === pet2.id)?.payload?.fromPetId
+      ).toBe(pet1.id);
+
+      capturedEvents.length = 0;
+
+      // 3. Cross-room recall via placementId from pet2 while endpoint is pet1
+      const crossRecallRes = await roomPatch(
+        createJsonRequest(
+          `http://localhost/api/pets/${pet1.id}/room`,
+          {
+            nickname: "sseMover",
+            action: "recall",
+            placementId: placedSign.id,
+          },
+          "PATCH"
+        ),
+        { params: Promise.resolve({ id: String(pet1.id) }) }
+      );
+      expect(crossRecallRes.status).toBe(200);
+
+      const recallEvents = capturedEvents.filter(
+        (e) => e.type === "room_updated"
+      );
+      expect(recallEvents.some((e) => e.petId === pet1.id)).toBe(true);
+      expect(recallEvents.some((e) => e.petId === pet2.id)).toBe(true);
+      expect(
+        recallEvents.find((e) => e.petId === pet1.id)?.payload?.fromPetId
+      ).toBe(pet2.id);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("room_placement_validates_8x8_bounds_and_4_way_rotation", async () => {
     await setupUserWithPoints("gridUser", 500);
     const pet = await createPetFor("gridUser", "루미", "study", "fox");

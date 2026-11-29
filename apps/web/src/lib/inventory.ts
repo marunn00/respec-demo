@@ -314,6 +314,49 @@ export async function getInventoryWithUsage(
   });
 }
 
+function publishMutationEvents(opts: {
+  type: "pet_updated" | "room_updated";
+  nickname: string;
+  targetPetId: number;
+  sourcePetId?: number;
+  targetPayload: Record<string, unknown>;
+  sourcePayload?: Record<string, unknown>;
+}): void {
+  const ts = new Date().toISOString();
+  const distinctSourcePetId =
+    opts.sourcePetId !== undefined && opts.sourcePetId !== opts.targetPetId
+      ? opts.sourcePetId
+      : undefined;
+
+  publishUserEvent({
+    type: opts.type,
+    nickname: opts.nickname,
+    petId: opts.targetPetId,
+    payload: {
+      ...opts.targetPayload,
+      ...(distinctSourcePetId !== undefined
+        ? { fromPetId: distinctSourcePetId }
+        : {}),
+    },
+    ts,
+  });
+
+  if (distinctSourcePetId !== undefined) {
+    publishUserEvent({
+      type: opts.type,
+      nickname: opts.nickname,
+      petId: distinctSourcePetId,
+      payload: {
+        ...opts.targetPayload,
+        ...(opts.sourcePayload ?? {}),
+        fromPetId: distinctSourcePetId,
+        toPetId: opts.targetPetId,
+      },
+      ts,
+    });
+  }
+}
+
 /** Equips, unequips, or atomically transfers a wearable slot across pets of the same user. */
 export async function updatePetWearable(
   userId: number,
@@ -346,7 +389,7 @@ export async function updatePetWearable(
       ? undefined
       : requirePositiveIntField(input.moveFromPetId, "invalid_pet_id");
 
-  const { pet, nickname } = await runSqliteTx(async (tx) => {
+  const { pet, nickname, sourcePetId } = await runSqliteTx(async (tx) => {
     const user = await tx.user.findUnique({
       where: { id: userId },
       select: { id: true, nickname: true },
@@ -375,7 +418,11 @@ export async function updatePetWearable(
         data: { wearablesJson: JSON.stringify(targetWearables) },
         include: PET_WITH_ROOM_INCLUDE,
       });
-      return { pet: serializePet(updated), nickname: user.nickname };
+      return {
+        pet: serializePet(updated),
+        nickname: user.nickname,
+        sourcePetId: undefined as number | undefined,
+      };
     }
 
     const catalogItem = getCatalogItem(normalizedItemId);
@@ -396,9 +443,14 @@ export async function updatePetWearable(
     }
 
     if (targetWearables[slot] === normalizedItemId) {
-      return { pet: serializePet(targetPet), nickname: user.nickname };
+      return {
+        pet: serializePet(targetPet),
+        nickname: user.nickname,
+        sourcePetId: undefined as number | undefined,
+      };
     }
 
+    let movedSourcePetId: number | undefined;
     if (moveFromPetId !== undefined) {
       const sourcePet = pets.find((p) => p.id === moveFromPetId);
       if (!sourcePet) {
@@ -417,6 +469,7 @@ export async function updatePetWearable(
         where: { id: sourcePet.id },
         data: { wearablesJson: JSON.stringify(sourceWearables) },
       });
+      movedSourcePetId = sourcePet.id;
     } else {
       const allWearables = pets.map((p) => parseWearablesJson(p.wearablesJson));
       const usedQty = countWearableUsageAcrossPets(
@@ -435,15 +488,24 @@ export async function updatePetWearable(
       include: PET_WITH_ROOM_INCLUDE,
     });
 
-    return { pet: serializePet(updated), nickname: user.nickname };
+    return {
+      pet: serializePet(updated),
+      nickname: user.nickname,
+      sourcePetId: movedSourcePetId,
+    };
   });
 
-  publishUserEvent({
+  publishMutationEvents({
     type: "pet_updated",
     nickname,
-    petId: pet.id,
-    payload: { action: "wearables_updated", slot, itemId: normalizedItemId },
-    ts: new Date().toISOString(),
+    targetPetId: pet.id,
+    sourcePetId,
+    targetPayload: {
+      action: "wearables_updated",
+      slot,
+      itemId: normalizedItemId,
+    },
+    sourcePayload: { itemId: null },
   });
 
   return pet;
@@ -545,7 +607,7 @@ async function handleRoomMovePlace(
     y?: unknown;
     rotation?: unknown;
   }
-): Promise<void> {
+): Promise<number> {
   const x = validateGridCoordinate(input.x);
   const y = validateGridCoordinate(input.y);
 
@@ -564,6 +626,7 @@ async function handleRoomMovePlace(
     itemId: string;
     rotation: number;
   } | null = null;
+  let sourcePetId: number;
 
   if (fromPlacementId !== undefined) {
     const found = await tx.placedFurniture.findFirst({
@@ -584,6 +647,7 @@ async function handleRoomMovePlace(
       throw new ApiError(400, "item_mismatch");
     }
     source = found;
+    sourcePetId = found.room.petId;
   } else if (fromPetId !== undefined) {
     if (typeof input.itemId !== "string" || input.itemId.trim().length === 0) {
       throw new ApiError(400, "invalid_furniture_item");
@@ -601,6 +665,7 @@ async function handleRoomMovePlace(
       throw new ApiError(409, "item_not_placed_in_source");
     }
     source = found;
+    sourcePetId = sourcePet.id;
   } else {
     throw new ApiError(400, "move_source_required");
   }
@@ -623,6 +688,8 @@ async function handleRoomMovePlace(
       rotation: nextRotation,
     },
   });
+
+  return sourcePetId;
 }
 
 async function handleRoomRotate(
@@ -669,7 +736,7 @@ async function handleRoomRecall(
   userId: number,
   targetPetId: number,
   input: { placementId?: unknown; itemId?: unknown; fromPetId?: unknown }
-): Promise<void> {
+): Promise<number> {
   const fromPetId =
     input.fromPetId === undefined || input.fromPetId === null
       ? undefined
@@ -691,7 +758,7 @@ async function handleRoomRecall(
       throw new ApiError(404, "placement_not_found");
     }
     await tx.placedFurniture.delete({ where: { id: found.id } });
-    return;
+    return found.room.petId;
   }
 
   if (typeof input.itemId !== "string" || input.itemId.trim().length === 0) {
@@ -711,6 +778,7 @@ async function handleRoomRecall(
     throw new ApiError(404, "placement_not_found");
   }
   await tx.placedFurniture.delete({ where: { id: found.id } });
+  return sourcePet.id;
 }
 
 /** Mutates a pet's 8x8 room theme or furniture placements atomically and emits room_updated. */
@@ -727,7 +795,7 @@ export async function mutatePetRoom(
         ? actionObj.type
         : "";
 
-  const { pet, nickname } = await runSqliteTx(async (tx) => {
+  const { pet, nickname, sourcePetId } = await runSqliteTx(async (tx) => {
     const user = await tx.user.findUnique({
       where: { id: userId },
       select: { id: true, nickname: true },
@@ -747,6 +815,7 @@ export async function mutatePetRoom(
       throw new ApiError(404, "room_not_found");
     }
 
+    let affectedSourcePetId: number | undefined;
     switch (actionName) {
       case "set_theme":
         await handleRoomSetTheme(
@@ -760,7 +829,12 @@ export async function mutatePetRoom(
         await handleRoomPlace(tx, userId, targetPet.room, actionObj);
         break;
       case "move_place":
-        await handleRoomMovePlace(tx, userId, targetPet.room, actionObj);
+        affectedSourcePetId = await handleRoomMovePlace(
+          tx,
+          userId,
+          targetPet.room,
+          actionObj
+        );
         break;
       case "rotate":
         await handleRoomRotate(tx, targetPet.room, actionObj);
@@ -769,7 +843,12 @@ export async function mutatePetRoom(
         await handleRoomRemove(tx, targetPet.room, actionObj);
         break;
       case "recall":
-        await handleRoomRecall(tx, userId, targetPet.id, actionObj);
+        affectedSourcePetId = await handleRoomRecall(
+          tx,
+          userId,
+          targetPet.id,
+          actionObj
+        );
         break;
       default:
         throw new ApiError(400, "invalid_room_action");
@@ -783,15 +862,16 @@ export async function mutatePetRoom(
     return {
       pet: serializePet(refreshed),
       nickname: user.nickname,
+      sourcePetId: affectedSourcePetId,
     };
   });
 
-  publishUserEvent({
+  publishMutationEvents({
     type: "room_updated",
     nickname,
-    petId: pet.id,
-    payload: { action: actionName },
-    ts: new Date().toISOString(),
+    targetPetId: pet.id,
+    sourcePetId,
+    targetPayload: { action: actionName },
   });
 
   return {
