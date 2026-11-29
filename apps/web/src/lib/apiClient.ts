@@ -388,17 +388,24 @@ export async function getPetPlan(nickname: string, petId: number) {
   }>(`/api/pets/${petId}/plan?nickname=${encodeURIComponent(nickname)}`);
 }
 
+export interface GoalPlanMutationResult {
+  ok: true;
+  safetyBlocked?: boolean;
+  safetyKind?: "crisis" | "eating_disorder" | "minor_diet";
+  reason?: string;
+  message?: string;
+  redirectedGoal?: string;
+  plan: GoalPlanSummary | null;
+  draft: GoalPlanDraft | null;
+  source: string;
+}
+
 export async function createGoalPlan(
   nickname: string,
   petId: number,
   input: { goalTitle?: string; answers?: Record<string, unknown> }
 ) {
-  return requestJson<{
-    ok: true;
-    planRecord: GoalPlanSummary;
-    draft: GoalPlanDraft;
-    source: string;
-  }>(`/api/pets/${petId}/plan`, {
+  return requestJson<GoalPlanMutationResult>(`/api/pets/${petId}/plan`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ nickname, ...input }),
@@ -411,12 +418,7 @@ export async function adjustGoalPlan(
   instruction: string,
   planId?: number
 ) {
-  return requestJson<{
-    ok: true;
-    planRecord: GoalPlanSummary;
-    draft: GoalPlanDraft;
-    source: string;
-  }>(`/api/pets/${petId}/plan/adjust`, {
+  return requestJson<GoalPlanMutationResult>(`/api/pets/${petId}/plan/adjust`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ nickname, instruction, planId }),
@@ -430,8 +432,13 @@ export async function confirmGoalPlan(
 ) {
   return requestJson<{
     ok: true;
-    planRecord: GoalPlanSummary;
+    safetyBlocked?: boolean;
+    safetyKind?: "crisis" | "eating_disorder" | "minor_diet";
+    reason?: string;
+    message?: string;
+    plan: GoalPlanSummary | null;
     tasks: TaskSummary[];
+    pet?: PetSummary;
   }>(`/api/pets/${petId}/plan/confirm`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
