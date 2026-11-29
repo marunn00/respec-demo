@@ -1,6 +1,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { resolveStartupTarget, createSseClient } = require("../connection.js");
+const {
+  CHAT_TIMEOUT_MS,
+  resolveStartupTarget,
+  createSseClient,
+  sendPetChatRequest,
+  shouldRestorePetOnConnect,
+} = require("../connection.js");
 
 test("resolveStartupTarget falls back to connect.html when server is offline or unhealthy", async () => {
   const offline = await resolveStartupTarget("http://localhost:3000", async () => {
@@ -130,4 +136,64 @@ test("createSseClient parses SSE events and reconnects with single timer and cle
   client.close();
   assert.equal(scheduledTimers.size, 0);
   assert.ok(abortedSignals >= 0);
+});
+
+test("sendPetChatRequest uses >= 10.5s timeout and distinguishes AbortError timeout from network errors", async () => {
+  assert.ok(CHAT_TIMEOUT_MS >= 10500);
+
+  const aborted = await sendPetChatRequest({
+    serverUrl: "http://localhost:3000",
+    petId: 1,
+    nickname: "hero",
+    message: "안녕",
+    timeoutMs: 15,
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => {
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      }),
+  });
+  assert.equal(aborted.ok, true);
+  assert.equal(aborted.timedOut, true);
+  assert.match(aborted.reply, /늦네/);
+
+  const netFail = await sendPetChatRequest({
+    serverUrl: "http://localhost:3000",
+    petId: 1,
+    nickname: "hero",
+    message: "안녕",
+    fetchImpl: async () => {
+      throw new TypeError("fetch failed");
+    },
+  });
+  assert.equal(netFail.ok, false);
+  assert.equal(netFail.timedOut, false);
+  assert.equal(netFail.error, "fetch failed");
+});
+
+test("shouldRestorePetOnConnect restores pet only when server is web and petPoppedOut config is complete", () => {
+  assert.equal(
+    shouldRestorePetOnConnect(
+      { petPoppedOut: true, activeNickname: "hero", activePetId: 3 },
+      { mode: "web", url: "http://localhost:3000" }
+    ),
+    true
+  );
+  assert.equal(
+    shouldRestorePetOnConnect(
+      { petPoppedOut: true, activeNickname: "hero", activePetId: 3 },
+      { mode: "offline", file: "renderer/connect.html" }
+    ),
+    false
+  );
+  assert.equal(
+    shouldRestorePetOnConnect(
+      { petPoppedOut: false, activeNickname: "hero", activePetId: 3 },
+      { mode: "web", url: "http://localhost:3000" }
+    ),
+    false
+  );
 });

@@ -14,14 +14,16 @@ const {
 const { createDesktopPetFsm, isNightHour } = require("./fsm.js");
 const {
   DEFAULT_SERVER_URL,
+  CHAT_TIMEOUT_MS,
   normalizeServerUrl,
   resolveStartupTarget,
   createSseClient,
+  shouldRestorePetOnConnect,
+  sendPetChatRequest,
 } = require("./connection.js");
 
 const PET_WIN_WIDTH = 280;
 const PET_WIN_HEIGHT = 310;
-const CHAT_TIMEOUT_MS = 8000;
 const FSM_TICK_MS = 100;
 
 let mainWindow = null;
@@ -407,6 +409,11 @@ function createOrShowPetWindow() {
 
   petWindow.on("closed", () => {
     petWindow = null;
+    dragAnchor = null;
+    lastEmittedFsmKey = "";
+    if (petFsm) {
+      petFsm.resetInteraction();
+    }
     stopFsmLoop();
     updateTrayMenu();
   });
@@ -418,11 +425,20 @@ function createOrShowPetWindow() {
   return petWindow;
 }
 
+function resetPetInteractionState() {
+  dragAnchor = null;
+  lastEmittedFsmKey = "";
+  if (petFsm) {
+    petFsm.resetInteraction();
+  }
+}
+
 function closePetWindowLocally() {
   config.petPoppedOut = false;
   saveConfig();
   stopFsmLoop();
   stopSse();
+  resetPetInteractionState();
   if (petWindow && !petWindow.isDestroyed()) {
     petWindow.close();
   }
@@ -442,7 +458,21 @@ async function popOutPet(nickname, petId) {
   config.petPoppedOut = true;
   saveConfig();
 
-  createOrShowPetWindow();
+  // Clear any prior pet/task snapshot before creating or showing the pet window
+  currentPetData = null;
+  currentPetTasks = [];
+  resetPetInteractionState();
+
+  const win = createOrShowPetWindow();
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("pet:data-update", {
+      pet: null,
+      tasks: [],
+      nickname: cleanNickname,
+    });
+    emitFsmState(true);
+  }
+
   await refreshPetSnapshot().catch(() => {});
   ensureSseRunning();
   updateTrayMenu();
@@ -581,15 +611,17 @@ function registerIpcHandlers() {
     config.serverUrl = normalizeServerUrl(rawUrl);
     saveConfig();
     const target = await loadMainTarget();
-    if (target && target.mode === "web" && config.petPoppedOut && config.activeNickname) {
-      await refreshPetSnapshot().catch(() => {});
-      ensureSseRunning();
+    if (shouldRestorePetOnConnect(config, target)) {
+      await popOutPet(config.activeNickname, config.activePetId);
     }
     return { ok: true, serverUrl: config.serverUrl, target };
   });
 
   ipcMain.handle("desktop:retry-connection", async () => {
     const target = await loadMainTarget();
+    if (shouldRestorePetOnConnect(config, target)) {
+      await popOutPet(config.activeNickname, config.activePetId);
+    }
     return {
       ok: Boolean(target && target.mode === "web"),
       target,
@@ -651,38 +683,18 @@ function registerIpcHandlers() {
       return { ok: false, error: "empty_message" };
     }
 
-    const base = normalizeServerUrl(config.serverUrl);
-    try {
-      const res = await fetchJsonWithTimeout(
-        `${base}/api/pets/${config.activePetId}/chat`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            nickname: config.activeNickname,
-            message,
-          }),
-        },
-        CHAT_TIMEOUT_MS
-      );
-
-      if (!res || !res.ok || !res.data || !res.data.ok) {
-        return {
-          ok: false,
-          reply: "잠시 연결이 원활하지 않아. 조금 뒤에 다시 말해줄래?",
-        };
-      }
-      if (res.data.pet) {
-        currentPetData = res.data.pet;
-      }
-      return res.data;
-    } catch {
-      return {
-        ok: true,
-        timedOut: true,
-        reply: "응답이 조금 늦네! 천천히 같이 하자 💪",
-      };
+    const result = await sendPetChatRequest({
+      serverUrl: config.serverUrl,
+      petId: config.activePetId,
+      nickname: config.activeNickname,
+      message,
+      fetchImpl: fetch,
+      timeoutMs: CHAT_TIMEOUT_MS,
+    });
+    if (result && result.pet) {
+      currentPetData = result.pet;
     }
+    return result;
   });
 
   ipcMain.handle("pet:open-main", () => {

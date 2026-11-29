@@ -138,6 +138,19 @@ function createDesktopPetFsm(initialBounds) {
     }
   }
 
+  /**
+   * Clears transient interaction flags (hover, talking, drag) when the pet
+   * window closes so reopening starts in a clean autonomous state.
+   */
+  function resetInteraction() {
+    hovered = false;
+    talking = false;
+    if (state === "DRAG" || state === "TALK" || state === "CELEBRATE") {
+      state = "IDLE";
+      stateRemainingMs = 7000;
+    }
+  }
+
   function pickNextIdleOrWalk() {
     if (Math.random() < 0.35) {
       state = "WALK";
@@ -286,6 +299,7 @@ function createDesktopPetFsm(initialBounds) {
     startDrag,
     dragTo,
     endDrag,
+    resetInteraction,
     step,
   };
 }

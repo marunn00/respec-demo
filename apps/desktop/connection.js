@@ -1,4 +1,5 @@
 const DEFAULT_SERVER_URL = "http://localhost:3000";
+const CHAT_TIMEOUT_MS = 10500;
 
 function normalizeServerUrl(rawUrl) {
   const trimmed = typeof rawUrl === "string" ? rawUrl.trim() : "";
@@ -241,9 +242,82 @@ function createSseClient(opts = {}) {
   };
 }
 
+/**
+ * Determines whether connecting to the web server should restore a previously
+ * popped-out desktop pet window.
+ */
+function shouldRestorePetOnConnect(cfg, target) {
+  return Boolean(
+    target &&
+      target.mode === "web" &&
+      cfg &&
+      cfg.petPoppedOut &&
+      cfg.activeNickname &&
+      cfg.activePetId
+  );
+}
+
+/**
+ * Sends a quick chat message to `/api/pets/${petId}/chat` with a timeout budget
+ * aligned to the web client, distinguishing AbortError timeouts from failures.
+ */
+async function sendPetChatRequest({
+  serverUrl,
+  petId,
+  nickname,
+  message,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = CHAT_TIMEOUT_MS,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetchImpl(`${base}/api/pets/${petId}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ nickname, message }),
+      signal: controller.signal,
+    });
+    const data = res ? await res.json().catch(() => null) : null;
+
+    if (!res || !res.ok || !data || data.ok === false) {
+      return {
+        ok: false,
+        timedOut: false,
+        error: (data && data.error) || `http_${res ? res.status : 0}`,
+        reply: "잠시 연결이 원활하지 않아. 조금 뒤에 다시 말해줄래?",
+      };
+    }
+
+    return data;
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      return {
+        ok: true,
+        timedOut: true,
+        reply: "응답이 조금 늦네! 천천히 같이 하자 💪",
+      };
+    }
+    return {
+      ok: false,
+      timedOut: false,
+      error: err && err.message ? err.message : "network_error",
+      reply: "서버와 연결할 수 없어. 잠시 뒤 다시 시도해 줘!",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 module.exports = {
   DEFAULT_SERVER_URL,
+  CHAT_TIMEOUT_MS,
   normalizeServerUrl,
   resolveStartupTarget,
   createSseClient,
+  shouldRestorePetOnConnect,
+  sendPetChatRequest,
 };

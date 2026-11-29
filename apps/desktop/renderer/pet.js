@@ -2,6 +2,11 @@ import {
   composePetFrame,
   getAnimationFrameCount,
 } from "./vendor/pixel-engine.mjs";
+import {
+  createBubbleController,
+  extractProactiveMessage,
+  filterPendingTasks,
+} from "./pet-helpers.mjs";
 
 const GRID_SIZE = 48;
 const DEFAULT_GENOME = {
@@ -49,8 +54,8 @@ let fsmState = "IDLE";
 let direction = 1;
 let frameIdx = 0;
 let lastFrameSwitch = 0;
-let bubbleOpen = false;
 let autoToastTimer = null;
+const bubbleCtrl = createBubbleController();
 
 let hoverPet = false;
 let hoverBubble = false;
@@ -87,7 +92,8 @@ function getFrameIntervalMs(state) {
 
 function syncMouseIgnore() {
   if (!window.respecPet) return;
-  const interactive = hoverPet || (bubbleOpen && hoverBubble) || isDragging;
+  const { open } = bubbleCtrl.getState();
+  const interactive = hoverPet || (open && hoverBubble) || isDragging;
   window.respecPet.setIgnoreMouseEvents(!interactive);
 }
 
@@ -119,16 +125,16 @@ function renderPetDetails() {
     petNameEl.textContent = petData.name || "내 펫";
     petLevelEl.textContent = `Lv.${petData.level || 1}`;
   } else {
-    petNameEl.textContent = "re:spec 펫";
-    petLevelEl.textContent = "Lv.1";
+    petNameEl.textContent = "불러오는 중...";
+    petLevelEl.textContent = "Lv.-";
   }
 
   taskListEl.innerHTML = "";
-  const pending = (tasks || []).filter((t) => t.status !== "completed").slice(0, 3);
+  const pending = filterPendingTasks(tasks, 3);
   if (pending.length === 0) {
     const empty = document.createElement("li");
     empty.className = "task-empty";
-    empty.textContent = "남은 할 일이 없어요!";
+    empty.textContent = petData ? "남은 할 일이 없어요!" : "할 일을 불러오는 중...";
     taskListEl.appendChild(empty);
     return;
   }
@@ -166,31 +172,61 @@ function renderPetDetails() {
   }
 }
 
-function setBubbleOpen(open, { notifyTalking = true } = {}) {
+function clearAutoToastTimer() {
   if (autoToastTimer) {
     clearTimeout(autoToastTimer);
     autoToastTimer = null;
   }
-  bubbleOpen = Boolean(open);
-  petBubbleEl.classList.toggle("hidden", !bubbleOpen);
-  if (!bubbleOpen) {
+}
+
+function applyBubbleUiState({ notifyTalking = true } = {}) {
+  const { open, manualOpen } = bubbleCtrl.getState();
+  petBubbleEl.classList.toggle("hidden", !open);
+  if (!open) {
     hoverBubble = false;
   }
   if (notifyTalking && window.respecPet) {
-    window.respecPet.setTalking(bubbleOpen);
+    window.respecPet.setTalking(Boolean(open && manualOpen));
   }
   syncMouseIgnore();
-  if (bubbleOpen) {
+  if (open) {
     renderPetDetails();
   }
 }
 
+function toggleManualBubble() {
+  clearAutoToastTimer();
+  const next = bubbleCtrl.toggleManual();
+  applyBubbleUiState({ notifyTalking: true });
+  if (next.open) {
+    window.respecPet?.refresh();
+  }
+}
+
+function closeBubble() {
+  clearAutoToastTimer();
+  bubbleCtrl.close();
+  applyBubbleUiState({ notifyTalking: true });
+}
+
 function showTemporaryBubbleMessage(text, durationMs = 6000) {
   bubbleMessageEl.textContent = text;
-  setBubbleOpen(true, { notifyTalking: false });
+  const next = bubbleCtrl.openTransientToast();
+  applyBubbleUiState({ notifyTalking: next.manualOpen });
+  if (!next.shouldScheduleTimer) {
+    return;
+  }
+  clearAutoToastTimer();
   autoToastTimer = setTimeout(() => {
-    if (!hoverBubble) {
-      setBubbleOpen(false, { notifyTalking: false });
+    autoToastTimer = null;
+    if (hoverBubble) {
+      bubbleCtrl.promoteToManual();
+      applyBubbleUiState({ notifyTalking: true });
+      return;
+    }
+    const res = bubbleCtrl.expireTransientToast();
+    if (res.closed) {
+      applyBubbleUiState({ notifyTalking: true });
     }
   }, durationMs);
 }
@@ -209,16 +245,28 @@ petHitboxEl.addEventListener("mouseleave", () => {
 
 petBubbleEl.addEventListener("mouseenter", () => {
   hoverBubble = true;
-  if (autoToastTimer) {
-    clearTimeout(autoToastTimer);
-    autoToastTimer = null;
+  clearAutoToastTimer();
+  if (bubbleCtrl.getState().open) {
+    bubbleCtrl.promoteToManual();
+    applyBubbleUiState({ notifyTalking: true });
+  } else {
+    syncMouseIgnore();
   }
-  syncMouseIgnore();
 });
 
 petBubbleEl.addEventListener("mouseleave", () => {
   hoverBubble = false;
   syncMouseIgnore();
+});
+
+chatInputEl.addEventListener("focus", () => {
+  clearAutoToastTimer();
+  bubbleCtrl.setInputFocused(true);
+  applyBubbleUiState({ notifyTalking: true });
+});
+
+chatInputEl.addEventListener("blur", () => {
+  bubbleCtrl.setInputFocused(false);
 });
 
 petHitboxEl.addEventListener("mousedown", (e) => {
@@ -253,10 +301,7 @@ window.addEventListener("mouseup", () => {
   if (dragMoved) {
     window.respecPet?.dragEnd();
   } else {
-    setBubbleOpen(!bubbleOpen, { notifyTalking: true });
-    if (bubbleOpen) {
-      window.respecPet?.refresh();
-    }
+    toggleManualBubble();
   }
   dragStartPoint = null;
   dragMoved = false;
@@ -264,7 +309,7 @@ window.addEventListener("mouseup", () => {
 });
 
 closeBubbleBtn.addEventListener("click", () => {
-  setBubbleOpen(false, { notifyTalking: true });
+  closeBubble();
 });
 
 openMainBtn.addEventListener("click", () => {
@@ -322,8 +367,12 @@ async function init() {
 
     window.respecPet.onDataUpdate((payload) => {
       if (!payload) return;
-      if (payload.pet) petData = payload.pet;
-      if (Array.isArray(payload.tasks)) tasks = payload.tasks;
+      if (Object.prototype.hasOwnProperty.call(payload, "pet")) {
+        petData = payload.pet ?? null;
+      }
+      if (Array.isArray(payload.tasks)) {
+        tasks = payload.tasks;
+      }
       renderPetDetails();
       renderSpriteFrame();
     });
@@ -338,7 +387,9 @@ async function init() {
 
     window.respecPet.onServerEvent((payload) => {
       if (!payload) return;
-      if (payload.pet) petData = payload.pet;
+      if (Object.prototype.hasOwnProperty.call(payload, "pet")) {
+        petData = payload.pet ?? null;
+      }
       if (Array.isArray(payload.tasks)) tasks = payload.tasks;
       renderPetDetails();
 
@@ -347,13 +398,7 @@ async function init() {
       } else if (payload.type === "pet_evolved") {
         showTemporaryBubbleMessage("우와! 새로운 모습으로 진화했어! ✨");
       } else if (payload.type === "proactive_message") {
-        const msg =
-          payload.event &&
-          payload.event.payload &&
-          typeof payload.event.payload.reply === "string"
-            ? payload.event.payload.reply
-            : "잠깐 들렀어! 오늘 목표 진행은 어때?";
-        showTemporaryBubbleMessage(msg);
+        showTemporaryBubbleMessage(extractProactiveMessage(payload));
       }
       renderSpriteFrame();
     });

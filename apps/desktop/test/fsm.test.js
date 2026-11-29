@@ -75,3 +75,19 @@ test("enters REST during night drowsiness and supports DRAG lifecycle", () => {
   fsm.endDrag();
   assert.equal(fsm.getState(), "IDLE");
 });
+
+test("resetInteraction clears hover, talking, and drag states so re-opened pet moves normally", () => {
+  const fsm = createDesktopPetFsm({ x: 0, y: 0, width: 1200, height: 800, petSize: 128 });
+  fsm.setHover(true);
+  fsm.setTalking(true);
+  assert.equal(fsm.getState(), "TALK");
+
+  fsm.resetInteraction();
+  assert.equal(fsm.getState(), "IDLE");
+
+  fsm.setState("WALK", { direction: 1, durationMs: 4000 });
+  const before = fsm.getPos();
+  const moved = fsm.step(1000, { isNight: false });
+  assert.ok(moved.dx > 0);
+  assert.notDeepEqual(fsm.getPos(), before);
+});
