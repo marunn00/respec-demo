@@ -1,0 +1,229 @@
+"use client";
+
+import React, { useMemo } from "react";
+import { createPetSpriteDataUrl } from "@respec/pixel-engine";
+import {
+  TIME_OVERRIDE_OPTIONS,
+  type TimeOverrideMode,
+} from "@/hooks/useClock";
+import type { PetSummary } from "@/lib/pets";
+import type { TimePeriod } from "@/lib/types";
+import { PixelIcon, type PixelIconName } from "./PixelIcon";
+
+export interface TopHudProps {
+  nickname: string;
+  points: number;
+  pets: PetSummary[];
+  activePetId: number | null;
+  sceneMode: "hub" | "room";
+  clockText: string;
+  period: TimePeriod;
+  periodLabel: string;
+  timeOverride: TimeOverrideMode;
+  hasDesktopBridge: boolean;
+  desktopActivePetId: number | null;
+  sseConnected: boolean;
+  onEnterHub: () => void;
+  onSelectPet: (petId: number) => void;
+  onOpenCreateModal: () => void;
+  onChangeTimeOverride: (mode: TimeOverrideMode) => void;
+  onTriggerProactive: () => void;
+  onToggleDesktop: (petId: number) => void;
+  onSwitchAccount: () => void;
+}
+
+const PERIOD_ICON_MAP: Record<TimePeriod, PixelIconName> = {
+  morning: "morning",
+  day: "day",
+  sunset: "sunset",
+  night: "night",
+};
+
+function PetPixelAvatar({ pet }: { pet: PetSummary }) {
+  const src = useMemo(
+    () => createPetSpriteDataUrl(pet.genome, pet.wearables, "idle", 0, 1),
+    [pet.genome, pet.wearables]
+  );
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={pet.name}
+      width={24}
+      height={24}
+      className="pixelated top-hud__avatar-img"
+      draggable={false}
+    />
+  );
+}
+
+export function TopHud({
+  nickname,
+  points,
+  pets,
+  activePetId,
+  sceneMode,
+  clockText,
+  period,
+  periodLabel,
+  timeOverride,
+  hasDesktopBridge,
+  desktopActivePetId,
+  sseConnected,
+  onEnterHub,
+  onSelectPet,
+  onOpenCreateModal,
+  onChangeTimeOverride,
+  onTriggerProactive,
+  onToggleDesktop,
+  onSwitchAccount,
+}: TopHudProps) {
+  const targetPet =
+    pets.find((p) => p.id === activePetId) ?? pets[0] ?? null;
+  const isTargetOnDesktop =
+    targetPet !== null && desktopActivePetId === targetPet.id;
+
+  return (
+    <header className="top-hud pointer-auto" aria-label="상단 상태 바">
+      <div className="top-hud__row top-hud__row--main">
+        <div className="top-hud__left">
+          {sceneMode === "room" ? (
+            <button
+              type="button"
+              className="pixel-btn pixel-btn--ghost top-hud__hub-btn font-pixel"
+              onClick={onEnterHub}
+              title="마인드 허브로 돌아가기"
+            >
+              <PixelIcon name="hub" size={14} />
+              <span>허브</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="pixel-pill top-hud__brand font-pixel"
+              onClick={onSwitchAccount}
+              title={`${nickname} 계정 변경`}
+            >
+              <PixelIcon name="hub" size={14} />
+              <span>HUB</span>
+              <span
+                className={`sse-dot ${sseConnected ? "sse-dot--on" : ""}`}
+                title={sseConnected ? "실시간 동기화 중" : "대기 중"}
+              />
+            </button>
+          )}
+
+          <div className="top-hud__pets" role="tablist" aria-label="내 펫 목록">
+            {pets.map((pet) => {
+              const selected =
+                pet.id === activePetId && sceneMode === "room";
+              const focusedInHub =
+                pet.id === activePetId && sceneMode === "hub";
+              return (
+                <button
+                  key={pet.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={`top-hud__pet-chip ${
+                    selected
+                      ? "is-active"
+                      : focusedInHub
+                        ? "is-focused"
+                        : ""
+                  }`}
+                  title={`${pet.name} (Lv.${pet.level})`}
+                  onClick={() => onSelectPet(pet.id)}
+                >
+                  <PetPixelAvatar pet={pet} />
+                  <span className="top-hud__pet-lv font-pixel">
+                    {pet.level}
+                  </span>
+                </button>
+              );
+            })}
+
+            {pets.length < 8 ? (
+              <button
+                type="button"
+                className="top-hud__add-btn"
+                aria-label="새 AI 펫 입양하기"
+                title="새 AI 펫 입양하기"
+                onClick={onOpenCreateModal}
+              >
+                <PixelIcon name="plus" size={14} />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="top-hud__right">
+          <div className="top-hud__points font-pixel" title="보유 포인트">
+            <PixelIcon name="coin" size={14} />
+            <span>{points.toLocaleString()}P</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="top-hud__row top-hud__row--sub">
+        <div className="top-hud__clock-group">
+          <span className="top-hud__clock font-pixel">
+            <PixelIcon name={PERIOD_ICON_MAP[period]} size={12} />
+            <span>
+              {clockText} {periodLabel}
+            </span>
+          </span>
+
+          <div
+            className="top-hud__time-tabs"
+            role="group"
+            aria-label="시간대 조명 전환"
+          >
+            {TIME_OVERRIDE_OPTIONS.map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                className={`top-hud__time-btn font-pixel ${
+                  timeOverride === opt.key ? "is-active" : ""
+                }`}
+                onClick={() => onChangeTimeOverride(opt.key)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="top-hud__actions">
+          {targetPet ? (
+            <button
+              type="button"
+              className="top-hud__action-btn font-pixel"
+              onClick={onTriggerProactive}
+              title="펫의 선톡 인사 테스트"
+            >
+              <PixelIcon name="sparkle" size={12} />
+              <span>선톡 테스트</span>
+            </button>
+          ) : null}
+
+          {hasDesktopBridge && targetPet ? (
+            <button
+              type="button"
+              className={`top-hud__action-btn font-pixel ${
+                isTargetOnDesktop ? "is-desktop-on" : ""
+              }`}
+              onClick={() => onToggleDesktop(targetPet.id)}
+            >
+              <PixelIcon name="desktop" size={12} />
+              <span>
+                {isTargetOnDesktop ? "집어넣기" : "바탕화면 꺼내기"}
+              </span>
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </header>
+  );
+}
