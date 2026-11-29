@@ -16,13 +16,32 @@ describe("evolution engine", () => {
     expect(computeLevelFromXp(200)).toBe(5);
     expect(computeLevelFromXp(450)).toBe(10);
 
-    // Stage 1 below Lv.5 (and no milestone) -> blocked
+    // Stage 1 below Lv.5 (even with 3 completed tasks and streak < 7) -> blocked
     const blocked1 = checkEvolutionEligible({
       xp: 195,
       level: 4,
       formStage: 1,
     });
     expect(blocked1.eligible).toBe(false);
+
+    const blockedLowTasks = checkEvolutionEligible({
+      xp: 75,
+      level: 2,
+      formStage: 1,
+      streak: 3,
+      completedTasksCount: 3,
+    });
+    expect(blockedLowTasks.eligible).toBe(false);
+
+    // Stage 1 with streak >= 7 milestone -> unlocks Stage 2
+    const unlockByStreak = checkEvolutionEligible({
+      xp: 75,
+      level: 2,
+      formStage: 1,
+      streak: 7,
+    });
+    expect(unlockByStreak.eligible).toBe(true);
+    expect(unlockByStreak.nextStage).toBe(2);
 
     // Stage 1 at Lv.5 -> unlocks Stage 2
     const unlock2 = checkEvolutionEligible({

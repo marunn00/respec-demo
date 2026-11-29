@@ -251,6 +251,9 @@ async function persistLifeReadingWithCap(params: {
     if (!pet) {
       throw new ApiError(404, "pet_not_found");
     }
+    if (pet.track !== "life") {
+      throw new ApiError(400, "invalid_pet_track");
+    }
 
     const reasonPrefix = `life:${params.petId}:`;
     const todayRewardCount = await tx.pointLog.count({
@@ -549,9 +552,25 @@ export async function computeFriendCompat(
     ) {
       throw new ApiError(400, "invalid_pet_id");
     }
-    resolvedPetId = rawPetId;
+    const requestedPet = await prisma.pet.findFirst({
+      where: { id: rawPetId, userId: user.id },
+      select: { id: true, track: true },
+    });
+    if (!requestedPet) {
+      throw new ApiError(404, "pet_not_found");
+    }
+    if (requestedPet.track !== "life") {
+      throw new ApiError(400, "invalid_pet_track");
+    }
+    resolvedPetId = requestedPet.id;
   } else if (user.activePetId !== null) {
-    resolvedPetId = user.activePetId;
+    const activePet = await prisma.pet.findFirst({
+      where: { id: user.activePetId, userId: user.id },
+      select: { id: true, track: true },
+    });
+    if (activePet?.track === "life") {
+      resolvedPetId = activePet.id;
+    }
   }
 
   if (resolvedPetId !== null) {

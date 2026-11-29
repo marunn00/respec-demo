@@ -112,11 +112,11 @@ export function checkEvolutionEligible(pet: {
         reason: "Lv.5 달성으로 Form II 진화 조건 충족",
       };
     }
-    if ((pet.streak ?? 0) >= 7 || (pet.completedTasksCount ?? 0) >= 3) {
+    if ((pet.streak ?? 0) >= 7) {
       return {
         eligible: true,
         nextStage: 2,
-        reason: "루틴 마일스톤 달성으로 Form II 진화 조건 충족",
+        reason: "7일 연속 루틴 마일스톤 달성으로 Form II 진화 조건 충족",
       };
     }
     return { eligible: false, reason: "level_too_low" };

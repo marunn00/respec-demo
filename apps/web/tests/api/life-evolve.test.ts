@@ -208,6 +208,21 @@ describe("life reading, friend compat, and pet evolution API", () => {
       { params: Promise.resolve({ id: String(ara.id) }) }
     );
     expect(crossReadingRes.status).toBe(404);
+
+    // Goal-track pet cannot be used for life/reading -> 400 invalid_pet_track
+    const lumi = await prisma.pet.findFirstOrThrow({
+      where: { userId: demo.id, track: "goal" },
+    });
+    const goalReadingRes = await readingPost(
+      createJsonRequest(`http://localhost/api/pets/${lumi.id}/life/reading`, {
+        nickname: "demo",
+        kind: "saju",
+      }),
+      { params: Promise.resolve({ id: String(lumi.id) }) }
+    );
+    expect(goalReadingRes.status).toBe(400);
+    const goalReadingJson = await goalReadingRes.json();
+    expect(goalReadingJson.error).toBe("invalid_pet_track");
   });
 
   it("friend_compat_endpoint_computes_deterministic_score_using_friend_birth_profile", async () => {
@@ -278,5 +293,44 @@ describe("life reading, friend compat, and pet evolution API", () => {
       { params: Promise.resolve({ nickname: "stranger" }) }
     );
     expect(strangerRes.status).toBe(404);
+
+    // Explicit goal-track petId on compat -> 400 invalid_pet_track
+    const lumi = await prisma.pet.findFirstOrThrow({
+      where: { userId: demo.id, track: "goal" },
+    });
+    const goalCompatRes = await friendCompatPost(
+      createJsonRequest("http://localhost/api/friends/jisu/compat", {
+        nickname: "demo",
+        petId: lumi.id,
+      }),
+      { params: Promise.resolve({ nickname: "jisu" }) }
+    );
+    expect(goalCompatRes.status).toBe(400);
+    const goalCompatJson = await goalCompatRes.json();
+    expect(goalCompatJson.error).toBe("invalid_pet_track");
+
+    // Omitting petId when activePetId is a goal-track pet (lumi) computes score without awarding XP/points
+    const lumiBefore = await prisma.pet.findUniqueOrThrow({ where: { id: lumi.id } });
+    const demoBefore = await prisma.user.findUniqueOrThrow({ where: { id: demo.id } });
+    expect(demoBefore.activePetId).toBe(lumi.id);
+
+    const noPetCompatRes = await friendCompatPost(
+      createJsonRequest("http://localhost/api/friends/jisu/compat", {
+        nickname: "demo",
+      }),
+      { params: Promise.resolve({ nickname: "jisu" }) }
+    );
+    expect(noPetCompatRes.status).toBe(200);
+    const noPetCompatJson = await noPetCompatRes.json();
+    expect(noPetCompatJson.compatibility.score).toBe(data1.compatibility.score);
+    expect(noPetCompatJson.rewarded).toBe(false);
+    expect(noPetCompatJson.rewardPoints).toBe(0);
+    expect(noPetCompatJson.rewardXp).toBe(0);
+    expect(noPetCompatJson.reading).toBeNull();
+
+    const lumiAfter = await prisma.pet.findUniqueOrThrow({ where: { id: lumi.id } });
+    const demoAfter = await prisma.user.findUniqueOrThrow({ where: { id: demo.id } });
+    expect(lumiAfter.xp).toBe(lumiBefore.xp);
+    expect(demoAfter.points).toBe(demoBefore.points);
   });
 });
