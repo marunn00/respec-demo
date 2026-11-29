@@ -18,6 +18,7 @@ import {
   buildTemplateDialogueReply,
   buildTemplateGoalPlan,
   buildTemplateProactiveGreeting,
+  resolveDialogueReadingKind,
   resolveTimePeriod,
   splitReplyParts,
   type DialogueIntent,
@@ -434,7 +435,8 @@ ${readingBlock}
 function resolveMatchingTodoTask<T extends { id: number; title: string }>(
   todoTasks: T[],
   taskIndex: number | null,
-  hintTitle: string | null
+  hintTitle: string | null,
+  opts?: { allowSingleFallback?: boolean; isClearCompletion?: boolean }
 ): T | null {
   if (todoTasks.length === 0) return null;
 
@@ -456,10 +458,14 @@ function resolveMatchingTodoTask<T extends { id: number; title: string }>(
         t.title.toLowerCase().includes(cleanHint) ||
         cleanHint.includes(t.title.toLowerCase())
     );
-    if (match) return match;
+    return match ?? null;
   }
 
-  if (todoTasks.length === 1) {
+  if (
+    opts?.allowSingleFallback &&
+    opts?.isClearCompletion &&
+    todoTasks.length === 1
+  ) {
     return todoTasks[0];
   }
 
@@ -488,7 +494,13 @@ async function executeDialogueIntent(params: {
 
   switch (ai.intent) {
     case "complete_task": {
-      const target = resolveMatchingTodoTask(pet.tasks, ai.taskIndex, ai.title);
+      const isClearCompletion = /(끝냈|완료|다\s*했|다했|마쳤|체크|클리어)/i.test(
+        message
+      );
+      const target = resolveMatchingTodoTask(pet.tasks, ai.taskIndex, ai.title, {
+        allowSingleFallback: true,
+        isClearCompletion,
+      });
       if (!target) {
         return {
           effectiveIntent: "chat",
@@ -515,16 +527,17 @@ async function executeDialogueIntent(params: {
 
     case "add_task": {
       const title = cleanPlanLabel(ai.title ?? "", 120);
-      const dietSafe =
-        pet.category === "diet"
-          ? validateDietSafety(pet.user.birthYear, title).allowed
-          : true;
-      if (pet.track !== "goal" || title.length === 0 || !dietSafe) {
+      const safetyBlock =
+        title.length > 0
+          ? checkPlanTextSafety(pet.user.birthYear, pet.category, title)
+          : null;
+      if (pet.track !== "goal" || title.length === 0 || safetyBlock) {
         return {
           effectiveIntent: "chat",
           factBadge: null,
-          replyOverride: !dietSafe
-            ? "무리한 감량보다는 규칙적인 식사와 가벼운 산책 같은 건강한 습관으로 정해보자!"
+          replyOverride: safetyBlock
+            ? safetyBlock.reason ||
+              "무리한 감량이나 극단적 제한 대신 건강한 습관 목표로 정해보자!"
             : /등록|추가/.test(ai.reply)
               ? "추가할 할 일 제목을 한 줄로 조금 더 또렷하게 알려줄래?"
               : null,
@@ -568,15 +581,14 @@ async function executeDialogueIntent(params: {
       if (pet.track !== "life") {
         return { effectiveIntent: "chat", factBadge: null, replyOverride: null };
       }
-      const safeKind =
-        ai.readingKind === "love" || ai.readingKind === "saju"
-          ? ai.readingKind
-          : pet.category === "love"
-            ? "love"
-            : "saju";
+      const safeKind = resolveDialogueReadingKind(ai.readingKind, pet.category);
+      const clippedTopic = ai.readingTopic?.trim().slice(0, 80);
+      const topic =
+        clippedTopic && clippedTopic.length > 0 ? clippedTopic : undefined;
+
       const reading = await createLifeReading(userId, petId, {
         kind: safeKind,
-        topic: ai.readingTopic ?? undefined,
+        topic,
       });
       return {
         effectiveIntent: "generate_reading",
@@ -589,7 +601,10 @@ async function executeDialogueIntent(params: {
 
     case "save_reflection": {
       const reflection = (ai.reflectionText ?? message).trim().slice(0, 300);
-      const target = resolveMatchingTodoTask(pet.tasks, ai.taskIndex, ai.title);
+      // Never auto-complete an unrelated sole todo task from reflection; require explicit index or title match
+      const target = resolveMatchingTodoTask(pet.tasks, ai.taskIndex, ai.title, {
+        allowSingleFallback: false,
+      });
       if (target && reflection.length > 0) {
         const outcome = await completeTaskWithProof(userId, target.id, {
           reflectionText: reflection,
@@ -828,7 +843,7 @@ function extractGoalTitle(
 
 function checkPlanTextSafety(
   birthYear: number,
-  category: string,
+  _category: string,
   combinedText: string
 ) {
   const risk = checkRisk(combinedText);
@@ -843,23 +858,93 @@ function checkPlanTextSafety(
     };
   }
 
-  if (
-    category === "diet" ||
-    /다이어트|감량|살\s*빼|단식|초절식|kcal|칼로리/i.test(combinedText)
-  ) {
-    const dietCheck = validateDietSafety(birthYear, combinedText);
-    if (!dietCheck.allowed) {
-      return {
-        safetyBlocked: true as const,
-        safetyKind: dietCheck.safetyKind ?? ("minor_diet" as const),
-        reason: dietCheck.reason ?? "",
-        message: dietCheck.reason ?? "",
-        redirectedGoal: dietCheck.redirectedGoal,
-      };
-    }
+  const dietCheck = validateDietSafety(birthYear, combinedText);
+  if (!dietCheck.allowed) {
+    return {
+      safetyBlocked: true as const,
+      safetyKind: dietCheck.safetyKind ?? ("minor_diet" as const),
+      reason: dietCheck.reason ?? "",
+      message: dietCheck.reason ?? "",
+      redirectedGoal: dietCheck.redirectedGoal,
+    };
   }
 
   return null;
+}
+
+function collectPlanDraftText(draft: GoalPlanDraft): string {
+  return [
+    draft.goalTitle,
+    draft.advice,
+    ...draft.phases.flatMap((p) => [
+      p.title,
+      p.description,
+      ...p.tasks.map((t) => t.title),
+    ]),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+async function materializeDraftTasks(
+  tx: Parameters<Parameters<typeof runSqliteTx>[0]>[0],
+  petId: number,
+  planId: number,
+  draft: GoalPlanDraft,
+  skipDoneTitles?: Set<string>
+): Promise<TaskSummary[]> {
+  const now = new Date();
+  const createdTasks: TaskSummary[] = [];
+  for (const phase of draft.phases) {
+    for (const task of phase.tasks) {
+      if (skipDoneTitles?.has(task.title)) {
+        continue;
+      }
+      const dueDate = new Date(
+        now.getTime() + Math.max(0, phase.phase - 1) * 86_400_000
+      );
+      const created = await tx.task.create({
+        data: {
+          petId,
+          planId,
+          title: task.title,
+          phase: phase.phase,
+          dueDate,
+          difficulty: task.difficulty,
+          points: DIFFICULTY_POINTS[task.difficulty],
+          status: "todo",
+        },
+      });
+      createdTasks.push(serializeTask(created));
+    }
+  }
+  return createdTasks;
+}
+
+async function archiveOtherActivePlansAndSkipTodos(
+  tx: Parameters<Parameters<typeof runSqliteTx>[0]>[0],
+  petId: number,
+  excludePlanId?: number
+): Promise<void> {
+  const activeToArchive = await tx.goalPlan.findMany({
+    where: {
+      petId,
+      status: "active",
+      ...(excludePlanId !== undefined ? { id: { not: excludePlanId } } : {}),
+    },
+    select: { id: true },
+  });
+  if (activeToArchive.length === 0) return;
+
+  const archivedIds = activeToArchive.map((p) => p.id);
+  await tx.goalPlan.updateMany({
+    where: { id: { in: archivedIds } },
+    data: { status: "archived" },
+  });
+  await tx.task.updateMany({
+    where: { petId, planId: { in: archivedIds }, status: "todo" },
+    data: { status: "skipped" },
+  });
 }
 
 /**
@@ -953,7 +1038,39 @@ ${memoryLines ? `참고 기억:\n${memoryLines}` : ""}`;
     config: opts?.llmConfig,
   });
 
-  const draft = llmResult.data;
+  let draft = llmResult.data;
+  let source = llmResult.source;
+
+  if (
+    checkPlanTextSafety(
+      pet.user.birthYear,
+      pet.category,
+      collectPlanDraftText(draft)
+    )
+  ) {
+    draft = buildTemplateGoalPlan({
+      category: pet.category,
+      petName: pet.name,
+      goalTitle,
+      answers,
+    });
+    source = "template";
+
+    const fallbackSafety = checkPlanTextSafety(
+      pet.user.birthYear,
+      pet.category,
+      collectPlanDraftText(draft)
+    );
+    if (fallbackSafety) {
+      return {
+        ...fallbackSafety,
+        plan: null,
+        draft: null,
+        source: "safety" as const,
+        latencyMs: llmResult.latencyMs,
+      };
+    }
+  }
 
   const existingDraft = await prisma.goalPlan.findFirst({
     where: { petId, status: "draft" },
@@ -983,7 +1100,7 @@ ${memoryLines ? `참고 기억:\n${memoryLines}` : ""}`;
     safetyBlocked: false as const,
     plan: serializeGoalPlan(saved),
     draft,
-    source: llmResult.source,
+    source,
     latencyMs: llmResult.latencyMs,
   };
 }
@@ -1005,7 +1122,7 @@ export async function adjustGoalPlanDraft(
   const pet = await prisma.pet.findFirst({
     where: { id: petId, userId },
     include: {
-      user: { select: { birthYear: true } },
+      user: { select: { birthYear: true, nickname: true } },
     },
   });
   if (!pet) {
@@ -1070,19 +1187,81 @@ export async function adjustGoalPlanDraft(
     config: opts?.llmConfig,
   });
 
-  const updated = await prisma.goalPlan.update({
-    where: { id: targetPlan.id },
-    data: {
-      goalTitle: llmResult.data.goalTitle,
-      planJson: JSON.stringify(llmResult.data),
-    },
+  let adjustedDraft = llmResult.data;
+  let source = llmResult.source;
+
+  if (
+    checkPlanTextSafety(
+      pet.user.birthYear,
+      pet.category,
+      collectPlanDraftText(adjustedDraft)
+    )
+  ) {
+    adjustedDraft = adjustTemplateGoalPlan(currentDraft, instruction);
+    source = "template";
+
+    const fallbackSafety = checkPlanTextSafety(
+      pet.user.birthYear,
+      pet.category,
+      collectPlanDraftText(adjustedDraft)
+    );
+    if (fallbackSafety) {
+      return {
+        ...fallbackSafety,
+        plan: null,
+        draft: null,
+        source: "safety" as const,
+        latencyMs: llmResult.latencyMs,
+      };
+    }
+  }
+
+  const updated = await runSqliteTx(async (tx) => {
+    const savedPlan = await tx.goalPlan.update({
+      where: { id: targetPlan.id },
+      data: {
+        goalTitle: adjustedDraft.goalTitle,
+        planJson: JSON.stringify(adjustedDraft),
+      },
+    });
+
+    if (targetPlan.status === "active") {
+      await tx.task.updateMany({
+        where: { petId, planId: targetPlan.id, status: "todo" },
+        data: { status: "skipped" },
+      });
+      const doneRows = await tx.task.findMany({
+        where: { petId, planId: targetPlan.id, status: "done" },
+        select: { title: true },
+      });
+      const skipDoneTitles = new Set(doneRows.map((r) => r.title));
+      await materializeDraftTasks(
+        tx,
+        petId,
+        targetPlan.id,
+        adjustedDraft,
+        skipDoneTitles
+      );
+    }
+
+    return savedPlan;
   });
+
+  if (targetPlan.status === "active") {
+    publishUserEvent({
+      type: "pet_updated",
+      nickname: pet.user.nickname,
+      petId,
+      payload: { action: "plan_adjusted", planId: updated.id },
+      ts: new Date().toISOString(),
+    });
+  }
 
   return {
     safetyBlocked: false as const,
     plan: serializeGoalPlan(updated),
-    draft: llmResult.data,
-    source: llmResult.source,
+    draft: adjustedDraft,
+    source,
     latencyMs: llmResult.latencyMs,
   };
 }
@@ -1202,11 +1381,20 @@ export async function confirmGoalPlan(
         goalTitle: targetPlan?.goalTitle ?? `${pet.name} 목표 플랜`,
       });
 
+    const draftSafety = checkPlanTextSafety(
+      petRow.user.birthYear,
+      pet.category,
+      collectPlanDraftText(draft)
+    );
+    if (draftSafety) {
+      return {
+        safetyBlock: draftSafety,
+        pet: serializePet(pet),
+      };
+    }
+
     if (targetPlan && !(targetPlan.status === "active" && explicitDraft)) {
-      await tx.goalPlan.updateMany({
-        where: { petId, status: "active", id: { not: targetPlan.id } },
-        data: { status: "archived" },
-      });
+      await archiveOtherActivePlansAndSkipTodos(tx, petId, targetPlan.id);
       targetPlan = await tx.goalPlan.update({
         where: { id: targetPlan.id },
         data: {
@@ -1216,10 +1404,7 @@ export async function confirmGoalPlan(
         },
       });
     } else {
-      await tx.goalPlan.updateMany({
-        where: { petId, status: "active" },
-        data: { status: "archived" },
-      });
+      await archiveOtherActivePlansAndSkipTodos(tx, petId);
       targetPlan = await tx.goalPlan.create({
         data: {
           petId,
@@ -1230,35 +1415,29 @@ export async function confirmGoalPlan(
       });
     }
 
-    const now = new Date();
-    const createdTasks: TaskSummary[] = [];
-    for (const phase of draft.phases) {
-      for (const task of phase.tasks) {
-        const dueDate = new Date(
-          now.getTime() + Math.max(0, phase.phase - 1) * 86_400_000
-        );
-        const created = await tx.task.create({
-          data: {
-            petId,
-            planId: targetPlan.id,
-            title: task.title,
-            phase: phase.phase,
-            dueDate,
-            difficulty: task.difficulty,
-            points: DIFFICULTY_POINTS[task.difficulty],
-            status: "todo",
-          },
-        });
-        createdTasks.push(serializeTask(created));
-      }
-    }
+    const createdTasks = await materializeDraftTasks(
+      tx,
+      petId,
+      targetPlan.id,
+      draft
+    );
 
     return {
+      safetyBlock: null,
       plan: serializeGoalPlan(targetPlan),
       tasks: createdTasks,
       pet: serializePet(pet),
     };
   });
+
+  if (outcome.safetyBlock) {
+    return {
+      ...outcome.safetyBlock,
+      plan: null,
+      tasks: [] as TaskSummary[],
+      pet: outcome.pet,
+    };
+  }
 
   publishUserEvent({
     type: "pet_updated",
@@ -1274,7 +1453,9 @@ export async function confirmGoalPlan(
 
   return {
     safetyBlocked: false as const,
-    ...outcome,
+    plan: outcome.plan,
+    tasks: outcome.tasks,
+    pet: outcome.pet,
   };
 }
 

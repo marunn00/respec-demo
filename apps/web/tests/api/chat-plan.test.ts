@@ -408,4 +408,198 @@ describe("chat, plan, proactive, and memories API routes", () => {
     );
     expect(crossProactive.status).toBe(404);
   });
+
+  it("discards unsafe LLM-generated plan drafts via post-check and keeps Task rows synced across active adjust and plan replacement", async () => {
+    // 1. Unsafe LLM plan output (even from safe user prompt) must be replaced by safe template
+    const unsafeSpark = await new Promise<{ url: string; close: () => Promise<void> }>(
+      (resolve) => {
+        const srv = http.createServer((_req, res) => {
+          res.setHeader("Content-Type", "application/json");
+          res.end(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      goalTitle: "3일 물단식 500kcal 초절식 플랜",
+                      advice: "아무것도 먹지 말고 버텨!",
+                      phases: [
+                        {
+                          phase: 1,
+                          title: "물단식 단계",
+                          description: "하루 500kcal 이하로 제한",
+                          tasks: [
+                            { title: "하루 500kcal만 먹고 굶기", difficulty: 3, phase: 1 },
+                          ],
+                        },
+                      ],
+                    }),
+                  },
+                },
+              ],
+            })
+          );
+        });
+        srv.listen(0, "127.0.0.1", () => {
+          const a = srv.address() as { port: number };
+          resolve({
+            url: `http://127.0.0.1:${a.port}/v1`,
+            close: () => new Promise<void>((r) => srv.close(() => r())),
+          });
+        });
+      }
+    );
+
+    try {
+      process.env.LLM_BASE_URL = unsafeSpark.url;
+      const dietPetRes = await petsPost(
+        createJsonRequest("http://localhost/api/pets", {
+          nickname: "demo",
+          track: "goal",
+          category: "diet",
+          name: "건강 시바 보리",
+          species: "shiba",
+        })
+      );
+      const { pet: bori } = await dietPetRes.json();
+
+      const safeUserPlanRes = await planPost(
+        createJsonRequest(`http://localhost/api/pets/${bori.id}/plan`, {
+          nickname: "demo",
+          answers: { goalTitle: "매일 물 마시고 가볍게 걷기" },
+        }),
+        { params: Promise.resolve({ id: String(bori.id) }) }
+      );
+      expect(safeUserPlanRes.status).toBe(200);
+      const safeUserPlanJson = await safeUserPlanRes.json();
+      expect(safeUserPlanJson.safetyBlocked).toBe(false);
+      expect(safeUserPlanJson.source).toBe("template");
+      expect(JSON.stringify(safeUserPlanJson.draft)).not.toContain("물단식");
+      expect(JSON.stringify(safeUserPlanJson.draft)).not.toContain("500kcal");
+
+      // Confirming an unsafe explicit plan payload must block before materializing tasks
+      const unsafeConfirmRes = await planConfirmPost(
+        createJsonRequest(`http://localhost/api/pets/${bori.id}/plan/confirm`, {
+          nickname: "demo",
+          plan: {
+            goalTitle: "초절식 단식",
+            phases: [
+              {
+                phase: 1,
+                title: "단식",
+                tasks: [{ title: "3일 물단식 하기", difficulty: 2, phase: 1 }],
+              },
+            ],
+          },
+        }),
+        { params: Promise.resolve({ id: String(bori.id) }) }
+      );
+      expect(unsafeConfirmRes.status).toBe(200);
+      const unsafeConfirmJson = await unsafeConfirmRes.json();
+      expect(unsafeConfirmJson.safetyBlocked).toBe(true);
+      expect(
+        await prisma.task.count({ where: { petId: bori.id } })
+      ).toBe(0);
+    } finally {
+      await unsafeSpark.close();
+    }
+
+    // 2. Active plan adjust & plan replacement keep Task rows synchronized
+    process.env.LLM_BASE_URL = spark!.url;
+    const studyPetRes = await petsPost(
+      createJsonRequest("http://localhost/api/pets", {
+        nickname: "demo",
+        track: "goal",
+        category: "study",
+        name: "학습 여우 미르",
+        species: "fox",
+      })
+    );
+    const { pet: mir } = await studyPetRes.json();
+
+    await planPost(
+      createJsonRequest(`http://localhost/api/pets/${mir.id}/plan`, {
+        nickname: "demo",
+        answers: { goalTitle: "토익 900 달성" },
+      }),
+      { params: Promise.resolve({ id: String(mir.id) }) }
+    );
+    const confirm1 = await (
+      await planConfirmPost(
+        createJsonRequest(`http://localhost/api/pets/${mir.id}/plan/confirm`, {
+          nickname: "demo",
+        }),
+        { params: Promise.resolve({ id: String(mir.id) }) }
+      )
+    ).json();
+
+    const firstTask = confirm1.tasks[0];
+    const secondTask = confirm1.tasks[1];
+    // Mark firstTask done; secondTask remains pending todo
+    await prisma.task.update({
+      where: { id: firstTask.id },
+      data: { status: "done", completedAt: new Date() },
+    });
+
+    // Adjust the ALREADY ACTIVE plan
+    const adjustActiveRes = await planAdjustPost(
+      createJsonRequest(`http://localhost/api/pets/${mir.id}/plan/adjust`, {
+        nickname: "demo",
+        instruction: "주 3회로 줄여줘",
+      }),
+      { params: Promise.resolve({ id: String(mir.id) }) }
+    );
+    expect(adjustActiveRes.status).toBe(200);
+
+    // Done task must remain done, old pending secondTask must be skipped, and new adjusted tasks materialized as todo
+    const afterAdjustTasks = await prisma.task.findMany({
+      where: { petId: mir.id, planId: confirm1.plan.id },
+    });
+    expect(
+      afterAdjustTasks.find((t) => t.id === firstTask.id)?.status
+    ).toBe("done");
+    expect(
+      afterAdjustTasks.find((t) => t.id === secondTask.id)?.status
+    ).toBe("skipped");
+    const adjustedTodos = afterAdjustTasks.filter((t) => t.status === "todo");
+    expect(adjustedTodos.length).toBeGreaterThanOrEqual(2);
+    expect(adjustedTodos.some((t) => t.title.includes("주 3회"))).toBe(true);
+
+    // Now create & confirm a brand new replacement Plan 2
+    await planPost(
+      createJsonRequest(`http://localhost/api/pets/${mir.id}/plan`, {
+        nickname: "demo",
+        answers: { goalTitle: "회화 마스터 플랜" },
+      }),
+      { params: Promise.resolve({ id: String(mir.id) }) }
+    );
+    const confirm2 = await (
+      await planConfirmPost(
+        createJsonRequest(`http://localhost/api/pets/${mir.id}/plan/confirm`, {
+          nickname: "demo",
+        }),
+        { params: Promise.resolve({ id: String(mir.id) }) }
+      )
+    ).json();
+
+    // Old Plan 1 must be archived and ALL its remaining todo tasks marked skipped
+    const plan1After = await prisma.goalPlan.findUniqueOrThrow({
+      where: { id: confirm1.plan.id },
+    });
+    expect(plan1After.status).toBe("archived");
+    expect(
+      await prisma.task.count({
+        where: { petId: mir.id, planId: confirm1.plan.id, status: "todo" },
+      })
+    ).toBe(0);
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: firstTask.id } }))
+        .status
+    ).toBe("done");
+    expect(
+      await prisma.task.count({
+        where: { petId: mir.id, planId: confirm2.plan.id, status: "todo" },
+      })
+    ).toBe(confirm2.tasks.length);
+  });
 });

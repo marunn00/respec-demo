@@ -389,6 +389,15 @@ export function adjustTemplateGoalPlan(
   };
 }
 
+export function resolveDialogueReadingKind(
+  requestedKind: unknown,
+  petCategory: string
+): "saju" | "love" {
+  if (requestedKind === "love" || requestedKind === "compat") return "love";
+  if (requestedKind === "saju") return "saju";
+  return petCategory === "love" || petCategory === "compat" ? "love" : "saju";
+}
+
 export function buildTemplateDialogueReply(params: {
   petName: string;
   track: string;
@@ -407,12 +416,7 @@ export function buildTemplateDialogueReply(params: {
     params.track === "life" &&
     /사주|운세|오늘\s*어때|궁합|연애|리딩|풀이/.test(msg)
   ) {
-    const readingKind =
-      params.category === "love"
-        ? "love"
-        : params.category === "compat"
-          ? "love"
-          : "saju";
+    const readingKind = resolveDialogueReadingKind(null, params.category);
     return {
       intent: "generate_reading",
       taskIndex: null,
@@ -420,7 +424,7 @@ export function buildTemplateDialogueReply(params: {
       reflectionText: null,
       adjustmentInstruction: null,
       readingKind,
-      readingTopic: msg.slice(0, 40),
+      readingTopic: msg.slice(0, 80),
       memoryNote: null,
       reply: `오늘의 흐름을 차분히 짚어 봤어! ${memoryLead || "작은 선택도 네 리듬에 맞춰 여유 있게 풀어가 보자."}`,
     };

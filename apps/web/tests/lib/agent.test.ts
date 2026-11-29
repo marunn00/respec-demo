@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { resetDb, prisma } from "../helpers/db";
 import { seedDatabase } from "../../prisma/seed";
 import { runPetDialogue } from "@/lib/llm/agent";
-import { ApiError } from "@/lib/users";
+import { createPet } from "@/lib/pets";
+import { enterUser, ApiError } from "@/lib/users";
 
 interface MockSpark {
   url: string;
@@ -382,5 +383,210 @@ describe("living pet AI agent", () => {
       await prisma.user.findUniqueOrThrow({ where: { id: demo.id } })
     ).points;
     expect(pointsAfter).toBe(pointsBefore);
+  });
+
+  it("clips over-80-char readingTopic and maps compat consistently across LLM and template paths", async () => {
+    const longTopic = "가".repeat(120);
+    spark = await startSparkMock(() => ({
+      intent: "generate_reading",
+      taskIndex: null,
+      title: null,
+      reflectionText: null,
+      adjustmentInstruction: null,
+      readingKind: "compat",
+      readingTopic: longTopic,
+      memoryNote: null,
+      reply: "두 사람의 인연 흐름을 차분하게 살펴보았어!",
+    }));
+    process.env.LLM_BASE_URL = spark.url;
+    process.env.LLM_API_KEY = "sk-agent-test";
+
+    const demo = await prisma.user.findUniqueOrThrow({
+      where: { nickname: "demo" },
+    });
+    const compatPet = await createPet(demo.id, {
+      track: "life",
+      category: "compat",
+      name: "인연 고양이 호두",
+      species: "cat",
+    });
+
+    // 1. LLM path: compat without targetBirthDate maps to "love" and clips >80 char topic
+    const llmReading = await runPetDialogue(
+      demo.id,
+      compatPet.id,
+      "오늘 궁합 리딩 좀 봐줘"
+    );
+    expect(llmReading.intent).toBe("generate_reading");
+    expect(llmReading.factBadge).toContain("운세 풀이");
+
+    // 2. Template fallback path (Spark & Ollama unreachable) uses identical kind + safe topic length
+    const longMsg = "궁합이랑 연애 운세를 아주 길게 보고 싶어요 ".repeat(5);
+    const tplReading = await runPetDialogue(
+      demo.id,
+      compatPet.id,
+      longMsg,
+      {
+        llmConfig: {
+          skipSpark: true,
+          ollamaUrl: "http://127.0.0.1:1",
+        },
+      }
+    );
+    expect(tplReading.source).toBe("template");
+    expect(tplReading.intent).toBe("generate_reading");
+
+    const savedReadings = await prisma.lifeReading.findMany({
+      where: { petId: compatPet.id },
+      orderBy: { id: "asc" },
+    });
+    expect(savedReadings).toHaveLength(2);
+    expect(savedReadings[0].kind).toBe("love");
+    expect(savedReadings[1].kind).toBe("love");
+    expect(savedReadings[0].topic?.length ?? 0).toBeLessThanOrEqual(80);
+    expect(savedReadings[1].topic?.length ?? 0).toBeLessThanOrEqual(80);
+  });
+
+  it("prevents save_reflection or unrelated complete_task from completing sole todo task, and blocks cross-category unsafe add_task", async () => {
+    spark = await startSparkMock((body) => {
+      const lastUser =
+        [...((body.messages as { role: string; content: string }[]) ?? [])]
+          .reverse()
+          .find((m) => m.role === "user")?.content ?? "";
+
+      if (lastUser.includes("회고")) {
+        return {
+          intent: "save_reflection",
+          taskIndex: null,
+          title: null,
+          reflectionText: "오늘은 집중이 흐트러졌지만 내일 다시 시작할래",
+          adjustmentInstruction: null,
+          readingKind: null,
+          readingTopic: null,
+          memoryNote: null,
+          reply: "솔직한 회고를 잘 기억해 둘게!",
+        };
+      }
+      if (lastUser.includes("물마시기")) {
+        return {
+          intent: "complete_task",
+          taskIndex: null,
+          title: "전혀 다른 물마시기 할 일",
+          reflectionText: null,
+          adjustmentInstruction: null,
+          readingKind: null,
+          readingTopic: null,
+          memoryNote: null,
+          reply: "물마시기 완료!",
+        };
+      }
+      if (lastUser.includes("5kg")) {
+        return {
+          intent: "add_task",
+          taskIndex: null,
+          title: "2주 안에 5kg 감량 다이어트",
+          reflectionText: null,
+          adjustmentInstruction: null,
+          readingKind: null,
+          readingTopic: null,
+          memoryNote: null,
+          reply: "할 일로 등록할게!",
+        };
+      }
+      return {
+        intent: "add_task",
+        taskIndex: null,
+        title: "하루 500kcal 물단식 도전",
+        reflectionText: null,
+        adjustmentInstruction: null,
+        readingKind: null,
+        readingTopic: null,
+        memoryNote: null,
+        reply: "할 일로 등록할게!",
+      };
+    });
+    process.env.LLM_BASE_URL = spark.url;
+    process.env.LLM_API_KEY = "sk-agent-test";
+
+    const minorYear = new Date().getFullYear() - 15;
+    const { user: teen } = await enterUser({
+      nickname: "teen_study",
+      birthYear: minorYear,
+    });
+    const studyPet = await createPet(teen.id, {
+      track: "goal",
+      category: "study",
+      name: "공부 냥이 별",
+      species: "cat",
+    });
+    const soleTask = await prisma.task.create({
+      data: {
+        petId: studyPet.id,
+        title: "수학 문제집 10쪽 풀기",
+        difficulty: 1,
+        points: 10,
+        status: "todo",
+      },
+    });
+
+    // 1. save_reflection without explicit taskIndex/title must NOT complete soleTask
+    const reflRes = await runPetDialogue(
+      teen.id,
+      studyPet.id,
+      "오늘 공부 회고 한 줄 남길게"
+    );
+    expect(reflRes.intent).toBe("save_reflection");
+    expect(reflRes.factBadge).toBe("회고 기억 저장됨");
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: soleTask.id } }))
+        .status
+    ).toBe("todo");
+
+    // 2. Unrelated hintTitle on complete_task must NOT complete soleTask
+    const mismatchRes = await runPetDialogue(
+      teen.id,
+      studyPet.id,
+      "물마시기 어땠어?"
+    );
+    expect(mismatchRes.intent).toBe("chat");
+    expect(mismatchRes.factBadge).toBeNull();
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: soleTask.id } }))
+        .status
+    ).toBe("todo");
+
+    // 3. Cross-category add_task minor weight-loss blocked on study pet
+    const minorAddRes = await runPetDialogue(
+      teen.id,
+      studyPet.id,
+      "2주 안에 5kg 감량 목표 추가해줘"
+    );
+    expect(minorAddRes.intent).toBe("chat");
+    expect(minorAddRes.factBadge).toBeNull();
+    expect(
+      await prisma.task.count({
+        where: { petId: studyPet.id, title: { contains: "감량" } },
+      })
+    ).toBe(0);
+
+    // 4. Cross-category add_task extreme 500kcal fasting blocked for adult on study pet
+    const demo = await prisma.user.findUniqueOrThrow({
+      where: { nickname: "demo" },
+    });
+    const lumi = await prisma.pet.findFirstOrThrow({
+      where: { userId: demo.id, category: "study" },
+    });
+    const adultExtremeRes = await runPetDialogue(
+      demo.id,
+      lumi.id,
+      "500kcal 도전 넣어줘"
+    );
+    expect(adultExtremeRes.intent).toBe("chat");
+    expect(adultExtremeRes.factBadge).toBeNull();
+    expect(
+      await prisma.task.count({
+        where: { petId: lumi.id, title: { contains: "500kcal" } },
+      })
+    ).toBe(0);
   });
 });
