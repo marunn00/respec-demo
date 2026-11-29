@@ -2,7 +2,7 @@ import http from "node:http";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { resetDb, prisma } from "../helpers/db";
 import { seedDatabase } from "../../prisma/seed";
-import { runPetDialogue } from "@/lib/llm/agent";
+import { generateProactiveGreeting, runPetDialogue } from "@/lib/llm/agent";
 import { createPet } from "@/lib/pets";
 import { enterUser, ApiError } from "@/lib/users";
 
@@ -588,5 +588,61 @@ describe("living pet AI agent", () => {
         where: { petId: lumi.id, title: { contains: "500kcal" } },
       })
     ).toBe(0);
+  });
+
+  it("instructs LLM prompts against emojis and strips any raw emojis from chat and proactive replies", async () => {
+    spark = await startSparkMock((body) => {
+      const msgs = (body.messages as { role: string; content: string }[]) ?? [];
+      const isProactive = msgs.some((m) => m.content.includes("proactive"));
+      if (isProactive) {
+        return {
+          reply: "조용한 밤이야! 🦊 오늘 목표도 한 걸음만 이어가 보자! ✨",
+        };
+      }
+      return {
+        intent: "chat",
+        taskIndex: null,
+        title: null,
+        reflectionText: null,
+        adjustmentInstruction: null,
+        readingKind: null,
+        readingTopic: null,
+        memoryNote: null,
+        reply: "오늘도 화이팅이야! 🎉 집중해서 잘 해보자.",
+      };
+    });
+    process.env.LLM_BASE_URL = spark.url;
+    process.env.LLM_API_KEY = "sk-agent-test";
+
+    const demo = await prisma.user.findUniqueOrThrow({
+      where: { nickname: "demo" },
+    });
+    const lumi = await prisma.pet.findFirstOrThrow({
+      where: { userId: demo.id, category: "study" },
+    });
+
+    const chatRes = await runPetDialogue(demo.id, lumi.id, "안녕 루미야!");
+    expect(chatRes.reply).not.toMatch(/[\p{Extended_Pictographic}\uFE0F]/u);
+    expect(chatRes.reply).toContain("오늘도 화이팅이야!");
+
+    const proactiveRes = await generateProactiveGreeting(demo.id, lumi.id, {
+      period: "night",
+      force: true,
+    });
+    expect(proactiveRes.reply).not.toMatch(/[\p{Extended_Pictographic}\uFE0F]/u);
+    expect(proactiveRes.reply).toContain("조용한 밤이야!");
+
+    const chatSys =
+      ((spark.requests[0].messages as { role: string; content: string }[]).find(
+        (m) => m.role === "system"
+      )?.content ?? "");
+    const proactiveSys =
+      ((spark.requests[1].messages as { role: string; content: string }[]).find(
+        (m) => m.role === "system"
+      )?.content ?? "");
+
+    expect(chatSys).not.toContain("최대 이모지");
+    expect(chatSys).toMatch(/이모지.*금지|이모지.*쓰지/);
+    expect(proactiveSys).toMatch(/이모지/);
   });
 });

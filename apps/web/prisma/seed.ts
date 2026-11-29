@@ -143,8 +143,27 @@ export async function seedDatabase(): Promise<void> {
   });
 
   const now = new Date();
+  const yesterday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - 1,
+    20,
+    0,
+    0
+  );
   await prisma.task.createMany({
     data: [
+      {
+        petId: lumi.id,
+        planId: lumiPlan.id,
+        title: "문법 핵심 포인트 20개 복습하기",
+        phase: 1,
+        dueDate: yesterday,
+        difficulty: 1,
+        points: 10,
+        status: "done",
+        completedAt: yesterday,
+      },
       {
         petId: lumi.id,
         planId: lumiPlan.id,
@@ -242,6 +261,17 @@ export async function seedDatabase(): Promise<void> {
 
   await prisma.task.createMany({
     data: [
+      {
+        petId: tani.id,
+        planId: taniPlan.id,
+        title: "아침 가벼운 스트레칭 15분 완료하기",
+        phase: 1,
+        dueDate: yesterday,
+        difficulty: 1,
+        points: 10,
+        status: "done",
+        completedAt: yesterday,
+      },
       {
         petId: tani.id,
         planId: taniPlan.id,
@@ -397,6 +427,17 @@ export async function seedDatabase(): Promise<void> {
       {
         petId: kai.id,
         planId: kaiPlan.id,
+        title: "제주 도보 코스 지도 북마크 정리하기",
+        phase: 1,
+        dueDate: yesterday,
+        difficulty: 1,
+        points: 10,
+        status: "done",
+        completedAt: yesterday,
+      },
+      {
+        petId: kai.id,
+        planId: kaiPlan.id,
         title: "방문하고 싶은 로컬 서점 & 카페 3곳 리스트업",
         phase: 1,
         dueDate: now,
@@ -497,6 +538,19 @@ export async function seedDatabase(): Promise<void> {
   await prisma.user.update({
     where: { id: jisu.id },
     data: { activePetId: mocha.id },
+  });
+
+  await prisma.task.create({
+    data: {
+      petId: mocha.id,
+      title: "자격증 핵심 기출 1회분 복습하기",
+      phase: 1,
+      dueDate: yesterday,
+      difficulty: 1,
+      points: 10,
+      status: "done",
+      completedAt: yesterday,
+    },
   });
 
   await prisma.inventoryItem.createMany({

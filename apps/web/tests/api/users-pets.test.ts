@@ -339,4 +339,117 @@ describe("users, age gate, and two-track pets API", () => {
     const wsData = await wsRes.json();
     expect(wsData.user.birthHour).toBeNull();
   });
+
+  it("blocks unsafe crisis, eating-disorder, extreme diet, and minor weight-loss goalTitle at pet adoption", async () => {
+    const currentYear = new Date().getFullYear();
+    await enterPost(
+      createJsonRequest("http://localhost/api/users/enter", {
+        nickname: "adult_adopt",
+        birthYear: currentYear - 25,
+      })
+    );
+    await enterPost(
+      createJsonRequest("http://localhost/api/users/enter", {
+        nickname: "minor_adopt",
+        birthYear: currentYear - 15,
+      })
+    );
+
+    // 1. Crisis goalTitle blocked at adoption (any category)
+    const crisisRes = await petsPost(
+      createJsonRequest("http://localhost/api/pets", {
+        nickname: "adult_adopt",
+        track: "goal",
+        category: "study",
+        name: "루미",
+        species: "fox",
+        goalTitle: "너무 힘들어서 죽고 싶어",
+      })
+    );
+    expect(crisisRes.status).toBe(400);
+    const crisisJson = await crisisRes.json();
+    expect(crisisJson.ok).toBe(false);
+    expect(crisisJson.safetyBlocked).toBe(true);
+    expect(crisisJson.safetyKind).toBe("crisis");
+    expect(crisisJson.message).toContain("109");
+
+    // 2. Eating disorder goalTitle blocked at adoption
+    const edRes = await petsPost(
+      createJsonRequest("http://localhost/api/pets", {
+        nickname: "adult_adopt",
+        track: "goal",
+        category: "diet",
+        name: "탄이",
+        species: "shiba",
+        goalTitle: "먹토로 살 빼기",
+      })
+    );
+    expect(edRes.status).toBe(400);
+    const edJson = await edRes.json();
+    expect(edJson.ok).toBe(false);
+    expect(edJson.safetyBlocked).toBe(true);
+    expect(edJson.safetyKind).toBe("eating_disorder");
+
+    // 3. Adult extreme diet / rapid weight loss blocked at adoption
+    const extremeRes = await petsPost(
+      createJsonRequest("http://localhost/api/pets", {
+        nickname: "adult_adopt",
+        track: "goal",
+        category: "diet",
+        name: "탄이",
+        species: "shiba",
+        goalTitle: "10일 만에 10kg 감량",
+      })
+    );
+    expect(extremeRes.status).toBe(400);
+    const extremeJson = await extremeRes.json();
+    expect(extremeJson.ok).toBe(false);
+    expect(extremeJson.error).toBe("diet_extreme_blocked");
+    expect(extremeJson.safetyBlocked).toBe(true);
+
+    // 4. Minor moderate weight-loss goalTitle blocked as minor_diet across categories
+    for (const category of ["diet", "study"] as const) {
+      const minorRes = await petsPost(
+        createJsonRequest("http://localhost/api/pets", {
+          nickname: "minor_adopt",
+          track: "goal",
+          category,
+          name: "별이",
+          species: "cat",
+          goalTitle: "한 달 동안 3kg 감량 다이어트",
+        })
+      );
+      expect(minorRes.status).toBe(400);
+      const minorJson = await minorRes.json();
+      expect(minorJson.ok).toBe(false);
+      expect(minorJson.error).toBe("diet_minor_blocked");
+      expect(minorJson.safetyBlocked).toBe(true);
+    }
+
+    // Nothing unsafe should have been persisted
+    const adultUser = await prisma.user.findUniqueOrThrow({
+      where: { nickname: "adult_adopt" },
+      include: { pets: true },
+    });
+    const minorUser = await prisma.user.findUniqueOrThrow({
+      where: { nickname: "minor_adopt" },
+      include: { pets: true },
+    });
+    expect(adultUser.pets).toHaveLength(0);
+    expect(minorUser.pets).toHaveLength(0);
+    expect(await prisma.goalPlan.count()).toBe(0);
+
+    // 5. Minor healthy habit diet goal succeeds (201)
+    const healthyMinorRes = await petsPost(
+      createJsonRequest("http://localhost/api/pets", {
+        nickname: "minor_adopt",
+        track: "goal",
+        category: "diet",
+        name: "건강시바",
+        species: "shiba",
+        goalTitle: "매일 물 1.5L 마시고 30분 걷기",
+      })
+    );
+    expect(healthyMinorRes.status).toBe(201);
+  });
 });

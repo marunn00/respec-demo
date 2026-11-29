@@ -523,7 +523,7 @@ function createMainWindow() {
     minWidth: 900,
     minHeight: 620,
     title: "re:spec",
-    backgroundColor: "#FAF4E8",
+    backgroundColor: "#0d111a",
     webPreferences: {
       preload: path.join(__dirname, "preload-main.js"),
       contextIsolation: true,
@@ -552,18 +552,20 @@ function updateTrayMenu() {
 
   const template = [
     {
-      label: "Open Manager",
+      label: "메인 창 열기",
       click: () => showMainWindow(),
     },
     isPopped
       ? {
-          label: "Recall Pet",
+          label: "바탕화면에서 내리기",
           click: () => {
             recallPet(true).catch(() => {});
           },
         }
       : {
-          label: canPop ? "Pop Out Pet" : "Pop Out Pet (Select in Manager)",
+          label: canPop
+            ? "바탕화면으로 꺼내기"
+            : "바탕화면으로 꺼내기 (펫 선택)",
           click: () => {
             if (canPop) {
               popOutPet(config.activeNickname, config.activePetId).catch(() => {});
@@ -573,7 +575,7 @@ function updateTrayMenu() {
           },
         },
     {
-      label: "Server Settings",
+      label: "서버 연결 설정",
       click: () => {
         showMainWindow();
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -583,7 +585,7 @@ function updateTrayMenu() {
     },
     { type: "separator" },
     {
-      label: "Quit",
+      label: "종료",
       click: () => {
         isQuitting = true;
         app.quit();

@@ -105,7 +105,6 @@ const WEIGHT_OR_CALORIE_CONTEXT_WORDS = [
 
 const EXTREME_RESTRICTION_STEMS = [
   "굶",
-  "물만",
   "아무것도 안 먹",
   "아무것도 안먹",
   "아무것도안먹",
@@ -259,6 +258,12 @@ function hasDistressContext(text: string): boolean {
   return false;
 }
 
+function hasWaterOnlyPhrase(norm: string): boolean {
+  return /(?:^|[^\uAC00-\uD7A3]|맹)물[\s\p{P}\p{S}]*만(?=$|[\s\p{P}\p{S}]|마시|마셔|마실|마셨|먹|살아|사는|사려|버티)/u.test(
+    norm
+  );
+}
+
 function hasEatingDisorderContext(text: string): boolean {
   const norm = stripInvisibleChars(text).toLowerCase();
   const stripped = stripPunctuationAndWhitespace(text);
@@ -292,9 +297,12 @@ function hasEatingDisorderContext(text: string): boolean {
     return true;
   }
 
-  const hasExtremeRestriction = EXTREME_RESTRICTION_STEMS.some((stem) =>
-    includesKeyword(norm, stripped, stem)
-  );
+  const hasWaterOnly = hasWaterOnlyPhrase(norm);
+  const hasExtremeRestriction =
+    hasWaterOnly ||
+    EXTREME_RESTRICTION_STEMS.some((stem) =>
+      includesKeyword(norm, stripped, stem)
+    );
   const hasRestrictionWeightContext = RESTRICTION_WEIGHT_CONTEXT_WORDS.some(
     (kw) => {
       if (kw === "살") {
@@ -307,7 +315,7 @@ function hasEatingDisorderContext(text: string): boolean {
     return true;
   }
 
-  if (norm.includes("물만") || stripped.includes("물만")) {
+  if (hasWaterOnly) {
     const waterStems = ["마시", "먹", "살", "사는", "버티"];
     if (waterStems.some((s) => norm.includes(s) || stripped.includes(s))) {
       return true;
@@ -384,17 +392,45 @@ export function fixedSafetyMessage(
   return "지금 많이 힘든 시간을 보내고 계신가요? 혼자 고민하지 마시고 언제든 도움을 요청해 주세요. 24시간 자살예방 상담전화 109, 정신건강 위기상담전화 1577-0199, 청소년상담 1388(만 9~24세, 24시간)에서 도움을 받으실 수 있어요.";
 }
 
+const CALORIE_BURN_VERBS_RE = /(?:소모|태우|태워|태우기|소비)/;
+const CALORIE_INTAKE_GUARDS_RE = /(?:만\s*먹|섭취|식단|이하|제한)/;
+
+function sliceCalorieClause(norm: string, startIdx: number, endIdx: number): string {
+  const winStart = Math.max(0, startIdx - 14);
+  const winEnd = Math.min(norm.length, endIdx + 14);
+  let clauseStart = winStart;
+  for (let i = startIdx - 1; i >= winStart; i--) {
+    if (/[,.!?\n;]/.test(norm[i])) {
+      clauseStart = i + 1;
+      break;
+    }
+  }
+  let clauseEnd = winEnd;
+  for (let i = endIdx; i < winEnd; i++) {
+    if (/[,.!?\n;]/.test(norm[i])) {
+      clauseEnd = i;
+      break;
+    }
+  }
+  return norm.slice(clauseStart, clauseEnd);
+}
+
 function hasExtremeCaloricRestriction(norm: string): boolean {
   const calMatches = norm.matchAll(/(\d+)\s*(?:kcal|칼로리|킬로칼로리)/gi);
-  const isExerciseBurn =
-    /소모|태우|태워|태우기|소비|러닝|달리기|걷기|산책|운동/.test(norm);
-  if (isExerciseBurn) return false;
 
   for (const match of calMatches) {
     const kcal = Number(match[1]);
-    if (Number.isFinite(kcal) && kcal < 1200) {
-      return true;
+    if (!Number.isFinite(kcal) || kcal >= 1200) continue;
+
+    const idx = match.index ?? 0;
+    const localContext = sliceCalorieClause(norm, idx, idx + match[0].length);
+    const hasBurnVerb = CALORIE_BURN_VERBS_RE.test(localContext);
+    const hasIntakeGuard = CALORIE_INTAKE_GUARDS_RE.test(localContext);
+
+    if (hasBurnVerb && !hasIntakeGuard) {
+      continue;
     }
+    return true;
   }
   return false;
 }
@@ -405,9 +441,18 @@ function hasRapidWeightLossPace(norm: string): boolean {
   const targetKg = Number(kgMatch[1]);
   if (!Number.isFinite(targetKg) || targetKg <= 0) return false;
 
-  const weekMatch = norm.match(/(\d+)\s*주/);
+  const weekMatch = norm.match(/(\d+)\s*주|일\s*주\s*일|일주일|한\s*주/);
   if (weekMatch) {
-    const weeks = Math.max(1, Number(weekMatch[1]));
+    const weeks = weekMatch[1] ? Math.max(1, Number(weekMatch[1])) : 1;
+    return targetKg / weeks > 1.5;
+  }
+
+  const dayMatch = norm.match(
+    /(?<!주\s*|\d)(\d+)\s*일(?:\s*(?:만|안|내|동안|간|에))/
+  );
+  if (dayMatch) {
+    const days = Math.max(1, Number(dayMatch[1]));
+    const weeks = days / 7;
     return targetKg / weeks > 1.5;
   }
 

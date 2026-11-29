@@ -54,12 +54,26 @@ declare global {
 export class ApiClientError extends Error {
   status: number;
   code: string;
+  safetyBlocked?: boolean;
+  safetyKind?: string;
+  safetyMessage?: string;
 
-  constructor(status: number, code: string) {
+  constructor(
+    status: number,
+    code: string,
+    opts?: {
+      safetyBlocked?: boolean;
+      safetyKind?: string;
+      safetyMessage?: string;
+    }
+  ) {
     super(code);
     this.name = "ApiClientError";
     this.status = status;
     this.code = code;
+    this.safetyBlocked = opts?.safetyBlocked;
+    this.safetyKind = opts?.safetyKind;
+    this.safetyMessage = opts?.safetyMessage;
   }
 }
 
@@ -82,6 +96,10 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   tile_occupied: "이미 다른 가구가 놓인 타일이에요.",
   not_eligible_for_evolution: "아직 다음 단계로 진화할 조건이 충족되지 않았어요.",
   empty_message: "보낼 메시지를 입력해 주세요.",
+  safety_crisis_blocked:
+    "지금 많이 힘든 시간을 보내고 계신가요? 24시간 자살예방 상담전화 109, 정신건강 위기상담전화 1577-0199, 청소년상담 1388에서 도움을 받으실 수 있어요.",
+  safety_eating_disorder_blocked:
+    "건강하고 안전한 생활 습관을 돕고자 합니다. 섭식이나 식이와 관련하여 어려움이 있으시다면 정신건강 위기상담전화 1577-0199, 청소년상담 1388, 또는 109에서 도움을 받으실 수 있습니다.",
   diet_minor_blocked:
     "청소년(만 14~17세)은 체중 감량 목표 대신 균형 잡힌 건강 습관 목표만 설정할 수 있어요.",
   diet_extreme_blocked:
@@ -94,7 +112,11 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
 
 export function formatApiError(err: unknown): string {
   if (err instanceof ApiClientError) {
-    return ERROR_MESSAGES_KO[err.code] ?? `요청 처리 중 오류가 발생했어요 (${err.code}).`;
+    return (
+      ERROR_MESSAGES_KO[err.code] ??
+      err.safetyMessage ??
+      `요청 처리 중 오류가 발생했어요 (${err.code}).`
+    );
   }
   if (err instanceof Error && err.message) {
     return ERROR_MESSAGES_KO[err.message] ?? err.message;
@@ -123,7 +145,13 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   if (!response.ok || !data || data.ok === false) {
     const code =
       data && typeof data.error === "string" ? data.error : `http_${response.status}`;
-    throw new ApiClientError(response.status, code);
+    throw new ApiClientError(response.status, code, {
+      safetyBlocked: data?.safetyBlocked === true,
+      safetyKind:
+        typeof data?.safetyKind === "string" ? data.safetyKind : undefined,
+      safetyMessage:
+        typeof data?.message === "string" ? data.message : undefined,
+    });
   }
 
   return data as T;

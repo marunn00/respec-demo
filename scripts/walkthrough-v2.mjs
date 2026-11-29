@@ -327,18 +327,29 @@ async function main() {
       })()
     `);
     await waitForSelector(cdp, ".pet-bubble");
-    for (let i = 0; i < 40; i++) {
-      const ready = await cdp.eval(`
+    let prevBubbleText = "";
+    let stableTicks = 0;
+    for (let i = 0; i < 60; i++) {
+      const state = await cdp.eval(`
         (() => {
           const b = document.querySelector(".pet-bubble");
-          if (!b) return false;
-          return !b.querySelector(".pet-bubble__thinking");
+          if (!b) return { missing: true };
+          if (b.querySelector(".pet-bubble__thinking")) return { thinking: true };
+          return { text: b.querySelector(".pet-bubble__body")?.textContent || "" };
         })()
       `);
-      if (ready) break;
-      await sleep(300);
+      if (state && !state.thinking && !state.missing && state.text.length > 0) {
+        if (state.text === prevBubbleText) {
+          stableTicks += 1;
+          if (stableTicks >= 2) break;
+        } else {
+          prevBubbleText = state.text;
+          stableTicks = 0;
+        }
+      }
+      await sleep(250);
     }
-    await sleep(600);
+    await sleep(250);
     await auditLayout(cdp, "proactive-bubble-390");
     await cdp.screenshot("07-proactive-bubble-390.png");
 

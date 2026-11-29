@@ -348,4 +348,103 @@ describe("tasks and optional proof bonus API", () => {
     );
     expect([400, 409]).toContain(mutateDifficultyRes.status);
   });
+
+  it("increments streak only on consecutive days, resets after >=2 day gap, and backs seeded demo streak", async () => {
+    // 1. Consecutive day: prior done task yesterday -> streak 4 -> 5
+    const consecutivePet = await setupUserAndPet("consec_user");
+    await prisma.pet.update({
+      where: { id: consecutivePet.id },
+      data: { streak: 4 },
+    });
+    const now = new Date();
+    const yesterday = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - 1,
+      18,
+      0,
+      0
+    );
+    await prisma.task.create({
+      data: {
+        petId: consecutivePet.id,
+        title: "어제 완료한 일",
+        difficulty: 1,
+        points: 10,
+        status: "done",
+        completedAt: yesterday,
+      },
+    });
+    const todayTask = await createTaskForPet("consec_user", consecutivePet.id, 1);
+    const consecRes = await taskCompletePost(
+      createJsonRequest(`http://localhost/api/tasks/${todayTask.id}/complete`, {
+        nickname: "consec_user",
+      }),
+      { params: Promise.resolve({ id: String(todayTask.id) }) }
+    );
+    expect(consecRes.status).toBe(200);
+    const consecJson = await consecRes.json();
+    expect(consecJson.streak).toBe(5);
+
+    // 2. Non-consecutive >=2-day gap: latest prior done task 2 days ago -> streak resets to 1
+    const gapPet = await setupUserAndPet("gap_user");
+    await prisma.pet.update({
+      where: { id: gapPet.id },
+      data: { streak: 4 },
+    });
+    const twoDaysAgo = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - 2,
+      23,
+      30,
+      0
+    );
+    await prisma.task.create({
+      data: {
+        petId: gapPet.id,
+        title: "이틀 전 완료한 일",
+        difficulty: 1,
+        points: 10,
+        status: "done",
+        completedAt: twoDaysAgo,
+      },
+    });
+    const gapTask = await createTaskForPet("gap_user", gapPet.id, 1);
+    const gapRes = await taskCompletePost(
+      createJsonRequest(`http://localhost/api/tasks/${gapTask.id}/complete`, {
+        nickname: "gap_user",
+      }),
+      { params: Promise.resolve({ id: String(gapTask.id) }) }
+    );
+    expect(gapRes.status).toBe(200);
+    const gapJson = await gapRes.json();
+    expect(gapJson.streak).toBe(1);
+
+    // 3. Seeded demo baseline: lumi keeps todo=3, xp=195, streak=4 -> 1st completion yields streak=5
+    await resetDb();
+    const { seedDatabase } = await import("../../prisma/seed");
+    await seedDatabase();
+    const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+    const lumi = await prisma.pet.findFirstOrThrow({
+      where: { userId: demo.id, category: "study" },
+    });
+    const lumiTodos = await prisma.task.findMany({
+      where: { petId: lumi.id, status: "todo" },
+      orderBy: { id: "asc" },
+    });
+    expect(lumiTodos).toHaveLength(3);
+    expect(lumi.xp).toBe(195);
+    expect(lumi.streak).toBe(4);
+
+    const lumiCompleteRes = await taskCompletePost(
+      createJsonRequest(`http://localhost/api/tasks/${lumiTodos[0].id}/complete`, {
+        nickname: "demo",
+      }),
+      { params: Promise.resolve({ id: String(lumiTodos[0].id) }) }
+    );
+    expect(lumiCompleteRes.status).toBe(200);
+    const lumiCompleteJson = await lumiCompleteRes.json();
+    expect(lumiCompleteJson.streak).toBe(5);
+  });
 });

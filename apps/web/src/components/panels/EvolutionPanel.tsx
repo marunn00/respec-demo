@@ -63,10 +63,10 @@ const RARITY_LABELS: Record<Rarity, string> = {
   shiny: "샤이니",
 };
 
-const FORM_NAMES: Record<number, string> = {
-  1: "Form I · 유년기",
-  2: "Form II · 성장기",
-  3: "Form III · 각성기",
+export const FORM_NAMES: Record<number, string> = {
+  1: "Form I · 기본형",
+  2: "Form II · 성장형",
+  3: "Form III · 각성형",
 };
 
 function DexLogSprite({ log }: { log: EvolutionLogSummary }) {

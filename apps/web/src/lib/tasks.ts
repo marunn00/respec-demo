@@ -370,6 +370,11 @@ export async function completeTaskWithProof(
           now.getMonth(),
           now.getDate()
         );
+        const startOfYesterday = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate() - 1
+        );
         const startOfTomorrow = new Date(
           now.getFullYear(),
           now.getMonth(),
@@ -385,10 +390,26 @@ export async function completeTaskWithProof(
           },
         });
 
-        const nextStreak =
-          completedEarlierToday === 0
-            ? task.pet.streak + 1
-            : Math.max(1, task.pet.streak);
+        let nextStreak: number;
+        if (completedEarlierToday > 0) {
+          nextStreak = Math.max(1, task.pet.streak);
+        } else {
+          const latestPriorDone = await tx.task.findFirst({
+            where: {
+              petId: task.petId,
+              id: { not: taskId },
+              status: "done",
+              completedAt: { lt: startOfToday },
+            },
+            orderBy: { completedAt: "desc" },
+            select: { completedAt: true },
+          });
+          nextStreak =
+            latestPriorDone?.completedAt &&
+            latestPriorDone.completedAt >= startOfYesterday
+              ? task.pet.streak + 1
+              : 1;
+        }
         const nextXp = task.pet.xp + rewardXp;
         const nextLevel = computeLevelFromXp(nextXp);
 

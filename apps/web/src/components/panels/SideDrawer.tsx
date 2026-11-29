@@ -3,8 +3,16 @@
 import React, { useEffect } from "react";
 import { PixelIcon, type PixelIconName } from "../hud/PixelIcon";
 
+export function shouldHandleDrawerEscape(opts: {
+  open: boolean;
+  suppressed?: boolean;
+}): boolean {
+  return opts.open && !opts.suppressed;
+}
+
 export interface SideDrawerProps {
   open: boolean;
+  suppressed?: boolean;
   title: string;
   icon: PixelIconName;
   subtitle?: string;
@@ -16,6 +24,7 @@ export interface SideDrawerProps {
 
 export function SideDrawer({
   open,
+  suppressed = false,
   title,
   icon,
   subtitle,
@@ -25,7 +34,7 @@ export function SideDrawer({
   children,
 }: SideDrawerProps) {
   useEffect(() => {
-    if (!open) return;
+    if (!shouldHandleDrawerEscape({ open, suppressed })) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -39,7 +48,7 @@ export function SideDrawer({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, hasSubView, onBack, onClose]);
+  }, [open, suppressed, hasSubView, onBack, onClose]);
 
   if (!open) return null;
 

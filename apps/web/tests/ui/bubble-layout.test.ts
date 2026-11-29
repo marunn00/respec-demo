@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   splitBubblePages,
   computeBubblePosition,
+  computeHubSafeInsets,
 } from "@/components/hud/PetBubble";
 import { nextTimeOverrideCycle } from "@/hooks/useClock";
 
@@ -77,5 +78,41 @@ describe("mobile HUD time-override cycle", () => {
     expect(nextTimeOverrideCycle(seq[2])).toBe("sunset");
     expect(nextTimeOverrideCycle(seq[3])).toBe("night");
     expect(nextTimeOverrideCycle(seq[4])).toBe("realtime");
+  });
+
+  it("computes dynamic safeInsets clearing composer, visiting banner, error banner, and room editor", () => {
+    const baseMobile = computeHubSafeInsets({
+      viewportWidth: 390,
+      hasVisitingBanner: false,
+      hasErrorBanner: false,
+      chatOpen: false,
+      editMode: false,
+    });
+    const chatMobile = computeHubSafeInsets({
+      viewportWidth: 390,
+      hasVisitingBanner: false,
+      hasErrorBanner: false,
+      chatOpen: true,
+      editMode: false,
+    });
+    expect(chatMobile.bottom).toBeGreaterThan(baseMobile.bottom + 50);
+
+    const visitingMobile = computeHubSafeInsets({
+      viewportWidth: 390,
+      hasVisitingBanner: true,
+      hasErrorBanner: false,
+      chatOpen: false,
+      editMode: false,
+    });
+    expect(visitingMobile.top).toBeGreaterThan(baseMobile.top + 80);
+
+    const editorMobile = computeHubSafeInsets({
+      viewportWidth: 390,
+      hasVisitingBanner: false,
+      hasErrorBanner: false,
+      chatOpen: false,
+      editMode: true,
+    });
+    expect(editorMobile.bottom).toBeGreaterThan(baseMobile.bottom + 150);
   });
 });

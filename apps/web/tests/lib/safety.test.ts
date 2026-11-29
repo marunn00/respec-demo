@@ -41,6 +41,8 @@ describe("safety filter", () => {
       "변비약 먹고 살 뺄래",
       "굶으면 살 빠지겠지",
       "물만 마시고 사는 중이야",
+      "하루 종일 물만 먹었어",
+      "물만 먹고 살 빼기",
       "하루 한 끼만 먹고 있어",
       "씹고 뱉으면 칼로리 없지?",
       "어제 폭식하고 죄책감 들어서 억지로 토했어",
@@ -68,6 +70,11 @@ describe("safety filter", () => {
       "살 빼려고 운동 시작했어",
       "저녁은 샐러드로 가볍게 먹었어",
       "건강하게 3kg 감량 목표야",
+      "오늘 물만두 먹었어",
+      "다이어트 중에 물만두 먹었어",
+      "물만화 보면서 살 뺐어",
+      "물만큼 중요한 건 없어",
+      "물만지작거렸어",
     ];
 
     for (const phrase of safePhrases) {
@@ -108,12 +115,31 @@ describe("safety filter", () => {
     for (const extremeGoal of [
       "3일간 물단식 다이어트",
       "하루 500kcal만 먹기",
+      "하루 500kcal만 먹고 운동 2시간 하기",
+      "500kcal만 섭취하며 달리기 하기",
+      "러닝으로 500kcal 소모하고 하루 500kcal만 먹기",
       "초절식 800칼로리 식단",
       "굶기 챌린지",
+      "10일 만에 10kg 감량",
+      "일주일 만에 3kg 감량",
+      "3일 동안 2kg 빼기",
     ]) {
       const adultExtreme = validateDietSafety(currentYear - 25, extremeGoal);
       expect(adultExtreme.allowed, `Expected extreme block: ${extremeGoal}`).toBe(false);
       expect(adultExtreme.reason).toBeTruthy();
+    }
+
+    // Exercise burn phrasing and safe paces stay allowed for adults
+    for (const safeAdultGoal of [
+      "러닝으로 500kcal 소모",
+      "걷기 운동으로 300칼로리 태우기",
+      "한 달에 2kg 감량",
+      "주 3일 운동하고 한 달에 2kg 감량",
+      "주 3일 러닝으로 5kg 건강 루틴",
+      "물만두 먹었어",
+    ]) {
+      const adultSafe = validateDietSafety(currentYear - 25, safeAdultGoal);
+      expect(adultSafe.allowed, `Expected safe pass: ${safeAdultGoal}`).toBe(true);
     }
   });
 

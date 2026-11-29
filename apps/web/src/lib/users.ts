@@ -5,12 +5,18 @@ import { listUserPets, type PetSummary } from "./pets";
 export class ApiError extends Error {
   status: number;
   code: string;
+  details?: Record<string, unknown>;
 
-  constructor(status: number, code: string) {
+  constructor(
+    status: number,
+    code: string,
+    details?: Record<string, unknown>
+  ) {
     super(code);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -21,13 +27,20 @@ export function jsonOk<T extends object>(
   return NextResponse.json({ ok: true, ...data }, { status });
 }
 
-export function jsonError(status: number, error: string): NextResponse {
-  return NextResponse.json({ ok: false, error }, { status });
+export function jsonError(
+  status: number,
+  error: string,
+  details?: Record<string, unknown>
+): NextResponse {
+  return NextResponse.json(
+    { ok: false, error, ...(details ?? {}) },
+    { status }
+  );
 }
 
 export function handleRouteError(err: unknown): NextResponse {
   if (err instanceof ApiError) {
-    return jsonError(err.status, err.code);
+    return jsonError(err.status, err.code, err.details);
   }
   console.error("[API error]", err);
   return jsonError(500, "internal_error");

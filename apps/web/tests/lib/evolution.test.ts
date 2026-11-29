@@ -137,13 +137,35 @@ describe("evolution engine", () => {
   });
 
   it("never_produces_childish_stage_names", () => {
-    const forbidden = /\b(egg|baby|master)\b/i;
+    const forbidden =
+      /(?:유년기|아기|\b(?:egg|baby|master)\b|(?:^|[\s·(])알(?=$|[\s·),!]))/i;
 
     const evolutionSource = fs.readFileSync(
       path.resolve(process.cwd(), "src/lib/evolution.ts"),
       "utf-8"
     );
     expect(evolutionSource).not.toMatch(forbidden);
+
+    const componentDirs = ["src/components", "src/app"];
+    const filesToCheck: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith(".tsx") || entry.name.endsWith(".ts")) {
+          filesToCheck.push(full);
+        }
+      }
+    };
+    for (const rel of componentDirs) {
+      walk(path.resolve(process.cwd(), rel));
+    }
+    for (const file of filesToCheck) {
+      const content = fs.readFileSync(file, "utf-8");
+      expect(content, `Forbidden childish stage term in ${file}`).not.toMatch(
+        forbidden
+      );
+    }
 
     const genome: PetGenome = {
       species: "spirit",

@@ -32,6 +32,14 @@ const DIFFICULTY_POINTS: Record<1 | 2 | 3, number> = {
   3: 30,
 };
 
+function sanitizePetBubbleReply(raw: string): string {
+  const withoutEmoji = raw.replace(
+    /[\p{Extended_Pictographic}\uFE0F\u200D]/gu,
+    ""
+  );
+  return sanitizeReply(withoutEmoji);
+}
+
 const VALID_TIME_PERIODS: readonly TimePeriod[] = [
   "morning",
   "day",
@@ -429,7 +437,7 @@ ${readingBlock}
   - "save_reflection": 회고나 다짐 기록을 남길 때 선택하고 reflectionText를 채워라.
   - "chat": 인사, 잡담, 질문, 고민, 진행 중인 이야기 등 그 외 모든 대화.
 - memoryNote: 사용자가 생활 리듬, 제약, 선호, 시험일 등 오래 기억할 사실을 말했을 때만 { key, content, importance(1~3) }로 작성하고, 없으면 null.
-- reply: 다정한 한국어 반말 1~2문장(최대 이모지 1개). 포인트(+100P, 50점 등), 도구 이름(complete_task 등), 내부 번호([id=...], taskId)는 절대 쓰지 마라.`;
+- reply: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 문장을 작성하라(이모지 사용 금지). 포인트(+100P, 50점 등), 도구 이름(complete_task 등), 내부 번호([id=...], taskId)는 절대 쓰지 마라.`;
 }
 
 function resolveMatchingTodoTask<T extends { id: number; title: string }>(
@@ -785,7 +793,7 @@ export async function runPetDialogue(
     });
   }
 
-  let cleanReply = sanitizeReply(replyOverride ?? ai.reply);
+  let cleanReply = sanitizePetBubbleReply(replyOverride ?? ai.reply);
   if (cleanReply.length === 0) {
     cleanReply = "응! 오늘도 함께 한 걸음씩 나아가자.";
   }
@@ -1580,11 +1588,11 @@ export async function generateProactiveGreeting(
 기억: ${topMemory ?? "없음"}
 오늘 할 일: ${topTodo ?? "없음"}
 최근 풀이: ${latestSummary ?? "없음"}
-규칙: 한국어 반말 1~2문장으로 짧게 선톡(proactive) 인사를 건네고, 점수나 내부 ID는 절대 말하지 마라.`,
+규칙: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 선톡(proactive) 인사를 건네고, 이모지 사용 금지이며 점수나 내부 ID는 절대 말하지 마라.`,
     messages: [
       {
         role: "user",
-        content: `proactive 선톡 인사를 ${period} 시간대에 맞게 1~2문장으로 건네 줘.`,
+        content: `proactive 선톡 인사를 ${period} 시간대에 맞게 이모지 없이 완결된 한국어 1~2문장으로 건네 줘.`,
       },
     ],
     schema: PROACTIVE_JSON_SCHEMA,
@@ -1599,10 +1607,10 @@ export async function generateProactiveGreeting(
         latestSummary,
       }),
     }),
-    config: opts?.llmConfig,
+    config: { maxTokens: 360, ...opts?.llmConfig },
   });
 
-  let cleanReply = sanitizeReply(llmResult.data.reply);
+  let cleanReply = sanitizePetBubbleReply(llmResult.data.reply);
   if (!cleanReply) {
     cleanReply = buildTemplateProactiveGreeting({
       petName: pet.name,

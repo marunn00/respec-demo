@@ -36,9 +36,9 @@
       "connection.js",
       "renderer/**/*",
       "package.json",
-      "!*.db",
-      "!*.db-journal",
-      "!.env*",
+      "!**/*.db",
+      "!**/*.db-journal",
+      "!**/.env*",
       "!test/**/*",
       "!scripts/**/*"
     ],

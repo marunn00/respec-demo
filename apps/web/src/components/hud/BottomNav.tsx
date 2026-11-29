@@ -10,6 +10,7 @@ export interface BottomNavProps {
   activePanel: PanelKey | null;
   todoCount: number;
   submittingChat: boolean;
+  onChatOpenChange?: (open: boolean) => void;
   onTogglePanel: (panel: PanelKey) => void;
   onSendChat: (message: string) => Promise<boolean>;
 }
@@ -19,11 +20,20 @@ export function BottomNav({
   activePanel,
   todoCount,
   submittingChat,
+  onChatOpenChange,
   onTogglePanel,
   onSendChat,
 }: BottomNavProps) {
   const [chatOpen, setChatOpen] = useState(false);
   const [draft, setDraft] = useState("");
+
+  const setChatOpenWithNotify = (next: boolean | ((prev: boolean) => boolean)) => {
+    setChatOpen((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      onChatOpenChange?.(resolved);
+      return resolved;
+    });
+  };
 
   const primaryTrackPanel: PanelKey =
     activePet?.track === "life" ? "life" : "goal";
@@ -72,7 +82,7 @@ export function BottomNav({
           <button
             type="button"
             className="pixel-btn pixel-btn--ghost chat-composer__close"
-            onClick={() => setChatOpen(false)}
+            onClick={() => setChatOpenWithNotify(false)}
             aria-label="입력창 닫기"
           >
             <PixelIcon name="close" size={14} />
@@ -105,7 +115,7 @@ export function BottomNav({
         <button
           type="button"
           className={`bottom-nav__btn font-pixel ${chatOpen ? "is-active" : ""}`}
-          onClick={() => setChatOpen((prev) => !prev)}
+          onClick={() => setChatOpenWithNotify((prev) => !prev)}
           disabled={!activePet}
         >
           <PixelIcon name="chat" size={16} />

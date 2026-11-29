@@ -151,6 +151,41 @@ export function computeBubblePosition(
   return { left, top, placement, tailOffsetX };
 }
 
+export interface HubSafeInsetsInput {
+  viewportWidth: number;
+  hasVisitingBanner: boolean;
+  hasErrorBanner: boolean;
+  chatOpen: boolean;
+  editMode: boolean;
+}
+
+/**
+ * Computes dynamic HUD safe insets so speech bubbles stay clear of active banners,
+ * chat composer, and the 8x8 room editor bar across mobile and desktop viewports.
+ */
+export function computeHubSafeInsets(
+  input: HubSafeInsetsInput
+): BubbleSafeInsets {
+  const isCompact = input.viewportWidth < 720;
+  let top = isCompact ? 114 : 78;
+  if (input.hasVisitingBanner) {
+    top += isCompact ? 110 : 66;
+  }
+  if (input.hasErrorBanner) {
+    top += 52;
+  }
+
+  let bottom = 84;
+  if (input.chatOpen) {
+    bottom += 68;
+  }
+  if (input.editMode) {
+    bottom += isCompact ? 220 : 180;
+  }
+
+  return { top, bottom };
+}
+
 export interface PetBubbleProps {
   petName: string;
   text: string;

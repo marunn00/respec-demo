@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BottomNav } from "@/components/hud/BottomNav";
-import { PetBubble } from "@/components/hud/PetBubble";
+import { computeHubSafeInsets, PetBubble } from "@/components/hud/PetBubble";
 import { PixelIcon, type PixelIconName } from "@/components/hud/PixelIcon";
 import { TopHud } from "@/components/hud/TopHud";
 import { PetCreateModal } from "@/components/modals/PetCreateModal";
@@ -26,6 +26,7 @@ import { useClock } from "@/hooks/useClock";
 import {
   type PanelKey,
   type SafetyModalState,
+  shouldShowEmptyHubCta,
   useGameState,
 } from "@/hooks/useGameState";
 import {
@@ -107,6 +108,7 @@ export default function HubPage() {
   const [visitingFriend, setVisitingFriend] =
     useState<FriendDetailResult | null>(null);
   const [visitingPetId, setVisitingPetId] = useState<number | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -146,7 +148,12 @@ export default function HubPage() {
 
   const clock = useClock();
   const game = useGameState(nickname);
-  const { setErrorBanner, refresh: refreshGameState, selectPet: selectGamePet } = game;
+  const {
+    setErrorBanner,
+    refresh: refreshGameState,
+    selectPet: selectGamePet,
+    dismissBubble,
+  } = game;
 
   const loadEditorInventory = useCallback(async () => {
     if (!nickname) return;
@@ -184,25 +191,28 @@ export default function HubPage() {
   );
 
   const handleExitVisit = useCallback(() => {
+    dismissBubble();
     setVisitingFriend(null);
     setVisitingPetId(null);
-  }, []);
+  }, [dismissBubble]);
 
   const handleEnterHub = useCallback(() => {
     handleExitVisit();
+    dismissBubble();
     game.enterHub();
-  }, [game, handleExitVisit]);
+  }, [game, handleExitVisit, dismissBubble]);
 
   const handleSelectPet = useCallback(
     (petId: number) => {
       handleExitVisit();
+      dismissBubble();
       setProofTask(null);
       setFriendCompat(null);
       setGuestbookTarget(null);
       setSelectedPlacedId(null);
       selectGamePet(petId);
     },
-    [selectGamePet, handleExitVisit]
+    [selectGamePet, handleExitVisit, dismissBubble]
   );
 
   const handlePanelRefresh = useCallback(async () => {
@@ -231,6 +241,7 @@ export default function HubPage() {
       }
 
       if (game.sceneMode === "hub") {
+        dismissBubble();
         game.enterPetRoom(petId);
         return;
       }
@@ -246,7 +257,7 @@ export default function HubPage() {
         });
       }
     },
-    [game, visitingFriend]
+    [game, visitingFriend, dismissBubble]
   );
 
   const handleTileClick = useCallback(
@@ -401,18 +412,20 @@ export default function HubPage() {
   const handleEnterRoomEdit = useCallback(() => {
     if (!game.activePet) return;
     handleExitVisit();
+    dismissBubble();
     if (game.sceneMode === "hub") {
       game.enterPetRoom(game.activePet.id);
     }
     game.setEditMode(true);
     game.setActivePanel(null);
-  }, [game, handleExitVisit]);
+  }, [game, handleExitVisit, dismissBubble]);
 
   const handleVisitFriend = useCallback(
     async (friendNickname: string) => {
       if (!nickname) return;
       try {
         const detail = await getFriendDetail(friendNickname, nickname);
+        dismissBubble();
         setVisitingFriend(detail);
         setVisitingPetId(
           detail.activePet?.id ?? detail.pets[0]?.id ?? null
@@ -425,7 +438,7 @@ export default function HubPage() {
         game.setErrorBanner(formatApiError(err));
       }
     },
-    [nickname, game]
+    [nickname, game, dismissBubble]
   );
 
   const handleTogglePanel = useCallback(
@@ -498,6 +511,13 @@ export default function HubPage() {
     ? visitingPetId
     : game.activePetId;
   const canvasEditMode = visitingFriend ? false : game.editMode;
+  const bubbleSafeInsets = computeHubSafeInsets({
+    viewportWidth: viewport.width,
+    hasVisitingBanner: Boolean(visitingFriend),
+    hasErrorBanner: Boolean(game.errorBanner),
+    chatOpen: chatOpen && Boolean(game.activePet),
+    editMode: canvasEditMode,
+  });
 
   return (
     <main className="hub-shell">
@@ -559,7 +579,10 @@ export default function HubPage() {
                           visitingPetId === fp.id ? "is-active" : ""
                         }`}
                         style={{ padding: "2px 10px" }}
-                        onClick={() => setVisitingPetId(fp.id)}
+                        onClick={() => {
+                          dismissBubble();
+                          setVisitingPetId(fp.id);
+                        }}
                       >
                         {fp.name}
                       </button>
@@ -612,7 +635,12 @@ export default function HubPage() {
           ) : null}
         </div>
 
-        {!visitingFriend && !game.loading && game.pets.length === 0 ? (
+        {shouldShowEmptyHubCta({
+          visitingFriend: Boolean(visitingFriend),
+          loading: game.loading,
+          hasUser: game.user !== null,
+          petCount: game.pets.length,
+        }) ? (
           <div className="empty-hub-cta pointer-auto">
             <h2 className="font-pixel" style={{ margin: 0, fontSize: 15 }}>
               아직 입양한 AI 펫이 없어요
@@ -673,6 +701,7 @@ export default function HubPage() {
             activePanel={game.activePanel}
             todoCount={game.todaySummary?.todoCount ?? 0}
             submittingChat={game.submittingChat}
+            onChatOpenChange={setChatOpen}
             onTogglePanel={handleTogglePanel}
             onSendChat={game.sendChat}
           />
@@ -693,13 +722,14 @@ export default function HubPage() {
               : null
           }
           viewport={viewport}
-          safeInsets={{ top: 96, bottom: 84 }}
+          safeInsets={bubbleSafeInsets}
           onDismiss={game.dismissBubble}
         />
       ) : null}
 
       <SideDrawer
         open={Boolean(game.activePanel && activeMeta)}
+        suppressed={Boolean(activeSafetyModal?.open) || game.createModalOpen}
         title={activeMeta?.title ?? ""}
         icon={activeMeta?.icon ?? "goal"}
         subtitle={activeMeta?.subtitle}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createPetSpriteDataUrl } from "@respec/pixel-engine";
 import { formatApiError } from "@/lib/apiClient";
 import type {
@@ -96,6 +96,18 @@ export function PetCreateModal({
       })),
     []
   );
+
+  useEffect(() => {
+    if (!open || !canClose || submitting) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, canClose, submitting, onClose]);
 
   if (!open) return null;
 

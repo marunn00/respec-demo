@@ -83,10 +83,20 @@ const KIND_LABELS: Record<LifeReadingKind, string> = {
   compat: "사주 궁합",
 };
 
-function FiveElementsChart({ saju }: { saju: SajuProfile }) {
+export function findLatestSajuProfile(
+  readings: readonly LifeReadingSummary[]
+): SajuProfile | null {
+  const match = readings.find((r) => Boolean(r?.sajuData?.saju?.elements));
+  return match?.sajuData?.saju ?? null;
+}
+
+export function FiveElementsChart({ saju }: { saju: SajuProfile }) {
+  const elements = saju?.elements;
+  if (!elements) return null;
+
   const total = Math.max(
     1,
-    ELEMENT_META.reduce((acc, item) => acc + (saju.elements[item.key] ?? 0), 0)
+    ELEMENT_META.reduce((acc, item) => acc + (elements[item.key] ?? 0), 0)
   );
 
   return (
@@ -102,7 +112,7 @@ function FiveElementsChart({ saju }: { saju: SajuProfile }) {
 
       <div className="elements-chart">
         {ELEMENT_META.map((item) => {
-          const val = saju.elements[item.key] ?? 0;
+          const val = elements[item.key] ?? 0;
           const pct = Math.min(100, Math.round((val / total) * 100));
           return (
             <div key={item.key} className="elements-row">
@@ -403,7 +413,7 @@ export function LifePanel({
     }
   };
 
-  const latestSaju = readings[0]?.sajuData?.saju ?? null;
+  const latestSaju = findLatestSajuProfile(readings);
 
   return (
     <div className="panel-section">

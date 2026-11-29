@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const {
   CHAT_TIMEOUT_MS,
   resolveStartupTarget,
@@ -196,4 +198,62 @@ test("shouldRestorePetOnConnect restores pet only when server is web and petPopp
     ),
     false
   );
+});
+
+test("sendPetChatRequest treats mid-body AbortError during res.json() as timedOut=true instead of http_200", async () => {
+  const midBodyAbort = await sendPetChatRequest({
+    serverUrl: "http://localhost:3000",
+    petId: 1,
+    nickname: "hero",
+    message: "안녕",
+    timeoutMs: 20,
+    fetchImpl: async (_url, init) => ({
+      ok: true,
+      status: 200,
+      json: () =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => {
+            const err = new Error("The operation was aborted.");
+            err.name = "AbortError";
+            reject(err);
+          });
+        }),
+    }),
+  });
+
+  assert.equal(midBodyAbort.ok, true);
+  assert.equal(midBodyAbort.timedOut, true);
+  assert.match(midBodyAbort.reply, /늦네/);
+});
+
+test("desktop main.js localizes tray menu to Korean, uses dark window background, and package.json excludes nested db/env", () => {
+  const mainSrc = fs.readFileSync(
+    path.join(__dirname, "..", "main.js"),
+    "utf8"
+  );
+  for (const label of [
+    "메인 창 열기",
+    "바탕화면에서 내리기",
+    "바탕화면으로 꺼내기",
+    "서버 연결 설정",
+    "종료",
+  ]) {
+    assert.ok(mainSrc.includes(label), `Missing Korean tray label: ${label}`);
+  }
+  for (const english of [
+    "Open Manager",
+    "Recall Pet",
+    "Pop Out Pet",
+    "Server Settings",
+    '"Quit"',
+  ]) {
+    assert.ok(!mainSrc.includes(english), `Untranslated tray label left: ${english}`);
+  }
+  assert.ok(mainSrc.includes('backgroundColor: "#0d111a"'));
+
+  const pkg = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")
+  );
+  assert.ok(pkg.build.files.includes("!**/*.db"));
+  assert.ok(pkg.build.files.includes("!**/.env*"));
 });

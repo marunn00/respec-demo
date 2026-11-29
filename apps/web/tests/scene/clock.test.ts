@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
+import * as THREE from "three";
 import { resolveLightingState } from "@/scene/clock";
+import {
+  computePetEmissiveIntensity,
+  createPetBillboardMaterial,
+} from "@/scene/petBillboard";
 
 describe("real-time 2.5D lighting clock", () => {
   it("classifies morning, day, sunset, and night periods accurately", () => {
@@ -72,5 +77,29 @@ describe("real-time 2.5D lighting clock", () => {
     expect(invalid.sunColor).toMatch(/^#[0-9a-f]{6}$/i);
     expect(invalid.ambientColor).toMatch(/^#[0-9a-f]{6}$/i);
     expect(invalid.skyColor).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+});
+
+describe("pet billboard emissive readability in night mode and hub", () => {
+  it("uses sprite texture as emissiveMap with white emissive tint and alphaTest=0.5", () => {
+    const dummyTex = new THREE.Texture();
+    const mat = createPetBillboardMaterial(dummyTex, "night", "room");
+
+    expect(mat.map).toBe(dummyTex);
+    expect(mat.emissiveMap).toBe(dummyTex);
+    expect(mat.emissive.getHexString()).toBe("ffffff");
+    expect(mat.alphaTest).toBe(0.5);
+    expect(mat.transparent).toBe(false);
+    expect(mat.emissiveIntensity).toBeGreaterThanOrEqual(0.35);
+    mat.dispose();
+    dummyTex.dispose();
+  });
+
+  it("scales emissiveIntensity for night, sunset/hub, and morning/day lighting", () => {
+    expect(computePetEmissiveIntensity("night", "room")).toBeGreaterThanOrEqual(0.35);
+    expect(computePetEmissiveIntensity("night", "hub")).toBeGreaterThanOrEqual(0.38);
+    expect(computePetEmissiveIntensity("sunset", "hub")).toBeGreaterThanOrEqual(0.2);
+    expect(computePetEmissiveIntensity("day", "room")).toBeGreaterThanOrEqual(0.12);
+    expect(computePetEmissiveIntensity("day", "room")).toBeLessThan(0.2);
   });
 });

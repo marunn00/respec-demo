@@ -281,7 +281,20 @@ async function sendPetChatRequest({
       body: JSON.stringify({ nickname, message }),
       signal: controller.signal,
     });
-    const data = res ? await res.json().catch(() => null) : null;
+    let data = null;
+    if (res) {
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        if (
+          controller.signal.aborted ||
+          (jsonErr && jsonErr.name === "AbortError")
+        ) {
+          throw jsonErr;
+        }
+        data = null;
+      }
+    }
 
     if (!res || !res.ok || !data || data.ok === false) {
       return {
@@ -294,7 +307,7 @@ async function sendPetChatRequest({
 
     return data;
   } catch (err) {
-    if (err && err.name === "AbortError") {
+    if (controller.signal.aborted || (err && err.name === "AbortError")) {
       return {
         ok: true,
         timedOut: true,

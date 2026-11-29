@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ApiClientError,
+  type RespecDesktopBridge,
   createPet,
   formatApiError,
   getUserMe,
@@ -45,6 +47,49 @@ export interface VfxTriggerEvent {
   seq: number;
 }
 
+export function shouldDisplayProactiveMessage(
+  seenMessageId: number | null,
+  incomingMessageId: number | null
+): { show: boolean; nextSeenId: number | null } {
+  if (incomingMessageId !== null && incomingMessageId === seenMessageId) {
+    return { show: false, nextSeenId: seenMessageId };
+  }
+  return {
+    show: true,
+    nextSeenId: incomingMessageId ?? seenMessageId,
+  };
+}
+
+export function shouldShowEmptyHubCta(opts: {
+  visitingFriend: boolean;
+  loading: boolean;
+  hasUser: boolean;
+  petCount: number;
+}): boolean {
+  return !opts.visitingFriend && !opts.loading && opts.hasUser && opts.petCount === 0;
+}
+
+export async function performDesktopToggle(opts: {
+  nickname: string;
+  petId: number;
+  nextOnDesktop: boolean;
+  persistDesktop: (
+    nickname: string,
+    petId: number,
+    nextOnDesktop: boolean
+  ) => Promise<unknown>;
+  bridge?: Pick<RespecDesktopBridge, "popOutPet" | "recallPet">;
+}): Promise<void> {
+  await opts.persistDesktop(opts.nickname, opts.petId, opts.nextOnDesktop);
+  if (opts.bridge) {
+    if (opts.nextOnDesktop) {
+      await opts.bridge.popOutPet(opts.nickname, opts.petId);
+    } else {
+      await opts.bridge.recallPet();
+    }
+  }
+}
+
 export function useGameState(nickname: string | null) {
   const [user, setUser] = useState<UserSummary | null>(null);
   const [pets, setPets] = useState<PetSummary[]>([]);
@@ -66,6 +111,7 @@ export function useGameState(nickname: string | null) {
 
   const seqRef = useRef(1);
   const initialEmptyHandledRef = useRef(false);
+  const lastProactiveMessageIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     setHasDesktopBridge(
@@ -152,16 +198,27 @@ export function useGameState(nickname: string | null) {
           typeof event.payload?.content === "string"
             ? event.payload.content
             : "";
+        const incomingId =
+          typeof event.payload?.messageId === "number"
+            ? event.payload.messageId
+            : null;
         if (content) {
-          const targetPet = pets.find((p) => p.id === event.petId);
-          showBubble({
-            petId: event.petId,
-            petName: targetPet?.name ?? "AI 펫",
-            text: content,
-            factBadge: null,
-            isThinking: false,
-            isProactive: true,
-          });
+          const decision = shouldDisplayProactiveMessage(
+            lastProactiveMessageIdRef.current,
+            incomingId
+          );
+          lastProactiveMessageIdRef.current = decision.nextSeenId;
+          if (decision.show) {
+            const targetPet = pets.find((p) => p.id === event.petId);
+            showBubble({
+              petId: event.petId,
+              petName: targetPet?.name ?? "AI 펫",
+              text: content,
+              factBadge: null,
+              isThinking: false,
+              isProactive: true,
+            });
+          }
         }
         void refresh(true);
         return;
@@ -283,14 +340,23 @@ export function useGameState(nickname: string | null) {
           force: true,
         });
         if (res.reply) {
-          showBubble({
-            petId: activePet.id,
-            petName: activePet.name,
-            text: res.reply,
-            factBadge: null,
-            isThinking: false,
-            isProactive: true,
-          });
+          const incomingId =
+            typeof res.message?.id === "number" ? res.message.id : null;
+          const decision = shouldDisplayProactiveMessage(
+            lastProactiveMessageIdRef.current,
+            incomingId
+          );
+          lastProactiveMessageIdRef.current = decision.nextSeenId;
+          if (decision.show) {
+            showBubble({
+              petId: activePet.id,
+              petName: activePet.name,
+              text: res.reply,
+              factBadge: null,
+              isThinking: false,
+              isProactive: true,
+            });
+          }
         } else {
           dismissBubble();
         }
@@ -312,20 +378,35 @@ export function useGameState(nickname: string | null) {
       goalTitle?: string;
     }) => {
       if (!nickname) return null;
-      const res = await createPet(nickname, input);
-      await refresh(true);
-      setActivePetId(res.pet.id);
-      setSceneMode("room");
-      setCreateModalOpen(false);
-      showBubble({
-        petId: res.pet.id,
-        petName: res.pet.name,
-        text: `안녕! 난 ${res.pet.name}이야. 오늘부터 함께 한 걸음씩 나아가자!`,
-        factBadge: "새 가족 입양",
-        isThinking: false,
-        isProactive: false,
-      });
-      return res.pet;
+      try {
+        const res = await createPet(nickname, input);
+        await refresh(true);
+        setActivePetId(res.pet.id);
+        setSceneMode("room");
+        setCreateModalOpen(false);
+        showBubble({
+          petId: res.pet.id,
+          petName: res.pet.name,
+          text: `안녕! 난 ${res.pet.name}이야. 오늘부터 함께 한 걸음씩 나아가자!`,
+          factBadge: "새 가족 입양",
+          isThinking: false,
+          isProactive: false,
+        });
+        return res.pet;
+      } catch (err) {
+        if (
+          err instanceof ApiClientError &&
+          err.safetyBlocked &&
+          (err.safetyKind === "crisis" || err.safetyKind === "eating_disorder")
+        ) {
+          setSafetyModal({
+            open: true,
+            kind: err.safetyKind,
+            message: err.safetyMessage ?? formatApiError(err),
+          });
+        }
+        throw err;
+      }
     },
     [nickname, refresh, showBubble]
   );
@@ -338,14 +419,14 @@ export function useGameState(nickname: string | null) {
 
       const nextOnDesktop = !target.isOnDesktop;
       try {
-        if (typeof window !== "undefined" && window.respecDesktop) {
-          if (nextOnDesktop) {
-            await window.respecDesktop.popOutPet(nickname, petId);
-          } else {
-            await window.respecDesktop.recallPet();
-          }
-        }
-        await togglePetDesktop(nickname, petId, nextOnDesktop);
+        await performDesktopToggle({
+          nickname,
+          petId,
+          nextOnDesktop,
+          persistDesktop: togglePetDesktop,
+          bridge:
+            typeof window !== "undefined" ? window.respecDesktop : undefined,
+        });
         await refresh(true);
       } catch (err) {
         setErrorBanner(formatApiError(err));

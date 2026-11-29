@@ -226,6 +226,37 @@ function deterministicSeed(id: number): number {
   return s - Math.floor(s);
 }
 
+export function computePetEmissiveIntensity(
+  period: TimePeriod,
+  mode: "hub" | "room"
+): number {
+  if (period === "night") {
+    return mode === "hub" ? 0.42 : 0.38;
+  }
+  if (period === "sunset") {
+    return mode === "hub" ? 0.24 : 0.2;
+  }
+  return mode === "hub" ? 0.16 : 0.14;
+}
+
+export function createPetBillboardMaterial(
+  texture: THREE.Texture,
+  period: TimePeriod = "day",
+  mode: "hub" | "room" = "room"
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    map: texture,
+    alphaTest: 0.5,
+    transparent: false,
+    roughness: 0.9,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+    emissive: new THREE.Color("#ffffff"),
+    emissiveMap: texture,
+    emissiveIntensity: computePetEmissiveIntensity(period, mode),
+  });
+}
+
 export class PetActor {
   readonly id: number;
   readonly group: THREE.Group;
@@ -282,16 +313,7 @@ export class PetActor {
     const geom = new THREE.PlaneGeometry(SPRITE_WORLD_SIZE, SPRITE_WORLD_SIZE);
     geom.translate(0, SPRITE_WORLD_SIZE / 2, 0);
 
-    this.material = new THREE.MeshStandardMaterial({
-      map: this.texture,
-      alphaTest: 0.5,
-      transparent: false,
-      roughness: 0.9,
-      metalness: 0.0,
-      side: THREE.DoubleSide,
-      emissive: new THREE.Color("#1f2942"),
-      emissiveIntensity: 0.16,
-    });
+    this.material = createPetBillboardMaterial(this.texture, "day", bounds.mode);
 
     this.hitMesh = new THREE.Mesh(geom, this.material);
     this.hitMesh.castShadow = true;
@@ -613,8 +635,11 @@ export class PetActor {
     this.hitMesh.rotation.y = cameraYaw;
     this.hitMesh.scale.x = this.facingLeft ? -1 : 1;
 
-    // Gentle ambient lift at night so pet remains crisp
-    this.material.emissiveIntensity = period === "night" ? 0.24 : 0.1;
+    // Preserve sprite colors in night mode & hub while catching warm lamp light
+    this.material.emissiveIntensity = computePetEmissiveIntensity(
+      period,
+      bounds.mode
+    );
   }
 
   dispose(): void {

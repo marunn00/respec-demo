@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { STARTER_ROOM_BY_CATEGORY } from "./catalog";
 import { publishUserEvent } from "./events";
+import { checkRisk, fixedSafetyMessage, validateDietSafety } from "./safety";
 import { ApiError } from "./users";
 import type {
   FormStage,
@@ -253,6 +254,7 @@ function validatePetInput(input: {
   name: string;
   species: SpeciesId;
   goalTitle?: string;
+  rawGoalTitle?: string;
 } {
   if (input.track !== "goal" && input.track !== "life") {
     throw new ApiError(400, "invalid_track");
@@ -285,12 +287,49 @@ function validatePetInput(input: {
   }
   const species = input.species as SpeciesId;
 
-  const goalTitle =
+  const rawGoalTitle =
     typeof input.goalTitle === "string" && input.goalTitle.trim().length > 0
-      ? input.goalTitle.trim().slice(0, 120)
+      ? input.goalTitle.trim()
       : undefined;
+  const goalTitle = rawGoalTitle ? rawGoalTitle.slice(0, 120) : undefined;
 
-  return { track, category, name, species, goalTitle };
+  return { track, category, name, species, goalTitle, rawGoalTitle };
+}
+
+function validateAdoptionGoalSafety(
+  birthYear: number,
+  goalText: string
+): void {
+  const risk = checkRisk(goalText);
+  if (risk.risk) {
+    const msg = fixedSafetyMessage(risk.kind);
+    throw new ApiError(
+      400,
+      risk.kind === "eating_disorder"
+        ? "safety_eating_disorder_blocked"
+        : "safety_crisis_blocked",
+      {
+        safetyBlocked: true,
+        safetyKind: risk.kind,
+        message: msg,
+      }
+    );
+  }
+
+  const dietCheck = validateDietSafety(birthYear, goalText);
+  if (!dietCheck.allowed) {
+    const code =
+      dietCheck.safetyKind === "minor_diet"
+        ? "diet_minor_blocked"
+        : "diet_extreme_blocked";
+    throw new ApiError(400, code, {
+      safetyBlocked: true,
+      safetyKind: dietCheck.safetyKind ?? "extreme_diet",
+      message: dietCheck.reason ?? "",
+      reason: dietCheck.reason ?? "",
+      redirectedGoal: dietCheck.redirectedGoal,
+    });
+  }
 }
 
 export async function createPet(
@@ -335,6 +374,10 @@ export async function createPet(
     const user = await tx.user.findUnique({ where: { id: userId } });
     if (!user) {
       throw new ApiError(404, "user_not_found");
+    }
+
+    if (input.track === "goal" && input.rawGoalTitle) {
+      validateAdoptionGoalSafety(user.birthYear, input.rawGoalTitle);
     }
 
     const created = await tx.pet.create({

@@ -1,9 +1,13 @@
-import { describe, it, expect } from "vitest";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, it, expect, vi } from "vitest";
 import {
   classifyOwnershipLabel,
   buildPlanChecklistSummary,
 } from "@/components/panels/ShopPanel";
 import {
+  EvolutionPanel,
+  FORM_NAMES,
   computeEvolutionProgressPercent,
   createInitialEvolutionPanelState,
   shouldApplyAsyncResult,
@@ -12,8 +16,21 @@ import {
   createInitialGoalPanelState,
   normalizePlanPhases,
 } from "@/components/panels/GoalPanel";
-import { createInitialLifePanelState } from "@/components/panels/LifePanel";
+import {
+  FiveElementsChart,
+  createInitialLifePanelState,
+  findLatestSajuProfile,
+} from "@/components/panels/LifePanel";
+import { shouldHandleDrawerEscape } from "@/components/panels/SideDrawer";
 import { nextRoomRotation } from "@/components/panels/RoomEditorBar";
+import {
+  performDesktopToggle,
+  shouldDisplayProactiveMessage,
+  shouldShowEmptyHubCta,
+} from "@/hooks/useGameState";
+import type { LifeReadingSummary } from "@/lib/life";
+import type { PetSummary } from "@/lib/pets";
+import type { SajuProfile } from "@/lib/saju";
 
 describe("panel helpers", () => {
   it("displays '보유 중' for unlocked room_theme and quantity breakdown for furniture/wearables", () => {
@@ -108,5 +125,185 @@ describe("panel helpers", () => {
       },
     ]);
     expect(normalizePlanPhases(null)).toEqual([]);
+  });
+
+  it("uses Spec-compliant Korean form labels without childish '유년기' copy", () => {
+    expect(FORM_NAMES[1]).toBe("Form I · 기본형");
+    expect(FORM_NAMES[2]).toBe("Form II · 성장형");
+    expect(FORM_NAMES[3]).toBe("Form III · 각성형");
+
+    const samplePet: PetSummary = {
+      id: 1,
+      userId: 1,
+      track: "goal",
+      category: "study",
+      name: "루미",
+      species: "fox",
+      formStage: 1,
+      rarity: "common",
+      archetype: "집중 탐구자",
+      genome: {
+        species: "fox",
+        formStage: 1,
+        paletteId: "default",
+        rarity: "common",
+        traits: {
+          headGear: "none",
+          tailBack: "tail_1",
+          auraWing: "none",
+          eyes: "sharp",
+          effect: "spark",
+        },
+        archetype: "집중 탐구자",
+      },
+      wearables: { head: null, face: null, back: null },
+      xp: 195,
+      level: 4,
+      streak: 4,
+      mood: "focused",
+      isOnDesktop: false,
+      lastProactiveAt: null,
+      room: null,
+      createdAt: "2026-11-30T00:00:00.000Z",
+      updatedAt: "2026-11-30T00:00:00.000Z",
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(EvolutionPanel, {
+        nickname: "demo",
+        pet: samplePet,
+        onRefresh: async () => {},
+        onTriggerVfx: () => {},
+        onShowBubble: () => {},
+        onError: () => {},
+      })
+    );
+    expect(html).toContain("Form I · 기본형");
+    expect(html).not.toContain("유년기");
+  });
+
+  it("suppresses SideDrawer Escape handling when a higher modal is open", () => {
+    expect(shouldHandleDrawerEscape({ open: true, suppressed: false })).toBe(true);
+    expect(shouldHandleDrawerEscape({ open: true, suppressed: true })).toBe(false);
+    expect(shouldHandleDrawerEscape({ open: false, suppressed: false })).toBe(false);
+  });
+
+  it("finds latest LifeReading with valid saju.elements and guards FiveElementsChart", () => {
+    const validSaju: SajuProfile = {
+      birthDate: "1998-05-14",
+      birthHour: 10,
+      yearPillar: "무인",
+      monthPillar: "정사",
+      dayPillar: "갑자",
+      hourPillar: "기사",
+      dayMaster: "갑",
+      dayMasterElement: "wood",
+      elements: { wood: 2, fire: 2, earth: 2, metal: 0, water: 2 },
+      dominant: "wood",
+      lacking: "metal",
+    };
+
+    const readings = [
+      {
+        id: 2,
+        petId: 3,
+        kind: "compat",
+        targetName: "지수",
+        targetBirthDate: null,
+        targetBirthHour: null,
+        topic: null,
+        sajuData: {} as LifeReadingSummary["sajuData"],
+        summaryText: "궁합 기록",
+        rewarded: false,
+        createdAt: "2026-11-30T01:00:00.000Z",
+      },
+      {
+        id: 1,
+        petId: 3,
+        kind: "saju",
+        targetName: null,
+        targetBirthDate: null,
+        targetBirthHour: null,
+        topic: null,
+        sajuData: { saju: validSaju },
+        summaryText: "사주 기록",
+        rewarded: true,
+        createdAt: "2026-11-30T00:00:00.000Z",
+      },
+    ] satisfies LifeReadingSummary[];
+
+    expect(findLatestSajuProfile(readings)).toEqual(validSaju);
+    expect(findLatestSajuProfile([readings[0]])).toBeNull();
+
+    // Guarded FiveElementsChart does not crash if elements is missing
+    const unsafeHtml = renderToStaticMarkup(
+      React.createElement(FiveElementsChart, {
+        saju: { dayPillar: "갑자" } as unknown as typeof validSaju,
+      })
+    );
+    expect(unsafeHtml).toBe("");
+  });
+
+  it("deduplicates proactive messages, guards empty-hub CTA on failed load, and orders toggleDesktop persistence before IPC", async () => {
+    // 1. Proactive dedup regardless of SSE vs HTTP order
+    const first = shouldDisplayProactiveMessage(null, 42);
+    expect(first).toEqual({ show: true, nextSeenId: 42 });
+    const dup = shouldDisplayProactiveMessage(first.nextSeenId, 42);
+    expect(dup).toEqual({ show: false, nextSeenId: 42 });
+    const second = shouldDisplayProactiveMessage(dup.nextSeenId, 43);
+    expect(second).toEqual({ show: true, nextSeenId: 43 });
+
+    // 2. Empty-hub CTA guard
+    expect(
+      shouldShowEmptyHubCta({
+        visitingFriend: false,
+        loading: false,
+        hasUser: false,
+        petCount: 0,
+      })
+    ).toBe(false);
+    expect(
+      shouldShowEmptyHubCta({
+        visitingFriend: false,
+        loading: false,
+        hasUser: true,
+        petCount: 0,
+      })
+    ).toBe(true);
+
+    // 3. toggleDesktop persists API BEFORE Electron IPC and aborts IPC on API failure
+    const callOrder: string[] = [];
+    const bridge = {
+      popOutPet: vi.fn(async () => {
+        callOrder.push("ipc:pop");
+      }),
+      recallPet: vi.fn(async () => {
+        callOrder.push("ipc:recall");
+      }),
+    };
+
+    await performDesktopToggle({
+      nickname: "demo",
+      petId: 1,
+      nextOnDesktop: true,
+      persistDesktop: async () => {
+        callOrder.push("api:persist");
+      },
+      bridge,
+    });
+    expect(callOrder).toEqual(["api:persist", "ipc:pop"]);
+
+    await expect(
+      performDesktopToggle({
+        nickname: "demo",
+        petId: 1,
+        nextOnDesktop: false,
+        persistDesktop: async () => {
+          throw new Error("network_error");
+        },
+        bridge,
+      })
+    ).rejects.toThrow("network_error");
+    expect(bridge.recallPet).not.toHaveBeenCalled();
   });
 });
