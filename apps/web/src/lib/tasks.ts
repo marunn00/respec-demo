@@ -9,7 +9,7 @@ const DIFFICULTY_REWARDS: Record<1 | 2 | 3, { points: number; xp: number }> = {
   3: { points: 30, xp: 60 },
 };
 
-const VALID_TASK_STATUSES = ["todo", "done", "skipped"] as const;
+const EDITABLE_TASK_STATUSES = ["todo", "skipped"] as const;
 
 function validateDifficulty(raw: unknown, defaultValue = 1): 1 | 2 | 3 {
   if (raw === undefined || raw === null) {
@@ -178,10 +178,13 @@ export async function updateTask(
 ): Promise<TaskSummary> {
   const existing = await prisma.task.findFirst({
     where: { id: taskId, pet: { userId } },
+    include: { pointLog: { select: { id: true } } },
   });
   if (!existing) {
     throw new ApiError(404, "task_not_found");
   }
+
+  const isCompleted = existing.status === "done" || existing.pointLog !== null;
 
   const data: {
     title?: string;
@@ -194,16 +197,25 @@ export async function updateTask(
     data.title = validateTaskTitle(input.title);
   }
   if (input.difficulty !== undefined) {
+    if (isCompleted) {
+      throw new ApiError(409, "task_already_completed");
+    }
     const diff = validateDifficulty(input.difficulty);
     data.difficulty = diff;
     data.points = DIFFICULTY_REWARDS[diff].points;
   }
   if (input.status !== undefined) {
+    if (input.status === "done") {
+      throw new ApiError(400, "use_complete_endpoint");
+    }
     if (
       typeof input.status !== "string" ||
-      !(VALID_TASK_STATUSES as readonly string[]).includes(input.status)
+      !(EDITABLE_TASK_STATUSES as readonly string[]).includes(input.status)
     ) {
       throw new ApiError(400, "invalid_task_status");
+    }
+    if (isCompleted) {
+      throw new ApiError(409, "task_already_completed");
     }
     data.status = input.status;
   }

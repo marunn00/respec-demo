@@ -311,4 +311,32 @@ describe("users, age gate, and two-track pets API", () => {
     });
     expect(userAfter?.activePetId).toBe(p2.id);
   });
+
+  it("rejects coerced non-numeric birthHour values and treats whitespace-only as null", async () => {
+    for (const badHour of [false, true, [5], { hour: 5 }, "abc", "1e1"]) {
+      const res = await enterPost(
+        createJsonRequest("http://localhost/api/users/enter", {
+          nickname: "hourcheck",
+          birthYear: 1998,
+          birthHour: badHour,
+        })
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        ok: false,
+        error: "invalid_birthhour",
+      });
+    }
+
+    const wsRes = await enterPost(
+      createJsonRequest("http://localhost/api/users/enter", {
+        nickname: "hourcheck",
+        birthYear: 1998,
+        birthHour: "   ",
+      })
+    );
+    expect(wsRes.status).toBe(200);
+    const wsData = await wsRes.json();
+    expect(wsData.user.birthHour).toBeNull();
+  });
 });

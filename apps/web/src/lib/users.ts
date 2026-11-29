@@ -104,8 +104,17 @@ function validateBirthDate(raw: unknown): string | null | undefined {
 
 function validateBirthHour(raw: unknown): number | null | undefined {
   if (raw === undefined) return undefined;
-  if (raw === null || raw === "") return null;
-  const num = typeof raw === "number" ? raw : Number(raw);
+  if (raw === null) return null;
+  if (typeof raw === "string" && raw.trim() === "") return null;
+  if (typeof raw !== "number" && typeof raw !== "string") {
+    throw new ApiError(400, "invalid_birthhour");
+  }
+  const num =
+    typeof raw === "number"
+      ? raw
+      : /^\d+$/.test(raw.trim())
+        ? Number(raw.trim())
+        : NaN;
   if (!Number.isInteger(num) || num < 0 || num > 23) {
     throw new ApiError(400, "invalid_birthhour");
   }

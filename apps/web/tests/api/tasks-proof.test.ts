@@ -277,4 +277,75 @@ describe("tasks and optional proof bonus API", () => {
     );
     expect(delRes.status).toBe(404);
   });
+
+  it("rejects PATCH status=done and rejects status/difficulty edits on completed tasks", async () => {
+    const pet = await setupUserAndPet("patchguard");
+    const task = await createTaskForPet("patchguard", pet.id, 1);
+
+    // 1) Cannot bypass /complete by patching status="done"
+    const patchDoneRes = await taskPatch(
+      createJsonRequest(
+        `http://localhost/api/tasks/${task.id}`,
+        { nickname: "patchguard", status: "done" },
+        "PATCH"
+      ),
+      { params: Promise.resolve({ id: String(task.id) }) }
+    );
+    expect(patchDoneRes.status).toBe(400);
+
+    // Allowed: todo <-> skipped and title/difficulty edits on non-done task
+    const skipRes = await taskPatch(
+      createJsonRequest(
+        `http://localhost/api/tasks/${task.id}`,
+        { nickname: "patchguard", status: "skipped", difficulty: 2 },
+        "PATCH"
+      ),
+      { params: Promise.resolve({ id: String(task.id) }) }
+    );
+    expect(skipRes.status).toBe(200);
+    const skipped = await skipRes.json();
+    expect(skipped.task.status).toBe("skipped");
+    expect(skipped.task.difficulty).toBe(2);
+    expect(skipped.task.points).toBe(20);
+
+    const todoRes = await taskPatch(
+      createJsonRequest(
+        `http://localhost/api/tasks/${task.id}`,
+        { nickname: "patchguard", status: "todo" },
+        "PATCH"
+      ),
+      { params: Promise.resolve({ id: String(task.id) }) }
+    );
+    expect(todoRes.status).toBe(200);
+
+    // Complete task legitimately via /complete
+    const completeRes = await taskCompletePost(
+      createJsonRequest(`http://localhost/api/tasks/${task.id}/complete`, {
+        nickname: "patchguard",
+      }),
+      { params: Promise.resolve({ id: String(task.id) }) }
+    );
+    expect(completeRes.status).toBe(200);
+
+    // 2) Cannot mutate status or difficulty after completion
+    const revertStatusRes = await taskPatch(
+      createJsonRequest(
+        `http://localhost/api/tasks/${task.id}`,
+        { nickname: "patchguard", status: "todo" },
+        "PATCH"
+      ),
+      { params: Promise.resolve({ id: String(task.id) }) }
+    );
+    expect([400, 409]).toContain(revertStatusRes.status);
+
+    const mutateDifficultyRes = await taskPatch(
+      createJsonRequest(
+        `http://localhost/api/tasks/${task.id}`,
+        { nickname: "patchguard", difficulty: 3 },
+        "PATCH"
+      ),
+      { params: Promise.resolve({ id: String(task.id) }) }
+    );
+    expect([400, 409]).toContain(mutateDifficultyRes.status);
+  });
 });
