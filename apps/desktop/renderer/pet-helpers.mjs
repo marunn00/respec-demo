@@ -71,6 +71,7 @@ export function createBubbleController() {
       open: false,
       manualOpen: false,
       isTransientToast: false,
+      inputFocused: false,
     };
     return getState();
   }
@@ -90,7 +91,12 @@ export function createBubbleController() {
         manualOpen: true,
         isTransientToast: false,
       };
-      return { ...getState(), shouldScheduleTimer: false };
+      return {
+        ...getState(),
+        shouldScheduleTimer: false,
+        shouldAutoDismiss: false,
+        notifyTalking: true,
+      };
     }
     state = {
       ...state,
@@ -98,7 +104,12 @@ export function createBubbleController() {
       manualOpen: false,
       isTransientToast: true,
     };
-    return { ...getState(), shouldScheduleTimer: true };
+    return {
+      ...getState(),
+      shouldScheduleTimer: true,
+      shouldAutoDismiss: true,
+      notifyTalking: false,
+    };
   }
 
   function expireTransientToast() {
@@ -144,4 +155,39 @@ export function createBubbleController() {
     setInputFocused,
     promoteToManual,
   };
+}
+
+/**
+ * Returns true when an incoming `pet:data-update` payload indicates the active
+ * pet/user was reset or switched so the renderer clears stale bubble/chat state.
+ */
+export function shouldResetBubbleOnDataUpdate(
+  prevPetId,
+  prevNickname,
+  nextPayload
+) {
+  if (!nextPayload || typeof nextPayload !== "object") return false;
+  if (
+    Object.prototype.hasOwnProperty.call(nextPayload, "pet") &&
+    nextPayload.pet === null
+  ) {
+    return true;
+  }
+  const nextPetId =
+    nextPayload.pet && nextPayload.pet.id != null ? nextPayload.pet.id : null;
+  if (
+    prevPetId != null &&
+    nextPetId != null &&
+    Number(nextPetId) !== Number(prevPetId)
+  ) {
+    return true;
+  }
+  const nextNick =
+    typeof nextPayload.nickname === "string"
+      ? nextPayload.nickname.trim()
+      : null;
+  if (prevNickname && nextNick && nextNick !== prevNickname) {
+    return true;
+  }
+  return false;
 }

@@ -6,6 +6,7 @@ import {
   createBubbleController,
   extractProactiveMessage,
   filterPendingTasks,
+  shouldResetBubbleOnDataUpdate,
 } from "./pet-helpers.mjs";
 
 const GRID_SIZE = 48;
@@ -50,6 +51,7 @@ const offImageData = offCtx.createImageData(GRID_SIZE, GRID_SIZE);
 
 let petData = null;
 let tasks = [];
+let currentNickname = "";
 let fsmState = "IDLE";
 let direction = 1;
 let frameIdx = 0;
@@ -184,6 +186,9 @@ function applyBubbleUiState({ notifyTalking = true } = {}) {
   petBubbleEl.classList.toggle("hidden", !open);
   if (!open) {
     hoverBubble = false;
+    if (document.activeElement === chatInputEl) {
+      chatInputEl.blur();
+    }
   }
   if (notifyTalking && window.respecPet) {
     window.respecPet.setTalking(Boolean(open && manualOpen));
@@ -192,6 +197,17 @@ function applyBubbleUiState({ notifyTalking = true } = {}) {
   if (open) {
     renderPetDetails();
   }
+}
+
+function resetPetBubbleAndInteraction({ notifyTalking = true } = {}) {
+  clearAutoToastTimer();
+  bubbleCtrl.close();
+  bubbleMessageEl.textContent = "안녕! 오늘도 한 걸음씩 같이 해보자.";
+  chatInputEl.value = "";
+  isDragging = false;
+  dragMoved = false;
+  dragStartPoint = null;
+  applyBubbleUiState({ notifyTalking });
 }
 
 function toggleManualBubble() {
@@ -361,17 +377,31 @@ async function init() {
     if (initial) {
       petData = initial.pet || null;
       tasks = initial.tasks || [];
+      currentNickname =
+        typeof initial.nickname === "string" ? initial.nickname.trim() : "";
       fsmState = initial.fsmState || "IDLE";
       direction = initial.direction || 1;
     }
 
     window.respecPet.onDataUpdate((payload) => {
       if (!payload) return;
+      const prevPetId = petData ? petData.id : null;
+      const shouldReset = shouldResetBubbleOnDataUpdate(
+        prevPetId,
+        currentNickname,
+        payload
+      );
       if (Object.prototype.hasOwnProperty.call(payload, "pet")) {
         petData = payload.pet ?? null;
       }
       if (Array.isArray(payload.tasks)) {
         tasks = payload.tasks;
+      }
+      if (typeof payload.nickname === "string") {
+        currentNickname = payload.nickname.trim();
+      }
+      if (shouldReset) {
+        resetPetBubbleAndInteraction({ notifyTalking: true });
       }
       renderPetDetails();
       renderSpriteFrame();

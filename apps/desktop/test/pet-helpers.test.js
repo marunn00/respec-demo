@@ -87,3 +87,46 @@ test("bubble controller state prevents transient toast from closing a manually o
   assert.equal(ctrl.getState().manualOpen, true);
   assert.equal(ctrl.expireTransientToast().closed, false);
 });
+
+test("createBubbleController.close clears inputFocused so subsequent transient toasts auto-dismiss", async () => {
+  const { createBubbleController } = await import("../renderer/pet-helpers.mjs");
+
+  const ctrl = createBubbleController();
+  ctrl.openManual();
+  ctrl.setInputFocused(true);
+  ctrl.close();
+
+  assert.equal(ctrl.getState().inputFocused, false);
+  assert.equal(ctrl.getState().open, false);
+
+  const toast = ctrl.openTransientToast();
+  assert.equal(toast.shouldAutoDismiss, true);
+  assert.equal(toast.notifyTalking, false);
+  assert.equal(toast.manualOpen, false);
+  assert.equal(ctrl.expireTransientToast().closed, true);
+});
+
+test("shouldResetBubbleOnDataUpdate detects pet reset, pet switch, and nickname switch", async () => {
+  const { shouldResetBubbleOnDataUpdate } = await import("../renderer/pet-helpers.mjs");
+
+  assert.equal(
+    shouldResetBubbleOnDataUpdate(1, "hero", { pet: null, tasks: [], nickname: "hero" }),
+    true
+  );
+  assert.equal(
+    shouldResetBubbleOnDataUpdate(1, "hero", { pet: { id: 2 }, tasks: [], nickname: "hero" }),
+    true
+  );
+  assert.equal(
+    shouldResetBubbleOnDataUpdate(1, "hero", { pet: { id: 1 }, tasks: [], nickname: "other" }),
+    true
+  );
+  assert.equal(
+    shouldResetBubbleOnDataUpdate(1, "hero", { pet: { id: 1 }, tasks: [], nickname: "hero" }),
+    false
+  );
+  assert.equal(
+    shouldResetBubbleOnDataUpdate(null, "", { pet: { id: 1 }, tasks: [], nickname: "hero" }),
+    false
+  );
+});
