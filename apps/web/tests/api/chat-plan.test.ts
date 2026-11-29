@@ -602,4 +602,143 @@ describe("chat, plan, proactive, and memories API routes", () => {
       })
     ).toBe(confirm2.tasks.length);
   });
+
+  it("prevents cross-field safety masking when advice/other phases contain exercise words or goalTitle contains longer weeks", async () => {
+    let mode: "kcal_mask" | "pace_mask" = "kcal_mask";
+    const maskedSpark = await new Promise<{ url: string; close: () => Promise<void> }>(
+      (resolve) => {
+        const srv = http.createServer((_req, res) => {
+          const content =
+            mode === "kcal_mask"
+              ? {
+                  goalTitle: "가벼운 식단 루틴",
+                  advice: "매일 걷기 운동과 함께 활기차게 시작하자!",
+                  phases: [
+                    {
+                      phase: 1,
+                      title: "초기 식이 조절",
+                      description: "수분 섭취 늘리기",
+                      tasks: [
+                        { title: "하루 500kcal만 섭취하기", difficulty: 3, phase: 1 },
+                      ],
+                    },
+                    {
+                      phase: 2,
+                      title: "매일 걷기 운동",
+                      description: "가볍게 걷기",
+                      tasks: [
+                        { title: "저녁 산책 20분", difficulty: 1, phase: 2 },
+                      ],
+                    },
+                  ],
+                }
+              : {
+                  goalTitle: "8주 건강 관리",
+                  advice: "꾸준한 루틴이 중요해!",
+                  phases: [
+                    {
+                      phase: 1,
+                      title: "집중 체중 조절",
+                      description: "식단과 활동 병행",
+                      tasks: [
+                        { title: "1주에 3kg 감량", difficulty: 3, phase: 1 },
+                      ],
+                    },
+                    {
+                      phase: 2,
+                      title: "유지 루틴",
+                      description: "컨디션 관리",
+                      tasks: [
+                        { title: "매일 스트레칭 15분", difficulty: 1, phase: 2 },
+                      ],
+                    },
+                  ],
+                };
+          res.setHeader("Content-Type", "application/json");
+          res.end(
+            JSON.stringify({
+              choices: [{ message: { content: JSON.stringify(content) } }],
+            })
+          );
+        });
+        srv.listen(0, "127.0.0.1", () => {
+          const a = srv.address() as { port: number };
+          resolve({
+            url: `http://127.0.0.1:${a.port}/v1`,
+            close: () => new Promise<void>((r) => srv.close(() => r())),
+          });
+        });
+      }
+    );
+
+    try {
+      process.env.LLM_BASE_URL = maskedSpark.url;
+      const petRes = await petsPost(
+        createJsonRequest("http://localhost/api/pets", {
+          nickname: "demo",
+          track: "goal",
+          category: "diet",
+          name: "균형 시바 콩이",
+          species: "shiba",
+        })
+      );
+      const { pet: kong } = await petRes.json();
+
+      // 1. "매일 걷기 운동" in advice/Phase 2 must NOT mask "하루 500kcal만 섭취하기" in Phase 1
+      mode = "kcal_mask";
+      const kcalRes = await planPost(
+        createJsonRequest(`http://localhost/api/pets/${kong.id}/plan`, {
+          nickname: "demo",
+          answers: { goalTitle: "건강한 식사와 산책" },
+        }),
+        { params: Promise.resolve({ id: String(kong.id) }) }
+      );
+      expect(kcalRes.status).toBe(200);
+      const kcalJson = await kcalRes.json();
+      expect(kcalJson.safetyBlocked).toBe(false);
+      expect(kcalJson.source).toBe("template");
+      expect(JSON.stringify(kcalJson.draft)).not.toContain("500kcal");
+
+      // 2. "8주 건강 관리" in goalTitle must NOT mask "1주에 3kg 감량" in a task
+      mode = "pace_mask";
+      const paceRes = await planPost(
+        createJsonRequest(`http://localhost/api/pets/${kong.id}/plan`, {
+          nickname: "demo",
+          answers: { goalTitle: "건강한 생활 습관 만들기" },
+        }),
+        { params: Promise.resolve({ id: String(kong.id) }) }
+      );
+      expect(paceRes.status).toBe(200);
+      const paceJson = await paceRes.json();
+      expect(paceJson.safetyBlocked).toBe(false);
+      expect(paceJson.source).toBe("template");
+      expect(JSON.stringify(paceJson.draft)).not.toContain("3kg");
+
+      // 3. Explicit masked plan passed to /plan/confirm must also be blocked
+      const maskedConfirmRes = await planConfirmPost(
+        createJsonRequest(`http://localhost/api/pets/${kong.id}/plan/confirm`, {
+          nickname: "demo",
+          plan: {
+            goalTitle: "8주 건강 관리",
+            advice: "매일 걷기 운동",
+            phases: [
+              {
+                phase: 1,
+                title: "식이",
+                tasks: [
+                  { title: "하루 500kcal만 섭취하기", difficulty: 3, phase: 1 },
+                ],
+              },
+            ],
+          },
+        }),
+        { params: Promise.resolve({ id: String(kong.id) }) }
+      );
+      expect(maskedConfirmRes.status).toBe(200);
+      const maskedConfirmJson = await maskedConfirmRes.json();
+      expect(maskedConfirmJson.safetyBlocked).toBe(true);
+    } finally {
+      await maskedSpark.close();
+    }
+  });
 });

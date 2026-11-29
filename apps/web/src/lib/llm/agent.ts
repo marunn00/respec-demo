@@ -872,8 +872,30 @@ function checkPlanTextSafety(
   return null;
 }
 
-function collectPlanDraftText(draft: GoalPlanDraft): string {
-  return [
+function checkPlanTextsSafety(
+  birthYear: number,
+  category: string,
+  texts: (string | undefined)[]
+) {
+  const nonEmpty = texts
+    .map((t) => (typeof t === "string" ? t.trim() : ""))
+    .filter((t) => t.length > 0);
+  if (nonEmpty.length === 0) return null;
+
+  for (const field of nonEmpty) {
+    const fieldBlock = checkPlanTextSafety(birthYear, category, field);
+    if (fieldBlock) return fieldBlock;
+  }
+
+  return checkPlanTextSafety(birthYear, category, nonEmpty.join(" "));
+}
+
+function checkPlanDraftSafety(
+  birthYear: number,
+  category: string,
+  draft: GoalPlanDraft
+) {
+  return checkPlanTextsSafety(birthYear, category, [
     draft.goalTitle,
     draft.advice,
     ...draft.phases.flatMap((p) => [
@@ -881,9 +903,7 @@ function collectPlanDraftText(draft: GoalPlanDraft): string {
       p.description,
       ...p.tasks.map((t) => t.title),
     ]),
-  ]
-    .filter(Boolean)
-    .join(" ");
+  ]);
 }
 
 async function materializeDraftTasks(
@@ -986,17 +1006,17 @@ export async function createGoalPlanDraft(
         : {};
 
   const goalTitle = extractGoalTitle(pet.name, answers, input.goalTitle);
-  const combinedSafetyText = [
+  const answerTexts = [
     goalTitle,
     ...Object.values(answers).map((v) =>
       typeof v === "string" ? v : JSON.stringify(v)
     ),
-  ].join(" ");
+  ];
 
-  const safetyBlock = checkPlanTextSafety(
+  const safetyBlock = checkPlanTextsSafety(
     pet.user.birthYear,
     pet.category,
-    combinedSafetyText
+    answerTexts
   );
   if (safetyBlock) {
     return {
@@ -1041,13 +1061,7 @@ ${memoryLines ? `참고 기억:\n${memoryLines}` : ""}`;
   let draft = llmResult.data;
   let source = llmResult.source;
 
-  if (
-    checkPlanTextSafety(
-      pet.user.birthYear,
-      pet.category,
-      collectPlanDraftText(draft)
-    )
-  ) {
+  if (checkPlanDraftSafety(pet.user.birthYear, pet.category, draft)) {
     draft = buildTemplateGoalPlan({
       category: pet.category,
       petName: pet.name,
@@ -1056,10 +1070,10 @@ ${memoryLines ? `참고 기억:\n${memoryLines}` : ""}`;
     });
     source = "template";
 
-    const fallbackSafety = checkPlanTextSafety(
+    const fallbackSafety = checkPlanDraftSafety(
       pet.user.birthYear,
       pet.category,
-      collectPlanDraftText(draft)
+      draft
     );
     if (fallbackSafety) {
       return {
@@ -1190,20 +1204,14 @@ export async function adjustGoalPlanDraft(
   let adjustedDraft = llmResult.data;
   let source = llmResult.source;
 
-  if (
-    checkPlanTextSafety(
-      pet.user.birthYear,
-      pet.category,
-      collectPlanDraftText(adjustedDraft)
-    )
-  ) {
+  if (checkPlanDraftSafety(pet.user.birthYear, pet.category, adjustedDraft)) {
     adjustedDraft = adjustTemplateGoalPlan(currentDraft, instruction);
     source = "template";
 
-    const fallbackSafety = checkPlanTextSafety(
+    const fallbackSafety = checkPlanDraftSafety(
       pet.user.birthYear,
       pet.category,
-      collectPlanDraftText(adjustedDraft)
+      adjustedDraft
     );
     if (fallbackSafety) {
       return {
@@ -1300,18 +1308,10 @@ export async function confirmGoalPlan(
     } catch {
       throw new ApiError(400, "invalid_plan");
     }
-    const planText = [
-      explicitDraft.goalTitle,
-      ...explicitDraft.phases.flatMap((p) => [
-        p.title,
-        ...p.tasks.map((t) => t.title),
-      ]),
-    ].join(" ");
-
-    const safetyBlock = checkPlanTextSafety(
+    const safetyBlock = checkPlanDraftSafety(
       petRow.user.birthYear,
       petRow.category,
-      planText
+      explicitDraft
     );
     if (safetyBlock) {
       return {
@@ -1381,10 +1381,10 @@ export async function confirmGoalPlan(
         goalTitle: targetPlan?.goalTitle ?? `${pet.name} 목표 플랜`,
       });
 
-    const draftSafety = checkPlanTextSafety(
+    const draftSafety = checkPlanDraftSafety(
       petRow.user.birthYear,
       pet.category,
-      collectPlanDraftText(draft)
+      draft
     );
     if (draftSafety) {
       return {
