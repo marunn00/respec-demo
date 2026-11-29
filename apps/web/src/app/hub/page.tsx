@@ -278,7 +278,7 @@ export default function HubPage() {
               : null
           }
           viewport={viewport}
-          safeInsets={{ top: 86, bottom: 84 }}
+          safeInsets={{ top: 96, bottom: 84 }}
           onDismiss={game.dismissBubble}
         />
       ) : null}

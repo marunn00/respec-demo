@@ -3,6 +3,7 @@ import {
   splitBubblePages,
   computeBubblePosition,
 } from "@/components/hud/PetBubble";
+import { nextTimeOverrideCycle } from "@/hooks/useClock";
 
 describe("speech bubble pagination and 390px clamping", () => {
   it("splits long Korean replies into <= 2 sentences per page", () => {
@@ -65,5 +66,16 @@ describe("speech bubble pagination and 390px clamping", () => {
     );
     expect(bottomNear.top).toBeGreaterThanOrEqual(72);
     expect(bottomNear.top + 96).toBeLessThanOrEqual(844 - 130);
+  });
+});
+
+describe("mobile HUD time-override cycle", () => {
+  it("cycles realtime -> morning -> day -> sunset -> night -> realtime", () => {
+    const seq = ["realtime", "morning", "day", "sunset", "night"] as const;
+    expect(nextTimeOverrideCycle(seq[0])).toBe("morning");
+    expect(nextTimeOverrideCycle(seq[1])).toBe("day");
+    expect(nextTimeOverrideCycle(seq[2])).toBe("sunset");
+    expect(nextTimeOverrideCycle(seq[3])).toBe("night");
+    expect(nextTimeOverrideCycle(seq[4])).toBe("realtime");
   });
 });

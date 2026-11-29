@@ -298,7 +298,9 @@ export function PetBubble({
             onDismiss();
           }}
         >
-          <PixelIcon name="close" size={12} />
+          <span className="pet-bubble__close-box" aria-hidden="true">
+            <PixelIcon name="close" size={12} />
+          </span>
         </button>
       </div>
 

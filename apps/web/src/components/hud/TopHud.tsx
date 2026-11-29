@@ -3,6 +3,7 @@
 import React, { useMemo } from "react";
 import { createPetSpriteDataUrl } from "@respec/pixel-engine";
 import {
+  nextTimeOverrideCycle,
   TIME_OVERRIDE_OPTIONS,
   type TimeOverrideMode,
 } from "@/hooks/useClock";
@@ -168,6 +169,27 @@ export function TopHud({
 
       <div className="top-hud__row top-hud__row--sub">
         <div className="top-hud__clock-group">
+          <button
+            type="button"
+            className="top-hud__time-cycle-btn font-pixel"
+            aria-label={`시간대 조명 전환 (현재 ${
+              TIME_OVERRIDE_OPTIONS.find((o) => o.key === timeOverride)?.label ??
+              "실시간"
+            })`}
+            onClick={() =>
+              onChangeTimeOverride(nextTimeOverrideCycle(timeOverride))
+            }
+          >
+            <PixelIcon name={PERIOD_ICON_MAP[period]} size={13} />
+            <span>
+              {clockText} {periodLabel}
+            </span>
+            <span className="top-hud__time-mode-pill">
+              {TIME_OVERRIDE_OPTIONS.find((o) => o.key === timeOverride)?.label ??
+                "실시간"}
+            </span>
+          </button>
+
           <span className="top-hud__clock font-pixel">
             <PixelIcon name={PERIOD_ICON_MAP[period]} size={12} />
             <span>

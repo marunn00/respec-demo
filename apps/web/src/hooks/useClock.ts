@@ -30,6 +30,14 @@ function formatClockHhMm(date: Date): string {
   return `${hh}:${mm}`;
 }
 
+export function nextTimeOverrideCycle(
+  current: TimeOverrideMode
+): TimeOverrideMode {
+  const idx = TIME_OVERRIDE_OPTIONS.findIndex((opt) => opt.key === current);
+  const nextIdx = (idx + 1) % TIME_OVERRIDE_OPTIONS.length;
+  return TIME_OVERRIDE_OPTIONS[nextIdx].key;
+}
+
 export function useClock() {
   const [now, setNow] = useState<Date>(() => new Date());
   const [timeOverride, setTimeOverride] =
@@ -51,11 +59,7 @@ export function useClock() {
   const periodLabel = PERIOD_LABELS_KO[lighting.period];
 
   const cycleTimeOverride = () => {
-    setTimeOverride((prev) => {
-      const idx = TIME_OVERRIDE_OPTIONS.findIndex((opt) => opt.key === prev);
-      const nextIdx = (idx + 1) % TIME_OVERRIDE_OPTIONS.length;
-      return TIME_OVERRIDE_OPTIONS[nextIdx].key;
-    });
+    setTimeOverride((prev) => nextTimeOverrideCycle(prev));
   };
 
   return {
