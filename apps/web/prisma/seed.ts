@@ -3,7 +3,10 @@ import { prisma } from "../src/lib/db";
 import {
   computeDailyFortune,
   computeFourPillars,
-  ELEMENT_LABELS_KO,
+  ELEMENT_ACTION_TIPS,
+  ELEMENT_EASY_LABELS,
+  ELEMENT_TRAIT_HINTS,
+  STRENGTH_EASY_LABELS,
 } from "../src/lib/saju";
 import type { PetGenome, PetWearables } from "../src/lib/types";
 
@@ -368,15 +371,15 @@ export async function seedDatabase(): Promise<void> {
         compatibility: null,
         dailyFortune: demoDailyFortune,
         report: {
-          headline: `${demoSaju.dayPillar} 일주 · ${demoSaju.strength.band} · 용신 ${ELEMENT_LABELS_KO[demoSaju.yongshin]}`,
+          headline: `${demoSaju.dayMasterProfile.title} · ${STRENGTH_EASY_LABELS[demoSaju.strength.band]}`,
           sections: [
             {
-              title: "원국 기질 · 일간 강약",
-              badge: `${demoSaju.dayMaster}${demoSaju.dayMasterProfile.hanja} · ${demoSaju.strength.band}`,
+              title: "타고난 성향 · 에너지 스타일",
+              badge: `${demoSaju.dayPillar} · ${STRENGTH_EASY_LABELS[demoSaju.strength.band]}`,
               body: `${demoSaju.dayMasterProfile.description} ${demoSaju.strength.summary}`,
             },
             {
-              title: `오늘의 일진 (${demoDailyFortune.dayPillar})`,
+              title: "오늘의 운세 · 추천 행동",
               badge: demoDailyFortune.theme,
               body: demoDailyFortune.advice,
             },
@@ -384,7 +387,7 @@ export async function seedDatabase(): Promise<void> {
         },
       }),
       summaryText:
-        `${demoSaju.dayPillar} 일주 기준 ${ELEMENT_LABELS_KO[demoSaju.dominant]} 추진력이 살아 있는 원국이에요. 용신 ${ELEMENT_LABELS_KO[demoSaju.yongshin]} 기운으로 중심을 잡으면 집중력이 한층 또렷해집니다.`,
+        `${demoSaju.dayPillar} 기운을 지닌 '${demoSaju.dayMasterProfile.title}' 타입으로, ${ELEMENT_TRAIT_HINTS[demoSaju.dominant]}(${ELEMENT_EASY_LABELS[demoSaju.dominant]}) 강점이 돋보여요. ${ELEMENT_ACTION_TIPS[demoSaju.yongshin]} 같은 루틴을 더하면 균형이 살아납니다.`,
       rewarded: false,
     },
   });

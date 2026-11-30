@@ -374,6 +374,8 @@ describe("life reading, friend compat, and pet evolution API", () => {
     });
     expect(data.report.sections.length).toBeGreaterThanOrEqual(3);
     expect(data.dailyFortune.dayPillar).toHaveLength(2);
+    expect(data.reading.summaryText).not.toMatch(/실령|득지|억부|용신/);
+    expect(data.report.sections[0].body).not.toMatch(/실령·득지·실세|억부/);
 
     const updatedDemo = await prisma.user.findUniqueOrThrow({
       where: { id: demo.id },

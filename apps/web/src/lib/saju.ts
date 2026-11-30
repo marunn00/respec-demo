@@ -7,9 +7,11 @@ import {
   type SajuResult,
 } from "@fullstackfamily/manseryeok";
 import {
-  ELEMENT_LABELS_KO,
+  ELEMENT_ACTION_TIPS,
+  ELEMENT_EASY_LABELS,
   FIVE_ELEMENTS,
   KOREAN_SIJIN_LIST,
+  TEN_GOD_DAILY_EASY,
   type BranchCharDetail,
   type CalendarType,
   type CompatibilityResult,
@@ -214,31 +216,31 @@ const STEM_HARMONIES: readonly {
     pair: [0, 5],
     name: "갑기합토(甲己合土)",
     element: "earth",
-    meaning: "실용성과 안정적인 결실을 중시하는 조화",
+    meaning: "실용성과 안정적인 결실을 차분히 만들어 가는 조화가 돋보여요.",
   },
   {
     pair: [1, 6],
     name: "을경합금(乙庚合金)",
     element: "metal",
-    meaning: "유연한 실행력과 결단력이 맞물리는 추진력",
+    meaning: "유연한 실행력과 과감한 결단력이 잘 맞물리는 추진력이 있어요.",
   },
   {
     pair: [2, 7],
     name: "병신합수(丙辛合水)",
     element: "water",
-    meaning: "화려한 감각과 섬세한 통찰이 지혜로 이어지는 합",
+    meaning: "감각적인 아이디어와 섬세한 통찰이 지혜롭게 이어지는 편이에요.",
   },
   {
     pair: [3, 8],
     name: "정임합목(丁壬合木)",
     element: "wood",
-    meaning: "따뜻한 배려와 깊은 포용력이 아이디어를 키우는 합",
+    meaning: "따뜻한 배려와 포용력 덕분에 좋은 아이디어와 인연이 잘 자라나요.",
   },
   {
     pair: [4, 9],
     name: "무계합화(戊癸合火)",
     element: "fire",
-    meaning: "묵직한 중심과 감수성이 열정으로 피어나는 합",
+    meaning: "묵직한 중심감과 섬세한 감수성이 만나 따뜻한 열정으로 피어나요.",
   },
 ];
 
@@ -248,12 +250,12 @@ const BRANCH_HARMONY_PAIRS: readonly {
   element: FiveElement;
   meaning: string;
 }[] = [
-  { pair: [0, 1], name: "자축합(子丑合土)", element: "earth", meaning: "차분한 결속과 축적" },
-  { pair: [2, 11], name: "인해합(寅亥合木)", element: "wood", meaning: "새로운 성장과 협력" },
-  { pair: [3, 10], name: "묘술합(卯戌合火)", element: "fire", meaning: "창의적 몰입과 따뜻한 파트너십" },
-  { pair: [4, 9], name: "진유합(辰酉合金)", element: "metal", meaning: "정교한 완성도와 결단력" },
-  { pair: [5, 8], name: "사신합(巳申合水)", element: "water", meaning: "기민한 적응과 전략적 유연성" },
-  { pair: [6, 7], name: "오미합(午未合火)", element: "fire", meaning: "따뜻한 열정과 내실 있는 표현" },
+  { pair: [0, 1], name: "자축합(子丑合土)", element: "earth", meaning: "주변과 차분하게 마음을 모으고 실속을 쌓는 힘이 좋아요." },
+  { pair: [2, 11], name: "인해합(寅亥合木)", element: "wood", meaning: "새로운 시작에 대한 호기심과 함께 성장하는 협력 운이 따릅니다." },
+  { pair: [3, 10], name: "묘술합(卯戌合火)", element: "fire", meaning: "좋아하는 일에 창의적으로 몰입하며 따뜻한 파트너십을 잘 만들어요." },
+  { pair: [4, 9], name: "진유합(辰酉合金)", element: "metal", meaning: "작은 디테일도 놓치지 않고 정교하게 완성도를 높이는 힘이 돋보여요." },
+  { pair: [5, 8], name: "사신합(巳申合水)", element: "water", meaning: "변화하는 상황에서도 기민하게 방향을 찾는 유연한 센스가 있어요." },
+  { pair: [6, 7], name: "오미합(午未合火)", element: "fire", meaning: "따뜻한 열정으로 분위기를 밝히면서 내실 있는 결과를 만들어 내요." },
 ];
 
 const BRANCH_TRINE_GROUPS: readonly {
@@ -270,7 +272,7 @@ const BRANCH_TRINE_GROUPS: readonly {
     name: "인오술 삼합(寅午戌 火局)",
     halfName: "화국(火局) 반합",
     element: "fire",
-    meaning: "열정·표현·추진력이 크게 증폭되는 화국 운동",
+    meaning: "열정과 표현력, 사람들과 어울리며 밀어붙이는 에너지가 크게 살아납니다.",
   },
   {
     branches: [5, 9, 1],
@@ -278,7 +280,7 @@ const BRANCH_TRINE_GROUPS: readonly {
     name: "사유축 삼합(巳酉丑 金局)",
     halfName: "금국(金局) 반합",
     element: "metal",
-    meaning: "원칙·결실·정리 정돈 에너지가 단단해지는 금국 운동",
+    meaning: "원칙과 정리 정돈, 시작한 일을 깔끔한 결실로 마무리하는 힘이 단단합니다.",
   },
   {
     branches: [8, 0, 4],
@@ -286,7 +288,7 @@ const BRANCH_TRINE_GROUPS: readonly {
     name: "신자진 삼합(申子辰 水局)",
     halfName: "수국(水局) 반합",
     element: "water",
-    meaning: "지혜·기획·유연한 흐름이 깊어지는 수국 운동",
+    meaning: "상황을 넓게 읽는 유연함과 아이디어 기획 감각이 깊어집니다.",
   },
   {
     branches: [11, 3, 7],
@@ -294,7 +296,7 @@ const BRANCH_TRINE_GROUPS: readonly {
     name: "해묘미 삼합(亥卯未 木局)",
     halfName: "목국(木局) 반합",
     element: "wood",
-    meaning: "기획·성장·사람과의 인연이 자라나는 목국 운동",
+    meaning: "새로운 시작과 배움, 주변 사람과의 좋은 인연이 자연스럽게 자라납니다.",
   },
 ];
 
@@ -303,12 +305,12 @@ const BRANCH_CLASH_PAIRS: readonly {
   name: string;
   meaning: string;
 }[] = [
-  { pair: [0, 6], name: "자오충(子午沖)", meaning: "휴식과 열정 사이에서 균형을 잡아야 하는 전환 신호" },
-  { pair: [1, 7], name: "축미충(丑未沖)", meaning: "익숙한 방식에서 벗어나 새 판을 여는 개고(開庫) 작용" },
-  { pair: [2, 8], name: "인신충(寅申沖)", meaning: "이동·변화·새로운 도전이 잦아지는 역동적 흐름" },
-  { pair: [3, 9], name: "묘유충(卯酉沖)", meaning: "원칙과 유연함 사이의 조율, 정밀한 선택이 필요한 신호" },
-  { pair: [4, 10], name: "진술충(辰戌沖)", meaning: "현실 감각과 이상 사이에서 방향을 쇄신하는 힘" },
-  { pair: [5, 11], name: "사해충(巳亥沖)", meaning: "아이디어와 실행 사이를 오가며 역동성을 키우는 충" },
+  { pair: [0, 6], name: "자오충(子午沖)", meaning: "열정적으로 몰입할 때와 푹 쉴 때의 온오프를 분명히 하면 훨씬 편안해져요." },
+  { pair: [1, 7], name: "축미충(丑未沖)", meaning: "익숙한 방식에 안주하기보다 새로운 시도로 판을 열 때 오히려 운이 트여요." },
+  { pair: [2, 8], name: "인신충(寅申沖)", meaning: "이동이나 변화가 잦은 역동적인 기질이라, 다양한 경험을 쌓을수록 빛납니다." },
+  { pair: [3, 9], name: "묘유충(卯酉沖)", meaning: "원칙과 디테일에 예민할 수 있지만, 우선순위만 정하면 정교한 결과물을 만들어요." },
+  { pair: [4, 10], name: "진술충(辰戌沖)", meaning: "현실 감각과 큰 포부 사이에서 스스로 기준을 다듬으며 방향을 넓혀가는 힘이에요." },
+  { pair: [5, 11], name: "사해충(巳亥沖)", meaning: "머릿속 아이디어가 많아 바로 행동으로 옮길 때 실행력과 활력이 크게 살아납니다." },
 ];
 
 const DAY_MASTER_PROFILES: readonly Omit<DayMasterProfile, "stem" | "hanja" | "element" | "yinYang">[] = [
@@ -717,18 +719,12 @@ function analyzeStrength(
   ).length;
   const deukse = pillars.hour ? helpCount >= 4 : helpCount >= 3;
 
-  const flags = [
-    deukryeong ? "득령" : "실령",
-    deukji ? "득지" : "실지",
-    deukse ? "득세" : "실세",
-  ].join("·");
-
   const summary =
     band === "신강" || band === "중화신강"
-      ? `일간 에너지가 ${score}점으로 탄탄한 ${band}(${flags}) 구조입니다. 가진 역량을 표현(식상)·결실(재성)·책임(관성)으로 풀어낼수록 균형이 좋아집니다.`
+      ? "스스로 방향을 정하고 끝까지 버텨내는 힘이 탄탄한 편이에요. 가진 에너지를 표현하거나 목표 달성에 쓸수록 만족감이 커집니다."
       : band === "중화"
-        ? `일간 힘과 외부 기운이 ${score}점으로 고른 중화(${flags}) 구조입니다. 원국에서 비어 있거나 약한 오행을 보태면 흐름이 매끄러워집니다.`
-        : `일간을 돕는 세력이 ${score}점인 ${band}(${flags}) 구조입니다. 일간을 생조하는 인성·비겁 기운과 충분한 회복 루틴이 힘을 살려줍니다.`;
+        ? "혼자 몰입할 때와 함께 협업할 때 모두 균형을 잘 잡는 유연한 타입이에요. 상황에 맞춰 속도를 조절하면 안정감이 돋보입니다."
+        : "밖으로 에너지를 많이 쓰는 편이라 억지로 밀어붙이기보다 틈틈이 쉬고 주변의 응원을 받을 때 실력이 훨씬 크게 발휘되는 타입이에요.";
 
   return { score, band, deukryeong, deukji, deukse, summary };
 }
@@ -1290,9 +1286,9 @@ export function computeDailyFortune(
         (p === todayBranchIdx && q === userDayBranchIdx)
     );
     if (harmony) {
-      dayBranchRelation = `일지 육합 (${harmony.name})`;
+      dayBranchRelation = "대인 호흡이 잘 맞는 날";
     } else if (clash) {
-      dayBranchRelation = `일지 충 (${clash.name})`;
+      dayBranchRelation = "일정 변수 챙기기 좋은 날";
     }
   }
 
@@ -1306,43 +1302,44 @@ export function computeDailyFortune(
 
   const group = getTenGodGroup(stemTenGod);
   const themeByGroup: Record<TenGodGroup, string> = {
-    비겁: "주도권·동료 시너지",
-    식상: "표현력·창의 실행",
-    재성: "성과·실용적 결실",
-    관성: "질서·책임 집중",
-    인성: "학습·회복·통찰",
+    비겁: "주도권·함께하는 시너지",
+    식상: "표현력·아이디어 실행",
+    재성: "성과·차곡차곡 결실",
+    관성: "정리·신뢰감 집중",
+    인성: "배움·마음 충전",
   };
   const theme = themeByGroup[group];
 
-  const todayStemKo = ELEMENT_LABELS_KO[STEM_ELEMENTS[todayStemIdx]];
-  const todayBranchKo = ELEMENT_LABELS_KO[BRANCH_ELEMENTS[todayBranchIdx]];
-  const yongKo = saju.yongshin ? ELEMENT_LABELS_KO[saju.yongshin] : ELEMENT_LABELS_KO[saju.lacking];
+  const boostEl = saju.yongshin ?? saju.lacking;
+  const boostKo = ELEMENT_EASY_LABELS[boostEl];
+  const dailyFlow =
+    stemTenGod === "일간"
+      ? "자기 페이스를 편안하게 지키기 좋은 날"
+      : TEN_GOD_DAILY_EASY[stemTenGod];
 
-  const parts: string[] = [
-    `오늘 일진은 ${todayRes.dayPillar}(${todayRes.dayPillarHanja})으로 천간 ${stemTenGod}(${todayStemKo})·지지 ${branchTenGod}(${todayBranchKo}) · 12운성 '${twelveStage}'의 기운이 들어옵니다.`,
-  ];
+  const parts: string[] = [`오늘은 ${dailyFlow}이에요.`];
 
   if (yongshinMatch) {
     parts.push(
-      `용신·희신인 ${yongKo} 흐름과 맞닿아 있어 미뤄둔 핵심 과제나 중요한 결정을 밀고 나가기 좋습니다.`
+      `나를 돕는 ${boostKo} 흐름이 자연스럽게 들어와 미뤄둔 일이나 중요한 결정을 밀고 나가기 좋습니다.`
     );
   } else if (missingMatch) {
     parts.push(
-      `원국에서 비어 있던 ${missingList.map((e) => ELEMENT_LABELS_KO[e]).join("·")} 기운이 오늘 채워져 평소보다 균형 감각이 살아납니다.`
+      `평소 부족하기 쉬운 ${missingList.map((e) => ELEMENT_EASY_LABELS[e]).join("·")} 기운이 채워져 컨디션 밸런스가 한결 부드러워집니다.`
     );
   } else {
     parts.push(
-      `${theme} 기운이 두드러지는 날이니 무리한 확장보다 한 가지 핵심 루틴을 차분히 마무리하면 좋습니다.`
+      "한 번에 여러 일을 벌리기보다 오늘 꼭 끝내고 싶은 핵심 일 하나만 깔끔하게 마무리해 보세요."
     );
   }
 
-  if (dayBranchRelation?.includes("충")) {
-    parts.push(
-      `${dayBranchRelation}으로 일정 변수가 생길 수 있으니 약속과 컨디션 여유를 조금 넉넉히 두세요.`
-    );
-  } else if (dayBranchRelation?.includes("합")) {
-    parts.push(`${dayBranchRelation} 작용 덕분에 대인 소통과 협업이 한결 부드럽게 이어집니다.`);
+  if (dayBranchRelation === "일정 변수 챙기기 좋은 날") {
+    parts.push("약속이나 이동 일정이 바뀔 수 있으니 시간을 조금 넉넉히 잡아두면 든든합니다.");
+  } else if (dayBranchRelation === "대인 호흡이 잘 맞는 날") {
+    parts.push("주변 사람과의 대화나 협업 호흡이 부드러우니 먼저 안부를 건네봐도 좋아요.");
   }
+
+  parts.push(`오늘 추천 루틴: ${ELEMENT_ACTION_TIPS[boostEl]}.`);
 
   return {
     date: normalized,
@@ -1398,7 +1395,7 @@ export function computeCompatibility(
   if (a.dayMasterElement === b.dayMasterElement) {
     rawScore += 6;
     details.push(
-      `일간 동질: 두 사람 모두 ${ELEMENT_LABELS_KO[a.dayMasterElement]} 기운으로 가치관과 보폭이 잘 맞습니다.`
+      `성향 공감대: 두 사람 모두 ${ELEMENT_EASY_LABELS[a.dayMasterElement]} 기질을 지녀 가치관과 보폭이 잘 맞습니다.`
     );
   } else if (
     GENERATES[a.dayMasterElement] === b.dayMasterElement ||
@@ -1406,7 +1403,7 @@ export function computeCompatibility(
   ) {
     rawScore += 14;
     details.push(
-      `일간 상생: ${ELEMENT_LABELS_KO[orderedEls[0]]}과 ${ELEMENT_LABELS_KO[orderedEls[1]]}이 서로를 북돋는 상생 구조입니다.`
+      `타고난 기질 궁합: ${ELEMENT_EASY_LABELS[orderedEls[0]]}과 ${ELEMENT_EASY_LABELS[orderedEls[1]]}처럼 서로의 장점을 자연스럽게 북돋아 주는 조합이에요.`
     );
   } else if (
     CONTROLS[a.dayMasterElement] === b.dayMasterElement ||
@@ -1414,7 +1411,7 @@ export function computeCompatibility(
   ) {
     rawScore -= 6;
     details.push(
-      `일간 상극 조율: ${ELEMENT_LABELS_KO[orderedEls[0]]}·${ELEMENT_LABELS_KO[orderedEls[1]]} 간 입장 차이를 대화로 조율하면 균형이 생깁니다.`
+      `서로 다른 시각: ${ELEMENT_EASY_LABELS[orderedEls[0]]}·${ELEMENT_EASY_LABELS[orderedEls[1]]} 성향 차이에서 오는 입장 차이를 대화로 풀면 균형이 살아납니다.`
     );
   }
 
@@ -1425,7 +1422,7 @@ export function computeCompatibility(
       ({ pair: [p, q] }) => (p === aStemIdx && q === bStemIdx) || (p === bStemIdx && q === aStemIdx)
     );
     if (stemMatch) {
-      details.push(`천간합: ${stemMatch.name}으로 자연스러운 끌림과 호흡이 돋보입니다.`);
+      details.push("자연스러운 끌림: 처음부터 호흡이 잘 맞고 서로에게 호감을 느끼기 쉬운 조합이에요.");
     }
   }
 
@@ -1439,7 +1436,7 @@ export function computeCompatibility(
           (p === bBranchIdx && q === aBranchIdx)
       );
       if (harmony) {
-        details.push(`일지 육합: ${harmony.name}으로 생활 리듬과 속마음이 편안하게 맞물립니다.`);
+        details.push("편안한 생활 리듬: 일상 템포와 속마음이 잘 맞물려 함께 있을수록 마음이 놓여요.");
       }
     } else if (Math.abs(aBranchIdx - bBranchIdx) === 6) {
       rawScore -= 10;
@@ -1449,7 +1446,7 @@ export function computeCompatibility(
           (p === bBranchIdx && q === aBranchIdx)
       );
       if (clash) {
-        details.push(`일지 충 주의: ${clash.name}으로 예민해질 때 한 박자 쉬어가는 배려가 좋습니다.`);
+        details.push("속도 조율 포인트: 서로 다른 리듬으로 예민해질 때는 한 박자 쉬어가는 대화가 큰 도움이 돼요.");
       }
     }
   }
@@ -1504,7 +1501,7 @@ export function computeCompatibility(
 
   if (synergyElements.length > 0) {
     details.push(
-      `오행 시너지: ${synergyElements.map((e) => ELEMENT_LABELS_KO[e]).join("·")} 기운이 서로의 부족한 빈틈을 메워줍니다.`
+      `서로 채워주는 힘: ${synergyElements.map((e) => ELEMENT_EASY_LABELS[e]).join("·")} 기운이 서로의 부족한 빈틈을 자연스럽게 메워줍니다.`
     );
   }
 

@@ -16,9 +16,10 @@ import type { PetMemorySummary } from "@/lib/llm/agent";
 import type { PetSummary } from "@/lib/pets";
 import {
   ELEMENT_COLORS,
-  ELEMENT_LABELS_KO,
-  ELEMENT_SHORT_KO,
+  ELEMENT_EASY_LABELS,
   previewKoreanSolarTime,
+  STRENGTH_EASY_LABELS,
+  TEN_GOD_GROUP_EASY,
   TEN_GOD_GROUPS,
   type CalendarType,
   type CompatibilityResult,
@@ -74,17 +75,25 @@ export interface LifePanelProps {
   onError: (msg: string) => void;
 }
 
+const ELEMENT_NATURE_SHORT: Record<FiveElement, string> = {
+  wood: "나무",
+  fire: "불",
+  earth: "흙",
+  metal: "쇠",
+  water: "물",
+};
+
 const ELEMENT_META: Array<{
   key: FiveElement;
   label: string;
   short: string;
   color: string;
 }> = [
-  { key: "wood", label: "목(木)", short: "목", color: ELEMENT_COLORS.wood },
-  { key: "fire", label: "화(火)", short: "화", color: ELEMENT_COLORS.fire },
-  { key: "earth", label: "토(土)", short: "토", color: ELEMENT_COLORS.earth },
-  { key: "metal", label: "금(金)", short: "금", color: ELEMENT_COLORS.metal },
-  { key: "water", label: "수(水)", short: "수", color: ELEMENT_COLORS.water },
+  { key: "wood", label: "나무 · 목", short: "목", color: ELEMENT_COLORS.wood },
+  { key: "fire", label: "불 · 화", short: "화", color: ELEMENT_COLORS.fire },
+  { key: "earth", label: "흙 · 토", short: "토", color: ELEMENT_COLORS.earth },
+  { key: "metal", label: "쇠 · 금", short: "금", color: ELEMENT_COLORS.metal },
+  { key: "water", label: "물 · 수", short: "수", color: ELEMENT_COLORS.water },
 ];
 
 const KIND_LABELS: Record<LifeReadingKind, string> = {
@@ -259,21 +268,35 @@ function BirthDateTimeFields({
   );
 }
 
-function WongukPillarColumn({ pillar }: { pillar: PillarDetail | null }) {
+function WongukPillarColumn({
+  pillar,
+  expanded,
+}: {
+  pillar: PillarDetail | null;
+  expanded: boolean;
+}) {
   if (!pillar) {
     return (
-      <div className="wonguk-col wonguk-col--empty">
+      <div
+        className={`wonguk-col wonguk-col--empty ${
+          expanded ? "" : "wonguk-col--compact"
+        }`}
+      >
         <div className="wonguk-col__head font-pixel">시주</div>
-        <div className="wonguk-cell font-pixel">-</div>
+        {expanded ? <div className="wonguk-cell font-pixel">-</div> : null}
         <div className="wonguk-char wonguk-char--empty font-pixel">
           <span>미상</span>
         </div>
         <div className="wonguk-char wonguk-char--empty font-pixel">
           <span>미상</span>
         </div>
-        <div className="wonguk-cell font-pixel">-</div>
-        <div className="wonguk-cell font-pixel">-</div>
-        <div className="wonguk-cell font-pixel">-</div>
+        {expanded ? (
+          <>
+            <div className="wonguk-cell font-pixel">-</div>
+            <div className="wonguk-cell font-pixel">-</div>
+            <div className="wonguk-cell font-pixel">-</div>
+          </>
+        ) : null}
       </div>
     );
   }
@@ -283,16 +306,22 @@ function WongukPillarColumn({ pillar }: { pillar: PillarDetail | null }) {
   const branchColor = ELEMENT_COLORS[pillar.branch.element];
 
   return (
-    <div className={`wonguk-col ${isDay ? "wonguk-col--day" : ""}`}>
+    <div
+      className={`wonguk-col ${isDay ? "wonguk-col--day" : ""} ${
+        expanded ? "" : "wonguk-col--compact"
+      }`}
+    >
       <div className="wonguk-col__head font-pixel">
         {pillar.label}
         {isDay ? " ★" : ""}
       </div>
-      <div
-        className={`wonguk-cell font-pixel ${isDay ? "wonguk-cell--ilgan" : ""}`}
-      >
-        {pillar.stem.tenGod}
-      </div>
+      {expanded ? (
+        <div
+          className={`wonguk-cell font-pixel ${isDay ? "wonguk-cell--ilgan" : ""}`}
+        >
+          {pillar.stem.tenGod}
+        </div>
+      ) : null}
       <div
         className="wonguk-char"
         style={{
@@ -304,7 +333,7 @@ function WongukPillarColumn({ pillar }: { pillar: PillarDetail | null }) {
           {pillar.stem.hanja}
         </span>
         <span className="wonguk-char__meta font-pixel">
-          {pillar.stem.char} · {ELEMENT_SHORT_KO[pillar.stem.element]}
+          {pillar.stem.char} · {ELEMENT_NATURE_SHORT[pillar.stem.element]}
         </span>
       </div>
       <div
@@ -318,22 +347,34 @@ function WongukPillarColumn({ pillar }: { pillar: PillarDetail | null }) {
           {pillar.branch.hanja}
         </span>
         <span className="wonguk-char__meta font-pixel">
-          {pillar.branch.char} · {ELEMENT_SHORT_KO[pillar.branch.element]}
+          {pillar.branch.char} · {ELEMENT_NATURE_SHORT[pillar.branch.element]}
         </span>
       </div>
-      <div className="wonguk-cell font-pixel">{pillar.branch.tenGod}</div>
-      <div className="wonguk-cell wonguk-cell--stage font-pixel">
-        {pillar.branch.twelveStage}
-      </div>
-      <div className="wonguk-cell wonguk-cell--hidden font-pixel">
-        {pillar.branch.hiddenStems.join("·")}
-      </div>
+      {expanded ? (
+        <>
+          <div className="wonguk-cell font-pixel">{pillar.branch.tenGod}</div>
+          <div className="wonguk-cell wonguk-cell--stage font-pixel">
+            {pillar.branch.twelveStage}
+          </div>
+          <div className="wonguk-cell wonguk-cell--hidden font-pixel">
+            {pillar.branch.hiddenStems.join("·")}
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
 
-/** Traditional 4-pillar Korean 만세력 원국표 with KST solar-time, 12운성, 지장간, 강약·용신 & 합·충. */
-export function SajuWongukCard({ saju }: { saju: SajuProfile }) {
+/** 4-pillar Saju summary card (easy everyday view by default, with optional expert Manseryeok toggle). */
+export function SajuWongukCard({
+  saju,
+  defaultExpanded = false,
+}: {
+  saju: SajuProfile;
+  defaultExpanded?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
   if (!saju?.pillars) return null;
 
   const pillars = saju.pillars;
@@ -347,7 +388,7 @@ export function SajuWongukCard({ saju }: { saju: SajuProfile }) {
     <div className="panel-card wonguk-card">
       <div className="panel-card__row">
         <span className="panel-card__eyebrow font-pixel">
-          만세력 사주 원국표 ({saju.dayPillar} 일주)
+          내 사주 4기둥 ({saju.dayPillar} 일주)
         </span>
         {saju.zodiacAnimal ? (
           <span className="status-tag status-tag--amber font-pixel">
@@ -366,9 +407,8 @@ export function SajuWongukCard({ saju }: { saju: SajuProfile }) {
         ) : null}
         {saju.timeCorrection ? (
           <span>
-            · 진태양시 {saju.timeCorrection.inputTime}→
-            {saju.timeCorrection.correctedTime} ({saju.timeCorrection.sijinName}{" "}
-            {saju.timeCorrection.offsetMinutes}분)
+            · 보정 시각 {saju.timeCorrection.correctedTime} (
+            {saju.timeCorrection.sijinName})
           </span>
         ) : null}
       </div>
@@ -385,62 +425,108 @@ export function SajuWongukCard({ saju }: { saju: SajuProfile }) {
       ) : null}
 
       <div className="wonguk-table-wrap">
-        <div className="wonguk-row-labels font-pixel" aria-hidden="true">
-          <span>주</span>
-          <span>천간십성</span>
-          <span>천간</span>
-          <span>지지</span>
-          <span>지지십성</span>
-          <span>12운성</span>
-          <span>지장간</span>
+        <div
+          className={`wonguk-row-labels font-pixel ${
+            expanded ? "" : "wonguk-row-labels--compact"
+          }`}
+          aria-hidden="true"
+        >
+          <span>기둥</span>
+          {expanded ? <span>천간십성</span> : null}
+          <span>하늘</span>
+          <span>땅</span>
+          {expanded ? (
+            <>
+              <span>지지십성</span>
+              <span>12운성</span>
+              <span>지장간</span>
+            </>
+          ) : null}
         </div>
         <div className="wonguk-grid">
-          <WongukPillarColumn pillar={pillars.hour} />
-          <WongukPillarColumn pillar={pillars.day} />
-          <WongukPillarColumn pillar={pillars.month} />
-          <WongukPillarColumn pillar={pillars.year} />
+          <WongukPillarColumn pillar={pillars.hour} expanded={expanded} />
+          <WongukPillarColumn pillar={pillars.day} expanded={expanded} />
+          <WongukPillarColumn pillar={pillars.month} expanded={expanded} />
+          <WongukPillarColumn pillar={pillars.year} expanded={expanded} />
         </div>
       </div>
 
       <div className="chip-grid">
         {saju.strength ? (
           <span className="status-tag status-tag--mint font-pixel">
-            일간 {saju.strength.band} ({saju.strength.score}점)
+            에너지: {STRENGTH_EASY_LABELS[saju.strength.band]}
           </span>
         ) : null}
         {saju.yongshin ? (
           <span className="status-tag status-tag--sky font-pixel">
-            용신: {ELEMENT_LABELS_KO[saju.yongshin]}
-            {saju.heeshin ? ` · 희신: ${ELEMENT_LABELS_KO[saju.heeshin]}` : ""}
+            채우면 좋은 기운: {ELEMENT_EASY_LABELS[saju.yongshin]}
+            {saju.heeshin ? ` · ${ELEMENT_EASY_LABELS[saju.heeshin]}` : ""}
           </span>
         ) : null}
         {missingList.length > 0 ? (
           <span className="status-tag status-tag--amber font-pixel">
-            결여 오행:{" "}
-            {missingList.map((e) => ELEMENT_LABELS_KO[e]).join("·")} 0
+            비어 있는 기운:{" "}
+            {missingList.map((e) => ELEMENT_EASY_LABELS[e]).join("·")}
           </span>
         ) : (
           <span className="status-tag status-tag--mint font-pixel">
-            오행 5기 구족
+            5가지 기운 고루 보유
           </span>
         )}
       </div>
 
-      {saju.interactions && saju.interactions.length > 0 ? (
-        <div className="wonguk-interactions">
-          <span className="field-label font-pixel">원국 합·충 작용</span>
-          <div className="chip-grid">
-            {saju.interactions.map((it, idx) => (
-              <span
-                key={`${it.kind}-${it.label}-${idx}`}
-                className={`status-tag font-pixel ${
-                  it.kind === "지지육충" ? "status-tag--amber" : "status-tag--sky"
-                }`}
-              >
-                {it.label} · {it.positions.join("·")}
+      <button
+        type="button"
+        className="pixel-btn pixel-btn--ghost wonguk-toggle-btn font-pixel"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((prev) => !prev)}
+      >
+        <span>
+          {expanded
+            ? "전문 만세력 접기"
+            : "전문 만세력 보기 (십성·12운성·지장간)"}
+        </span>
+        <PixelIcon name="chevronRight" size={11} />
+      </button>
+
+      {expanded ? (
+        <div className="wonguk-expert-box">
+          {saju.strength ? (
+            <div className="chip-grid">
+              <span className="status-tag status-tag--mint font-pixel">
+                원국 강약: {saju.strength.band} ({saju.strength.score}점 ·{" "}
+                {saju.strength.deukryeong ? "득령" : "실령"}·
+                {saju.strength.deukji ? "득지" : "실지"}·
+                {saju.strength.deukse ? "득세" : "실세"})
               </span>
-            ))}
-          </div>
+              {saju.yongshin ? (
+                <span className="status-tag status-tag--sky font-pixel">
+                  용신 {ELEMENT_EASY_LABELS[saju.yongshin]}
+                  {saju.heeshin ? ` · 희신 ${ELEMENT_EASY_LABELS[saju.heeshin]}` : ""}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          {saju.interactions && saju.interactions.length > 0 ? (
+            <div className="wonguk-interactions">
+              <span className="field-label font-pixel">원국 합·충 작용</span>
+              <div className="chip-grid">
+                {saju.interactions.map((it, idx) => (
+                  <span
+                    key={`${it.kind}-${it.label}-${idx}`}
+                    className={`status-tag font-pixel ${
+                      it.kind === "지지육충"
+                        ? "status-tag--amber"
+                        : "status-tag--sky"
+                    }`}
+                  >
+                    {it.label} · {it.positions.join("·")}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -463,13 +549,13 @@ export function FiveElementsChart({ saju }: { saju: SajuProfile }) {
     <div className="panel-card">
       <div className="panel-card__row">
         <span className="panel-card__eyebrow font-pixel">
-          사주 오행 분포 ({saju.dayPillar} 일주)
+          내 사주 5가지 기운 ({saju.dayPillar} 일주)
         </span>
         <span className="status-tag status-tag--mint font-pixel">
-          최다: {ELEMENT_LABELS_KO[saju.dominant]} /{" "}
+          강함: {ELEMENT_EASY_LABELS[saju.dominant]} /{" "}
           {missingList.length > 0
-            ? `결여: ${missingList.map((e) => ELEMENT_LABELS_KO[e]).join("·")}`
-            : `보완: ${ELEMENT_LABELS_KO[saju.lacking]}`}
+            ? `비어있음: ${missingList.map((e) => ELEMENT_EASY_LABELS[e]).join("·")}`
+            : `보완: ${ELEMENT_EASY_LABELS[saju.lacking]}`}
         </span>
       </div>
 
@@ -503,8 +589,9 @@ export function FiveElementsChart({ saju }: { saju: SajuProfile }) {
         <div className="tengod-grid">
           {TEN_GOD_GROUPS.map((group) => (
             <div key={group} className="tengod-pill font-pixel">
-              <span>{group}</span>
+              <span>{TEN_GOD_GROUP_EASY[group].label}</span>
               <strong>{saju.tenGodGroups?.[group] ?? 0}</strong>
+              <small className="tengod-pill__sub">{group}</small>
             </div>
           ))}
         </div>
@@ -950,7 +1037,7 @@ export function LifePanel({
               ) : null}
               {activeDaily ? (
                 <span className="status-tag status-tag--mint font-pixel">
-                  오늘 일진 {activeDaily.dayPillar}({activeDaily.dayPillarHanja})
+                  오늘 흐름 · {activeDaily.theme}
                 </span>
               ) : null}
             </div>
@@ -999,7 +1086,7 @@ export function LifePanel({
                   key={`rep-syn-${el}`}
                   className="status-tag status-tag--mint font-pixel"
                 >
-                  시너지: {ELEMENT_LABELS_KO[el]}
+                  시너지: {ELEMENT_EASY_LABELS[el]}
                 </span>
               ))}
               {activeReading.sajuData.compatibility.cautionElements.map((el) => (
@@ -1007,7 +1094,7 @@ export function LifePanel({
                   key={`rep-cau-${el}`}
                   className="status-tag status-tag--sky font-pixel"
                 >
-                  보완: {ELEMENT_LABELS_KO[el]}
+                  조율: {ELEMENT_EASY_LABELS[el]}
                 </span>
               ))}
             </div>
@@ -1195,12 +1282,12 @@ export function LifePanel({
           <div className="chip-grid" style={{ marginTop: 6 }}>
             {latestCompat.compatibility.synergyElements.map((el) => (
               <span key={`syn-${el}`} className="status-tag status-tag--mint font-pixel">
-                시너지: {ELEMENT_LABELS_KO[el]}
+                시너지: {ELEMENT_EASY_LABELS[el]}
               </span>
             ))}
             {latestCompat.compatibility.cautionElements.map((el) => (
               <span key={`cau-${el}`} className="status-tag status-tag--amber font-pixel">
-                보완: {ELEMENT_LABELS_KO[el]}
+                조율: {ELEMENT_EASY_LABELS[el]}
               </span>
             ))}
           </div>

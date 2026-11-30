@@ -1816,6 +1816,10 @@ button {
   padding-right: 2px;
 }
 
+.wonguk-row-labels--compact {
+  grid-template-rows: 22px 56px 56px;
+}
+
 .wonguk-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1828,6 +1832,10 @@ button {
   grid-template-rows: 22px 24px 56px 56px 24px 24px 24px;
   gap: 4px;
   min-width: 0;
+}
+
+.wonguk-col--compact {
+  grid-template-rows: 22px 56px 56px;
 }
 
 .wonguk-col--day .wonguk-col__head {
@@ -1907,12 +1915,24 @@ button {
   color: var(--text-main);
 }
 
+.wonguk-toggle-btn {
+  justify-content: space-between;
+  font-size: 11px;
+  padding: 6px 10px;
+}
+
+.wonguk-expert-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-pixel);
+}
+
 .wonguk-interactions {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border-pixel);
 }
 
 .tengod-grid {
@@ -1937,6 +1957,12 @@ button {
 .tengod-pill strong {
   font-size: 12px;
   color: var(--accent-mint);
+}
+
+.tengod-pill__sub {
+  font-size: 9px;
+  color: var(--text-muted);
+  opacity: 0.78;
 }
 
 .report-card__headline {
@@ -1997,7 +2023,7 @@ button {
 
 .elements-row {
   display: grid;
-  grid-template-columns: 52px 1fr 56px;
+  grid-template-columns: 72px 1fr 54px;
   align-items: center;
   gap: 8px;
 }

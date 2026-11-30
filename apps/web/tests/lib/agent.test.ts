@@ -691,6 +691,13 @@ describe("living pet AI agent", () => {
     };
     expect(sajuRes.reply).toContain(parsedSaju.saju.dayPillar);
     expect(sajuRes.reply).toContain("라이프");
+    expect(sajuRes.reply).not.toMatch(/신약|신강|용신|억부|12운성|실령/);
+
+    const sajuSysPrompt =
+      ((spark.requests[0].messages as { role: string; content: string }[]).find(
+        (m) => m.role === "system"
+      )?.content ?? "");
+    expect(sajuSysPrompt).toContain("일상적인 쉬운 말");
 
     // Also preserve deterministic score ("XX점") on love/compat readings
     const lovePet = await createPet(demo.id, {
@@ -706,5 +713,6 @@ describe("living pet AI agent", () => {
     );
     expect(loveRes.reply).not.toContain("잠시만 기다려");
     expect(loveRes.reply).toMatch(/\d+점/);
+    expect(loveRes.reply).not.toMatch(/신약|신강|용신|억부|12운성|실령/);
   });
 });

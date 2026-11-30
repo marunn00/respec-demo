@@ -452,21 +452,38 @@ describe("panel helpers", () => {
     expect(resolveChatBadgeTargetPanel(null, "life")).toBeNull();
   });
 
-  it("renders SajuWongukCard with 4 pillars, hanja, 12운성, 지장간, 용신, 합·충 and guards legacy Saju", () => {
+  it("renders SajuWongukCard in easy mode by default, supports expert toggle, renders everyday trait bars, and guards legacy Saju", () => {
     const rich = computeFourPillars("1990-08-30", 21, { birthMinute: 0 });
-    const html = renderToStaticMarkup(
+    const easyHtml = renderToStaticMarkup(
       React.createElement(SajuWongukCard, { saju: rich })
     );
-    expect(html).toContain("만세력 사주 원국표 (정묘 일주)");
-    expect(html).toContain("말띠");
-    expect(html).toContain("庚");
-    expect(html).toContain("戌");
-    expect(html).toContain("건록");
-    expect(html).toContain("신·정·무");
-    expect(html).toContain("일간 신약");
-    expect(html).toContain("용신: 목(木)");
-    expect(html).toContain("결여 오행: 수(水) 0");
-    expect(html).toContain("묘술합");
+    expect(easyHtml).toContain("내 사주 4기둥 (정묘 일주)");
+    expect(easyHtml).toContain("말띠");
+    expect(easyHtml).toContain("庚");
+    expect(easyHtml).toContain("戌");
+    expect(easyHtml).toContain("충전이 중요한 회복 중시형");
+    expect(easyHtml).toContain("채우면 좋은 기운: 나무(목)");
+    expect(easyHtml).toContain("비어 있는 기운: 물(수)");
+    expect(easyHtml).toContain("전문 만세력 보기");
+    expect(easyHtml).not.toContain("신·정·무");
+    expect(easyHtml).not.toContain("건록");
+
+    const expertHtml = renderToStaticMarkup(
+      React.createElement(SajuWongukCard, { saju: rich, defaultExpanded: true })
+    );
+    expect(expertHtml).toContain("전문 만세력 접기");
+    expect(expertHtml).toContain("건록");
+    expect(expertHtml).toContain("신·정·무");
+    expect(expertHtml).toContain("묘술합");
+
+    const chartHtml = renderToStaticMarkup(
+      React.createElement(FiveElementsChart, { saju: rich })
+    );
+    expect(chartHtml).toContain("주도력");
+    expect(chartHtml).toContain("표현력");
+    expect(chartHtml).toContain("성과력");
+    expect(chartHtml).toContain("책임감");
+    expect(chartHtml).toContain("배움·회복");
 
     // Legacy SajuProfile lacking detailed `pillars` does not crash
     const legacyHtml = renderToStaticMarkup(

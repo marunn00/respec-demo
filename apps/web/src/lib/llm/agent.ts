@@ -3,7 +3,14 @@ import { prisma, runSqliteTx } from "../db";
 import { publishUserEvent } from "../events";
 import { createLifeReading, type LifeReadingOutcome } from "../life";
 import { getUserPet, serializePet, type PetSummary } from "../pets";
-import { ELEMENT_LABELS_KO, type SajuProfile } from "../sajuMeta";
+import {
+  ELEMENT_ACTION_TIPS,
+  ELEMENT_EASY_LABELS,
+  ELEMENT_TRAIT_HINTS,
+  STRENGTH_EASY_LABELS,
+  type DailyFortuneSummary,
+  type SajuProfile,
+} from "../sajuMeta";
 import { checkRisk, fixedSafetyMessage, sanitizeReply, validateDietSafety } from "../safety";
 import {
   completeTaskWithProof,
@@ -45,80 +52,82 @@ function sanitizePetBubbleReply(raw: string): string {
 }
 
 /**
- * Formats a verified server-computed Saju/Love reading into a complete 2-sentence pet reply
- * so dialogue bubbles display the actual fortune reading immediately rather than LLM stalling text.
+ * Formats a verified server-computed Saju/Love reading into a warm, everyday-language pet reply
+ * without technical jargon while keeping exact facts and opening guidance to the [라이프] report.
  */
 export function formatDialogueLifeReadingReply(
   reading: LifeReadingOutcome
 ): string {
-  const pillars = [
-    `${reading.saju.yearPillar}년`,
-    `${reading.saju.monthPillar}월`,
-    `${reading.saju.dayPillar}일`,
-    ...(reading.saju.hourPillar ? [`${reading.saju.hourPillar}시`] : []),
-  ].join("·");
+  const { saju, dailyFortune, compatibility } = reading;
+  const yongTip = ELEMENT_ACTION_TIPS[saju.yongshin];
+  const yongEasy = ELEMENT_EASY_LABELS[saju.yongshin];
+  const yongHint = ELEMENT_TRAIT_HINTS[saju.yongshin];
 
-  const summary = reading.reading.summaryText.trim();
-  const detailHint =
-    reading.reading.kind === "saju"
-      ? `원국은 ${pillars}(${reading.saju.strength.band}·용신 ${ELEMENT_LABELS_KO[reading.saju.yongshin]})이고 상세 원국표와 일진 분석은 [라이프] 리포트 창에 정리해 뒀어!`
-      : `원국은 ${pillars} 흐름이고 상세 궁합·오행 분석은 [라이프] 리포트 창에 정리해 뒀어!`;
+  if (reading.reading.kind === "saju") {
+    const todayPart = dailyFortune
+      ? ` 오늘은 '${dailyFortune.theme}' 기운이 잘 맞으니 ${yongTip} 같은 루틴부터 챙겨보면 어때?`
+      : ` 오늘은 나를 도와주는 ${yongHint}(${yongEasy}) 기운으로 ${yongTip}를 해보면 컨디션이 살아나!`;
+    return `${saju.dayPillar} 기운을 타고난 너는 '${saju.dayMasterProfile.title}' 타입이야!${todayPart} 자세한 풀이랑 추천 행동은 [라이프] 리포트 창에 보기 쉽게 정리해 뒀어!`;
+  }
 
-  return summary ? `${summary} ${detailHint}` : detailHint;
+  const score = compatibility?.score ?? 72;
+  const label = reading.reading.targetName
+    ? `${reading.reading.targetName}님과의 `
+    : "";
+  const synergyEasy =
+    compatibility && compatibility.synergyElements.length > 0
+      ? compatibility.synergyElements.map((e) => ELEMENT_EASY_LABELS[e]).join("·")
+      : ELEMENT_EASY_LABELS[saju.dominant];
+
+  return `${saju.dayPillar} 흐름 기준으로 보면 ${label}인연 리듬은 ${score}점이야! ${synergyEasy} 기운이 잘 통하는 편이니 ${yongTip}처럼 가볍게 여유를 나누면 더 좋아져. 자세한 풀이는 [라이프] 리포트 창에 정리해 뒀어!`;
 }
 
 function formatLatestReadingForPrompt(
   latestReading: { sajuJson: string; summaryText: string } | undefined
 ): string | null {
   if (!latestReading) return null;
-  const parsed = safeParseJson<{ saju?: SajuProfile } & Partial<SajuProfile>>(
-    latestReading.sajuJson
-  );
+  const parsed = safeParseJson<
+    { saju?: SajuProfile; dailyFortune?: DailyFortuneSummary | null } & Partial<SajuProfile>
+  >(latestReading.sajuJson);
   const saju = parsed?.saju ?? (parsed?.dayPillar ? (parsed as SajuProfile) : null);
   if (!saju || !saju.elements) {
     return latestReading.summaryText;
   }
 
-  const pillarsDesc = saju.pillars
-    ? [
-        `${saju.pillars.year.pillar}(${saju.pillars.year.hanja})`,
-        `${saju.pillars.month.pillar}(${saju.pillars.month.hanja})`,
-        `${saju.pillars.day.pillar}(${saju.pillars.day.hanja})`,
-        ...(saju.pillars.hour
-          ? [`${saju.pillars.hour.pillar}(${saju.pillars.hour.hanja})`]
-          : ["시주미상"]),
-      ].join(" ")
-    : `${saju.yearPillar} ${saju.monthPillar} ${saju.dayPillar} ${saju.hourPillar ?? "시주미상"}`;
-
-  const elDesc = `목${saju.elements.wood}/화${saju.elements.fire}/토${saju.elements.earth}/금${saju.elements.metal}/수${saju.elements.water}`;
-  const missingText =
+  const pillarsDesc = `${saju.yearPillar} ${saju.monthPillar} ${saju.dayPillar} ${saju.hourPillar ?? "시주미상"}`;
+  const domEasy = `${ELEMENT_TRAIT_HINTS[saju.dominant]}(${ELEMENT_EASY_LABELS[saju.dominant]})`;
+  const missingEasy =
     saju.missingElements && saju.missingElements.length > 0
-      ? `결여:${saju.missingElements.map((e) => ELEMENT_LABELS_KO[e]).join("·")}`
-      : `보완:${ELEMENT_LABELS_KO[saju.lacking]}`;
-  const strengthText = saju.strength
-    ? `${saju.strength.band}(${saju.strength.score}점)`
+      ? `부족하거나 비어있는 기운:${saju.missingElements.map((e) => `${ELEMENT_TRAIT_HINTS[e]}(${ELEMENT_EASY_LABELS[e]})`).join("·")}`
+      : `챙길 기운:${ELEMENT_TRAIT_HINTS[saju.lacking]}(${ELEMENT_EASY_LABELS[saju.lacking]})`;
+  const strengthEasy = saju.strength
+    ? `에너지스타일:${STRENGTH_EASY_LABELS[saju.strength.band]}`
     : "";
-  const yongText = saju.yongshin
-    ? `용신:${ELEMENT_LABELS_KO[saju.yongshin]}${saju.heeshin ? `/희신:${ELEMENT_LABELS_KO[saju.heeshin]}` : ""}`
+  const boostTip = saju.yongshin
+    ? `도움되는 기운:${ELEMENT_TRAIT_HINTS[saju.yongshin]}(${ELEMENT_EASY_LABELS[saju.yongshin]}) / 추천습관:${ELEMENT_ACTION_TIPS[saju.yongshin]}`
     : "";
-  const interactionText =
+  const dailyTip = parsed?.dailyFortune
+    ? `오늘흐름:${parsed.dailyFortune.theme} (${parsed.dailyFortune.advice})`
+    : "";
+  const interactionEasy =
     saju.interactions && saju.interactions.length > 0
-      ? `합충:${saju.interactions.map((i) => i.label).join(",")}`
+      ? `성향시너지:${saju.interactions.map((i) => i.meaning).join(" ")}`
       : "";
 
   const metaLine = [
-    `원국[${pillarsDesc}]`,
-    `일간:${saju.dayMaster}(${ELEMENT_LABELS_KO[saju.dayMasterElement]})`,
-    strengthText,
-    `오행(${elDesc})`,
-    missingText,
-    yongText,
-    interactionText,
+    saju.dayMasterProfile ? `기질:${saju.dayMasterProfile.title}` : "",
+    strengthEasy,
+    `강한힘:${domEasy}`,
+    missingEasy,
+    boostTip,
+    interactionEasy,
+    dailyTip,
+    `참고4기둥[${pillarsDesc}]`,
   ]
     .filter(Boolean)
     .join(" | ");
 
-  return `${latestReading.summaryText} / 명식팩트: ${metaLine}`;
+  return `${latestReading.summaryText} / 쉬운해석참고: ${metaLine}`;
 }
 
 const VALID_TIME_PERIODS: readonly TimePeriod[] = [
@@ -518,7 +527,8 @@ ${readingBlock}
   - "save_reflection": 회고나 다짐 기록을 남길 때 선택하고 reflectionText를 채워라.
   - "chat": 인사, 잡담, 질문, 고민, 진행 중인 이야기 등 그 외 모든 대화.
 - memoryNote: 사용자가 생활 리듬, 제약, 선호, 시험일 등 오래 기억할 사실을 말했을 때만 { key, content, importance(1~3) }로 작성하고, 없으면 null.
-- reply: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 문장을 작성하라(이모지 사용 금지). 포인트(+100P, 50점 등), 도구 이름(complete_task 등), 내부 번호([id=...], taskId), 그리고 "잠시만 기다려봐", "확인해볼게", "곧 알려줄게" 같은 지연성 문구는 절대 쓰지 마라.`;
+- reply: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 문장을 작성하라(이모지 사용 금지). 포인트(+100P, 50점 등), 도구 이름(complete_task 등), 내부 번호([id=...], taskId), 그리고 "잠시만 기다려봐", "확인해볼게", "곧 알려줄게" 같은 지연성 문구는 절대 쓰지 마라.
+- 라이프/사주 펫 대화 규칙: '신약·신강·용신·희신·십성·12운성·지장간·억부·합충' 같은 어려운 명리 전문 용어를 늘어놓지 말고, 사주를 처음 보는 친구에게 말해주듯 일상적인 쉬운 말과 구체적인 행동 팁으로 다정하게 풀어 설명해라. 사용자가 직접 전문 용어나 원국 글자를 물어볼 때만 정확히 답해줘라.`;
 }
 
 function resolveMatchingTodoTask<T extends { id: number; title: string }>(

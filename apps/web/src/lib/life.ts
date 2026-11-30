@@ -10,8 +10,13 @@ import {
   computeCompatibility,
   computeDailyFortune,
   computeFourPillars,
-  ELEMENT_LABELS_KO,
+  ELEMENT_ACTION_TIPS,
+  ELEMENT_EASY_LABELS,
+  ELEMENT_TRAIT_HINTS,
+  STRENGTH_EASY_LABELS,
+  TEN_GOD_GROUP_EASY,
   TEN_GOD_GROUPS,
+  TEN_GOD_LOVE_EASY,
   type CalendarType,
   type CompatibilityResult,
   type DailyFortuneSummary,
@@ -197,56 +202,60 @@ function buildLifeReadingReport(params: {
 }): SajuReadingReport {
   const { kind, saju, targetSaju, compatibility, dailyFortune, targetName, topic } =
     params;
-  const domKo = ELEMENT_LABELS_KO[saju.dominant];
-  const yongKo = ELEMENT_LABELS_KO[saju.yongshin];
-  const heeKo = ELEMENT_LABELS_KO[saju.heeshin];
-  const missingLabels = saju.missingElements.map((el) => ELEMENT_LABELS_KO[el]);
+  const domEasy = ELEMENT_EASY_LABELS[saju.dominant];
+  const domHint = ELEMENT_TRAIT_HINTS[saju.dominant];
+  const yongEasy = ELEMENT_EASY_LABELS[saju.yongshin];
+  const heeEasy = ELEMENT_EASY_LABELS[saju.heeshin];
+  const strengthLabel = STRENGTH_EASY_LABELS[saju.strength.band];
+  const missingLabels = saju.missingElements.map(
+    (el) => `${ELEMENT_TRAIT_HINTS[el]}(${ELEMENT_EASY_LABELS[el]})`
+  );
   const topGroup: TenGodGroup = [...TEN_GOD_GROUPS].sort(
     (a, b) => saju.tenGodGroups[b] - saju.tenGodGroups[a]
   )[0];
-  const groupCountDesc = TEN_GOD_GROUPS.map(
-    (g) => `${g} ${saju.tenGodGroups[g]}`
-  ).join(" · ");
+  const topGroupInfo = TEN_GOD_GROUP_EASY[topGroup];
 
   const interactionSummary =
     saju.interactions.length > 0
-      ? saju.interactions
-          .map((it) => `${it.label}(${it.positions.join("·")}): ${it.meaning}`)
-          .join(" / ")
-      : "천간·지지에 강한 충돌이 적어 기본 생활 리듬을 안정적으로 쌓아가기 좋은 원국입니다.";
+      ? saju.interactions.map((it) => it.meaning).join(" ")
+      : "기운들이 서로 부딪치지 않고 고르게 흘러서, 스스로 세운 루틴을 꾸준히 이어가기 좋은 편이에요.";
 
   if (kind === "saju") {
     const sections: SajuReportSection[] = [
       {
-        title: "원국 기질 · 일간 강약",
-        badge: `${saju.dayMaster}${saju.dayMasterProfile.hanja} · ${saju.strength.band}`,
-        body: `${saju.dayMasterProfile.title} 성향(${saju.dayMasterProfile.keywords.join("·")})을 지녔어요. ${saju.dayMasterProfile.description} ${saju.strength.summary}`,
+        title: "타고난 성향 · 에너지 스타일",
+        badge: `${saju.dayPillar} · ${strengthLabel}`,
+        body: `${saju.dayMasterProfile.title}(${saju.dayMasterProfile.keywords.join("·")}) 성향이에요. ${saju.dayMasterProfile.description} ${saju.strength.summary}`,
       },
       {
-        title: "오행 · 십성 균형 & 용신",
-        badge: `용신 ${yongKo} · 희신 ${heeKo}`,
-        body: `오행에서는 ${domKo} 기운이 가장 강하며${missingLabels.length > 0 ? `, 원국에 비어 있는 오행은 ${missingLabels.join("·")}(0)` : " 5개 오행이 고르게 자리 잡고"}입니다. 십성 분포(${groupCountDesc})에서는 '${topGroup}' 축이 도드라지며, 명리 억부 균형상 핵심 용신은 ${yongKo}, 보조 희신은 ${heeKo}입니다.`,
+        title: "강한 힘 & 채우면 좋은 기운",
+        badge: `추천 기운: ${yongEasy} · ${heeEasy}`,
+        body: `타고난 기질 중 '${domHint}(${domEasy})' 힘과 '${topGroupInfo.label}(${topGroupInfo.hint})' 감각이 가장 뚜렷해요. ${
+          missingLabels.length > 0
+            ? `반면 ${missingLabels.join("·")} 쪽 기운이 비어 있어서 바쁠수록 잠깐 숨 고르고 충전하는 시간이 꼭 필요해요.`
+            : "5가지 기운이 고르게 자리 잡고 있어 큰 기복 없이 안정적인 편이에요."
+        } 나를 가장 잘 살려주는 건 ${yongEasy}(${ELEMENT_TRAIT_HINTS[saju.yongshin]})와 ${heeEasy}(${ELEMENT_TRAIT_HINTS[saju.heeshin]}) 기운이에요. 일상에서는 '${ELEMENT_ACTION_TIPS[saju.yongshin]}' 같은 습관이 큰 도움이 됩니다.`,
       },
       {
-        title: "원국 합·충 작용",
+        title: "내 안의 시너지 · 변화 포인트",
         badge:
           saju.interactions.length > 0
-            ? `${saju.interactions.length}개 작용`
-            : "안정 균형",
+            ? `특징 ${saju.interactions.length}가지`
+            : "안정적인 흐름",
         body: interactionSummary,
       },
     ];
 
     if (dailyFortune) {
       sections.push({
-        title: `오늘의 일진 (${dailyFortune.dayPillar} · ${dailyFortune.date})`,
+        title: `오늘의 운세 · 추천 행동 (${dailyFortune.date})`,
         badge: dailyFortune.theme,
         body: dailyFortune.advice,
       });
     }
 
     return {
-      headline: `${topic ? `[${topic}] ` : ""}${saju.dayPillar} 일주 · ${saju.strength.band} · 용신 ${yongKo}`,
+      headline: `${topic ? `[${topic}] ` : ""}${saju.dayMasterProfile.title} · ${strengthLabel}`,
       sections,
     };
   }
@@ -257,20 +266,24 @@ function buildLifeReadingReport(params: {
     const label = targetName ? `${targetName}님과의 ` : "";
     const synergyText =
       compatibility && compatibility.synergyElements.length > 0
-        ? compatibility.synergyElements.map((e) => ELEMENT_LABELS_KO[e]).join("·")
-        : domKo;
+        ? compatibility.synergyElements.map((e) => ELEMENT_EASY_LABELS[e]).join("·")
+        : domEasy;
+    const loveStyle =
+      dayBranchTenGod === "일간"
+        ? "서로의 페이스를 존중하며 편안한 대화를 나눌 때 애정이 깊어져요."
+        : TEN_GOD_LOVE_EASY[dayBranchTenGod];
 
     const sections: SajuReportSection[] = [
       {
-        title: "일지(배우자궁) · 관계 성향",
-        badge: `${saju.pillars.day.branch.char}${saju.pillars.day.branch.hanja} · ${dayBranchTenGod}`,
-        body: `배우자궁 자리인 일지에 ${dayBranchTenGod}(${ELEMENT_LABELS_KO[saju.pillars.day.branch.element]}) 기운이 놓여 있어 다정하고 섬세한 교감과 진정성 있는 대화를 중시합니다.`,
+        title: "가까운 관계에서의 내 모습",
+        badge: `${saju.dayPillar} 일주`,
+        body: loveStyle,
       },
     ];
 
     if (targetSaju && compatibility) {
       sections.push({
-        title: `${label}인연 공명 포인트`,
+        title: `${label}관계 케미 포인트`,
         badge: `${score}점 · ${synergyText}`,
         body:
           compatibility.details && compatibility.details.length > 0
@@ -279,16 +292,16 @@ function buildLifeReadingReport(params: {
       });
     } else if (dailyFortune) {
       sections.push({
-        title: `오늘의 인연 리듬 (${dailyFortune.dayPillar})`,
+        title: "오늘의 인연 리듬",
         badge: `${score}점 · ${dailyFortune.theme}`,
         body: dailyFortune.advice,
       });
     }
 
     sections.push({
-      title: "균형 · 매력 조언",
-      badge: `용신 ${yongKo}`,
-      body: `${domKo} 기운이 주는 솔직한 매력을 살리되, 용신인 ${yongKo}처럼 여유와 배려의 템포를 함께 챙기면 관계가 한층 편안해집니다.`,
+      title: "매력이 살아나는 팁",
+      badge: `추천 기운: ${yongEasy}`,
+      body: `내 강점인 ${domHint}(${domEasy}) 매력을 자연스럽게 보여주되, '${ELEMENT_ACTION_TIPS[saju.yongshin]}'처럼 여유와 다정함을 더하면 관계가 한층 편안해져요.`,
     });
 
     return {
@@ -302,38 +315,38 @@ function buildLifeReadingReport(params: {
   const label = targetName ? `${targetName}님` : "상대방";
   const synergyText =
     compatibility && compatibility.synergyElements.length > 0
-      ? compatibility.synergyElements.map((e) => ELEMENT_LABELS_KO[e]).join("·")
-      : domKo;
+      ? compatibility.synergyElements.map((e) => ELEMENT_EASY_LABELS[e]).join("·")
+      : domEasy;
   const cautionText =
     compatibility && compatibility.cautionElements.length > 0
-      ? compatibility.cautionElements.map((e) => ELEMENT_LABELS_KO[e]).join("·")
+      ? compatibility.cautionElements.map((e) => ELEMENT_EASY_LABELS[e]).join("·")
       : null;
 
-  const targetPillarsLine = targetSaju
-    ? `${targetSaju.yearPillar}·${targetSaju.monthPillar}·${targetSaju.dayPillar}${targetSaju.hourPillar ? `·${targetSaju.hourPillar}` : ""}`
-    : "";
-  const myPillarsLine = `${saju.yearPillar}·${saju.monthPillar}·${saju.dayPillar}${saju.hourPillar ? `·${saju.hourPillar}` : ""}`;
+  const targetTitle = targetSaju?.dayMasterProfile.title ?? "균형 잡힌 기질";
+  const targetStrength = targetSaju
+    ? STRENGTH_EASY_LABELS[targetSaju.strength.band]
+    : "유연한 밸런스형";
 
   const sections: SajuReportSection[] = [
     {
-      title: "두 사주 원국 비교",
+      title: "두 사람의 성향 비교",
       badge: `${saju.dayPillar} × ${targetSaju?.dayPillar ?? "-"}`,
-      body: `내 원국(${myPillarsLine}, ${saju.strength.band})과 ${label} 원국(${targetPillarsLine}, ${targetSaju?.strength.band ?? "균형"})의 일간 및 오행 구조를 함께 대조했습니다.`,
+      body: `나는 '${saju.dayMasterProfile.title}' (${strengthLabel}) 스타일이고, ${label}은 '${targetTitle}' (${targetStrength}) 스타일로 서로 다른 매력을 지녔어요.`,
     },
     {
-      title: "명리 궁합 분석",
+      title: "잘 맞는 포인트 · 조율 팁",
       badge: `${score}점`,
       body:
         compatibility?.details && compatibility.details.length > 0
           ? compatibility.details.join(" ")
-          : `${synergyText} 오행이 서로의 균형을 보완해 줍니다.`,
+          : `${synergyText} 기운이 서로의 부족한 부분을 자연스럽게 채워줘요.`,
     },
     {
-      title: "시너지 · 호흡 맞추기",
+      title: "함께할 때 시너지 내는 법",
       badge: `시너지 ${synergyText}`,
       body: cautionText
-        ? `${synergyText} 영역에서 협업과 정서적 시너지가 크며, 함께 ${cautionText} 기운이 과해지지 않도록 역할과 휴식을 나누면 오래 편안합니다.`
-        : `${synergyText} 기운이 서로의 빈틈을 자연스럽게 메워주어 일상과 목표 모두에서 좋은 호흡을 기대할 수 있습니다.`,
+        ? `${synergyText} 영역에서 함께할 때 시너지가 크고, ${cautionText} 기운이 겹쳐 고집이 세질 수 있는 순간엔 역할과 휴식을 나누면 오래 편안해요.`
+        : `${synergyText} 기운이 서로의 빈틈을 부드럽게 채워주어 일상 대화부터 함께하는 목표까지 좋은 호흡을 기대할 수 있어요.`,
     },
   ];
 
@@ -351,20 +364,24 @@ function buildSummaryText(params: {
   targetName: string | null;
   topic: string | null;
 }): string {
-  const domKo = ELEMENT_LABELS_KO[params.saju.dominant];
-  const yongKo = ELEMENT_LABELS_KO[params.saju.yongshin];
-  const missingLabels = params.saju.missingElements.map((el) => ELEMENT_LABELS_KO[el]);
+  const domEasy = ELEMENT_EASY_LABELS[params.saju.dominant];
+  const domHint = ELEMENT_TRAIT_HINTS[params.saju.dominant];
+  const yongEasy = ELEMENT_EASY_LABELS[params.saju.yongshin];
+  const yongHint = ELEMENT_TRAIT_HINTS[params.saju.yongshin];
+  const missingLabels = params.saju.missingElements.map(
+    (el) => `${ELEMENT_TRAIT_HINTS[el]}(${ELEMENT_EASY_LABELS[el]})`
+  );
   const topicPrefix = params.topic ? `[${params.topic}] ` : "";
 
   if (params.kind === "saju") {
     const missingText =
       missingLabels.length > 0
-        ? `결여된 ${missingLabels.join("·")}(0)과 `
+        ? `비어 있는 ${missingLabels.join("·")}을 챙기면서 `
         : "";
     const todaySnippet = params.dailyFortune
-      ? ` 오늘(${params.dailyFortune.dayPillar}일)은 ${params.dailyFortune.theme} 흐름이 두드러집니다.`
+      ? ` 오늘은 '${params.dailyFortune.theme}' 흐름이 잘 살아나는 날이에요.`
       : "";
-    return `${topicPrefix}${params.saju.dayPillar} 일주(${params.saju.strength.band})는 ${domKo} 기운이 중심이며, ${missingText}용신 ${yongKo} 기운을 채우면 집중과 균형이 살아납니다.${todaySnippet}`;
+    return `${topicPrefix}${params.saju.dayPillar} 기운을 지닌 '${params.saju.dayMasterProfile.title}' 타입으로, ${domHint}(${domEasy}) 강점이 돋보여요. ${missingText}나를 돕는 ${yongHint}(${yongEasy}) 습관을 더하면 에너지 균형이 살아납니다.${todaySnippet}`;
   }
 
   const score = params.compatibility?.score ?? 70;
@@ -372,15 +389,15 @@ function buildSummaryText(params: {
   const synergyText =
     params.compatibility && params.compatibility.synergyElements.length > 0
       ? params.compatibility.synergyElements
-          .map((e) => ELEMENT_LABELS_KO[e])
+          .map((e) => ELEMENT_EASY_LABELS[e])
           .join("·")
-      : domKo;
+      : domEasy;
 
   if (params.kind === "compat") {
-    return `${topicPrefix}${label}궁합 점수는 ${score}점입니다. ${synergyText} 오행이 서로의 리듬을 부드럽게 이어줍니다.`;
+    return `${topicPrefix}${label}궁합 점수는 ${score}점이에요. ${synergyText} 기운이 서로의 장점을 살리고 생활 리듬을 부드럽게 이어줍니다.`;
   }
 
-  return `${topicPrefix}${label}연애·인연 리듬 점수는 ${score}점입니다. ${domKo}의 매력을 살리면서 ${yongKo}의 여유를 더해보세요.`;
+  return `${topicPrefix}${label}연애·인연 리듬 점수는 ${score}점이에요. ${domHint}(${domEasy}) 매력을 살리면서 ${yongHint}(${yongEasy})의 여유를 더해보세요.`;
 }
 
 function serializeLifeReading(row: {
