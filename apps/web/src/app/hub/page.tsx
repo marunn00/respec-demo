@@ -816,6 +816,7 @@ export default function HubPage() {
       <PetCreateModal
         open={game.createModalOpen}
         canClose={game.pets.length > 0}
+        suppressed={Boolean(activeSafetyModal?.open)}
         onClose={() => game.setCreateModalOpen(false)}
         onCreate={game.adoptPet}
       />

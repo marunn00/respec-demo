@@ -16,6 +16,7 @@ import { PixelIcon } from "../hud/PixelIcon";
 export interface PetCreateModalProps {
   open: boolean;
   canClose: boolean;
+  suppressed?: boolean;
   onClose: () => void;
   onCreate: (input: {
     track: PetTrack;
@@ -24,6 +25,16 @@ export interface PetCreateModalProps {
     species: SpeciesId;
     goalTitle?: string;
   }) => Promise<unknown>;
+}
+
+/** Guards PetCreateModal Escape handling against higher stacked modals (e.g. SafetyModal). */
+export function shouldHandlePetCreateEscape(opts: {
+  open: boolean;
+  canClose: boolean;
+  submitting: boolean;
+  suppressed: boolean;
+}): boolean {
+  return opts.open && opts.canClose && !opts.submitting && !opts.suppressed;
 }
 
 const GOAL_CATS: { id: GoalCategory; label: string; hint: string }[] = [
@@ -71,6 +82,7 @@ function makePreviewGenome(species: SpeciesId): PetGenome {
 export function PetCreateModal({
   open,
   canClose,
+  suppressed = false,
   onClose,
   onCreate,
 }: PetCreateModalProps) {
@@ -98,7 +110,9 @@ export function PetCreateModal({
   );
 
   useEffect(() => {
-    if (!open || !canClose || submitting) return;
+    if (!shouldHandlePetCreateEscape({ open, canClose, submitting, suppressed })) {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -107,7 +121,7 @@ export function PetCreateModal({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, canClose, submitting, onClose]);
+  }, [open, canClose, submitting, suppressed, onClose]);
 
   if (!open) return null;
 

@@ -1,9 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { PanelKey } from "@/hooks/useGameState";
 import type { PetSummary } from "@/lib/pets";
 import { PixelIcon } from "./PixelIcon";
+
+/** Computes whether the inline chat composer should be visible/active. */
+export function resolveChatComposerOpen(
+  chatOpen: boolean,
+  hasActivePet: boolean
+): boolean {
+  return chatOpen && hasActivePet;
+}
 
 export interface BottomNavProps {
   activePet: PetSummary | null;
@@ -26,14 +34,17 @@ export function BottomNav({
 }: BottomNavProps) {
   const [chatOpen, setChatOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  const hasActivePet = Boolean(activePet);
 
-  const setChatOpenWithNotify = (next: boolean | ((prev: boolean) => boolean)) => {
-    setChatOpen((prev) => {
-      const resolved = typeof next === "function" ? next(prev) : next;
-      onChatOpenChange?.(resolved);
-      return resolved;
-    });
-  };
+  useEffect(() => {
+    if (!hasActivePet && chatOpen) {
+      setChatOpen(false);
+    }
+  }, [hasActivePet, chatOpen]);
+
+  useEffect(() => {
+    onChatOpenChange?.(resolveChatComposerOpen(chatOpen, hasActivePet));
+  }, [chatOpen, hasActivePet, onChatOpenChange]);
 
   const primaryTrackPanel: PanelKey =
     activePet?.track === "life" ? "life" : "goal";
@@ -82,7 +93,7 @@ export function BottomNav({
           <button
             type="button"
             className="pixel-btn pixel-btn--ghost chat-composer__close"
-            onClick={() => setChatOpenWithNotify(false)}
+            onClick={() => setChatOpen(false)}
             aria-label="입력창 닫기"
           >
             <PixelIcon name="close" size={14} />
@@ -115,7 +126,7 @@ export function BottomNav({
         <button
           type="button"
           className={`bottom-nav__btn font-pixel ${chatOpen ? "is-active" : ""}`}
-          onClick={() => setChatOpenWithNotify((prev) => !prev)}
+          onClick={() => setChatOpen((prev) => !prev)}
           disabled={!activePet}
         >
           <PixelIcon name="chat" size={16} />

@@ -1,6 +1,10 @@
 import React from "react";
+import fs from "node:fs";
+import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, vi } from "vitest";
+import { resolveChatComposerOpen } from "@/components/hud/BottomNav";
+import { shouldHandlePetCreateEscape } from "@/components/modals/PetCreateModal";
 import {
   classifyOwnershipLabel,
   buildPlanChecklistSummary,
@@ -305,5 +309,52 @@ describe("panel helpers", () => {
       })
     ).rejects.toThrow("network_error");
     expect(bridge.recallPet).not.toHaveBeenCalled();
+  });
+
+  it("resolves chat composer open state without side effects inside setState updaters", () => {
+    expect(resolveChatComposerOpen(true, true)).toBe(true);
+    expect(resolveChatComposerOpen(true, false)).toBe(false);
+    expect(resolveChatComposerOpen(false, true)).toBe(false);
+
+    const bottomNavSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/hud/BottomNav.tsx"),
+      "utf-8"
+    );
+    expect(bottomNavSrc).not.toMatch(/setChatOpen\(\(prev\)\s*=>\s*\{[\s\S]*?onChatOpenChange/);
+  });
+
+  it("suppresses PetCreateModal Escape handling when SafetyModal is open above it", () => {
+    expect(
+      shouldHandlePetCreateEscape({
+        open: true,
+        canClose: true,
+        submitting: false,
+        suppressed: false,
+      })
+    ).toBe(true);
+    expect(
+      shouldHandlePetCreateEscape({
+        open: true,
+        canClose: true,
+        submitting: false,
+        suppressed: true,
+      })
+    ).toBe(false);
+    expect(
+      shouldHandlePetCreateEscape({
+        open: true,
+        canClose: false,
+        submitting: false,
+        suppressed: false,
+      })
+    ).toBe(false);
+    expect(
+      shouldHandlePetCreateEscape({
+        open: true,
+        canClose: true,
+        submitting: true,
+        suppressed: false,
+      })
+    ).toBe(false);
   });
 });
