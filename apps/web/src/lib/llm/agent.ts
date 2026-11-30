@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma, runSqliteTx } from "../db";
 import { publishUserEvent } from "../events";
-import { createLifeReading } from "../life";
+import { createLifeReading, type LifeReadingOutcome } from "../life";
 import { getUserPet, serializePet, type PetSummary } from "../pets";
 import { checkRisk, fixedSafetyMessage, sanitizeReply, validateDietSafety } from "../safety";
 import {
@@ -32,12 +32,38 @@ const DIFFICULTY_POINTS: Record<1 | 2 | 3, number> = {
   3: 30,
 };
 
+function stripBubbleEmojis(raw: string): string {
+  return raw
+    .replace(/[\p{Extended_Pictographic}\u200B-\u200D\uFE0E\uFE0F\uFEFF]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function sanitizePetBubbleReply(raw: string): string {
-  const withoutEmoji = raw.replace(
-    /[\p{Extended_Pictographic}\uFE0F\u200D]/gu,
-    ""
-  );
-  return sanitizeReply(withoutEmoji);
+  return sanitizeReply(stripBubbleEmojis(raw));
+}
+
+/**
+ * Formats a verified server-computed Saju/Love reading into a complete 2-sentence pet reply
+ * so dialogue bubbles display the actual fortune reading immediately rather than LLM stalling text.
+ */
+export function formatDialogueLifeReadingReply(
+  reading: LifeReadingOutcome
+): string {
+  const pillars = [
+    `${reading.saju.yearPillar}년`,
+    `${reading.saju.monthPillar}월`,
+    `${reading.saju.dayPillar}일`,
+    ...(reading.saju.hourPillar ? [`${reading.saju.hourPillar}시`] : []),
+  ].join("·");
+
+  const summary = reading.reading.summaryText.trim();
+  const detailHint =
+    reading.reading.kind === "saju"
+      ? `사주 원국은 ${pillars} 흐름이고 오행 차트는 아래 [라이프] 탭에도 기록해 뒀어!`
+      : `사주 원국은 ${pillars} 흐름이고 자세한 오행 분석은 아래 [라이프] 탭에도 기록해 뒀어!`;
+
+  return summary ? `${summary} ${detailHint}` : detailHint;
 }
 
 const VALID_TIME_PERIODS: readonly TimePeriod[] = [
@@ -437,7 +463,7 @@ ${readingBlock}
   - "save_reflection": 회고나 다짐 기록을 남길 때 선택하고 reflectionText를 채워라.
   - "chat": 인사, 잡담, 질문, 고민, 진행 중인 이야기 등 그 외 모든 대화.
 - memoryNote: 사용자가 생활 리듬, 제약, 선호, 시험일 등 오래 기억할 사실을 말했을 때만 { key, content, importance(1~3) }로 작성하고, 없으면 null.
-- reply: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 문장을 작성하라(이모지 사용 금지). 포인트(+100P, 50점 등), 도구 이름(complete_task 등), 내부 번호([id=...], taskId)는 절대 쓰지 마라.`;
+- reply: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 문장을 작성하라(이모지 사용 금지). 포인트(+100P, 50점 등), 도구 이름(complete_task 등), 내부 번호([id=...], taskId), 그리고 "잠시만 기다려봐", "확인해볼게", "곧 알려줄게" 같은 지연성 문구는 절대 쓰지 마라.`;
 }
 
 function resolveMatchingTodoTask<T extends { id: number; title: string }>(
@@ -497,6 +523,7 @@ async function executeDialogueIntent(params: {
   effectiveIntent: DialogueIntent;
   factBadge: string | null;
   replyOverride: string | null;
+  skipSanitize?: boolean;
 }> {
   const { userId, petId, message, pet, activePlanId, ai, llmConfig } = params;
 
@@ -603,7 +630,8 @@ async function executeDialogueIntent(params: {
         factBadge: reading.rewarded
           ? `+${reading.rewardPoints}P · XP +${reading.rewardXp} · 운세 풀이`
           : "운세 풀이 (일일 보상 완료)",
-        replyOverride: null,
+        replyOverride: formatDialogueLifeReadingReply(reading),
+        skipSanitize: true,
       };
     }
 
@@ -761,7 +789,7 @@ export async function runPetDialogue(
   });
 
   const ai = llmResult.data;
-  const { effectiveIntent, factBadge, replyOverride } =
+  const { effectiveIntent, factBadge, replyOverride, skipSanitize } =
     await executeDialogueIntent({
       userId,
       petId,
@@ -793,7 +821,9 @@ export async function runPetDialogue(
     });
   }
 
-  let cleanReply = sanitizePetBubbleReply(replyOverride ?? ai.reply);
+  let cleanReply = skipSanitize
+    ? stripBubbleEmojis(replyOverride ?? ai.reply)
+    : sanitizePetBubbleReply(replyOverride ?? ai.reply);
   if (cleanReply.length === 0) {
     cleanReply = "응! 오늘도 함께 한 걸음씩 나아가자.";
   }

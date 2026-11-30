@@ -645,4 +645,66 @@ describe("living pet AI agent", () => {
     expect(chatSys).toMatch(/이모지.*금지|이모지.*쓰지/);
     expect(proactiveSys).toMatch(/이모지/);
   });
+
+  it("replaces stalling placeholder replies on generate_reading with the actual deterministic Saju/Love reading", async () => {
+    spark = await startSparkMock((body) => {
+      const lastUser =
+        [...((body.messages as { role: string; content: string }[]) ?? [])]
+          .reverse()
+          .find((m) => m.role === "user")?.content ?? "";
+      return {
+        intent: "generate_reading",
+        taskIndex: null,
+        title: null,
+        reflectionText: null,
+        adjustmentInstruction: null,
+        readingKind: lastUser.includes("연애") ? "love" : "saju",
+        readingTopic: lastUser.includes("연애") ? "오늘 연애운" : "오늘 운세",
+        memoryNote: null,
+        reply: "오늘 네 사주를 바탕으로 운세 풀이를 해줄게. 잠시만 기다려봐.",
+      };
+    });
+    process.env.LLM_BASE_URL = spark.url;
+    process.env.LLM_API_KEY = "sk-agent-test";
+
+    const demo = await prisma.user.findUniqueOrThrow({
+      where: { nickname: "demo" },
+    });
+    const ara = await prisma.pet.findFirstOrThrow({
+      where: { userId: demo.id, track: "life" },
+    });
+
+    const sajuRes = await runPetDialogue(
+      demo.id,
+      ara.id,
+      "오늘 운세 풀이해줘"
+    );
+    expect(sajuRes.intent).toBe("generate_reading");
+    expect(sajuRes.reply).not.toContain("잠시만 기다려");
+
+    const latestSajuReading = await prisma.lifeReading.findFirstOrThrow({
+      where: { petId: ara.id },
+      orderBy: { id: "desc" },
+    });
+    const parsedSaju = JSON.parse(latestSajuReading.sajuJson) as {
+      saju: { dayPillar: string };
+    };
+    expect(sajuRes.reply).toContain(parsedSaju.saju.dayPillar);
+    expect(sajuRes.reply).toContain("라이프");
+
+    // Also preserve deterministic score ("XX점") on love/compat readings
+    const lovePet = await createPet(demo.id, {
+      track: "life",
+      category: "love",
+      name: "인연 여우 달",
+      species: "fox",
+    });
+    const loveRes = await runPetDialogue(
+      demo.id,
+      lovePet.id,
+      "오늘 연애 운세 봐줘"
+    );
+    expect(loveRes.reply).not.toContain("잠시만 기다려");
+    expect(loveRes.reply).toMatch(/\d+점/);
+  });
 });
