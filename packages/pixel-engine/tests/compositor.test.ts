@@ -313,4 +313,60 @@ describe("pixel-engine compositor", () => {
     expect(bytes[2]).toBe(0x4e);
     expect(bytes[3]).toBe(0x47);
   });
+
+  it("returns byte-for-byte identical data URLs even when document/canvas exists (SSR hydration safety)", () => {
+    const ssrGenome = {
+      species: "fox" as const,
+      formStage: 2 as const,
+      paletteId: "ember",
+      rarity: "rare" as const,
+      traits: {
+        headGear: "none",
+        tailBack: "tail_2",
+        auraWing: "spark",
+        eyes: "star",
+        effect: "sparkle",
+      },
+      archetype: "집중 탐구자",
+    };
+
+    const ssrUrl = createPetSpriteDataUrl(ssrGenome, NO_WEARABLES, "happy", 0, 1);
+
+    const g = globalThis as { document?: unknown; ImageData?: unknown };
+    const hadDoc = "document" in g;
+    const prevDoc = g.document;
+    const hadImageData = "ImageData" in g;
+    const prevImageData = g.ImageData;
+    try {
+      g.ImageData = class {
+        constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+      };
+      g.document = {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            imageSmoothingEnabled: true,
+            putImageData: () => {},
+            drawImage: () => {},
+            clearRect: () => {},
+          }),
+          toDataURL: () => "data:image/png;base64,BROWSER_CANVAS_DIFFERS",
+        }),
+      };
+      const clientUrl = createPetSpriteDataUrl(ssrGenome, NO_WEARABLES, "happy", 0, 1);
+      expect(clientUrl).toBe(ssrUrl);
+    } finally {
+      if (hadDoc) {
+        g.document = prevDoc;
+      } else {
+        delete g.document;
+      }
+      if (hadImageData) {
+        g.ImageData = prevImageData;
+      } else {
+        delete g.ImageData;
+      }
+    }
+  });
 });

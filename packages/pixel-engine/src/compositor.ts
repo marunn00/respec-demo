@@ -372,8 +372,8 @@ function uint8ToBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Generates a PNG data URL (`data:image/png;base64,...`) of the composed pet sprite.
- * Uses `<canvas>` in browser/Electron renderers and falls back to a pure-TS PNG encoder in Node/SSR.
+ * Generates a deterministic PNG data URL (`data:image/png;base64,...`) of the composed pet sprite.
+ * Uses the pure-TS PNG encoder across SSR, browser, and Electron so output never varies by platform encoder.
  */
 export function createPetSpriteDataUrl(
   genome: PetGenome,
@@ -382,19 +382,8 @@ export function createPetSpriteDataUrl(
   frameIndex: number,
   scale = 1
 ): string {
-  const intScale = Math.max(1, Math.floor(scale));
-
-  if (typeof document !== "undefined") {
-    const canvas = document.createElement("canvas");
-    canvas.width = GRID_SIZE * intScale;
-    canvas.height = GRID_SIZE * intScale;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      renderPetToCanvas(ctx, genome, wearables, state, frameIndex, intScale);
-      return canvas.toDataURL("image/png");
-    }
-  }
-
+  const safeScale = Number.isFinite(scale) ? scale : 1;
+  const intScale = Math.max(1, Math.floor(safeScale));
   const rgba = composePetFrame(genome, wearables, state, frameIndex);
   const scaled = scaleRgbaNearest(rgba, GRID_SIZE, GRID_SIZE, intScale);
   const pngBytes = encodeRgbaToPngBytes(

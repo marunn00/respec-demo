@@ -38,24 +38,32 @@ export function nextTimeOverrideCycle(
   return TIME_OVERRIDE_OPTIONS[nextIdx].key;
 }
 
+const SSR_FALLBACK_DATE = new Date(2026, 0, 1, 12, 0, 0);
+
 export function useClock() {
-  const [now, setNow] = useState<Date>(() => new Date());
+  const [now, setNow] = useState<Date | null>(null);
   const [timeOverride, setTimeOverride] =
     useState<TimeOverrideMode>("realtime");
 
   useEffect(() => {
+    setNow(new Date());
     const id = window.setInterval(() => {
       setNow(new Date());
     }, 10_000);
     return () => window.clearInterval(id);
   }, []);
 
+  const effectiveNow = now ?? SSR_FALLBACK_DATE;
+
   const lighting: LightingState = useMemo(
-    () => resolveLightingState(now, timeOverride),
-    [now, timeOverride]
+    () => resolveLightingState(effectiveNow, timeOverride),
+    [effectiveNow, timeOverride]
   );
 
-  const clockText = useMemo(() => formatClockHhMm(now), [now]);
+  const clockText = useMemo(
+    () => (now ? formatClockHhMm(now) : "--:--"),
+    [now]
+  );
   const periodLabel = PERIOD_LABELS_KO[lighting.period];
 
   const cycleTimeOverride = () => {
@@ -63,7 +71,7 @@ export function useClock() {
   };
 
   return {
-    now,
+    now: effectiveNow,
     timeOverride,
     setTimeOverride,
     cycleTimeOverride,
