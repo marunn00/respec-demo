@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "./db";
 import { listUserPets, type PetSummary } from "./pets";
+import { computeFourPillars } from "./saju";
+import type { CalendarType } from "./sajuMeta";
 
 export class ApiError extends Error {
   status: number;
@@ -86,7 +88,27 @@ export function normalizeNickname(raw: unknown): string {
   return trimmed;
 }
 
-function validateBirthDate(raw: unknown): string | null | undefined {
+function validateBirthCalendar(raw: unknown): CalendarType | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (raw !== "solar" && raw !== "lunar") {
+    throw new ApiError(400, "invalid_calendar_type");
+  }
+  return raw;
+}
+
+function validateBirthIsLeapMonth(raw: unknown): boolean | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw !== "boolean") {
+    throw new ApiError(400, "invalid_calendar_type");
+  }
+  return raw;
+}
+
+function validateBirthDate(
+  raw: unknown,
+  calendarType: CalendarType = "solar",
+  isLeapMonth = false
+): string | null | undefined {
   if (raw === undefined) return undefined;
   if (raw === null || raw === "") return null;
   if (typeof raw !== "string") {
@@ -103,6 +125,13 @@ function validateBirthDate(raw: unknown): string | null | undefined {
   const currentYear = new Date().getFullYear();
   if (y < 1900 || y > currentYear || m < 1 || m > 12 || d < 1 || d > 31) {
     throw new ApiError(400, "invalid_birthdate");
+  }
+  if (calendarType === "lunar") {
+    computeFourPillars(trimmed, null, {
+      calendarType: "lunar",
+      isLeapMonth,
+    });
+    return trimmed;
   }
   const check = new Date(Date.UTC(y, m - 1, d));
   if (
@@ -130,6 +159,25 @@ function validateBirthHour(raw: unknown): number | null | undefined {
         : NaN;
   if (!Number.isInteger(num) || num < 0 || num > 23) {
     throw new ApiError(400, "invalid_birthhour");
+  }
+  return num;
+}
+
+function validateBirthMinute(raw: unknown): number | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw === "string" && raw.trim() === "") return null;
+  if (typeof raw !== "number" && typeof raw !== "string") {
+    throw new ApiError(400, "invalid_birthminute");
+  }
+  const num =
+    typeof raw === "number"
+      ? raw
+      : /^\d+$/.test(raw.trim())
+        ? Number(raw.trim())
+        : NaN;
+  if (!Number.isInteger(num) || num < 0 || num > 59) {
+    throw new ApiError(400, "invalid_birthminute");
   }
   return num;
 }
@@ -162,6 +210,9 @@ export interface UserSummary {
   birthYear: number;
   birthDate: string | null;
   birthHour: number | null;
+  birthMinute: number | null;
+  birthCalendar: CalendarType;
+  birthIsLeapMonth: boolean;
   points: number;
   activePetId: number | null;
   createdAt: string;
@@ -174,6 +225,9 @@ export function serializeUser(user: {
   birthYear: number;
   birthDate: string | null;
   birthHour: number | null;
+  birthMinute: number | null;
+  birthCalendar: string;
+  birthIsLeapMonth: boolean;
   points: number;
   activePetId: number | null;
   createdAt: Date;
@@ -185,6 +239,9 @@ export function serializeUser(user: {
     birthYear: user.birthYear,
     birthDate: user.birthDate,
     birthHour: user.birthHour,
+    birthMinute: user.birthMinute,
+    birthCalendar: user.birthCalendar === "lunar" ? "lunar" : "solar",
+    birthIsLeapMonth: user.birthIsLeapMonth,
     points: user.points,
     activePetId: user.activePetId,
     createdAt: user.createdAt.toISOString(),
@@ -206,10 +263,15 @@ export async function enterUser(input: {
   birthYear?: number;
   birthDate?: string | null;
   birthHour?: number | null;
+  birthMinute?: number | null;
+  birthCalendar?: CalendarType;
+  birthIsLeapMonth?: boolean;
 }): Promise<{ user: UserSummary; pets: PetSummary[] }> {
   const nickname = normalizeNickname(input.nickname);
-  const birthDate = validateBirthDate(input.birthDate);
+  const birthCalendar = validateBirthCalendar(input.birthCalendar);
+  const birthIsLeapMonth = validateBirthIsLeapMonth(input.birthIsLeapMonth);
   const birthHour = validateBirthHour(input.birthHour);
+  const birthMinute = validateBirthMinute(input.birthMinute);
 
   const existing = await prisma.user.findUnique({ where: { nickname } });
   if (existing) {
@@ -219,13 +281,36 @@ export async function enterUser(input: {
       throw new ApiError(403, "under_age");
     }
 
+    const effectiveCalendar: CalendarType =
+      birthCalendar ?? (existing.birthCalendar === "lunar" ? "lunar" : "solar");
+    const effectiveLeap =
+      effectiveCalendar === "lunar"
+        ? (birthIsLeapMonth ?? existing.birthIsLeapMonth)
+        : false;
+    const birthDate = validateBirthDate(
+      input.birthDate,
+      effectiveCalendar,
+      effectiveLeap
+    );
+
     let user = existing;
-    if (birthDate !== undefined || birthHour !== undefined) {
+    if (
+      birthDate !== undefined ||
+      birthHour !== undefined ||
+      birthMinute !== undefined ||
+      birthCalendar !== undefined ||
+      birthIsLeapMonth !== undefined
+    ) {
       user = await prisma.user.update({
         where: { id: existing.id },
         data: {
           ...(birthDate !== undefined ? { birthDate } : {}),
           ...(birthHour !== undefined ? { birthHour } : {}),
+          ...(birthMinute !== undefined ? { birthMinute } : {}),
+          ...(birthCalendar !== undefined ? { birthCalendar } : {}),
+          ...(birthIsLeapMonth !== undefined || birthCalendar === "solar"
+            ? { birthIsLeapMonth: effectiveLeap }
+            : {}),
         },
       });
     }
@@ -234,6 +319,14 @@ export async function enterUser(input: {
   }
 
   const birthYear = validateBirthYear(input.birthYear);
+  const effectiveCalendar: CalendarType = birthCalendar ?? "solar";
+  const effectiveLeap =
+    effectiveCalendar === "lunar" ? (birthIsLeapMonth ?? false) : false;
+  const birthDate = validateBirthDate(
+    input.birthDate,
+    effectiveCalendar,
+    effectiveLeap
+  );
 
   try {
     const created = await prisma.user.create({
@@ -242,6 +335,9 @@ export async function enterUser(input: {
         birthYear,
         birthDate: birthDate ?? null,
         birthHour: birthHour ?? null,
+        birthMinute: birthMinute ?? null,
+        birthCalendar: effectiveCalendar,
+        birthIsLeapMonth: effectiveLeap,
       },
     });
     return { user: serializeUser(created), pets: [] };

@@ -27,6 +27,7 @@ import type {
 import type { GoalPlanDraft } from "./llm/templates";
 import type { PetRoomSummary, PetSummary } from "./pets";
 import type { CompatibilityResult, SajuProfile } from "./saju";
+import type { CalendarType } from "./sajuMeta";
 import type { TaskSummary } from "./tasks";
 import type {
   CatalogItem,
@@ -84,6 +85,10 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   under_age: "만 14세 미만은 안전 및 보호자 동의 정책상 이용할 수 없어요.",
   invalid_birthdate: "생년월일 형식이 올바르지 않습니다. (예: 1998-05-14)",
   invalid_birthhour: "태어난 시각은 0~23시 사이의 숫자여야 해요.",
+  invalid_birthminute: "태어난 분은 0~59 사이의 숫자여야 해요.",
+  invalid_calendar_type: "양력/음력 선택 값이 올바르지 않습니다.",
+  invalid_lunar_date: "입력한 음력 날짜가 해당 연월에 존재하지 않습니다.",
+  invalid_lunar_leap_month: "선택한 연·월에는 윤달이 없습니다. 윤달 체크를 확인해 주세요.",
   user_not_found: "사용자 정보를 찾을 수 없어요. 다시 입장해 주세요.",
   pet_not_found: "선택한 펫 정보를 찾을 수 없어요.",
   pet_limit_reached: "활성 펫은 최대 8마리까지 키울 수 있어요.",
@@ -162,6 +167,9 @@ export interface EnterUserInput {
   birthYear?: number;
   birthDate?: string | null;
   birthHour?: number | null;
+  birthMinute?: number | null;
+  birthCalendar?: CalendarType;
+  birthIsLeapMonth?: boolean;
 }
 
 export async function enterUser(input: EnterUserInput) {
@@ -490,9 +498,16 @@ export async function createLifeReading(
     kind: LifeReadingKind;
     birthDate?: string;
     birthHour?: number | null;
+    birthMinute?: number | null;
+    birthCalendar?: CalendarType;
+    birthIsLeapMonth?: boolean;
+    saveBirthProfile?: boolean;
     targetName?: string;
     targetBirthDate?: string;
     targetBirthHour?: number | null;
+    targetBirthMinute?: number | null;
+    targetBirthCalendar?: CalendarType;
+    targetBirthIsLeapMonth?: boolean;
     topic?: string;
   }
 ) {

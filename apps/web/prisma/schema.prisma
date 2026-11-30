@@ -13,6 +13,9 @@ model User {
   birthYear             Int
   birthDate             String?
   birthHour             Int?
+  birthMinute           Int?
+  birthCalendar         String           @default("solar")
+  birthIsLeapMonth      Boolean          @default(false)
   points                Int              @default(0)
   activePetId           Int?
   createdAt             DateTime         @default(now())

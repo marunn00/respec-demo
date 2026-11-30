@@ -333,4 +333,70 @@ describe("life reading, friend compat, and pet evolution API", () => {
     expect(lumiAfter.xp).toBe(lumiBefore.xp);
     expect(demoAfter.points).toBe(demoBefore.points);
   });
+
+  it("persists_lunar_birth_profile_and_computes_full_wonguk_reading_via_api", async () => {
+    await seedDatabase();
+
+    const demo = await prisma.user.findUniqueOrThrow({
+      where: { nickname: "demo" },
+    });
+    const ara = await prisma.pet.findFirstOrThrow({
+      where: { userId: demo.id, track: "life" },
+    });
+
+    const readingRes = await readingPost(
+      createJsonRequest(`http://localhost/api/pets/${ara.id}/life/reading`, {
+        nickname: "demo",
+        kind: "saju",
+        birthDate: "1990-07-11",
+        birthHour: 21,
+        birthMinute: 0,
+        birthCalendar: "lunar",
+        birthIsLeapMonth: false,
+        saveBirthProfile: true,
+        topic: "만세력 정확도 확인",
+      }),
+      { params: Promise.resolve({ id: String(ara.id) }) }
+    );
+    expect(readingRes.status).toBe(201);
+    const data = await readingRes.json();
+    expect(data.saju.solarDate).toBe("1990-08-30");
+    expect(data.saju.yearPillar).toBe("경오");
+    expect(data.saju.monthPillar).toBe("갑신");
+    expect(data.saju.dayPillar).toBe("정묘");
+    expect(data.saju.hourPillar).toBe("경술");
+    expect(data.saju.elements).toEqual({
+      wood: 2,
+      fire: 2,
+      earth: 1,
+      metal: 3,
+      water: 0,
+    });
+    expect(data.report.sections.length).toBeGreaterThanOrEqual(3);
+    expect(data.dailyFortune.dayPillar).toHaveLength(2);
+
+    const updatedDemo = await prisma.user.findUniqueOrThrow({
+      where: { id: demo.id },
+    });
+    expect(updatedDemo.birthDate).toBe("1990-07-11");
+    expect(updatedDemo.birthHour).toBe(21);
+    expect(updatedDemo.birthMinute).toBe(0);
+    expect(updatedDemo.birthCalendar).toBe("lunar");
+    expect(updatedDemo.birthIsLeapMonth).toBe(false);
+
+    // Invalid lunar leap month returns 400 invalid_lunar_leap_month
+    const badLeapRes = await readingPost(
+      createJsonRequest(`http://localhost/api/pets/${ara.id}/life/reading`, {
+        nickname: "demo",
+        kind: "saju",
+        birthDate: "1990-08-30",
+        birthCalendar: "lunar",
+        birthIsLeapMonth: true,
+      }),
+      { params: Promise.resolve({ id: String(ara.id) }) }
+    );
+    expect(badLeapRes.status).toBe(400);
+    const badLeapJson = await badLeapRes.json();
+    expect(badLeapJson.error).toBe("invalid_lunar_leap_month");
+  });
 });

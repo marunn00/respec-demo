@@ -17,7 +17,11 @@ import type {
   GuestbookEntrySummary,
 } from "@/lib/friends";
 import type { PetSummary } from "@/lib/pets";
-import type { CompatibilityResult, FiveElement, SajuProfile } from "@/lib/saju";
+import type {
+  CompatibilityResult,
+  FiveElement,
+  SajuProfile,
+} from "@/lib/sajuMeta";
 import { PixelIcon } from "../hud/PixelIcon";
 
 export interface FriendCompatState {
@@ -252,20 +256,34 @@ export function FriendsPanel({
           <div className="entry-row-2" style={{ marginTop: 10 }}>
             <div className="mini-pillar-box">
               <div className="font-pixel" style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                내 일주
+                내 원국 · 일주
               </div>
               <div className="font-pixel" style={{ fontSize: 13 }}>
                 {compatResult.mySaju.dayPillar} (
                 {ELEMENT_KO[compatResult.mySaju.dominant]})
               </div>
+              <div className="font-pixel" style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 3 }}>
+                {compatResult.mySaju.yearPillar}·{compatResult.mySaju.monthPillar}·
+                {compatResult.mySaju.dayPillar}
+                {compatResult.mySaju.hourPillar
+                  ? `·${compatResult.mySaju.hourPillar}`
+                  : ""}
+              </div>
             </div>
             <div className="mini-pillar-box">
               <div className="font-pixel" style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                {compatResult.friendNickname} 일주
+                {compatResult.friendNickname} 원국 · 일주
               </div>
               <div className="font-pixel" style={{ fontSize: 13 }}>
                 {compatResult.friendSaju.dayPillar} (
                 {ELEMENT_KO[compatResult.friendSaju.dominant]})
+              </div>
+              <div className="font-pixel" style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 3 }}>
+                {compatResult.friendSaju.yearPillar}·{compatResult.friendSaju.monthPillar}·
+                {compatResult.friendSaju.dayPillar}
+                {compatResult.friendSaju.hourPillar
+                  ? `·${compatResult.friendSaju.hourPillar}`
+                  : ""}
               </div>
             </div>
           </div>
@@ -282,6 +300,15 @@ export function FriendsPanel({
               </span>
             ))}
           </div>
+
+          {compatResult.compatibility.details &&
+          compatResult.compatibility.details.length > 0 ? (
+            <ul className="compat-detail-list font-copy">
+              {compatResult.compatibility.details.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+          ) : null}
 
           {compatResult.summaryText ? (
             <p className="panel-card__meta font-copy" style={{ marginTop: 10 }}>

@@ -3,6 +3,7 @@ import { prisma, runSqliteTx } from "../db";
 import { publishUserEvent } from "../events";
 import { createLifeReading, type LifeReadingOutcome } from "../life";
 import { getUserPet, serializePet, type PetSummary } from "../pets";
+import { ELEMENT_LABELS_KO, type SajuProfile } from "../sajuMeta";
 import { checkRisk, fixedSafetyMessage, sanitizeReply, validateDietSafety } from "../safety";
 import {
   completeTaskWithProof,
@@ -60,10 +61,64 @@ export function formatDialogueLifeReadingReply(
   const summary = reading.reading.summaryText.trim();
   const detailHint =
     reading.reading.kind === "saju"
-      ? `사주 원국은 ${pillars} 흐름이고 오행 차트는 아래 [라이프] 탭에도 기록해 뒀어!`
-      : `사주 원국은 ${pillars} 흐름이고 자세한 오행 분석은 아래 [라이프] 탭에도 기록해 뒀어!`;
+      ? `원국은 ${pillars}(${reading.saju.strength.band}·용신 ${ELEMENT_LABELS_KO[reading.saju.yongshin]})이고 상세 원국표와 일진 분석은 [라이프] 리포트 창에 정리해 뒀어!`
+      : `원국은 ${pillars} 흐름이고 상세 궁합·오행 분석은 [라이프] 리포트 창에 정리해 뒀어!`;
 
   return summary ? `${summary} ${detailHint}` : detailHint;
+}
+
+function formatLatestReadingForPrompt(
+  latestReading: { sajuJson: string; summaryText: string } | undefined
+): string | null {
+  if (!latestReading) return null;
+  const parsed = safeParseJson<{ saju?: SajuProfile } & Partial<SajuProfile>>(
+    latestReading.sajuJson
+  );
+  const saju = parsed?.saju ?? (parsed?.dayPillar ? (parsed as SajuProfile) : null);
+  if (!saju || !saju.elements) {
+    return latestReading.summaryText;
+  }
+
+  const pillarsDesc = saju.pillars
+    ? [
+        `${saju.pillars.year.pillar}(${saju.pillars.year.hanja})`,
+        `${saju.pillars.month.pillar}(${saju.pillars.month.hanja})`,
+        `${saju.pillars.day.pillar}(${saju.pillars.day.hanja})`,
+        ...(saju.pillars.hour
+          ? [`${saju.pillars.hour.pillar}(${saju.pillars.hour.hanja})`]
+          : ["시주미상"]),
+      ].join(" ")
+    : `${saju.yearPillar} ${saju.monthPillar} ${saju.dayPillar} ${saju.hourPillar ?? "시주미상"}`;
+
+  const elDesc = `목${saju.elements.wood}/화${saju.elements.fire}/토${saju.elements.earth}/금${saju.elements.metal}/수${saju.elements.water}`;
+  const missingText =
+    saju.missingElements && saju.missingElements.length > 0
+      ? `결여:${saju.missingElements.map((e) => ELEMENT_LABELS_KO[e]).join("·")}`
+      : `보완:${ELEMENT_LABELS_KO[saju.lacking]}`;
+  const strengthText = saju.strength
+    ? `${saju.strength.band}(${saju.strength.score}점)`
+    : "";
+  const yongText = saju.yongshin
+    ? `용신:${ELEMENT_LABELS_KO[saju.yongshin]}${saju.heeshin ? `/희신:${ELEMENT_LABELS_KO[saju.heeshin]}` : ""}`
+    : "";
+  const interactionText =
+    saju.interactions && saju.interactions.length > 0
+      ? `합충:${saju.interactions.map((i) => i.label).join(",")}`
+      : "";
+
+  const metaLine = [
+    `원국[${pillarsDesc}]`,
+    `일간:${saju.dayMaster}(${ELEMENT_LABELS_KO[saju.dayMasterElement]})`,
+    strengthText,
+    `오행(${elDesc})`,
+    missingText,
+    yongText,
+    interactionText,
+  ]
+    .filter(Boolean)
+    .join(" | ");
+
+  return `${latestReading.summaryText} / 명식팩트: ${metaLine}`;
 }
 
 const VALID_TIME_PERIODS: readonly TimePeriod[] = [
@@ -760,7 +815,7 @@ export async function runPetDialogue(
     memories: pet.memories,
     todoTasks: pet.tasks,
     activePlanTitle: activePlan?.goalTitle ?? null,
-    latestReadingSummary: pet.lifeReadings[0]?.summaryText ?? null,
+    latestReadingSummary: formatLatestReadingForPrompt(pet.lifeReadings[0]),
   });
 
   const historyTurns: ChatTurn[] = [...pet.chatMessages]

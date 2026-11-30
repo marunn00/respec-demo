@@ -1,5 +1,10 @@
 import path from "path";
 import { prisma } from "../src/lib/db";
+import {
+  computeDailyFortune,
+  computeFourPillars,
+  ELEMENT_LABELS_KO,
+} from "../src/lib/saju";
 import type { PetGenome, PetWearables } from "../src/lib/types";
 
 function makeGenome(
@@ -350,21 +355,36 @@ export async function seedDatabase(): Promise<void> {
     },
   });
 
+  const demoSaju = computeFourPillars("1998-05-14", 10);
+  const demoDailyFortune = computeDailyFortune(demoSaju);
+
   await prisma.lifeReading.create({
     data: {
       petId: ara.id,
       kind: "saju",
       sajuJson: JSON.stringify({
-        yearPillar: "무인",
-        monthPillar: "정사",
-        dayPillar: "갑자",
-        hourPillar: "기사",
-        elements: { wood: 2, fire: 2, earth: 2, metal: 0, water: 2 },
-        dominant: "wood",
-        lacking: "metal",
+        saju: demoSaju,
+        targetSaju: null,
+        compatibility: null,
+        dailyFortune: demoDailyFortune,
+        report: {
+          headline: `${demoSaju.dayPillar} 일주 · ${demoSaju.strength.band} · 용신 ${ELEMENT_LABELS_KO[demoSaju.yongshin]}`,
+          sections: [
+            {
+              title: "원국 기질 · 일간 강약",
+              badge: `${demoSaju.dayMaster}${demoSaju.dayMasterProfile.hanja} · ${demoSaju.strength.band}`,
+              body: `${demoSaju.dayMasterProfile.description} ${demoSaju.strength.summary}`,
+            },
+            {
+              title: `오늘의 일진 (${demoDailyFortune.dayPillar})`,
+              badge: demoDailyFortune.theme,
+              body: demoDailyFortune.advice,
+            },
+          ],
+        },
       }),
       summaryText:
-        "목(木)과 화(火)의 추진력이 살아 있는 날이에요. 산만한 일정을 하나씩 정리하면 금(金) 기운의 결단력이 보완됩니다.",
+        `${demoSaju.dayPillar} 일주 기준 ${ELEMENT_LABELS_KO[demoSaju.dominant]} 추진력이 살아 있는 원국이에요. 용신 ${ELEMENT_LABELS_KO[demoSaju.yongshin]} 기운으로 중심을 잡으면 집중력이 한층 또렷해집니다.`,
       rewarded: false,
     },
   });

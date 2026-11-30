@@ -23,6 +23,7 @@ import {
 } from "@/components/panels/GoalPanel";
 import {
   FiveElementsChart,
+  SajuWongukCard,
   createInitialLifePanelState,
   findLatestSajuProfile,
   selectActiveLifeReading,
@@ -37,7 +38,8 @@ import {
 } from "@/hooks/useGameState";
 import type { LifeReadingSummary } from "@/lib/life";
 import type { PetSummary } from "@/lib/pets";
-import type { SajuProfile } from "@/lib/saju";
+import { computeFourPillars } from "@/lib/saju";
+import { previewKoreanSolarTime, type SajuProfile } from "@/lib/sajuMeta";
 
 describe("panel helpers", () => {
   it("displays '보유 중' for unlocked room_theme and quantity breakdown for furniture/wearables", () => {
@@ -113,6 +115,9 @@ describe("panel helpers", () => {
       targetName: "",
       targetBirthDate: "",
       targetBirthHour: "",
+      targetBirthMinute: "",
+      targetCalendarType: "solar",
+      targetIsLeapMonth: false,
     });
   });
 
@@ -445,5 +450,41 @@ describe("panel helpers", () => {
     expect(resolveChatBadgeTargetPanel("할 일 등록: 영단어", "goal")).toBe("goal");
     expect(resolveChatBadgeTargetPanel("회고 기억 저장됨", "goal")).toBeNull();
     expect(resolveChatBadgeTargetPanel(null, "life")).toBeNull();
+  });
+
+  it("renders SajuWongukCard with 4 pillars, hanja, 12운성, 지장간, 용신, 합·충 and guards legacy Saju", () => {
+    const rich = computeFourPillars("1990-08-30", 21, { birthMinute: 0 });
+    const html = renderToStaticMarkup(
+      React.createElement(SajuWongukCard, { saju: rich })
+    );
+    expect(html).toContain("만세력 사주 원국표 (정묘 일주)");
+    expect(html).toContain("말띠");
+    expect(html).toContain("庚");
+    expect(html).toContain("戌");
+    expect(html).toContain("건록");
+    expect(html).toContain("신·정·무");
+    expect(html).toContain("일간 신약");
+    expect(html).toContain("용신: 목(木)");
+    expect(html).toContain("결여 오행: 수(水) 0");
+    expect(html).toContain("묘술합");
+
+    // Legacy SajuProfile lacking detailed `pillars` does not crash
+    const legacyHtml = renderToStaticMarkup(
+      React.createElement(SajuWongukCard, {
+        saju: { dayPillar: "갑자" } as unknown as SajuProfile,
+      })
+    );
+    expect(legacyHtml).toBe("");
+
+    // Client-safe Korean solar time (-30 min) 시진 preview
+    expect(previewKoreanSolarTime(21, 0)).toMatchObject({
+      correctedTime: "20:30",
+      sijinName: "술시",
+    });
+    expect(previewKoreanSolarTime(21, 30)).toMatchObject({
+      correctedTime: "21:00",
+      sijinName: "해시",
+    });
+    expect(previewKoreanSolarTime(null, 0)).toBeNull();
   });
 });

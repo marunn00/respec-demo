@@ -368,7 +368,16 @@ export async function applyPetEvolution(
     const pet = await tx.pet.findFirst({
       where: { id: petId, userId },
       include: {
-        user: { select: { nickname: true, birthDate: true, birthHour: true } },
+        user: {
+          select: {
+            nickname: true,
+            birthDate: true,
+            birthHour: true,
+            birthMinute: true,
+            birthCalendar: true,
+            birthIsLeapMonth: true,
+          },
+        },
         ...PET_WITH_ROOM_INCLUDE,
       },
     });
@@ -416,7 +425,12 @@ export async function applyPetEvolution(
       try {
         dominantElement = computeFourPillars(
           pet.user.birthDate,
-          pet.user.birthHour
+          pet.user.birthHour,
+          {
+            birthMinute: pet.user.birthMinute,
+            calendarType: pet.user.birthCalendar === "lunar" ? "lunar" : "solar",
+            isLeapMonth: pet.user.birthIsLeapMonth,
+          }
         ).dominant;
       } catch {
         dominantElement = undefined;

@@ -14,7 +14,18 @@ import type { FriendSummary } from "@/lib/friends";
 import type { LifeReadingKind, LifeReadingSummary } from "@/lib/life";
 import type { PetMemorySummary } from "@/lib/llm/agent";
 import type { PetSummary } from "@/lib/pets";
-import type { CompatibilityResult, FiveElement, SajuProfile } from "@/lib/saju";
+import {
+  ELEMENT_COLORS,
+  ELEMENT_LABELS_KO,
+  ELEMENT_SHORT_KO,
+  previewKoreanSolarTime,
+  TEN_GOD_GROUPS,
+  type CalendarType,
+  type CompatibilityResult,
+  type FiveElement,
+  type PillarDetail,
+  type SajuProfile,
+} from "@/lib/sajuMeta";
 import type { UserSummary } from "@/lib/users";
 import type { VfxKind } from "@/scene/petBillboard";
 import { PixelIcon } from "../hud/PixelIcon";
@@ -32,6 +43,9 @@ export function createInitialLifePanelState(): {
   targetName: string;
   targetBirthDate: string;
   targetBirthHour: string;
+  targetBirthMinute: string;
+  targetCalendarType: CalendarType;
+  targetIsLeapMonth: boolean;
 } {
   return {
     readings: [],
@@ -41,6 +55,9 @@ export function createInitialLifePanelState(): {
     targetName: "",
     targetBirthDate: "",
     targetBirthHour: "",
+    targetBirthMinute: "",
+    targetCalendarType: "solar",
+    targetIsLeapMonth: false,
   };
 }
 
@@ -63,26 +80,31 @@ const ELEMENT_META: Array<{
   short: string;
   color: string;
 }> = [
-  { key: "wood", label: "목(木)", short: "목", color: "#5da978" },
-  { key: "fire", label: "화(火)", short: "화", color: "#e57373" },
-  { key: "earth", label: "토(土)", short: "토", color: "#f3c15a" },
-  { key: "metal", label: "금(金)", short: "금", color: "#9fb6d8" },
-  { key: "water", label: "수(水)", short: "수", color: "#6cb4ee" },
+  { key: "wood", label: "목(木)", short: "목", color: ELEMENT_COLORS.wood },
+  { key: "fire", label: "화(火)", short: "화", color: ELEMENT_COLORS.fire },
+  { key: "earth", label: "토(土)", short: "토", color: ELEMENT_COLORS.earth },
+  { key: "metal", label: "금(金)", short: "금", color: ELEMENT_COLORS.metal },
+  { key: "water", label: "수(水)", short: "수", color: ELEMENT_COLORS.water },
 ];
-
-const ELEMENT_KO: Record<FiveElement, string> = {
-  wood: "목(木)",
-  fire: "화(火)",
-  earth: "토(土)",
-  metal: "금(金)",
-  water: "수(水)",
-};
 
 const KIND_LABELS: Record<LifeReadingKind, string> = {
   saju: "오늘 사주",
   love: "연애·인연",
   compat: "사주 궁합",
 };
+
+function parseOptionalIntInput(
+  raw: string,
+  min: number,
+  max: number
+): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^\d+$/.test(trimmed)) return null;
+  const num = Number(trimmed);
+  if (!Number.isInteger(num) || num < min || num > max) return null;
+  return num;
+}
 
 export function findLatestSajuProfile(
   readings: readonly LifeReadingSummary[]
@@ -104,6 +126,327 @@ export function selectActiveLifeReading(
   return readings[0];
 }
 
+function BirthDateTimeFields({
+  title,
+  birthDate,
+  onBirthDateChange,
+  birthHour,
+  onBirthHourChange,
+  birthMinute,
+  onBirthMinuteChange,
+  calendarType,
+  onCalendarTypeChange,
+  isLeapMonth,
+  onIsLeapMonthChange,
+  requiredDate = false,
+  hourPlaceholder = "모르면 비움",
+}: {
+  title: string;
+  birthDate: string;
+  onBirthDateChange: (val: string) => void;
+  birthHour: string;
+  onBirthHourChange: (val: string) => void;
+  birthMinute: string;
+  onBirthMinuteChange: (val: string) => void;
+  calendarType: CalendarType;
+  onCalendarTypeChange: (val: CalendarType) => void;
+  isLeapMonth: boolean;
+  onIsLeapMonthChange: (val: boolean) => void;
+  requiredDate?: boolean;
+  hourPlaceholder?: string;
+}) {
+  const parsedHour = parseOptionalIntInput(birthHour, 0, 23);
+  const parsedMinute =
+    birthMinute.trim() === "" ? 0 : parseOptionalIntInput(birthMinute, 0, 59);
+  const solarPreview = useMemo(
+    () =>
+      parsedHour !== null && parsedMinute !== null
+        ? previewKoreanSolarTime(parsedHour, parsedMinute)
+        : null,
+    [parsedHour, parsedMinute]
+  );
+
+  return (
+    <div className="birth-group">
+      <div className="panel-card__row">
+        <span className="field-label font-pixel">
+          {title} {requiredDate ? "*" : ""}
+        </span>
+        <div className="calendar-toggle" role="group" aria-label={`${title} 양력 음력 선택`}>
+          <button
+            type="button"
+            className={`calendar-toggle__btn font-pixel ${
+              calendarType === "solar" ? "is-active" : ""
+            }`}
+            onClick={() => {
+              onCalendarTypeChange("solar");
+              onIsLeapMonthChange(false);
+            }}
+          >
+            양력
+          </button>
+          <button
+            type="button"
+            className={`calendar-toggle__btn font-pixel ${
+              calendarType === "lunar" ? "is-active" : ""
+            }`}
+            onClick={() => onCalendarTypeChange("lunar")}
+          >
+            음력
+          </button>
+          {calendarType === "lunar" ? (
+            <label className="leap-check font-pixel">
+              <input
+                type="checkbox"
+                checked={isLeapMonth}
+                onChange={(e) => onIsLeapMonthChange(e.target.checked)}
+              />
+              <span>윤달</span>
+            </label>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="entry-row-2">
+        <label className="field-block">
+          <span className="field-label font-pixel">
+            생년월일 ({calendarType === "lunar" ? "음력" : "양력"})
+          </span>
+          <input
+            type="text"
+            className="pixel-input font-copy"
+            value={birthDate}
+            onChange={(e) => onBirthDateChange(e.target.value)}
+            placeholder="YYYY-MM-DD"
+          />
+        </label>
+
+        <div className="field-block">
+          <span className="field-label font-pixel">태어난 시각 (시·분)</span>
+          <div className="time-pair">
+            <input
+              type="number"
+              min={0}
+              max={23}
+              aria-label={`${title} 시`}
+              className="pixel-input font-copy"
+              value={birthHour}
+              onChange={(e) => onBirthHourChange(e.target.value)}
+              placeholder={hourPlaceholder}
+            />
+            <span className="time-pair__sep font-pixel">:</span>
+            <input
+              type="number"
+              min={0}
+              max={59}
+              aria-label={`${title} 분`}
+              className="pixel-input font-copy"
+              value={birthMinute}
+              onChange={(e) => onBirthMinuteChange(e.target.value)}
+              placeholder="00분"
+              disabled={birthHour.trim() === ""}
+            />
+          </div>
+        </div>
+      </div>
+
+      <p className="field-hint font-copy">
+        {solarPreview
+          ? `한국 진태양시(-30분) → ${solarPreview.correctedTime} · ${solarPreview.sijinName}(${solarPreview.sijinHanja} ${solarPreview.sijinRange})${solarPreview.isYajasi ? " · 야자시" : ""}`
+          : "시·분 미상 시 비워 두면 삼주(년·월·일주) 기준으로 분석합니다."}
+      </p>
+    </div>
+  );
+}
+
+function WongukPillarColumn({ pillar }: { pillar: PillarDetail | null }) {
+  if (!pillar) {
+    return (
+      <div className="wonguk-col wonguk-col--empty">
+        <div className="wonguk-col__head font-pixel">시주</div>
+        <div className="wonguk-cell font-pixel">-</div>
+        <div className="wonguk-char wonguk-char--empty font-pixel">
+          <span>미상</span>
+        </div>
+        <div className="wonguk-char wonguk-char--empty font-pixel">
+          <span>미상</span>
+        </div>
+        <div className="wonguk-cell font-pixel">-</div>
+        <div className="wonguk-cell font-pixel">-</div>
+        <div className="wonguk-cell font-pixel">-</div>
+      </div>
+    );
+  }
+
+  const isDay = pillar.key === "day";
+  const stemColor = ELEMENT_COLORS[pillar.stem.element];
+  const branchColor = ELEMENT_COLORS[pillar.branch.element];
+
+  return (
+    <div className={`wonguk-col ${isDay ? "wonguk-col--day" : ""}`}>
+      <div className="wonguk-col__head font-pixel">
+        {pillar.label}
+        {isDay ? " ★" : ""}
+      </div>
+      <div
+        className={`wonguk-cell font-pixel ${isDay ? "wonguk-cell--ilgan" : ""}`}
+      >
+        {pillar.stem.tenGod}
+      </div>
+      <div
+        className="wonguk-char"
+        style={{
+          borderColor: stemColor,
+          backgroundColor: `${stemColor}1f`,
+        }}
+      >
+        <span className="wonguk-char__hanja" style={{ color: stemColor }}>
+          {pillar.stem.hanja}
+        </span>
+        <span className="wonguk-char__meta font-pixel">
+          {pillar.stem.char} · {ELEMENT_SHORT_KO[pillar.stem.element]}
+        </span>
+      </div>
+      <div
+        className="wonguk-char"
+        style={{
+          borderColor: branchColor,
+          backgroundColor: `${branchColor}1f`,
+        }}
+      >
+        <span className="wonguk-char__hanja" style={{ color: branchColor }}>
+          {pillar.branch.hanja}
+        </span>
+        <span className="wonguk-char__meta font-pixel">
+          {pillar.branch.char} · {ELEMENT_SHORT_KO[pillar.branch.element]}
+        </span>
+      </div>
+      <div className="wonguk-cell font-pixel">{pillar.branch.tenGod}</div>
+      <div className="wonguk-cell wonguk-cell--stage font-pixel">
+        {pillar.branch.twelveStage}
+      </div>
+      <div className="wonguk-cell wonguk-cell--hidden font-pixel">
+        {pillar.branch.hiddenStems.join("·")}
+      </div>
+    </div>
+  );
+}
+
+/** Traditional 4-pillar Korean 만세력 원국표 with KST solar-time, 12운성, 지장간, 강약·용신 & 합·충. */
+export function SajuWongukCard({ saju }: { saju: SajuProfile }) {
+  if (!saju?.pillars) return null;
+
+  const pillars = saju.pillars;
+  const missingList =
+    saju.missingElements ??
+    ELEMENT_META.filter((m) => (saju.elements?.[m.key] ?? 0) === 0).map(
+      (m) => m.key
+    );
+
+  return (
+    <div className="panel-card wonguk-card">
+      <div className="panel-card__row">
+        <span className="panel-card__eyebrow font-pixel">
+          만세력 사주 원국표 ({saju.dayPillar} 일주)
+        </span>
+        {saju.zodiacAnimal ? (
+          <span className="status-tag status-tag--amber font-pixel">
+            {saju.zodiacAnimal}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="wonguk-meta-row font-copy">
+        <span>양력 {saju.solarDate ?? saju.birthDate}</span>
+        {saju.lunarDate ? (
+          <span>
+            · 음력 {saju.lunarDate.date}
+            {saju.lunarDate.isLeapMonth ? " (윤달)" : ""}
+          </span>
+        ) : null}
+        {saju.timeCorrection ? (
+          <span>
+            · 진태양시 {saju.timeCorrection.inputTime}→
+            {saju.timeCorrection.correctedTime} ({saju.timeCorrection.sijinName}{" "}
+            {saju.timeCorrection.offsetMinutes}분)
+          </span>
+        ) : null}
+      </div>
+
+      {saju.solarTermBoundary ? (
+        <p className="wonguk-notice font-copy">
+          {saju.solarTermBoundary.note}
+        </p>
+      ) : null}
+      {saju.timeCorrection?.clockNotice ? (
+        <p className="wonguk-notice font-copy">
+          {saju.timeCorrection.clockNotice}
+        </p>
+      ) : null}
+
+      <div className="wonguk-table-wrap">
+        <div className="wonguk-row-labels font-pixel" aria-hidden="true">
+          <span>주</span>
+          <span>천간십성</span>
+          <span>천간</span>
+          <span>지지</span>
+          <span>지지십성</span>
+          <span>12운성</span>
+          <span>지장간</span>
+        </div>
+        <div className="wonguk-grid">
+          <WongukPillarColumn pillar={pillars.hour} />
+          <WongukPillarColumn pillar={pillars.day} />
+          <WongukPillarColumn pillar={pillars.month} />
+          <WongukPillarColumn pillar={pillars.year} />
+        </div>
+      </div>
+
+      <div className="chip-grid">
+        {saju.strength ? (
+          <span className="status-tag status-tag--mint font-pixel">
+            일간 {saju.strength.band} ({saju.strength.score}점)
+          </span>
+        ) : null}
+        {saju.yongshin ? (
+          <span className="status-tag status-tag--sky font-pixel">
+            용신: {ELEMENT_LABELS_KO[saju.yongshin]}
+            {saju.heeshin ? ` · 희신: ${ELEMENT_LABELS_KO[saju.heeshin]}` : ""}
+          </span>
+        ) : null}
+        {missingList.length > 0 ? (
+          <span className="status-tag status-tag--amber font-pixel">
+            결여 오행:{" "}
+            {missingList.map((e) => ELEMENT_LABELS_KO[e]).join("·")} 0
+          </span>
+        ) : (
+          <span className="status-tag status-tag--mint font-pixel">
+            오행 5기 구족
+          </span>
+        )}
+      </div>
+
+      {saju.interactions && saju.interactions.length > 0 ? (
+        <div className="wonguk-interactions">
+          <span className="field-label font-pixel">원국 합·충 작용</span>
+          <div className="chip-grid">
+            {saju.interactions.map((it, idx) => (
+              <span
+                key={`${it.kind}-${it.label}-${idx}`}
+                className={`status-tag font-pixel ${
+                  it.kind === "지지육충" ? "status-tag--amber" : "status-tag--sky"
+                }`}
+              >
+                {it.label} · {it.positions.join("·")}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function FiveElementsChart({ saju }: { saju: SajuProfile }) {
   const elements = saju?.elements;
   if (!elements) return null;
@@ -112,6 +455,9 @@ export function FiveElementsChart({ saju }: { saju: SajuProfile }) {
     1,
     ELEMENT_META.reduce((acc, item) => acc + (elements[item.key] ?? 0), 0)
   );
+  const missingList =
+    saju.missingElements ??
+    ELEMENT_META.filter((m) => (elements[m.key] ?? 0) === 0).map((m) => m.key);
 
   return (
     <div className="panel-card">
@@ -120,7 +466,10 @@ export function FiveElementsChart({ saju }: { saju: SajuProfile }) {
           사주 오행 분포 ({saju.dayPillar} 일주)
         </span>
         <span className="status-tag status-tag--mint font-pixel">
-          강: {ELEMENT_KO[saju.dominant]} / 보완: {ELEMENT_KO[saju.lacking]}
+          최다: {ELEMENT_LABELS_KO[saju.dominant]} /{" "}
+          {missingList.length > 0
+            ? `결여: ${missingList.map((e) => ELEMENT_LABELS_KO[e]).join("·")}`
+            : `보완: ${ELEMENT_LABELS_KO[saju.lacking]}`}
         </span>
       </div>
 
@@ -137,16 +486,29 @@ export function FiveElementsChart({ saju }: { saju: SajuProfile }) {
                 <div
                   className="elements-row__fill"
                   style={{
-                    width: `${Math.max(val > 0 ? 10 : 0, pct)}%`,
+                    width: `${val > 0 ? Math.max(10, pct) : 0}%`,
                     backgroundColor: item.color,
                   }}
                 />
               </div>
-              <span className="elements-row__val font-pixel">{val}</span>
+              <span className="elements-row__val font-pixel">
+                {val} ({pct}%)
+              </span>
             </div>
           );
         })}
       </div>
+
+      {saju.tenGodGroups ? (
+        <div className="tengod-grid">
+          {TEN_GOD_GROUPS.map((group) => (
+            <div key={group} className="tengod-pill font-pixel">
+              <span>{group}</span>
+              <strong>{saju.tenGodGroups?.[group] ?? 0}</strong>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       <div className="saju-pillars font-pixel">
         <span>년주 {saju.yearPillar}</span>
@@ -191,6 +553,17 @@ export function LifePanel({
       ? String(user.birthHour)
       : ""
   );
+  const [birthMinute, setBirthMinute] = useState(
+    user?.birthMinute !== null && user?.birthMinute !== undefined
+      ? String(user.birthMinute)
+      : ""
+  );
+  const [calendarType, setCalendarType] = useState<CalendarType>(
+    user?.birthCalendar === "lunar" ? "lunar" : "solar"
+  );
+  const [isLeapMonth, setIsLeapMonth] = useState(
+    Boolean(user?.birthIsLeapMonth)
+  );
   const [topic, setTopic] = useState(initialState.topic);
 
   const [compatSource, setCompatSource] = useState<"manual" | "friend">(
@@ -203,6 +576,15 @@ export function LifePanel({
   );
   const [targetBirthHour, setTargetBirthHour] = useState(
     initialState.targetBirthHour
+  );
+  const [targetBirthMinute, setTargetBirthMinute] = useState(
+    initialState.targetBirthMinute
+  );
+  const [targetCalendarType, setTargetCalendarType] = useState<CalendarType>(
+    initialState.targetCalendarType
+  );
+  const [targetIsLeapMonth, setTargetIsLeapMonth] = useState(
+    initialState.targetIsLeapMonth
   );
 
   const [latestCompat, setLatestCompat] = useState<{
@@ -219,6 +601,7 @@ export function LifePanel({
   onErrorRef.current = onError;
   const activePetIdRef = useRef<number | null>(pet?.id ?? null);
   activePetIdRef.current = pet?.id ?? null;
+  const syncedUserSigRef = useRef<string>("");
 
   useEffect(() => {
     const reset = createInitialLifePanelState();
@@ -229,6 +612,9 @@ export function LifePanel({
     setTargetName(reset.targetName);
     setTargetBirthDate(reset.targetBirthDate);
     setTargetBirthHour(reset.targetBirthHour);
+    setTargetBirthMinute(reset.targetBirthMinute);
+    setTargetCalendarType(reset.targetCalendarType);
+    setTargetIsLeapMonth(reset.targetIsLeapMonth);
     setSelectedReadingId(null);
   }, [pet?.id]);
 
@@ -237,17 +623,25 @@ export function LifePanel({
   }, [refreshKey]);
 
   useEffect(() => {
-    if (user?.birthDate && !birthDate) {
-      setBirthDate(user.birthDate);
-    }
-    if (
-      user?.birthHour !== null &&
-      user?.birthHour !== undefined &&
-      !birthHour
-    ) {
-      setBirthHour(String(user.birthHour));
-    }
-  }, [user?.birthDate, user?.birthHour]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!user) return;
+    const sig = `${user.nickname}|${user.birthDate ?? ""}|${user.birthHour ?? ""}|${user.birthMinute ?? ""}|${user.birthCalendar}|${user.birthIsLeapMonth}`;
+    if (sig === syncedUserSigRef.current) return;
+    syncedUserSigRef.current = sig;
+
+    setBirthDate(user.birthDate ?? "");
+    setBirthHour(
+      user.birthHour !== null && user.birthHour !== undefined
+        ? String(user.birthHour)
+        : ""
+    );
+    setBirthMinute(
+      user.birthMinute !== null && user.birthMinute !== undefined
+        ? String(user.birthMinute)
+        : ""
+    );
+    setCalendarType(user.birthCalendar === "lunar" ? "lunar" : "solar");
+    setIsLeapMonth(Boolean(user.birthIsLeapMonth));
+  }, [user]);
 
   const loadData = useCallback(
     async (isCancelled?: () => boolean) => {
@@ -349,10 +743,6 @@ export function LifePanel({
     );
   }
 
-  const parsedHour = birthHour.trim() === "" ? null : Number(birthHour.trim());
-  const parsedTargetHour =
-    targetBirthHour.trim() === "" ? null : Number(targetBirthHour.trim());
-
   const handleGenerateReading = async (e: React.FormEvent) => {
     e.preventDefault();
     if (subTab === "memories") return;
@@ -387,25 +777,77 @@ export function LifePanel({
         return;
       }
 
-      if (
-        (subTab === "compat" || (subTab === "love" && targetBirthDate.trim())) &&
-        !targetBirthDate.trim()
-      ) {
+      if (birthHour.trim() !== "") {
+        const h = parseOptionalIntInput(birthHour, 0, 23);
+        if (h === null) {
+          onErrorRef.current("태어난 시는 0~23 사이의 숫자로 입력해 주세요.");
+          return;
+        }
+        if (
+          birthMinute.trim() !== "" &&
+          parseOptionalIntInput(birthMinute, 0, 59) === null
+        ) {
+          onErrorRef.current("태어난 분은 0~59 사이의 숫자로 입력해 주세요.");
+          return;
+        }
+      }
+
+      if (subTab === "compat" && !targetBirthDate.trim()) {
         onErrorRef.current("상대방 생년월일(YYYY-MM-DD)을 입력해 주세요.");
         return;
       }
 
+      if (
+        (subTab === "compat" || (subTab === "love" && targetBirthDate.trim())) &&
+        targetBirthHour.trim() !== ""
+      ) {
+        const th = parseOptionalIntInput(targetBirthHour, 0, 23);
+        if (th === null) {
+          onErrorRef.current("상대방 태어난 시는 0~23 사이로 입력해 주세요.");
+          return;
+        }
+        if (
+          targetBirthMinute.trim() !== "" &&
+          parseOptionalIntInput(targetBirthMinute, 0, 59) === null
+        ) {
+          onErrorRef.current("상대방 태어난 분은 0~59 사이로 입력해 주세요.");
+          return;
+        }
+      }
+
+      const myHour =
+        birthHour.trim() === "" ? null : Number(birthHour.trim());
+      const myMinute =
+        myHour === null
+          ? null
+          : birthMinute.trim() === ""
+            ? 0
+            : Number(birthMinute.trim());
+
+      const targetHour =
+        targetBirthHour.trim() === "" ? null : Number(targetBirthHour.trim());
+      const targetMinute =
+        targetHour === null
+          ? null
+          : targetBirthMinute.trim() === ""
+            ? 0
+            : Number(targetBirthMinute.trim());
+
       const outcome = await createLifeReading(nickname, pet.id, {
         kind: subTab,
         birthDate: birthDate.trim() || undefined,
-        birthHour:
-          parsedHour !== null && !Number.isNaN(parsedHour) ? parsedHour : null,
+        birthHour: myHour,
+        birthMinute: myMinute,
+        birthCalendar: calendarType,
+        birthIsLeapMonth: calendarType === "lunar" ? isLeapMonth : false,
+        saveBirthProfile: true,
         targetName: targetName.trim() || undefined,
         targetBirthDate: targetBirthDate.trim() || undefined,
-        targetBirthHour:
-          parsedTargetHour !== null && !Number.isNaN(parsedTargetHour)
-            ? parsedTargetHour
-            : null,
+        targetBirthHour: targetHour,
+        targetBirthMinute: targetMinute,
+        targetBirthCalendar: targetCalendarType,
+        targetBirthIsLeapMonth:
+          targetCalendarType === "lunar" ? targetIsLeapMonth : false,
         topic: topic.trim() || undefined,
       });
 
@@ -417,13 +859,7 @@ export function LifePanel({
         });
       }
 
-      const activeReading = selectActiveLifeReading(readings, selectedReadingId);
-      const displaySaju =
-        activeReading?.sajuData?.saju ?? findLatestSajuProfile(readings);
-
       onTriggerVfx(pet.id, "celebrate");
-      void activeReading;
-      void displaySaju;
       onShowBubble({
         petId: pet.id,
         petName: pet.name,
@@ -446,6 +882,8 @@ export function LifePanel({
   const activeReading = selectActiveLifeReading(readings, selectedReadingId);
   const latestSaju =
     activeReading?.sajuData?.saju ?? findLatestSajuProfile(readings);
+  const activeReport = activeReading?.sajuData?.report ?? null;
+  const activeDaily = activeReading?.sajuData?.dailyFortune ?? null;
 
   return (
     <div className="panel-section">
@@ -510,9 +948,9 @@ export function LifePanel({
                   {activeReading.topic}
                 </span>
               ) : null}
-              {activeReading.rewarded ? (
+              {activeDaily ? (
                 <span className="status-tag status-tag--mint font-pixel">
-                  보상 지급됨
+                  오늘 일진 {activeDaily.dayPillar}({activeDaily.dayPillarHanja})
                 </span>
               ) : null}
             </div>
@@ -521,9 +959,35 @@ export function LifePanel({
             </span>
           </div>
 
+          {activeReport?.headline ? (
+            <h3 className="report-card__headline font-copy">
+              {activeReport.headline}
+            </h3>
+          ) : null}
+
           <p className="report-card__body font-copy">
             {activeReading.summaryText}
           </p>
+
+          {activeReport && activeReport.sections.length > 0 ? (
+            <div className="report-sections">
+              {activeReport.sections.map((sec, idx) => (
+                <div key={`${sec.title}-${idx}`} className="report-section">
+                  <div className="panel-card__row">
+                    <span className="report-section__title font-pixel">
+                      {sec.title}
+                    </span>
+                    {sec.badge ? (
+                      <span className="status-tag status-tag--sky font-pixel">
+                        {sec.badge}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="report-section__body font-copy">{sec.body}</p>
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           {activeReading.sajuData?.compatibility ? (
             <div className="chip-grid">
@@ -535,7 +999,7 @@ export function LifePanel({
                   key={`rep-syn-${el}`}
                   className="status-tag status-tag--mint font-pixel"
                 >
-                  시너지: {ELEMENT_KO[el]}
+                  시너지: {ELEMENT_LABELS_KO[el]}
                 </span>
               ))}
               {activeReading.sajuData.compatibility.cautionElements.map((el) => (
@@ -543,7 +1007,7 @@ export function LifePanel({
                   key={`rep-cau-${el}`}
                   className="status-tag status-tag--sky font-pixel"
                 >
-                  보완: {ELEMENT_KO[el]}
+                  보완: {ELEMENT_LABELS_KO[el]}
                 </span>
               ))}
             </div>
@@ -551,7 +1015,10 @@ export function LifePanel({
         </article>
       ) : null}
 
-      {/* Five Elements Bar Chart */}
+      {/* Traditional 4-Pillar Manseryeok Wonguk Chart */}
+      {latestSaju ? <SajuWongukCard saju={latestSaju} /> : null}
+
+      {/* Five Elements & Ten-God Balance Chart */}
       {latestSaju ? <FiveElementsChart saju={latestSaju} /> : null}
 
       {/* Reading / Compat Generator Form OR Memory Viewer */}
@@ -633,30 +1100,22 @@ export function LifePanel({
             </div>
           ) : (
             <>
-              <div className="entry-row-2">
-                <label className="field-block">
-                  <span className="field-label font-pixel">내 생년월일</span>
-                  <input
-                    type="text"
-                    className="pixel-input font-copy"
-                    value={birthDate}
-                    onChange={(e) => setBirthDate(e.target.value)}
-                    placeholder="YYYY-MM-DD"
-                  />
-                </label>
-                <label className="field-block">
-                  <span className="field-label font-pixel">태어난 시 (0~23)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={23}
-                    className="pixel-input font-copy"
-                    value={birthHour}
-                    onChange={(e) => setBirthHour(e.target.value)}
-                    placeholder="모르면 비움"
-                  />
-                </label>
-              </div>
+              <BirthDateTimeFields
+                title="내 출생 정보"
+                birthDate={birthDate}
+                onBirthDateChange={setBirthDate}
+                birthHour={birthHour}
+                onBirthHourChange={(val) => {
+                  setBirthHour(val);
+                  if (val.trim() === "") setBirthMinute("");
+                }}
+                birthMinute={birthMinute}
+                onBirthMinuteChange={setBirthMinute}
+                calendarType={calendarType}
+                onCalendarTypeChange={setCalendarType}
+                isLeapMonth={isLeapMonth}
+                onIsLeapMonthChange={setIsLeapMonth}
+              />
 
               {subTab === "compat" || subTab === "love" ? (
                 <>
@@ -674,34 +1133,24 @@ export function LifePanel({
                       placeholder="예: 지수"
                     />
                   </label>
-                  <div className="entry-row-2">
-                    <label className="field-block">
-                      <span className="field-label font-pixel">
-                        상대 생년월일 {subTab === "love" ? "(선택)" : "*"}
-                      </span>
-                      <input
-                        type="text"
-                        className="pixel-input font-copy"
-                        value={targetBirthDate}
-                        onChange={(e) => setTargetBirthDate(e.target.value)}
-                        placeholder="YYYY-MM-DD"
-                      />
-                    </label>
-                    <label className="field-block">
-                      <span className="field-label font-pixel">
-                        상대 태어난 시
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={23}
-                        className="pixel-input font-copy"
-                        value={targetBirthHour}
-                        onChange={(e) => setTargetBirthHour(e.target.value)}
-                        placeholder="0~23"
-                      />
-                    </label>
-                  </div>
+                  <BirthDateTimeFields
+                    title="상대 출생 정보"
+                    birthDate={targetBirthDate}
+                    onBirthDateChange={setTargetBirthDate}
+                    birthHour={targetBirthHour}
+                    onBirthHourChange={(val) => {
+                      setTargetBirthHour(val);
+                      if (val.trim() === "") setTargetBirthMinute("");
+                    }}
+                    birthMinute={targetBirthMinute}
+                    onBirthMinuteChange={setTargetBirthMinute}
+                    calendarType={targetCalendarType}
+                    onCalendarTypeChange={setTargetCalendarType}
+                    isLeapMonth={targetIsLeapMonth}
+                    onIsLeapMonthChange={setTargetIsLeapMonth}
+                    requiredDate={subTab === "compat"}
+                    hourPlaceholder="0~23"
+                  />
                 </>
               ) : null}
 
@@ -746,12 +1195,12 @@ export function LifePanel({
           <div className="chip-grid" style={{ marginTop: 6 }}>
             {latestCompat.compatibility.synergyElements.map((el) => (
               <span key={`syn-${el}`} className="status-tag status-tag--mint font-pixel">
-                시너지: {ELEMENT_KO[el]}
+                시너지: {ELEMENT_LABELS_KO[el]}
               </span>
             ))}
             {latestCompat.compatibility.cautionElements.map((el) => (
               <span key={`cau-${el}`} className="status-tag status-tag--amber font-pixel">
-                보완: {ELEMENT_KO[el]}
+                보완: {ELEMENT_LABELS_KO[el]}
               </span>
             ))}
           </div>

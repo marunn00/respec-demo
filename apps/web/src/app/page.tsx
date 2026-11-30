@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createPetSpriteDataUrl } from "@respec/pixel-engine";
 import { PixelIcon } from "@/components/hud/PixelIcon";
 import { enterUser, formatApiError } from "@/lib/apiClient";
+import { previewKoreanSolarTime, type CalendarType } from "@/lib/sajuMeta";
 import type { PetGenome } from "@/lib/types";
 
 const STORAGE_NICKNAME_KEY = "respec.nickname";
@@ -36,6 +37,9 @@ export default function EntryPage() {
   const [birthYear, setBirthYear] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [birthHour, setBirthHour] = useState("");
+  const [birthMinute, setBirthMinute] = useState("");
+  const [birthCalendar, setBirthCalendar] = useState<CalendarType>("solar");
+  const [birthIsLeapMonth, setBirthIsLeapMonth] = useState(false);
   const [showSajuFields, setShowSajuFields] = useState(false);
   const [savedNickname, setSavedNickname] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -64,6 +68,16 @@ export default function EntryPage() {
     }
   }, []);
 
+  const solarTimePreview = useMemo(() => {
+    const hRaw = birthHour.trim();
+    if (!/^\d+$/.test(hRaw)) return null;
+    const h = Number(hRaw);
+    const mRaw = birthMinute.trim();
+    const m = mRaw === "" ? 0 : /^\d+$/.test(mRaw) ? Number(mRaw) : -1;
+    if (m < 0 || m > 59) return null;
+    return previewKoreanSolarTime(h, m);
+  }, [birthHour, birthMinute]);
+
   const currentYear = new Date().getFullYear();
 
   const submitEntry = async (payload: {
@@ -71,6 +85,9 @@ export default function EntryPage() {
     birthYear?: number;
     birthDate?: string | null;
     birthHour?: number | null;
+    birthMinute?: number | null;
+    birthCalendar?: CalendarType;
+    birthIsLeapMonth?: boolean;
   }) => {
     setSubmitting(true);
     setError(null);
@@ -114,6 +131,7 @@ export default function EntryPage() {
     }
 
     let parsedHour: number | null | undefined = undefined;
+    let parsedMinute: number | null | undefined = undefined;
     if (birthHour.trim() !== "") {
       const h = Number(birthHour.trim());
       if (!Number.isInteger(h) || h < 0 || h > 23) {
@@ -121,6 +139,16 @@ export default function EntryPage() {
         return;
       }
       parsedHour = h;
+      if (birthMinute.trim() !== "") {
+        const m = Number(birthMinute.trim());
+        if (!Number.isInteger(m) || m < 0 || m > 59) {
+          setError("태어난 분은 0~59 사이로 입력해 주세요.");
+          return;
+        }
+        parsedMinute = m;
+      } else {
+        parsedMinute = 0;
+      }
     }
 
     await submitEntry({
@@ -128,6 +156,12 @@ export default function EntryPage() {
       birthYear: parsedYear,
       birthDate: birthDate.trim() ? birthDate.trim() : undefined,
       birthHour: parsedHour,
+      birthMinute: parsedMinute,
+      birthCalendar: birthDate.trim() ? birthCalendar : undefined,
+      birthIsLeapMonth:
+        birthDate.trim() && birthCalendar === "lunar"
+          ? birthIsLeapMonth
+          : undefined,
     });
   };
 
@@ -243,42 +277,107 @@ export default function EntryPage() {
           </button>
 
           {showSajuFields ? (
-            <div className="entry-row-2">
-              <div className="field-block">
-                <label
-                  htmlFor="entry-birthdate"
-                  className="field-label font-pixel"
-                >
-                  생년월일 (양력)
-                </label>
-                <input
-                  id="entry-birthdate"
-                  type="date"
-                  className="pixel-input font-copy"
-                  value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                />
+            <div className="birth-group">
+              <div className="panel-card__row">
+                <span className="field-label font-pixel">양력 / 음력 선택</span>
+                <div className="calendar-toggle" role="group" aria-label="출생 달력 기준">
+                  <button
+                    type="button"
+                    className={`calendar-toggle__btn font-pixel ${
+                      birthCalendar === "solar" ? "is-active" : ""
+                    }`}
+                    onClick={() => {
+                      setBirthCalendar("solar");
+                      setBirthIsLeapMonth(false);
+                    }}
+                  >
+                    양력
+                  </button>
+                  <button
+                    type="button"
+                    className={`calendar-toggle__btn font-pixel ${
+                      birthCalendar === "lunar" ? "is-active" : ""
+                    }`}
+                    onClick={() => setBirthCalendar("lunar")}
+                  >
+                    음력
+                  </button>
+                  {birthCalendar === "lunar" ? (
+                    <label className="leap-check font-pixel">
+                      <input
+                        type="checkbox"
+                        checked={birthIsLeapMonth}
+                        onChange={(e) => setBirthIsLeapMonth(e.target.checked)}
+                      />
+                      <span>윤달</span>
+                    </label>
+                  ) : null}
+                </div>
               </div>
 
-              <div className="field-block">
-                <label
-                  htmlFor="entry-birthhour"
-                  className="field-label font-pixel"
-                >
-                  태어난 시각 (0~23시)
-                </label>
-                <input
-                  id="entry-birthhour"
-                  type="number"
-                  inputMode="numeric"
-                  className="pixel-input font-copy"
-                  value={birthHour}
-                  onChange={(e) => setBirthHour(e.target.value)}
-                  placeholder="모르면 비워두기"
-                  min={0}
-                  max={23}
-                />
+              <div className="entry-row-2">
+                <div className="field-block">
+                  <label
+                    htmlFor="entry-birthdate"
+                    className="field-label font-pixel"
+                  >
+                    생년월일 ({birthCalendar === "lunar" ? "음력" : "양력"})
+                  </label>
+                  <input
+                    id="entry-birthdate"
+                    type={birthCalendar === "lunar" ? "text" : "date"}
+                    className="pixel-input font-copy"
+                    value={birthDate}
+                    onChange={(e) => setBirthDate(e.target.value)}
+                    placeholder="YYYY-MM-DD"
+                  />
+                </div>
+
+                <div className="field-block">
+                  <label
+                    htmlFor="entry-birthhour"
+                    className="field-label font-pixel"
+                  >
+                    태어난 시각 (시·분)
+                  </label>
+                  <div className="time-pair">
+                    <input
+                      id="entry-birthhour"
+                      type="number"
+                      inputMode="numeric"
+                      className="pixel-input font-copy"
+                      value={birthHour}
+                      onChange={(e) => {
+                        setBirthHour(e.target.value);
+                        if (e.target.value.trim() === "") setBirthMinute("");
+                      }}
+                      placeholder="시(0~23)"
+                      min={0}
+                      max={23}
+                    />
+                    <span className="time-pair__sep font-pixel">:</span>
+                    <input
+                      id="entry-birthminute"
+                      type="number"
+                      inputMode="numeric"
+                      aria-label="태어난 분"
+                      className="pixel-input font-copy"
+                      value={birthMinute}
+                      onChange={(e) => setBirthMinute(e.target.value)}
+                      placeholder="00분"
+                      min={0}
+                      max={59}
+                      disabled={birthHour.trim() === ""}
+                    />
+                  </div>
+                </div>
               </div>
+
+              <p className="field-hint font-copy">
+                {solarTimePreview
+                  ? `한국 진태양시(-30분) → ${solarTimePreview.correctedTime} · ${solarTimePreview.sijinName}(${solarTimePreview.sijinRange})`
+                  : "태어난 시각을 모르면 비워 두셔도 됩니다."}
+              </p>
             </div>
           ) : null}
 

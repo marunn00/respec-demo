@@ -38,9 +38,16 @@ export async function POST(
       kind: body.kind,
       birthDate: body.birthDate,
       birthHour: body.birthHour,
+      birthMinute: body.birthMinute,
+      birthCalendar: body.birthCalendar,
+      birthIsLeapMonth: body.birthIsLeapMonth,
+      saveBirthProfile: body.saveBirthProfile,
       targetName: body.targetName,
       targetBirthDate: body.targetBirthDate,
       targetBirthHour: body.targetBirthHour,
+      targetBirthMinute: body.targetBirthMinute,
+      targetBirthCalendar: body.targetBirthCalendar,
+      targetBirthIsLeapMonth: body.targetBirthIsLeapMonth,
       topic: body.topic,
     });
     return jsonOk(outcome, 201);
