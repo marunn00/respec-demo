@@ -2,12 +2,14 @@ import {
   ANIMATION_FRAME_COUNTS,
   GRID_SIZE,
   type AnimState,
+  type FacingDirection,
+  type FacingView,
   type PetGenome,
   type PetWearables,
 } from "./types";
 import { resolvePetPalette } from "./palettes";
+import { PixelGrid } from "./primitives";
 import {
-  buildPaletteTokenMap,
   drawAuraWingTrait,
   drawBackWearable,
   drawFaceExpression,
@@ -16,126 +18,111 @@ import {
   drawHeadGearTrait,
   drawHeadWearable,
   drawTailBackTrait,
-  getBaseSpriteSpec,
-  PixelGrid,
   resolveFrameMotion,
 } from "./parts";
+import { drawSpeciesLayers, isHoveringSpecies } from "./speciesSprites";
 
 export function getAnimationFrameCount(state: AnimState): number {
   return ANIMATION_FRAME_COUNTS[state] ?? 2;
 }
 
 /**
- * Composes a 48x48 RGBA Uint8ClampedArray frame for the given pet genome,
- * wearables, animation state, and frame index. Strictly binary alpha (0 or 255).
+ * Composes a 64x64 RGBA Uint8ClampedArray frame for the given pet genome,
+ * wearables, animation state, frame index, and facing direction.
+ * Strictly binary alpha (0 or 255).
  */
 export function composePetFrame(
   genome: PetGenome,
   wearables: PetWearables,
   state: AnimState,
-  frameIndex: number
+  frameIndex: number,
+  facing: FacingDirection = "front"
 ): Uint8ClampedArray {
   const palette = resolvePetPalette(genome);
-  const tokenMap = buildPaletteTokenMap(palette);
-  const spec = getBaseSpriteSpec(genome.species, genome.formStage);
-  const motion = resolveFrameMotion(state, frameIndex, Boolean(spec.anchors.hovering));
+  const hovering = isHoveringSpecies(genome.species);
+  const motion = resolveFrameMotion(state, frameIndex, hovering);
+  const view: FacingView =
+    facing === "left" || facing === "right" ? "side" : facing;
 
-  // 1. Back layer: wings, back wearables, and evolution tail extras
-  const backLayer = new PixelGrid(GRID_SIZE);
+  const layers = drawSpeciesLayers(
+    genome.species,
+    genome.formStage,
+    view,
+    palette,
+    motion
+  );
+  const { anchors } = layers;
+
+  // Add traits & wearables into proper directional depth layers
+  const backTarget = view === "back" ? layers.frontOver : layers.behindBody;
+  const capeUnderTailLayer = view === "back" ? new PixelGrid(GRID_SIZE) : null;
+
   drawAuraWingTrait(
-    backLayer,
+    backTarget,
     genome.traits.auraWing,
-    spec.anchors,
+    anchors,
     palette,
     motion.bodyDx,
-    motion.bodyDy
+    motion.bodyDy,
+    view
   );
   drawBackWearable(
-    backLayer,
+    view === "back" && wearables.back === "cape_star" && capeUnderTailLayer
+      ? capeUnderTailLayer
+      : wearables.back === "back_backpack" && view === "front"
+        ? layers.frontOver
+        : backTarget,
     wearables.back,
-    spec.anchors,
+    anchors,
     motion.bodyDx,
-    motion.bodyDy
+    motion.bodyDy,
+    view,
+    palette.outline
   );
   drawTailBackTrait(
-    backLayer,
+    backTarget,
     genome.traits.tailBack,
-    spec.anchors,
+    anchors,
     palette,
     motion.bodyDx + motion.tailDx,
-    motion.bodyDy + motion.tailDy
-  );
-  backLayer.applyOutline(palette.outline);
-
-  // 2. Body layer: species x form silhouette with per-frame breathing & walk stride
-  const bodyLayer = new PixelGrid(GRID_SIZE);
-  const footStart = spec.anchors.footRowStart ?? 99;
-  const shoulderY = spec.anchors.shoulderY;
-
-  for (let ry = 0; ry < spec.rows.length; ry++) {
-    const row = spec.rows[ry];
-    const absY = spec.offsetY + ry;
-    const isHeadZone = absY < shoulderY;
-    const isFootZone = absY >= footStart;
-
-    for (let rx = 0; rx < row.length; rx++) {
-      const ch = row[rx];
-      if (ch === "." || ch === " ") continue;
-      const color = tokenMap[ch];
-      if (!color) continue;
-
-      const absX = spec.offsetX + rx;
-      let dy = motion.bodyDy;
-      if (isHeadZone) {
-        dy = motion.headDy;
-      } else if (isFootZone && motion.legStride !== 0) {
-        const isLeftHalf = absX < spec.anchors.headX;
-        if ((motion.legStride === 1 && isLeftHalf) || (motion.legStride === -1 && !isLeftHalf)) {
-          dy = motion.bodyDy - 1;
-        }
-      }
-      bodyLayer.setPixel(absX + motion.bodyDx, absY + dy, color);
-
-      // Bridge 1px neck continuity if head lifts upward during talk frame
-      if (isHeadZone && absY === shoulderY - 1 && motion.headDy < motion.bodyDy) {
-        bodyLayer.setPixel(absX + motion.bodyDx, absY + motion.bodyDy, color);
-      }
-    }
-  }
-  bodyLayer.applyOutline(palette.outline);
-
-  // 3. Facial expression & face wearables
-  drawFaceExpression(bodyLayer, spec.anchors, palette, genome.traits.eyes, motion);
-  drawFaceWearable(
-    bodyLayer,
-    wearables.face,
-    spec.anchors,
-    motion.bodyDx,
-    motion.headDy
+    motion.bodyDy + motion.tailDy,
+    view
   );
 
-  // 4. Composite Back -> Body -> Headgear -> Effects
+  // Outline each anatomical depth layer cleanly
+  layers.behindBody.applyOutline(palette.outline);
+  layers.torso.applyOutline(palette.outline);
+  layers.head.applyOutline(palette.outline);
+  layers.frontOver.applyOutline(palette.outline);
+
+  // Assemble base composite in strict z-order:
+  // behindBody -> torso -> head -> cape (back view) -> face & face wearables -> frontOver
   const finalGrid = new PixelGrid(GRID_SIZE);
-  finalGrid.blitFrom(backLayer);
-  finalGrid.blitFrom(bodyLayer);
+  finalGrid.blitFrom(layers.behindBody);
+  finalGrid.blitFrom(layers.torso);
+  finalGrid.blitFrom(layers.head);
+  if (capeUnderTailLayer) {
+    finalGrid.blitFrom(capeUnderTailLayer);
+  }
 
-  drawHeadGearTrait(
+  drawFaceExpression(
     finalGrid,
-    genome.traits.headGear,
-    spec.anchors,
+    anchors,
     palette,
-    motion.bodyDx,
-    motion.headDy
+    genome.traits.eyes,
+    motion,
+    view,
+    genome.species === "owl"
   );
-  drawHeadWearable(
-    finalGrid,
-    wearables.head,
-    spec.anchors,
-    palette,
-    motion.bodyDx,
-    motion.headDy
-  );
+  drawFaceWearable(finalGrid, wearables.face, anchors, view);
 
+  finalGrid.blitFrom(layers.frontOver);
+
+  // Headgear & head wearables sit cleanly on crown across all views
+  drawHeadGearTrait(finalGrid, genome.traits.headGear, anchors, palette, view);
+  drawHeadWearable(finalGrid, wearables.head, anchors, palette, view);
+
+  // Ambient foreground particles (ember, spark, starlight, happy sparkles, Zzz)
   drawForegroundEffects(
     finalGrid,
     genome.traits.effect,
@@ -144,7 +131,9 @@ export function composePetFrame(
     frameIndex
   );
 
-  return finalGrid.data;
+  const oriented =
+    facing === "left" ? finalGrid.mirrorHorizontal() : finalGrid;
+  return oriented.data;
 }
 
 /** Nearest-neighbor integer scaling for RGBA buffers (preserves crisp pixel edges). */
@@ -183,7 +172,7 @@ export function scaleRgbaNearest(
 }
 
 /**
- * Renders the composed 48x48 pet sprite onto a 2D canvas context with nearest-neighbor scaling.
+ * Renders the composed 64x64 pet sprite onto a 2D canvas context with nearest-neighbor scaling.
  */
 export function renderPetToCanvas(
   ctx: CanvasRenderingContext2D,
@@ -191,10 +180,11 @@ export function renderPetToCanvas(
   wearables: PetWearables,
   state: AnimState,
   frameIndex: number,
-  scale = 1
+  scale = 1,
+  facing: FacingDirection = "front"
 ): void {
   const intScale = Math.max(1, Math.floor(scale));
-  const rgba = composePetFrame(genome, wearables, state, frameIndex);
+  const rgba = composePetFrame(genome, wearables, state, frameIndex, facing);
 
   if (typeof document !== "undefined") {
     const scratch = document.createElement("canvas");
@@ -290,7 +280,7 @@ function makePngChunk(type: string, data: Uint8Array): Uint8Array {
  * Encodes an RGBA pixel buffer as a valid PNG byte array using uncompressed
  * DEFLATE stored blocks (RFC 1950/1951) with zero external dependencies.
  */
-function encodeRgbaToPngBytes(
+export function encodeRgbaToPngBytes(
   width: number,
   height: number,
   rgba: Uint8ClampedArray
@@ -380,11 +370,12 @@ export function createPetSpriteDataUrl(
   wearables: PetWearables,
   state: AnimState,
   frameIndex: number,
-  scale = 1
+  scale = 1,
+  facing: FacingDirection = "front"
 ): string {
   const safeScale = Number.isFinite(scale) ? scale : 1;
   const intScale = Math.max(1, Math.floor(safeScale));
-  const rgba = composePetFrame(genome, wearables, state, frameIndex);
+  const rgba = composePetFrame(genome, wearables, state, frameIndex, facing);
   const scaled = scaleRgbaNearest(rgba, GRID_SIZE, GRID_SIZE, intScale);
   const pngBytes = encodeRgbaToPngBytes(
     GRID_SIZE * intScale,

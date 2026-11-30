@@ -48,7 +48,6 @@ export function DioramaCanvas({
   const onPetClickRef = useRef(onPetClick);
   const onTileClickRef = useRef(onTileClick);
   const onAnchorChangeRef = useRef(onAnchorChange);
-  const bubblePetIdRef = useRef(bubblePetId);
 
   useEffect(() => {
     onPetClickRef.current = onPetClick;
@@ -63,10 +62,6 @@ export function DioramaCanvas({
   }, [onAnchorChange]);
 
   useEffect(() => {
-    bubblePetIdRef.current = bubblePetId;
-  }, [bubblePetId]);
-
-  useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
@@ -75,6 +70,8 @@ export function DioramaCanvas({
       engine = new DioramaEngine(el, {
         onPetClick: (petId) => onPetClickRef.current(petId),
         onTileClick: (x, y) => onTileClickRef.current?.(x, y),
+        onBubbleAnchorChange: (anchor, viewport) =>
+          onAnchorChangeRef.current?.(anchor, viewport),
       });
       engineRef.current = engine;
       setWebglError(false);
@@ -83,52 +80,15 @@ export function DioramaCanvas({
       return;
     }
 
-    let rafId = 0;
-    let lastX = -9999;
-    let lastY = -9999;
-    let lastVis = false;
-    let lastW = 0;
-    let lastH = 0;
-
-    const syncAnchor = () => {
-      const targetPetId = bubblePetIdRef.current;
-      const w = el.clientWidth || window.innerWidth;
-      const h = el.clientHeight || window.innerHeight;
-      if (targetPetId !== null && engineRef.current) {
-        const next = engineRef.current.getPetScreenAnchor(targetPetId);
-        const nx = next ? Math.round(next.x) : -1;
-        const ny = next ? Math.round(next.y) : -1;
-        const nvis = Boolean(next?.visible);
-        if (
-          Math.abs(nx - lastX) >= 2 ||
-          Math.abs(ny - lastY) >= 2 ||
-          nvis !== lastVis ||
-          Math.abs(w - lastW) >= 2 ||
-          Math.abs(h - lastH) >= 2
-        ) {
-          lastX = nx;
-          lastY = ny;
-          lastVis = nvis;
-          lastW = w;
-          lastH = h;
-          onAnchorChangeRef.current?.(next, { width: w, height: h });
-        }
-      } else if (lastVis || Math.abs(w - lastW) >= 2 || Math.abs(h - lastH) >= 2) {
-        lastVis = false;
-        lastW = w;
-        lastH = h;
-        onAnchorChangeRef.current?.(null, { width: w, height: h });
-      }
-      rafId = window.requestAnimationFrame(syncAnchor);
-    };
-    rafId = window.requestAnimationFrame(syncAnchor);
-
     return () => {
-      window.cancelAnimationFrame(rafId);
       engine.dispose();
       engineRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    engineRef.current?.setBubbleAnchorTarget(bubblePetId);
+  }, [bubblePetId]);
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -147,6 +107,8 @@ export function DioramaCanvas({
       mood: pet.mood,
       species: pet.species,
       formStage: pet.formStage,
+      track: pet.track,
+      category: pet.category,
     }));
 
     const furniture: SceneFurniture[] =

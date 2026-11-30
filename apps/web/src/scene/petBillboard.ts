@@ -4,6 +4,7 @@ import {
   getAnimationFrameCount,
   GRID_SIZE,
   type AnimState,
+  type FacingDirection,
   type PetGenome,
   type PetWearables,
 } from "@respec/pixel-engine";
@@ -30,8 +31,41 @@ export interface WanderBounds {
   blockedTiles: Set<string>;
 }
 
-const SPRITE_WORLD_SIZE = 1.48;
+const SPRITE_WORLD_SIZE = 1.66;
 const HUB_SHRINE_AVOID_RADIUS = 1.15;
+const FACING_HYSTERESIS_RAD = 0.175; // ~10 degrees to prevent diagonal jitter
+
+/**
+ * Resolves a pet's screen-relative 4-way sprite direction ("front" | "back" | "left" | "right")
+ * from world movement heading and 2.5D camera yaw, applying angular hysteresis.
+ */
+export function resolveRelativeFacing(
+  petFacingYaw: number,
+  cameraYaw: number,
+  currentFacing: FacingDirection = "front"
+): FacingDirection {
+  const dotFront =
+    Math.sin(petFacingYaw) * Math.sin(cameraYaw) +
+    Math.cos(petFacingYaw) * Math.cos(cameraYaw);
+  const dotRight =
+    Math.sin(petFacingYaw) * Math.cos(cameraYaw) -
+    Math.cos(petFacingYaw) * Math.sin(cameraYaw);
+  const rel = Math.atan2(dotRight, dotFront);
+
+  const q1 = Math.PI / 4;
+  const q3 = (3 * Math.PI) / 4;
+  const h = FACING_HYSTERESIS_RAD;
+
+  if (currentFacing === "front" && Math.abs(rel) <= q1 + h) return "front";
+  if (currentFacing === "right" && rel >= q1 - h && rel <= q3 + h) return "right";
+  if (currentFacing === "left" && rel <= -q1 + h && rel >= -q3 - h) return "left";
+  if (currentFacing === "back" && Math.abs(rel) >= q3 - h) return "back";
+
+  if (Math.abs(rel) <= q1) return "front";
+  if (rel > q1 && rel < q3) return "right";
+  if (rel < -q1 && rel > -q3) return "left";
+  return "back";
+}
 
 interface CachedFrame {
   rgba: Uint8ClampedArray;
@@ -281,7 +315,8 @@ export class PetActor {
   private bouncePhase = 0;
   private topRatio = 0.78;
 
-  private facingLeft = false;
+  private facingYaw = 0;
+  private currentFacing: FacingDirection = "front";
   private targetPos = new THREE.Vector3();
   private hasTarget = false;
   private lastUploadedKey = "";
@@ -335,7 +370,7 @@ export class PetActor {
 
     this.placeInitial(spawnIndex, totalCount, bounds);
     this.stateTimer = 1.2 + deterministicSeed(pet.id) * 2.5;
-    this.uploadFrame("idle", 0);
+    this.uploadFrame("idle", 0, "front");
   }
 
   private placeInitial(
@@ -366,13 +401,21 @@ export class PetActor {
       this.visualSig = nextSig;
       this.frameCache.clear();
       this.lastUploadedKey = "";
-      this.uploadFrame(this.currentState, this.frameIndex);
+      this.uploadFrame(this.currentState, this.frameIndex, this.currentFacing);
     }
   }
 
   resetPosition(spawnIndex: number, totalCount: number, bounds: WanderBounds): void {
     this.hasTarget = false;
+    this.facingYaw = 0;
+    this.currentFacing = "front";
     this.placeInitial(spawnIndex, totalCount, bounds);
+  }
+
+  faceCamera(cameraYaw: number): void {
+    this.facingYaw = cameraYaw;
+    this.currentFacing = "front";
+    this.uploadFrame(this.currentState, this.frameIndex, "front");
   }
 
   triggerHappy(durationSec = 1.8): void {
@@ -395,8 +438,12 @@ export class PetActor {
     );
   }
 
-  private getOrComposeFrame(state: AnimState, idx: number): CachedFrame {
-    const key = `${state}:${idx}`;
+  private getOrComposeFrame(
+    state: AnimState,
+    idx: number,
+    facing: FacingDirection
+  ): CachedFrame {
+    const key = `${state}:${idx}:${facing}`;
     const existing = this.frameCache.get(key);
     if (existing) return existing;
 
@@ -404,7 +451,8 @@ export class PetActor {
       this.data.genome,
       this.data.wearables,
       state,
-      idx
+      idx,
+      facing
     );
     const frame: CachedFrame = {
       rgba,
@@ -414,12 +462,16 @@ export class PetActor {
     return frame;
   }
 
-  private uploadFrame(state: AnimState, idx: number): void {
-    const key = `${state}:${idx}:${this.visualSig}`;
+  private uploadFrame(
+    state: AnimState,
+    idx: number,
+    facing: FacingDirection = this.currentFacing
+  ): void {
+    const key = `${state}:${idx}:${facing}:${this.visualSig}`;
     if (key === this.lastUploadedKey) return;
     this.lastUploadedKey = key;
 
-    const cached = this.getOrComposeFrame(state, idx);
+    const cached = this.getOrComposeFrame(state, idx, facing);
     this.topRatio = cached.topRatio;
     if (this.ctx && this.frameImageData) {
       this.frameImageData.data.set(cached.rgba);
@@ -535,9 +587,7 @@ export class PetActor {
         this.stateTimer = 1.8 + Math.random() * 2.2;
       } else {
         const speed = period === "night" ? 0.72 : 1.05;
-        if (Math.abs(dx) > 0.04) {
-          this.facingLeft = dx < 0;
-        }
+        this.facingYaw = Math.atan2(dx, dz);
 
         const moved = computeRoomMoveStep(
           this.group.position,
@@ -615,15 +665,36 @@ export class PetActor {
       this.frameIndex = this.frameIndex % totalFrames;
     }
 
-    this.uploadFrame(this.currentState, this.frameIndex);
+    if (
+      this.currentState === "talk" ||
+      this.currentState === "happy" ||
+      this.vfxHappyTimer > 0
+    ) {
+      this.facingYaw = cameraYaw;
+    }
 
-    // Subtle vertical hop during happy / celebration
+    this.currentFacing = resolveRelativeFacing(
+      this.facingYaw,
+      cameraYaw,
+      this.currentFacing
+    );
+    this.uploadFrame(this.currentState, this.frameIndex, this.currentFacing);
+
+    // Subtle vertical hop during happy / celebration + gentle elastic squash-stretch
     let hop = 0;
+    let sx = 1;
+    let sy = 1;
     if (this.currentState === "happy") {
       this.bouncePhase += clampedDt * 8.5;
       hop = Math.abs(Math.sin(this.bouncePhase)) * 0.22;
+      sx = 1 - hop * 0.22;
+      sy = 1 + hop * 0.34;
     } else {
       this.bouncePhase = 0;
+      if (this.currentState === "walk" && this.frameIndex % 2 === 1) {
+        sx = 0.97;
+        sy = 1.03;
+      }
     }
     this.hitMesh.position.y = hop;
 
@@ -631,9 +702,9 @@ export class PetActor {
     const shadowScale = Math.max(0.68, 1 - hop * 1.1);
     this.shadowMesh.scale.set(shadowScale, 1, shadowScale);
 
-    // Y-cylindrical billboard facing camera yaw + crisp horizontal flip
+    // Y-cylindrical billboard facing camera yaw (directional sprites replace scale.x mirror)
     this.hitMesh.rotation.y = cameraYaw;
-    this.hitMesh.scale.x = this.facingLeft ? -1 : 1;
+    this.hitMesh.scale.set(sx, sy, 1);
 
     // Preserve sprite colors in night mode & hub while catching warm lamp light
     this.material.emissiveIntensity = computePetEmissiveIntensity(

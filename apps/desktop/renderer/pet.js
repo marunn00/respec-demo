@@ -1,6 +1,7 @@
 import {
   composePetFrame,
   getAnimationFrameCount,
+  GRID_SIZE,
 } from "./vendor/pixel-engine.mjs";
 import {
   createBubbleController,
@@ -9,7 +10,6 @@ import {
   shouldResetBubbleOnDataUpdate,
 } from "./pet-helpers.mjs";
 
-const GRID_SIZE = 48;
 const DEFAULT_GENOME = {
   species: "fox",
   formStage: 1,
@@ -105,8 +105,14 @@ function renderSpriteFrame() {
   const animState = mapFsmToAnim(fsmState);
   const count = getAnimationFrameCount(animState);
   const idx = frameIdx % Math.max(1, count);
+  const facing =
+    fsmState === "WALK" && !hoverPet
+      ? direction === -1
+        ? "left"
+        : "right"
+      : "front";
 
-  const rgba = composePetFrame(genome, wearables, animState, idx);
+  const rgba = composePetFrame(genome, wearables, animState, idx, facing);
   offImageData.data.set(rgba);
   offCtx.putImageData(offImageData, 0, 0);
 
@@ -116,7 +122,6 @@ function renderSpriteFrame() {
 }
 
 function updateFxClasses() {
-  petHitboxEl.classList.toggle("facing-left", direction === -1);
   petHitboxEl.classList.toggle("celebrating", fsmState === "CELEBRATE");
   celebrateFxEl.classList.toggle("hidden", fsmState !== "CELEBRATE");
   sleepFxEl.classList.toggle("hidden", fsmState !== "REST");

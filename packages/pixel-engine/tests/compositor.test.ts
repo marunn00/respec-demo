@@ -47,30 +47,35 @@ function assertBinaryAlphaAndNonEmpty(buf: Uint8ClampedArray, minPixels = 80): v
 }
 
 describe("pixel-engine compositor", () => {
-  it("outputs 48x48 RGBA with strictly binary alpha (0 or 255) for all species/forms/rarities", () => {
+  it("outputs 64x64 RGBA with strictly binary alpha (0 or 255) for all species/forms/rarities/directions", () => {
+    expect(GRID_SIZE).toBe(64);
+    const dirs = ["front", "back", "left", "right"] as const;
     for (const species of SPECIES) {
       for (const formStage of FORMS) {
         for (const rarity of RARITIES) {
-          const buf = composePetFrame(
-            {
-              species,
-              formStage,
-              paletteId: "default",
-              rarity,
-              traits: {
-                headGear: "horn_1",
-                tailBack: "tail_1",
-                auraWing: "wing_1",
-                eyes: "sharp",
-                effect: "spark",
+          for (const facing of dirs) {
+            const buf = composePetFrame(
+              {
+                species,
+                formStage,
+                paletteId: "default",
+                rarity,
+                traits: {
+                  headGear: "horn_1",
+                  tailBack: "tail_1",
+                  auraWing: "wing_1",
+                  eyes: "sharp",
+                  effect: "spark",
+                },
+                archetype: "야행성",
               },
-              archetype: "야행성",
-            },
-            { head: "hat_beret", face: "glasses_round", back: "cape_star" },
-            "idle",
-            0
-          );
-          assertBinaryAlphaAndNonEmpty(buf, 80);
+              { head: "hat_beret", face: "glasses_round", back: "cape_star" },
+              "idle",
+              0,
+              facing
+            );
+            assertBinaryAlphaAndNonEmpty(buf, 120);
+          }
         }
       }
     }
@@ -368,5 +373,56 @@ describe("pixel-engine compositor", () => {
         delete g.ImageData;
       }
     }
+  });
+
+  it("renders distinct 4-directional views (front/back/left/right) and hides face wearables on back", () => {
+    const foxGenome: PetGenome = {
+      species: "fox",
+      formStage: 2,
+      paletteId: "default",
+      rarity: "rare",
+      traits: {
+        headGear: "none",
+        tailBack: "tail_1",
+        auraWing: "none",
+        eyes: "bright",
+        effect: "none",
+      },
+      archetype: "탐험가",
+    };
+
+    const front = composePetFrame(foxGenome, NO_WEARABLES, "walk", 1, "front");
+    const back = composePetFrame(foxGenome, NO_WEARABLES, "walk", 1, "back");
+    const right = composePetFrame(foxGenome, NO_WEARABLES, "walk", 1, "right");
+    const left = composePetFrame(foxGenome, NO_WEARABLES, "walk", 1, "left");
+
+    expect(countByteDiffs(front, back)).toBeGreaterThan(250);
+    expect(countByteDiffs(front, right)).toBeGreaterThan(250);
+    expect(countByteDiffs(back, right)).toBeGreaterThan(250);
+    expect(countByteDiffs(left, right)).toBeGreaterThan(250);
+
+    // Back view hides face wearables while showing back wearables prominently
+    const backPlain = composePetFrame(foxGenome, NO_WEARABLES, "idle", 0, "back");
+    const backWithGlasses = composePetFrame(
+      foxGenome,
+      { head: null, face: "glasses_sunglasses", back: null },
+      "idle",
+      0,
+      "back"
+    );
+    expect(countByteDiffs(backPlain, backWithGlasses)).toBe(0);
+
+    const backWithCape = composePetFrame(
+      foxGenome,
+      { head: null, face: null, back: "cape_star" },
+      "idle",
+      0,
+      "back"
+    );
+    expect(countByteDiffs(backPlain, backWithCape)).toBeGreaterThan(150);
+
+    const urlBack = createPetSpriteDataUrl(foxGenome, NO_WEARABLES, "idle", 0, 1, "back");
+    const urlLeft = createPetSpriteDataUrl(foxGenome, NO_WEARABLES, "idle", 0, 1, "left");
+    expect(urlBack).not.toBe(urlLeft);
   });
 });

@@ -5,6 +5,7 @@ import {
   isRoomTileBlocked,
   pickInitialRoomPoint,
   pickWalkableRoomPoint,
+  resolveRelativeFacing,
   type WanderBounds,
 } from "@/scene/petBillboard";
 
@@ -88,5 +89,33 @@ describe("room pet spawn and blocked-tile walkability", () => {
     expect(next.blocked).toBe(true);
     expect(next.x).toBe(pos.x);
     expect(next.z).toBe(pos.z);
+  });
+});
+
+describe("camera-relative 4-directional pet facing", () => {
+  it("resolves front, right, back, and left accurately relative to cameraYaw", () => {
+    // At cameraYaw = 0 (camera at +Z looking toward -Z):
+    expect(resolveRelativeFacing(0, 0, "front")).toBe("front"); // walking +Z
+    expect(resolveRelativeFacing(Math.PI / 2, 0, "front")).toBe("right"); // walking +X
+    expect(resolveRelativeFacing(Math.PI, 0, "front")).toBe("back"); // walking -Z
+    expect(resolveRelativeFacing(-Math.PI / 2, 0, "front")).toBe("left"); // walking -X
+
+    // Rotating camera +90 deg (+X looking toward -X) shifts pet facing +Z to screen-left
+    expect(resolveRelativeFacing(0, Math.PI / 2, "front")).toBe("left");
+    // Rotating camera 180 deg flips front to back
+    expect(resolveRelativeFacing(0, Math.PI, "front")).toBe("back");
+    // Rotating camera -35 deg while pet faces -35 deg keeps front
+    const yaw35 = (-35 * Math.PI) / 180;
+    expect(resolveRelativeFacing(yaw35, yaw35, "back")).toBe("front");
+  });
+
+  it("applies angular hysteresis at diagonal 45-deg boundaries to avoid jitter", () => {
+    const boundary = Math.PI / 4; // 45 deg
+    // Slightly past 45 deg (+4 deg) stays "front" when currently "front"
+    expect(resolveRelativeFacing(boundary + 0.07, 0, "front")).toBe("front");
+    // Well past hysteresis (+15 deg) switches cleanly to "right"
+    expect(resolveRelativeFacing(boundary + 0.26, 0, "front")).toBe("right");
+    // Slightly under 45 deg stays "right" when currently "right"
+    expect(resolveRelativeFacing(boundary - 0.07, 0, "right")).toBe("right");
   });
 });

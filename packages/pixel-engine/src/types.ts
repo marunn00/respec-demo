@@ -2,8 +2,10 @@ export type SpeciesId = "fox" | "cat" | "owl" | "dragon" | "shiba" | "spirit";
 export type FormStage = 1 | 2 | 3;
 export type Rarity = "common" | "rare" | "epic" | "shiny";
 export type AnimState = "idle" | "walk" | "talk" | "happy" | "rest";
+export type FacingDirection = "front" | "back" | "left" | "right";
+export type FacingView = "front" | "back" | "side";
 
-export const GRID_SIZE = 48;
+export const GRID_SIZE = 64;
 
 export const ANIMATION_FRAME_COUNTS: Record<AnimState, number> = {
   idle: 2,

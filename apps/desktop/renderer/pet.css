@@ -226,8 +226,8 @@ body {
 
 .pet-hitbox {
   position: relative;
-  width: 96px;
-  height: 96px;
+  width: 128px;
+  height: 128px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -239,15 +239,11 @@ body {
 }
 
 #pet-canvas {
-  width: 96px;
-  height: 96px;
+  width: 128px;
+  height: 128px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   transition: transform 0.08s linear;
-}
-
-.pet-hitbox.facing-left #pet-canvas {
-  transform: scaleX(-1);
 }
 
 .pet-hitbox.celebrating #pet-canvas {

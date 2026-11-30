@@ -612,7 +612,80 @@ export class TextureRegistry {
     const existing = this.cache.get(key);
     if (existing) return existing;
 
-    const canvas = createPixelCanvas(32, 24);
+    const canvas = createPixelCanvas(64, 48);
+    const texture = configurePixelTexture(new THREE.CanvasTexture(canvas));
+    this.cache.set(key, texture);
+    return texture;
+  }
+
+  getLightShaftTexture(): THREE.CanvasTexture {
+    const key = "fx:light_shaft";
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const canvas = createPixelCanvas(32, 64);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const grad = ctx.createLinearGradient(0, 0, 0, 64);
+      grad.addColorStop(0, "rgba(255, 255, 255, 0.72)");
+      grad.addColorStop(0.55, "rgba(255, 255, 255, 0.28)");
+      grad.addColorStop(1, "rgba(255, 255, 255, 0.0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 32, 64);
+      // Soft side feathering
+      ctx.globalCompositeOperation = "destination-in";
+      const hGrad = ctx.createLinearGradient(0, 0, 32, 0);
+      hGrad.addColorStop(0, "rgba(255,255,255,0)");
+      hGrad.addColorStop(0.18, "rgba(255,255,255,1)");
+      hGrad.addColorStop(0.82, "rgba(255,255,255,1)");
+      hGrad.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = hGrad;
+      ctx.fillRect(0, 0, 32, 64);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+    this.cache.set(key, texture);
+    return texture;
+  }
+
+  getLightPoolTexture(): THREE.CanvasTexture {
+    const key = "fx:light_pool";
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const canvas = createPixelCanvas(32, 32);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const grad = ctx.createRadialGradient(16, 16, 2, 16, 16, 16);
+      grad.addColorStop(0, "rgba(255, 255, 255, 0.65)");
+      grad.addColorStop(0.6, "rgba(255, 255, 255, 0.22)");
+      grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 32, 32);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+    this.cache.set(key, texture);
+    return texture;
+  }
+
+  getAmbientParticleTexture(): THREE.CanvasTexture {
+    const key = "fx:ambient_particle";
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const canvas = createPixelCanvas(4, 4);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.clearRect(0, 0, 4, 4);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
+      ctx.fillRect(1, 0, 2, 4);
+      ctx.fillRect(0, 1, 4, 2);
+      ctx.fillStyle = "rgba(255, 255, 255, 1)";
+      ctx.fillRect(1, 1, 2, 2);
+    }
     const texture = configurePixelTexture(new THREE.CanvasTexture(canvas));
     this.cache.set(key, texture);
     return texture;
@@ -629,78 +702,107 @@ export class TextureRegistry {
     ctx.imageSmoothingEnabled = false;
 
     const w = canvas.width;
+    const h = canvas.height;
+
+    const drawCloud = (x: number, y: number, bw: number, topCol: string, baseCol: string) => {
+      px(ctx, x, y + 2, bw, 3, baseCol);
+      px(ctx, x + 2, y, bw - 4, 3, topCol);
+      px(ctx, x + 4, y - 1, Math.max(2, bw - 8), 1, topCol);
+    };
 
     if (period === "morning") {
-      px(ctx, 0, 0, w, 8, "#7ab9eb");
-      px(ctx, 0, 8, w, 8, "#a8d6f5");
-      px(ctx, 0, 16, w, 8, "#f5d3a4");
-      // Rising morning sun
-      px(ctx, 22, 11, 5, 5, "#ffe48f");
-      px(ctx, 23, 12, 3, 3, "#fff6cc");
-      // Soft pixel clouds
-      px(ctx, 4, 6, 8, 2, "#f7f1e6");
-      px(ctx, 6, 5, 4, 1, "#ffffff");
+      px(ctx, 0, 0, w, 12, "#6faee8");
+      px(ctx, 0, 12, w, 12, "#95caf5");
+      px(ctx, 0, 24, w, 12, "#c8e0f2");
+      px(ctx, 0, 36, w, 12, "#f7cfa1");
+      // Rising sun with soft pixel halo
+      px(ctx, 43, 21, 10, 10, "#ffd475");
+      px(ctx, 45, 23, 6, 6, "#fff0ad");
+      px(ctx, 46, 24, 4, 4, "#fffbe0");
+      drawCloud(6, 11, 16, "#fff7ed", "#f0d4c2");
+      drawCloud(25, 18, 12, "#fffbf5", "#f2dcc7");
     } else if (period === "day") {
-      px(ctx, 0, 0, w, 9, "#4d9fe6");
-      px(ctx, 0, 9, w, 8, "#6cb9f2");
-      px(ctx, 0, 17, w, 7, "#9ed4f7");
-      // High sun
-      px(ctx, 21, 3, 4, 4, "#fff0a6");
-      // Pixel clouds
-      px(ctx, 3, 6, 9, 3, "#ffffff");
-      px(ctx, 5, 5, 5, 1, "#ffffff");
-      px(ctx, 16, 12, 8, 2, "#eef8ff");
-      px(ctx, 18, 11, 4, 1, "#ffffff");
+      px(ctx, 0, 0, w, 14, "#479ae3");
+      px(ctx, 0, 14, w, 14, "#66b5f2");
+      px(ctx, 0, 28, w, 12, "#8fd0f7");
+      px(ctx, 0, 40, w, 8, "#bde3fa");
+      // Radiant high sun
+      px(ctx, 43, 5, 8, 8, "#ffe885");
+      px(ctx, 45, 7, 4, 4, "#fff8cf");
+      drawCloud(5, 10, 18, "#ffffff", "#d7ecfa");
+      drawCloud(30, 22, 16, "#ffffff", "#dcedfa");
+      drawCloud(15, 31, 12, "#f7fcff", "#d4eaf7");
     } else if (period === "sunset") {
-      px(ctx, 0, 0, w, 6, "#4d4c85");
-      px(ctx, 0, 6, w, 6, "#9e5375");
-      px(ctx, 0, 12, w, 6, "#de7562");
-      px(ctx, 0, 18, w, 6, "#f2b06d");
-      // Setting sun on horizon
-      px(ctx, 13, 15, 6, 4, "#ffd278");
-      px(ctx, 14, 14, 4, 1, "#ffe8a3");
-      // Lit clouds
-      px(ctx, 3, 9, 7, 2, "#f0997d");
-      px(ctx, 22, 7, 6, 2, "#cf7c82");
+      px(ctx, 0, 0, w, 10, "#3b3a70");
+      px(ctx, 0, 10, w, 10, "#7a4475");
+      px(ctx, 0, 20, w, 10, "#c75866");
+      px(ctx, 0, 30, w, 10, "#eb8959");
+      px(ctx, 0, 40, w, 8, "#f7be6d");
+      // Setting sun dipping on horizon
+      px(ctx, 26, 30, 12, 8, "#ffd06b");
+      px(ctx, 28, 28, 8, 10, "#ffea99");
+      drawCloud(6, 16, 15, "#f59d7d", "#b55d6d");
+      drawCloud(42, 13, 15, "#f29472", "#9e516b");
     } else {
       // Night
-      px(ctx, 0, 0, w, 10, "#090f24");
-      px(ctx, 0, 10, w, 8, "#101938");
-      px(ctx, 0, 18, w, 6, "#19254d");
-      // Crescent moon
-      px(ctx, 22, 4, 5, 5, "#f5e8ad");
-      px(ctx, 24, 4, 3, 3, "#090f24");
-      // Twinkling stars
+      px(ctx, 0, 0, w, 16, "#080e24");
+      px(ctx, 0, 16, w, 16, "#0f1938");
+      px(ctx, 0, 32, w, 16, "#182652");
+      // Crescent moon with soft aura
+      px(ctx, 44, 7, 10, 10, "#f7eab0");
+      px(ctx, 48, 7, 6, 6, "#080e24");
       const stars: [number, number, string][] = [
-        [4, 3, "#ffffff"],
-        [9, 8, "#c2d4ff"],
-        [15, 4, "#ffe8a3"],
-        [7, 14, "#ffffff"],
-        [17, 11, "#c2d4ff"],
-        [28, 13, "#ffe8a3"],
+        [7, 6, "#ffffff"],
+        [15, 14, "#c2d8ff"],
+        [28, 8, "#ffe8a3"],
+        [12, 26, "#ffffff"],
+        [33, 21, "#c2d8ff"],
+        [56, 26, "#ffe8a3"],
+        [22, 12, "#ffffff"],
+        [39, 12, "#fff5cc"],
+        [5, 34, "#c2d8ff"],
       ];
       for (const [sx, sy, col] of stars) {
         px(ctx, sx, sy, 1, 1, col);
       }
       if (themeId === "theme_observatory") {
-        px(ctx, 11, 6, 1, 1, "#89a8f5");
-        px(ctx, 13, 5, 1, 1, "#89a8f5");
-        px(ctx, 2, 10, 1, 1, "#ffe8a3");
+        px(ctx, 18, 9, 2, 2, "#89a8f5");
+        px(ctx, 23, 7, 2, 2, "#ffe8a3");
+        px(ctx, 29, 11, 2, 2, "#89a8f5");
       }
     }
 
+    // Distant silhouette layer matching theme atmosphere
     if (themeId === "theme_rooftop") {
-      // Distant skyline silhouettes along bottom edge
-      px(ctx, 0, 20, 6, 4, period === "night" ? "#101626" : "#3a4554");
-      px(ctx, 7, 19, 5, 5, period === "night" ? "#0d1321" : "#303a47");
-      px(ctx, 14, 21, 7, 3, period === "night" ? "#101626" : "#3a4554");
-      px(ctx, 23, 19, 9, 5, period === "night" ? "#0d1321" : "#303a47");
+      const bCol1 = period === "night" ? "#0c1221" : "#3a4554";
+      const bCol2 = period === "night" ? "#090e1a" : "#2d3745";
+      px(ctx, 0, 38, 11, 10, bCol1);
+      px(ctx, 12, 34, 10, 14, bCol2);
+      px(ctx, 24, 40, 14, 8, bCol1);
+      px(ctx, 40, 35, 12, 13, bCol2);
+      px(ctx, 53, 39, 11, 9, bCol1);
       if (period === "night" || period === "sunset") {
-        px(ctx, 2, 21, 1, 1, "#f2cf72");
-        px(ctx, 9, 20, 1, 1, "#62d2c8");
-        px(ctx, 25, 21, 1, 1, "#f2cf72");
-        px(ctx, 28, 22, 1, 1, "#f2cf72");
+        px(ctx, 4, 41, 2, 2, "#f2cf72");
+        px(ctx, 16, 38, 2, 2, "#62d2c8");
+        px(ctx, 45, 39, 2, 2, "#f2cf72");
+        px(ctx, 56, 42, 2, 2, "#f2cf72");
       }
+    } else if (themeId === "theme_teahouse") {
+      const hill = period === "night" ? "#111b2e" : period === "sunset" ? "#63384d" : "#4b6966";
+      px(ctx, 0, 41, 28, 7, hill);
+      px(ctx, 32, 42, 32, 6, hill);
+      px(ctx, 10, 39, 12, 3, hill);
+      px(ctx, 44, 40, 12, 3, hill);
+    } else {
+      const ridge =
+        period === "night"
+          ? "#0d1630"
+          : period === "sunset"
+            ? "#5c334a"
+            : "#5c7a8c";
+      px(ctx, 0, 43, w, h - 43, ridge);
+      px(ctx, 8, 41, 10, 2, ridge);
+      px(ctx, 42, 40, 12, 3, ridge);
     }
 
     texture.needsUpdate = true;
