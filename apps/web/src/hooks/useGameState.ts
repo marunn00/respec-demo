@@ -23,7 +23,12 @@ import type { TodaySummary, UserSummary } from "@/lib/users";
 import type { VfxKind } from "@/scene/petBillboard";
 import { useSseSync } from "./useSseSync";
 
-export type PanelKey = "goal" | "life" | "evolution" | "shop" | "friends";
+export type PanelKey = "goal" | "life" | "evolution" | "shop" | "friends" | "chat";
+
+export interface SpeechBubbleActionTarget {
+  panel: PanelKey;
+  label: string;
+}
 
 export interface SpeechBubbleState {
   petId: number;
@@ -32,7 +37,28 @@ export interface SpeechBubbleState {
   factBadge: string | null;
   isThinking: boolean;
   isProactive: boolean;
+  actionTarget?: SpeechBubbleActionTarget | null;
   seq: number;
+}
+
+/** Maps a verified dialogue intent + pet track to a readable drawer/report CTA and auto-open flag. */
+export function resolveDialogueResultAction(
+  intent: string,
+  track: PetTrack
+): { panel: PanelKey; label: string; autoOpen: boolean } | null {
+  if (intent === "generate_reading" && track === "life") {
+    return { panel: "life", label: "사주 리포트 보기", autoOpen: true };
+  }
+  if (intent === "adjust_plan" && track === "goal") {
+    return { panel: "goal", label: "조정된 플랜 보기", autoOpen: true };
+  }
+  if ((intent === "add_task" || intent === "complete_task") && track === "goal") {
+    return { panel: "goal", label: "오늘 할 일 보기", autoOpen: false };
+  }
+  if (intent === "save_reflection") {
+    return { panel: "chat", label: "대화 기록 보기", autoOpen: false };
+  }
+  return null;
 }
 
 export interface SafetyModalState {
@@ -108,6 +134,7 @@ export function useGameState(nickname: string | null) {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [vfxEvent, setVfxEvent] = useState<VfxTriggerEvent | null>(null);
   const [hasDesktopBridge, setHasDesktopBridge] = useState(false);
+  const [panelRefreshSeq, setPanelRefreshSeq] = useState(0);
 
   const seqRef = useRef(1);
   const initialEmptyHandledRef = useRef(false);
@@ -217,9 +244,11 @@ export function useGameState(nickname: string | null) {
               factBadge: null,
               isThinking: false,
               isProactive: true,
+              actionTarget: { panel: "chat", label: "대화 기록" },
             });
           }
         }
+        setPanelRefreshSeq((n) => n + 1);
         void refresh(true);
         return;
       }
@@ -237,6 +266,9 @@ export function useGameState(nickname: string | null) {
         event.type === "room_updated" ||
         event.type === "desktop_toggled"
       ) {
+        if (event.type === "task_completed" || event.type === "pet_updated") {
+          setPanelRefreshSeq((n) => n + 1);
+        }
         void refresh(true);
       }
     },
@@ -294,6 +326,11 @@ export function useGameState(nickname: string | null) {
           return true;
         }
 
+        const resultAction = resolveDialogueResultAction(
+          res.intent,
+          activePet.track
+        );
+
         showBubble({
           petId: activePet.id,
           petName: activePet.name,
@@ -301,7 +338,15 @@ export function useGameState(nickname: string | null) {
           factBadge: res.factBadge,
           isThinking: false,
           isProactive: false,
+          actionTarget: resultAction
+            ? { panel: resultAction.panel, label: resultAction.label }
+            : null,
         });
+
+        setPanelRefreshSeq((n) => n + 1);
+        if (resultAction?.autoOpen) {
+          setActivePanel(resultAction.panel);
+        }
 
         if (res.intent === "complete_task" || res.factBadge) {
           triggerVfx(activePet.id, "celebrate");
@@ -355,8 +400,10 @@ export function useGameState(nickname: string | null) {
               factBadge: null,
               isThinking: false,
               isProactive: true,
+              actionTarget: { panel: "chat", label: "대화 기록" },
             });
           }
+          setPanelRefreshSeq((n) => n + 1);
         } else {
           dismissBubble();
         }
@@ -468,6 +515,7 @@ export function useGameState(nickname: string | null) {
     hasDesktopBridge,
     desktopActivePetId,
     sseConnected,
+    panelRefreshSeq,
     refresh,
     enterHub,
     enterPetRoom,

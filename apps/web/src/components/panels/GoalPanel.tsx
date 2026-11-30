@@ -84,6 +84,7 @@ export interface GoalPanelProps {
   pet: PetSummary | null;
   pets: PetSummary[];
   proofTask: TaskSummary | null;
+  refreshKey?: number;
   onProofTaskChange: (task: TaskSummary | null) => void;
   onSelectPet: (petId: number) => void;
   onRefresh: () => Promise<void>;
@@ -100,6 +101,7 @@ export function GoalPanel({
   pet,
   pets,
   proofTask,
+  refreshKey = 0,
   onProofTaskChange,
   onSelectPet,
   onRefresh,
@@ -203,7 +205,7 @@ export function GoalPanel({
     return () => {
       cancelled = true;
     };
-  }, [pet?.id, pet?.track, nickname]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pet?.id, pet?.track, nickname, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSafetyBlock = (res: {
     safetyBlocked?: boolean;

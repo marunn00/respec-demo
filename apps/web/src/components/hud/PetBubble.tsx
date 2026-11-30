@@ -16,6 +16,7 @@ export interface BubbleSize {
 export interface BubbleSafeInsets {
   top: number;
   bottom: number;
+  right?: number;
 }
 
 export interface BubblePosition {
@@ -115,9 +116,10 @@ export function computeBubblePosition(
   bubbleSize: BubbleSize,
   safeInsets: BubbleSafeInsets
 ): BubblePosition {
+  const rightMargin = Math.max(BUBBLE_EDGE_MARGIN, safeInsets.right ?? BUBBLE_EDGE_MARGIN);
   const maxLeft = Math.max(
     BUBBLE_EDGE_MARGIN,
-    viewport.width - BUBBLE_EDGE_MARGIN - bubbleSize.width
+    viewport.width - rightMargin - bubbleSize.width
   );
   const rawLeft = anchor.x - bubbleSize.width / 2;
   const left = Math.round(
@@ -153,15 +155,17 @@ export function computeBubblePosition(
 
 export interface HubSafeInsetsInput {
   viewportWidth: number;
+  viewportHeight?: number;
   hasVisitingBanner: boolean;
   hasErrorBanner: boolean;
   chatOpen: boolean;
   editMode: boolean;
+  hasDockedDrawer?: boolean;
 }
 
 /**
  * Computes dynamic HUD safe insets so speech bubbles stay clear of active banners,
- * chat composer, and the 8x8 room editor bar across mobile and desktop viewports.
+ * chat composer, docked report drawers, and the 8x8 room editor bar across mobile and desktop viewports.
  */
 export function computeHubSafeInsets(
   input: HubSafeInsetsInput
@@ -183,7 +187,17 @@ export function computeHubSafeInsets(
     bottom += isCompact ? 220 : 180;
   }
 
-  return { top, bottom };
+  const isLandscape =
+    typeof input.viewportHeight === "number"
+      ? input.viewportWidth > input.viewportHeight
+      : input.viewportWidth >= 1024;
+  const drawerDocked =
+    Boolean(input.hasDockedDrawer) &&
+    (input.viewportWidth >= 1024 || (input.viewportWidth >= 768 && isLandscape));
+  const drawerWidth = input.viewportWidth >= 1280 ? 440 : 390;
+  const right = drawerDocked ? drawerWidth + 26 : undefined;
+
+  return right !== undefined ? { top, bottom, right } : { top, bottom };
 }
 
 export interface PetBubbleProps {
@@ -192,6 +206,8 @@ export interface PetBubbleProps {
   factBadge?: string | null;
   isThinking?: boolean;
   isProactive?: boolean;
+  actionLabel?: string | null;
+  onAction?: () => void;
   seq: number;
   anchor: BubblePoint | null;
   viewport: BubbleSize;
@@ -205,6 +221,8 @@ export function PetBubble({
   factBadge,
   isThinking = false,
   isProactive = false,
+  actionLabel = null,
+  onAction,
   seq,
   anchor,
   viewport,
@@ -356,11 +374,26 @@ export function PetBubble({
           <span>
             {pages.length > 1 ? `${pageIndex + 1}/${pages.length}` : "터치 닫기"}
           </span>
-          {hasNextPage ? (
-            <span className="pet-bubble__next">
-              다음 <PixelIcon name="chevronRight" size={10} />
-            </span>
-          ) : null}
+          <div className="pet-bubble__footer-actions">
+            {actionLabel && onAction ? (
+              <button
+                type="button"
+                className="pet-bubble__action font-pixel"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAction();
+                }}
+              >
+                <span>{actionLabel}</span>
+                <PixelIcon name="chevronRight" size={10} />
+              </button>
+            ) : null}
+            {hasNextPage ? (
+              <span className="pet-bubble__next">
+                다음 <PixelIcon name="chevronRight" size={10} />
+              </span>
+            ) : null}
+          </div>
         </div>
       ) : null}
 

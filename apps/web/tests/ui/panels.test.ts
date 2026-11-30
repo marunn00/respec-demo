@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, vi } from "vitest";
 import { resolveChatComposerOpen } from "@/components/hud/BottomNav";
 import { shouldHandlePetCreateEscape } from "@/components/modals/PetCreateModal";
+import { resolveChatBadgeTargetPanel } from "@/components/panels/ChatHistoryPanel";
 import {
   classifyOwnershipLabel,
   buildPlanChecklistSummary,
@@ -24,11 +25,13 @@ import {
   FiveElementsChart,
   createInitialLifePanelState,
   findLatestSajuProfile,
+  selectActiveLifeReading,
 } from "@/components/panels/LifePanel";
 import { shouldHandleDrawerEscape } from "@/components/panels/SideDrawer";
 import { nextRoomRotation } from "@/components/panels/RoomEditorBar";
 import {
   performDesktopToggle,
+  resolveDialogueResultAction,
   shouldDisplayProactiveMessage,
   shouldShowEmptyHubCta,
 } from "@/hooks/useGameState";
@@ -356,5 +359,91 @@ describe("panel helpers", () => {
         suppressed: false,
       })
     ).toBe(false);
+  });
+
+  it("maps dialogue intents to readable report/drawer actions and auto-open flags", () => {
+    expect(resolveDialogueResultAction("generate_reading", "life")).toEqual({
+      panel: "life",
+      label: "사주 리포트 보기",
+      autoOpen: true,
+    });
+    expect(resolveDialogueResultAction("adjust_plan", "goal")).toEqual({
+      panel: "goal",
+      label: "조정된 플랜 보기",
+      autoOpen: true,
+    });
+    expect(resolveDialogueResultAction("add_task", "goal")).toEqual({
+      panel: "goal",
+      label: "오늘 할 일 보기",
+      autoOpen: false,
+    });
+    expect(resolveDialogueResultAction("complete_task", "goal")).toEqual({
+      panel: "goal",
+      label: "오늘 할 일 보기",
+      autoOpen: false,
+    });
+    expect(resolveDialogueResultAction("save_reflection", "goal")).toEqual({
+      panel: "chat",
+      label: "대화 기록 보기",
+      autoOpen: false,
+    });
+    expect(resolveDialogueResultAction("chat", "goal")).toBeNull();
+    expect(resolveDialogueResultAction("generate_reading", "goal")).toBeNull();
+  });
+
+  it("selects active historical LifeReading cleanly and maps chat badges to target panels", () => {
+    const dummySaju: SajuProfile = {
+      birthDate: "1998-05-14",
+      birthHour: 10,
+      yearPillar: "무인",
+      monthPillar: "정사",
+      dayPillar: "갑자",
+      hourPillar: "기사",
+      elements: { wood: 2, fire: 2, earth: 2, metal: 0, water: 2 },
+      dominant: "wood",
+      lacking: "metal",
+      dayMaster: "갑",
+      dayMasterElement: "wood",
+    };
+    const items: LifeReadingSummary[] = [
+      {
+        id: 10,
+        petId: 3,
+        kind: "saju",
+        targetName: null,
+        targetBirthDate: null,
+        targetBirthHour: null,
+        topic: null,
+        sajuData: { saju: dummySaju },
+        summaryText: "최신 풀이",
+        rewarded: true,
+        createdAt: "2026-11-30T02:00:00.000Z",
+      },
+      {
+        id: 7,
+        petId: 3,
+        kind: "love",
+        targetName: null,
+        targetBirthDate: null,
+        targetBirthHour: null,
+        topic: null,
+        sajuData: { saju: dummySaju },
+        summaryText: "이전 풀이",
+        rewarded: true,
+        createdAt: "2026-11-30T01:00:00.000Z",
+      },
+    ];
+
+    expect(selectActiveLifeReading(items, 7)?.id).toBe(7);
+    expect(selectActiveLifeReading(items, null)?.id).toBe(10);
+    expect(selectActiveLifeReading(items, 999)?.id).toBe(10);
+    expect(selectActiveLifeReading([], null)).toBeNull();
+
+    expect(resolveChatBadgeTargetPanel("+15P · XP +30 · 운세 풀이", "life")).toBe("life");
+    expect(resolveChatBadgeTargetPanel("운세 풀이 (일일 보상 완료)", "life")).toBe("life");
+    expect(resolveChatBadgeTargetPanel("목표 계획 조정됨", "goal")).toBe("goal");
+    expect(resolveChatBadgeTargetPanel("할 일 등록: 영단어", "goal")).toBe("goal");
+    expect(resolveChatBadgeTargetPanel("회고 기억 저장됨", "goal")).toBeNull();
+    expect(resolveChatBadgeTargetPanel(null, "life")).toBeNull();
   });
 });

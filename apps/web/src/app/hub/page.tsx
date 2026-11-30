@@ -8,6 +8,7 @@ import { PixelIcon, type PixelIconName } from "@/components/hud/PixelIcon";
 import { TopHud } from "@/components/hud/TopHud";
 import { PetCreateModal } from "@/components/modals/PetCreateModal";
 import { SafetyModal } from "@/components/modals/SafetyModal";
+import { ChatHistoryPanel } from "@/components/panels/ChatHistoryPanel";
 import { EvolutionPanel } from "@/components/panels/EvolutionPanel";
 import {
   FriendsPanel,
@@ -71,6 +72,11 @@ const PANEL_META: Record<
     title: "친구 마당 & 방명록",
     icon: "friends",
     subtitle: "친구 방 방문, 사주 궁합 비교 및 방명록 소통",
+  },
+  chat: {
+    title: "대화 기록 & 분석 노트",
+    icon: "chat",
+    subtitle: "지난 대화와 펫의 분석 리포트를 가독성 있게 다시 보기",
   },
 };
 
@@ -513,10 +519,12 @@ export default function HubPage() {
   const canvasEditMode = visitingFriend ? false : game.editMode;
   const bubbleSafeInsets = computeHubSafeInsets({
     viewportWidth: viewport.width,
+    viewportHeight: viewport.height,
     hasVisitingBanner: Boolean(visitingFriend),
     hasErrorBanner: Boolean(game.errorBanner),
     chatOpen: chatOpen && Boolean(game.activePet),
     editMode: canvasEditMode,
+    hasDockedDrawer: Boolean(game.activePanel && activeMeta),
   });
 
   return (
@@ -702,6 +710,7 @@ export default function HubPage() {
             todoCount={game.todaySummary?.todoCount ?? 0}
             submittingChat={game.submittingChat}
             onChatOpenChange={setChatOpen}
+            onOpenChatHistory={() => game.setActivePanel("chat")}
             onTogglePanel={handleTogglePanel}
             onSendChat={game.sendChat}
           />
@@ -715,6 +724,15 @@ export default function HubPage() {
           factBadge={game.bubble.factBadge}
           isThinking={game.bubble.isThinking}
           isProactive={game.bubble.isProactive}
+          actionLabel={game.bubble.actionTarget?.label ?? null}
+          onAction={
+            game.bubble.actionTarget
+              ? () => {
+                  const target = game.bubble?.actionTarget;
+                  if (target) game.setActivePanel(target.panel);
+                }
+              : undefined
+          }
           seq={game.bubble.seq}
           anchor={
             bubbleAnchor && bubbleAnchor.visible
@@ -744,6 +762,7 @@ export default function HubPage() {
             pet={game.activePet}
             pets={game.pets}
             proofTask={proofTask}
+            refreshKey={game.panelRefreshSeq}
             onProofTaskChange={setProofTask}
             onSelectPet={handleSelectPet}
             onRefresh={handlePanelRefresh}
@@ -761,10 +780,26 @@ export default function HubPage() {
             user={game.user}
             pet={game.activePet}
             pets={game.pets}
+            refreshKey={game.panelRefreshSeq}
             onSelectPet={handleSelectPet}
             onRefresh={handlePanelRefresh}
             onTriggerVfx={game.triggerVfx}
             onShowBubble={game.showBubble}
+            onError={setErrorBanner}
+          />
+        ) : null}
+
+        {game.activePanel === "chat" ? (
+          <ChatHistoryPanel
+            key={game.activePet?.id ?? "none"}
+            nickname={nickname}
+            pet={game.activePet}
+            pets={game.pets}
+            refreshKey={game.panelRefreshSeq}
+            submittingChat={game.submittingChat}
+            onSelectPet={handleSelectPet}
+            onOpenPanel={(panel) => game.setActivePanel(panel)}
+            onSendChat={game.sendChat}
             onError={setErrorBanner}
           />
         ) : null}

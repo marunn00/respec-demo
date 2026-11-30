@@ -114,5 +114,26 @@ describe("mobile HUD time-override cycle", () => {
       editMode: true,
     });
     expect(editorMobile.bottom).toBeGreaterThan(baseMobile.bottom + 150);
+
+    const dockedLandscape = computeHubSafeInsets({
+      viewportWidth: 1024,
+      viewportHeight: 768,
+      hasVisitingBanner: false,
+      hasErrorBanner: false,
+      chatOpen: false,
+      editMode: false,
+      hasDockedDrawer: true,
+    });
+    expect(dockedLandscape.right).toBeGreaterThan(380);
+
+    const clampedLeft = computeBubblePosition(
+      { x: 512, y: 380 },
+      { width: 1024, height: 768 },
+      { width: 280, height: 110 },
+      dockedLandscape
+    );
+    expect(clampedLeft.left + 280).toBeLessThanOrEqual(
+      1024 - (dockedLandscape.right ?? 12)
+    );
   });
 });

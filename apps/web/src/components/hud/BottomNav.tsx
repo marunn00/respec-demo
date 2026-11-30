@@ -19,6 +19,7 @@ export interface BottomNavProps {
   todoCount: number;
   submittingChat: boolean;
   onChatOpenChange?: (open: boolean) => void;
+  onOpenChatHistory?: () => void;
   onTogglePanel: (panel: PanelKey) => void;
   onSendChat: (message: string) => Promise<boolean>;
 }
@@ -29,6 +30,7 @@ export function BottomNav({
   todoCount,
   submittingChat,
   onChatOpenChange,
+  onOpenChatHistory,
   onTogglePanel,
   onSendChat,
 }: BottomNavProps) {
@@ -90,6 +92,16 @@ export function BottomNav({
           >
             <PixelIcon name="send" size={14} />
           </button>
+          {onOpenChatHistory ? (
+            <button
+              type="button"
+              className="pixel-btn pixel-btn--ghost chat-composer__history font-pixel"
+              onClick={onOpenChatHistory}
+              aria-label="대화 기록 보기"
+            >
+              기록
+            </button>
+          ) : null}
           <button
             type="button"
             className="pixel-btn pixel-btn--ghost chat-composer__close"

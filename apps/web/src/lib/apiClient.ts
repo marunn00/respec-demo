@@ -532,6 +532,12 @@ export async function getPetMemories(nickname: string, petId: number) {
   );
 }
 
+export async function getPetChatMessages(nickname: string, petId: number) {
+  return requestJson<{ ok: true; messages: ChatMessageSummary[] }>(
+    `/api/pets/${petId}/chat?nickname=${encodeURIComponent(nickname)}`
+  );
+}
+
 export async function getShop(
   nickname?: string,
   opts?: { type?: string; category?: string }

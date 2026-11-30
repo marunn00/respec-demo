@@ -49,6 +49,7 @@ export interface LifePanelProps {
   user: UserSummary | null;
   pet: PetSummary | null;
   pets: PetSummary[];
+  refreshKey?: number;
   onSelectPet: (petId: number) => void;
   onRefresh: () => Promise<void>;
   onTriggerVfx: (petId: number, kind: VfxKind) => void;
@@ -88,6 +89,19 @@ export function findLatestSajuProfile(
 ): SajuProfile | null {
   const match = readings.find((r) => Boolean(r?.sajuData?.saju?.elements));
   return match?.sajuData?.saju ?? null;
+}
+
+/** Selects the requested historical LifeReading or falls back to the latest item. */
+export function selectActiveLifeReading(
+  readings: readonly LifeReadingSummary[],
+  selectedId: number | null
+): LifeReadingSummary | null {
+  if (readings.length === 0) return null;
+  if (selectedId !== null) {
+    const matched = readings.find((r) => r.id === selectedId);
+    if (matched) return matched;
+  }
+  return readings[0];
 }
 
 export function FiveElementsChart({ saju }: { saju: SajuProfile }) {
@@ -149,6 +163,7 @@ export function LifePanel({
   user,
   pet,
   pets,
+  refreshKey = 0,
   onSelectPet,
   onRefresh,
   onTriggerVfx,
@@ -195,6 +210,9 @@ export function LifePanel({
     label: string;
     summary?: string;
   } | null>(initialState.latestCompat);
+  const [selectedReadingId, setSelectedReadingId] = useState<number | null>(
+    null
+  );
   const [busy, setBusy] = useState(false);
 
   const onErrorRef = useRef(onError);
@@ -211,7 +229,12 @@ export function LifePanel({
     setTargetName(reset.targetName);
     setTargetBirthDate(reset.targetBirthDate);
     setTargetBirthHour(reset.targetBirthHour);
+    setSelectedReadingId(null);
   }, [pet?.id]);
+
+  useEffect(() => {
+    setSelectedReadingId(null);
+  }, [refreshKey]);
 
   useEffect(() => {
     if (user?.birthDate && !birthDate) {
@@ -281,7 +304,7 @@ export function LifePanel({
     return () => {
       cancelled = true;
     };
-  }, [pet?.id, pet?.track, nickname]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pet?.id, pet?.track, nickname, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!pet) {
     return (
@@ -394,7 +417,13 @@ export function LifePanel({
         });
       }
 
+      const activeReading = selectActiveLifeReading(readings, selectedReadingId);
+      const displaySaju =
+        activeReading?.sajuData?.saju ?? findLatestSajuProfile(readings);
+
       onTriggerVfx(pet.id, "celebrate");
+      void activeReading;
+      void displaySaju;
       onShowBubble({
         petId: pet.id,
         petName: pet.name,
@@ -405,6 +434,7 @@ export function LifePanel({
         isThinking: false,
         isProactive: false,
       });
+      setSelectedReadingId(outcome.reading.id);
       await Promise.all([loadData(), onRefresh()]);
     } catch (err) {
       onErrorRef.current(formatApiError(err));
@@ -413,7 +443,9 @@ export function LifePanel({
     }
   };
 
-  const latestSaju = findLatestSajuProfile(readings);
+  const activeReading = selectActiveLifeReading(readings, selectedReadingId);
+  const latestSaju =
+    activeReading?.sajuData?.saju ?? findLatestSajuProfile(readings);
 
   return (
     <div className="panel-section">
@@ -464,6 +496,60 @@ export function LifePanel({
           </button>
         ))}
       </div>
+
+      {/* Highlighted Analysis Report Card */}
+      {subTab !== "memories" && activeReading ? (
+        <article className="panel-card panel-card--accent report-card">
+          <div className="panel-card__row">
+            <div className="report-card__badges">
+              <span className="status-tag status-tag--amber font-pixel">
+                {KIND_LABELS[activeReading.kind]} 리포트
+              </span>
+              {activeReading.topic ? (
+                <span className="status-tag status-tag--sky font-pixel">
+                  {activeReading.topic}
+                </span>
+              ) : null}
+              {activeReading.rewarded ? (
+                <span className="status-tag status-tag--mint font-pixel">
+                  보상 지급됨
+                </span>
+              ) : null}
+            </div>
+            <span className="report-card__date font-pixel">
+              {new Date(activeReading.createdAt).toLocaleDateString("ko-KR")}
+            </span>
+          </div>
+
+          <p className="report-card__body font-copy">
+            {activeReading.summaryText}
+          </p>
+
+          {activeReading.sajuData?.compatibility ? (
+            <div className="chip-grid">
+              <span className="status-tag status-tag--amber font-pixel">
+                궁합 {activeReading.sajuData.compatibility.score}점
+              </span>
+              {activeReading.sajuData.compatibility.synergyElements.map((el) => (
+                <span
+                  key={`rep-syn-${el}`}
+                  className="status-tag status-tag--mint font-pixel"
+                >
+                  시너지: {ELEMENT_KO[el]}
+                </span>
+              ))}
+              {activeReading.sajuData.compatibility.cautionElements.map((el) => (
+                <span
+                  key={`rep-cau-${el}`}
+                  className="status-tag status-tag--sky font-pixel"
+                >
+                  보완: {ELEMENT_KO[el]}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </article>
+      ) : null}
 
       {/* Five Elements Bar Chart */}
       {latestSaju ? <FiveElementsChart saju={latestSaju} /> : null}
@@ -688,26 +774,41 @@ export function LifePanel({
           </p>
         ) : (
           <div className="reading-list">
-            {readings.slice(0, 8).map((r) => (
-              <div key={r.id} className="reading-item">
-                <div className="reading-item__head">
-                  <span className="status-tag status-tag--sky font-pixel">
-                    {KIND_LABELS[r.kind]}
-                  </span>
-                  {r.rewarded ? (
-                    <span className="status-tag status-tag--amber font-pixel">
-                      보상 지급됨
+            {readings.slice(0, 8).map((r) => {
+              const isSelected = activeReading?.id === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`reading-item reading-item--selectable ${
+                    isSelected ? "is-selected" : ""
+                  }`}
+                  onClick={() => setSelectedReadingId(r.id)}
+                >
+                  <div className="reading-item__head">
+                    <span className="status-tag status-tag--sky font-pixel">
+                      {KIND_LABELS[r.kind]}
                     </span>
-                  ) : null}
-                  {r.targetName ? (
-                    <span className="reading-item__target font-copy">
-                      대상: {r.targetName}
-                    </span>
-                  ) : null}
-                </div>
-                <p className="reading-item__text font-copy">{r.summaryText}</p>
-              </div>
-            ))}
+                    {r.rewarded ? (
+                      <span className="status-tag status-tag--amber font-pixel">
+                        보상 지급됨
+                      </span>
+                    ) : null}
+                    {r.targetName ? (
+                      <span className="reading-item__target font-copy">
+                        대상: {r.targetName}
+                      </span>
+                    ) : null}
+                    {r.topic ? (
+                      <span className="reading-item__target font-copy">
+                        · {r.topic}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="reading-item__text font-copy">{r.summaryText}</p>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
