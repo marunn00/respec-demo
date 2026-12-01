@@ -7,496 +7,508 @@
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body data-theme="dark">
+<body>
   <canvas id="bg3d" aria-hidden="true"></canvas>
-  <div class="vignette" aria-hidden="true"></div>
+  <div class="ambient-horizon" aria-hidden="true"></div>
 
-  <main id="deck" aria-live="polite">
-    <!-- SLIDE 1: DARK 3D HERO -->
-    <section class="slide is-active" data-slide="1" data-theme="dark" data-title="표지 — re:spec">
-      <div class="cover-grid">
-        <div>
-          <h1 class="hero-display">re:spec</h1>
-          <p class="cover-headline">
-            혼자 버티던 목표를,<br />
-            내 방과 바탕화면에서 함께
-          </p>
-          <p class="cover-desc">
-            공부, 운동, 용돈 관리를 각각 맡아주는 나만의 AI 펫과 함께<br />
-            작은 현실 인증을 쌓고 2.5D 공간에서 자라는 동반자 서비스입니다.
-          </p>
-          <p class="cover-foot-note">
-            고·대학생 대상 실구동 프로토타입 중간 발표
-          </p>
+  <div id="viewport">
+    <main id="h-track" aria-live="polite">
+      <!-- CH 1: COVER -->
+      <section class="chapter" data-slide="1" data-title="re:spec 시작">
+        <div class="cover-grid">
+          <div data-parallax="0.14">
+            <h1 class="hero-display">re:spec</h1>
+            <p class="cover-headline">
+              혼자 버티던 목표를,<br />
+              내 방과 바탕화면에서 함께
+            </p>
+            <p class="cover-desc">
+              공부, 운동, 용돈 관리를 각각 맡아주는 나만의 AI 펫과 함께<br />
+              작은 현실 인증을 쌓고 2.5D 공간에서 자라는 동반자 서비스입니다.
+            </p>
+            <p class="cover-foot-note">
+              고·대학생 대상 실구동 프로토타입 중간 발표
+            </p>
+          </div>
+          <div class="scroll-cue">스크롤하거나 방향키(→)를 눌러 이야기를 따라가 보세요 →</div>
         </div>
-        <div class="drag-hint">오른쪽 3D 섬을 드래그해서 돌려볼 수 있습니다</div>
-      </div>
-    </section>
+      </section>
 
-    <!-- SLIDE 2: LIGHT EDITORIAL — PROBLEM -->
-    <section class="slide" data-slide="2" data-theme="light" data-title="문제 정의">
-      <div class="problem-split">
-        <div>
-          <h2 class="thesis-big">
-            의지가 약해서<br />
-            멈추는 게 아닙니다.
-          </h2>
-          <p class="thesis-sub">
-            체크박스만 있는 투두 앱은 금방 외로워지고,<br />
-            돈을 거는 챌린지 앱은 실패의 부담이 큽니다.
-          </p>
-        </div>
-        <div class="diag-list">
-          <div class="diag-row">
-            <div class="diag-num">01</div>
-            <div>
-              <h3>오늘 20분, 무엇부터 해야 할지 막막하다</h3>
-              <p>거창한 목표를 세워도 당장 오늘 책상에서 끝낼 작은 단위로 쪼개기 어렵습니다.</p>
+      <!-- CH 2: PROBLEM -->
+      <section class="chapter" data-slide="2" data-title="왜 멈출까">
+        <div class="problem-split">
+          <div data-parallax="0.16">
+            <div class="story-lead-tag">우리가 마주한 문제</div>
+            <h2 class="thesis-big">
+              의지가 약해서<br />
+              멈추는 게 아닙니다.
+            </h2>
+            <p class="thesis-sub">
+              체크박스만 있는 투두 앱은 금방 외로워지고,<br />
+              돈을 거는 챌린지 앱은 실패의 부담이 큽니다.
+            </p>
+          </div>
+          <div class="diag-list" data-parallax="-0.08">
+            <div class="diag-row">
+              <div class="diag-num">01</div>
+              <div>
+                <h3>오늘 20분, 무엇부터 해야 할지 막막하다</h3>
+                <p>거창한 목표를 세워도 당장 오늘 책상에서 끝낼 작은 단위로 쪼개기 어렵습니다.</p>
+              </div>
+            </div>
+            <div class="diag-row">
+              <div class="diag-num">02</div>
+              <div>
+                <h3>앱을 닫는 순간 내 시야에서 사라진다</h3>
+                <p>공부나 작업을 하는 노트북 바탕화면 위에는 나를 챙겨주는 존재가 없습니다.</p>
+              </div>
+            </div>
+            <div class="diag-row">
+              <div class="diag-num">03</div>
+              <div>
+                <h3>한 주를 버텨도 내 손에 남는 게 없다</h3>
+                <p>매일 해낸 기록이 리스트 한 줄로 사라지니 성취감을 느끼기 어렵습니다.</p>
+              </div>
             </div>
           </div>
-          <div class="diag-row">
-            <div class="diag-num">02</div>
-            <div>
-              <h3>앱을 닫는 순간 내 시야에서 사라진다</h3>
-              <p>공부나 작업을 하는 노트북 바탕화면 위에는 나를 챙겨주는 존재가 없습니다.</p>
+        </div>
+      </section>
+
+      <!-- CH 3: CONCEPT & TARGET -->
+      <section class="chapter" data-slide="3" data-title="어떻게 풀었는가">
+        <div class="concept-split">
+          <div class="concept-col-left" data-parallax="0.12">
+            <div class="story-lead-tag">그래서 이렇게 풀었습니다</div>
+            <h2 class="chapter-title">정서적 애착과 현실 인증의 결합</h2>
+            <div class="eq-list">
+              <div class="eq-line"><span class="eq-op"></span><span>영역마다 따로 맡아주는 AI 펫 (인사이드 아웃)</span></div>
+              <div class="eq-line"><span class="eq-op">+</span><span>행동에 따라 크고 꾸며지는 2.5D 방 (다마고치)</span></div>
+              <div class="eq-line"><span class="eq-op">+</span><span>사진과 타이머로 남기는 현실 인증 (챌린저스)</span></div>
             </div>
+            <p class="eq-result">
+              벌금 대신, 눈앞에서 함께 자라는 동반자로<br />
+              끝까지 해내게 만듭니다.
+            </p>
           </div>
-          <div class="diag-row">
-            <div class="diag-num">03</div>
-            <div>
-              <h3>한 주를 버텨도 내 손에 남는 게 없다</h3>
-              <p>매일 해낸 기록이 리스트 한 줄로 사라지니 성취감을 느끼기 어렵습니다.</p>
+
+          <div class="interactive" data-parallax="-0.1">
+            <div class="story-lead-tag">누구에게 먼저 집중하는가</div>
+            <h2 class="chapter-title" style="font-size:clamp(1.75rem,2.5vw,2.3rem);">만 14세 이상 학생부터 선명하게</h2>
+            <div style="margin-top:20px;">
+              <div class="tab-line-group" role="tablist">
+                <button type="button" class="tab-line is-active" data-target="core">고·대학생 (핵심)</button>
+                <button type="button" class="tab-line" data-target="sub">중학생 (만 14세+)</button>
+                <button type="button" class="tab-line" data-target="future">초등학생 (추후 확장)</button>
+              </div>
             </div>
+            <div class="target-stage" id="target-detail-box"></div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- SLIDE 3: 50/50 FULL COLOR SPLIT — CONCEPT & TARGET -->
-    <section class="slide" data-slide="3" data-theme="split" data-title="컨셉과 타깃">
-      <div class="split-canvas">
-        <div class="split-left">
-          <h2 class="slide-title" style="color:#f7f3ea;">어떻게 풀었는가</h2>
-          <p style="margin-top:10px;font-size:1.06rem;color:rgba(247,243,234,0.78);">
-            세 가지 검증된 습관 구조를 하나로 묶었습니다.
-          </p>
-          <div class="eq-list">
-            <div class="eq-line"><span class="eq-op"></span><span>영역마다 따로 맡아주는 AI 펫 (인사이드 아웃)</span></div>
-            <div class="eq-line"><span class="eq-op">+</span><span>행동에 따라 크고 꾸며지는 2.5D 방 (다마고치)</span></div>
-            <div class="eq-line"><span class="eq-op">+</span><span>사진과 타이머로 남기는 현실 인증 (챌린저스)</span></div>
-          </div>
-          <p class="eq-result">
-            벌금 대신, 눈앞에서 함께 자라는 동반자로<br />
-            끝까지 해내게 만듭니다.
-          </p>
+      <!-- CH 4: 4-STEP UX LOOP -->
+      <section class="chapter" data-slide="4" data-title="지속의 흐름">
+        <div class="chapter-head">
+          <div class="story-lead-tag">멈추지 않고 이어지는 경험</div>
+          <h2 class="chapter-title">부담 없이 시작해 매주 쌓이는 네 단계</h2>
         </div>
 
-        <div class="split-right interactive">
-          <h2 class="slide-title">누구에게 먼저 집중하는가</h2>
-          <div style="margin-top:22px;">
-            <div class="tab-line-group" role="tablist">
-              <button type="button" class="tab-line is-active" data-target="core">고·대학생 (핵심)</button>
-              <button type="button" class="tab-line" data-target="sub">중학생 (만 14세+)</button>
-              <button type="button" class="tab-line" data-target="future">초등학생 (추후 확장)</button>
-            </div>
-          </div>
-          <div class="target-stage" id="target-detail-box"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- SLIDE 4: LIGHT EDITORIAL — 4-STEP UX LOOP -->
-    <section class="slide" data-slide="4" data-theme="light" data-title="지속하게 만드는 흐름">
-      <div class="slide-head">
-        <h2 class="slide-title">부담 없이 시작해 매주 쌓이는 네 단계</h2>
-      </div>
-
-      <div class="loop-rail interactive">
-        <button type="button" class="rail-btn is-active" data-loop="0">
-          <strong>1. 시작 설문</strong>
-          <span>30초 만에 첫 할 일</span>
-        </button>
-        <button type="button" class="rail-btn" data-loop="1">
-          <strong>2. 내 페이스 조절</strong>
-          <span>지치지 않는 바탕화면 동반</span>
-        </button>
-        <button type="button" class="rail-btn" data-loop="2">
-          <strong>3. 현실 인증</strong>
-          <span>타이머 · 사진 +50% 보상</span>
-        </button>
-        <button type="button" class="rail-btn" data-loop="3">
-          <strong>4. 주간 자랑</strong>
-          <span>기억 구슬로 남는 한 주</span>
-        </button>
-      </div>
-
-      <div class="loop-stage interactive">
-        <div id="loop-copy"></div>
-        <div class="loop-preview-frame" id="loop-mockup"></div>
-      </div>
-    </section>
-
-    <!-- SLIDE 5: DARK 3D THEATER — CORE 3+1 PETS -->
-    <section class="slide" data-slide="5" data-theme="dark" data-title="핵심 펫과 기능">
-      <div class="pet-theater-grid">
-        <div class="open-3d-col interactive">
-          <div class="facing-bar">
-            <button type="button" class="ghost-pill is-active" data-facing="front">정면</button>
-            <button type="button" class="ghost-pill" data-facing="right">오른쪽</button>
-            <button type="button" class="ghost-pill" data-facing="back">뒷모습</button>
-            <button type="button" class="ghost-pill" data-facing="left">왼쪽</button>
-          </div>
-        </div>
-
-        <div class="interactive">
-          <h2 class="slide-title" style="margin-bottom:18px;">기능을 좁혀 깊이를 키운 네 친구</h2>
-          <div class="pet-roster-strip">
-            <button type="button" class="pet-pick-btn is-active" data-pet="fox">
-              <img class="pixel" id="thumb-fox" alt="루미" />
-              <div><strong>루미</strong><span>공부 · 자격증</span></div>
-            </button>
-            <button type="button" class="pet-pick-btn" data-pet="shiba">
-              <img class="pixel" id="thumb-shiba" alt="탄이" />
-              <div><strong>탄이</strong><span>건강 · 루틴</span></div>
-            </button>
-            <button type="button" class="pet-pick-btn" data-pet="dragon">
-              <img class="pixel" id="thumb-dragon" alt="카이" />
-              <div><strong>카이</strong><span>경제 · 일정</span></div>
-            </button>
-            <button type="button" class="pet-pick-btn" data-pet="spirit">
-              <img class="pixel" id="thumb-spirit" alt="아라" />
-              <div><strong>아라</strong><span>힐링 · 사주</span></div>
-            </button>
-          </div>
-          <div class="pet-detail-open" id="pet-spec-box"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- SLIDE 6: LIGHT EDITORIAL — CURRICULUM & VERIFICATION -->
-    <section class="slide" data-slide="6" data-theme="light" data-title="목차 가이드와 인증 수단">
-      <div class="slide-head" style="margin-bottom:20px;">
-        <h2 class="slide-title">문제는 내지 않고, 진도만 함께 봅니다</h2>
-        <p class="slide-lead">AI가 시험 문제를 잘못 내는 위험을 피하고, 검증된 목차에 맞춰 현실 인증만 남겼습니다.</p>
-      </div>
-
-      <div class="flow-line">
-        <span>4문항 설문</span>
-        <span class="flow-arrow">⟶</span>
-        <span>검증된 표준 목차</span>
-        <span class="flow-arrow">⟶</span>
-        <span>오늘 끝낼 20분 분량</span>
-      </div>
-
-      <div class="verify-open-grid">
-        <table class="clean-table">
-          <thead>
-            <tr>
-              <th>확인 방법</th>
-              <th>상태</th>
-              <th>어떻게 동작하는가</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>사진과 한 줄 기록</strong></td>
-              <td class="status">구현 완료</td>
-              <td class="muted">필기, 운동, 영수증 사진과 소감을 남기면 50% 추가 보상 지급</td>
-            </tr>
-            <tr>
-              <td><strong>공부 집중 타이머</strong></td>
-              <td class="status">1순위 추가</td>
-              <td class="muted">타이머를 켜는 동안 바탕화면 펫이 책상에서 함께 대기</td>
-            </tr>
-            <tr>
-              <td><strong>공부 폴더 수정 시각</strong></td>
-              <td class="status">데스크톱 특화</td>
-              <td class="muted">지정한 폴더의 PDF나 노트 수정 시각만 확인 (파일 내용 미전송)</td>
-            </tr>
-            <tr>
-              <td><strong>캘린더 · 걸음 수 연동</strong></td>
-              <td class="status">경량 연동</td>
-              <td class="muted">시험 일정 파일 가져오기와 모바일 단축어로 걸음 수 자동 수신</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <div class="interactive">
-          <div class="timer-device">
-            <div style="font-size:0.86rem;color:#94a3b8;">공부 펫 집중 타이머</div>
-            <div class="timer-digits" id="pomo-display">25:00</div>
-            <div style="display:flex;gap:8px;">
-              <button type="button" class="ghost-pill is-active" id="pomo-toggle">집중 시작</button>
-              <button type="button" class="ghost-pill" id="pomo-reset">초기화</button>
-            </div>
-          </div>
-          <p class="scope-footnote">
-            <strong>하지 않기로 정한 것:</strong><br />
-            노트북 상시 화면 녹화와 AI 자체 시험 문제 출제는 프라이버시와 정확도 문제로 제외했습니다.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <!-- SLIDE 7: DARK 3D THEATER — 2.5D ROOM & EVOLUTION -->
-    <section class="slide" data-slide="7" data-theme="dark" data-title="2.5D 공간과 진화">
-      <div class="room-theater-grid">
-        <div class="open-3d-col interactive">
-          <div class="room-controls-dock">
-            <button type="button" class="ghost-pill" data-room-time="morning">아침</button>
-            <button type="button" class="ghost-pill is-active" data-room-time="day">낮</button>
-            <button type="button" class="ghost-pill" data-room-time="sunset">노을</button>
-            <button type="button" class="ghost-pill" data-room-time="night">밤</button>
-            <button type="button" class="ghost-pill" data-evo="1">1단계</button>
-            <button type="button" class="ghost-pill is-active" data-evo="2">2단계</button>
-            <button type="button" class="ghost-pill is-active" data-evo="3" style="background:transparent;color:var(--gold);border-color:var(--gold);">3단계 진화</button>
-          </div>
-        </div>
-
-        <div class="interactive">
-          <h2 class="slide-title">노력이 눈에 남는 공간과 성장</h2>
-          <div class="room-editorial-points">
-            <div class="room-point"><strong>현실 시간에 반응하는 방</strong> — 밤이 되면 창밖이 어두워지고 책상 스탠드가 켜집니다.</div>
-            <div class="room-point"><strong>행동에 따라 달라지는 진화</strong> — 야간 공부와 사진 인증 빈도가 외형과 도감에 반영됩니다.</div>
-            <div class="room-point"><strong>한 주의 성취 보관</strong> — 주말마다 모은 기록을 기억 구슬로 마인드 허브에 남깁니다.</div>
-          </div>
-
-          <div class="shots-3-large">
-            <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/04-room-day-390.png" data-caption="낮 시간대 2.5D 펫방">
-              <img src="../../ui-shots/v2/04-room-day-390.png" alt="낮 펫방 실제 화면" />
-              <span>낮 펫방</span>
-            </button>
-            <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/06-room-night-390.png" data-caption="밤 무드등 점등 펫방">
-              <img src="../../ui-shots/v2/06-room-night-390.png" alt="밤 펫방 실제 화면" />
-              <span>밤 무드등</span>
-            </button>
-            <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/09-evolution-dex-390.png" data-caption="진화 도감 기록 화면">
-              <img src="../../ui-shots/v2/09-evolution-dex-390.png" alt="진화 도감 실제 화면" />
-              <span>진화 도감</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- SLIDE 8: LIGHT EDITORIAL — SYSTEM ARCHITECTURE -->
-    <section class="slide" data-slide="8" data-theme="light" data-title="시스템 구조">
-      <div class="slide-head" style="margin-bottom:26px;">
-        <h2 class="slide-title">외부 서버가 느려져도 펫은 멈추지 않습니다</h2>
-        <p class="slide-lead">웹과 데스크톱이 같은 그림과 데이터를 공유하고, AI 응답은 세 단계로 끊김 없이 이어집니다.</p>
-      </div>
-
-      <div class="arch-split">
-        <div class="arch-svg-wrap">
-          <svg viewBox="0 0 640 340" width="100%" aria-label="시스템 구성도">
-            <defs>
-              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 8 5 L 0 9 z" fill="#18543f" />
-              </marker>
-            </defs>
-            <!-- Connecting vertical flow lines -->
-            <line x1="170" y1="74" x2="170" y2="112" stroke="#18543f" stroke-width="2" marker-end="url(#arr)" />
-            <line x1="470" y1="74" x2="470" y2="112" stroke="#18543f" stroke-width="2" marker-end="url(#arr)" />
-            <line x1="320" y1="168" x2="320" y2="206" stroke="#18543f" stroke-width="2" marker-end="url(#arr)" />
-            <line x1="320" y1="262" x2="320" y2="288" stroke="#18543f" stroke-width="2" marker-end="url(#arr)" />
-
-            <!-- Animated signal pulse circles -->
-            <circle cx="170" cy="93" r="4" fill="#c87d14">
-              <animate attributeName="cy" values="76;110" dur="1.6s" repeatCount="indefinite" />
-            </circle>
-            <circle cx="470" cy="93" r="4" fill="#c87d14">
-              <animate attributeName="cy" values="76;110" dur="1.6s" repeatCount="indefinite" />
-            </circle>
-            <circle cx="320" cy="187" r="4" fill="#18543f">
-              <animate attributeName="cy" values="170;204" dur="1.6s" repeatCount="indefinite" />
-            </circle>
-
-            <!-- Layer 1: Clients -->
-            <rect x="20" y="12" width="280" height="62" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
-            <text x="40" y="39" fill="#111622" font-size="16" font-weight="800">웹 · 모바일 (2.5D 공간)</text>
-            <text x="40" y="59" fill="#4b5568" font-size="13">Next.js 15 · React · Three.js</text>
-
-            <rect x="340" y="12" width="280" height="62" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
-            <text x="360" y="39" fill="#111622" font-size="16" font-weight="800">macOS 바탕화면 펫</text>
-            <text x="360" y="59" fill="#4b5568" font-size="13">Electron 투명 창 · 실시간 이벤트 구독</text>
-
-            <!-- Layer 2: Shared Pixel Engine -->
-            <rect x="20" y="114" width="600" height="54" rx="12" fill="#e8efe9" stroke="#18543f" stroke-width="1.5" />
-            <text x="40" y="146" fill="#14382e" font-size="16" font-weight="800">공용 64×64 4방향 픽셀 엔진 — 웹과 바탕화면에 똑같은 모습 렌더링</text>
-
-            <!-- Layer 3: Deterministic Server -->
-            <rect x="20" y="208" width="600" height="54" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
-            <text x="40" y="240" fill="#111622" font-size="16" font-weight="800">서버 원장 · SQLite DB — 포인트 중복 차단, KASI 만세력, 14세 미만 보호</text>
-
-            <!-- Layer 4: LLM Orchestrator -->
-            <rect x="20" y="290" width="600" height="44" rx="10" fill="#14382e" />
-            <text x="40" y="317" fill="#f7f3ea" font-size="15" font-weight="700">3단 AI 연결: 학교 GPU 서버 → 로컬 Ollama → 기본 안전 응답</text>
-          </svg>
-        </div>
-
-        <div class="terminal-console interactive">
-          <div>
-            <div style="font-size:0.86rem;color:#94a3b8;margin-bottom:10px;">장애 대응 시뮬레이터</div>
-            <div class="console-tabs">
-              <button type="button" class="console-btn is-active" data-llm="spark">1차 Spark 서버</button>
-              <button type="button" class="console-btn" data-llm="ollama">2차 로컬 Ollama</button>
-              <button type="button" class="console-btn" data-llm="template">3차 기본 응답</button>
-            </div>
-          </div>
-          <div class="console-body" id="llm-output-box"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- SLIDE 9: DARK STUDIO — PROTOTYPE & SSE DEMO -->
-    <section class="slide" data-slide="9" data-theme="dark" data-title="프로토타입 시연">
-      <div class="slide-head" style="margin-bottom:20px;">
-        <h2 class="slide-title">지금 바로 시연 가능한 프로토타입</h2>
-        <p class="slide-lead">자동 테스트 123건(웹 107 · 데스크톱 16) 통과, 빌드 오류 0건 상태로 동작합니다.</p>
-      </div>
-
-      <div class="proto-grid">
-        <div class="proto-gallery interactive">
-          <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/16-hub-1440.png" data-caption="데스크톱 마인드 허브 전체 화면">
-            <img src="../../ui-shots/v2/16-hub-1440.png" style="height:310px;" alt="데스크톱 마인드 허브" />
-            <span>데스크톱 2.5D 마인드 허브</span>
+        <div class="loop-rail interactive">
+          <button type="button" class="rail-btn is-active" data-loop="0">
+            <strong>1. 시작 설문</strong>
+            <span>30초 만에 첫 할 일</span>
           </button>
-          <div class="proto-side-shots">
-            <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/02-hub-390.png" data-caption="모바일 390px 마인드 허브">
-              <img src="../../ui-shots/v2/02-hub-390.png" style="height:138px;" alt="모바일 허브" />
-              <span>모바일 허브</span>
+          <button type="button" class="rail-btn" data-loop="1">
+            <strong>2. 내 페이스 조절</strong>
+            <span>지치지 않는 바탕화면 동반</span>
+          </button>
+          <button type="button" class="rail-btn" data-loop="2">
+            <strong>3. 현실 인증</strong>
+            <span>타이머 · 사진 50% 보상</span>
+          </button>
+          <button type="button" class="rail-btn" data-loop="3">
+            <strong>4. 주간 자랑</strong>
+            <span>기억 구슬로 남는 한 주</span>
+          </button>
+        </div>
+
+        <div class="loop-stage interactive">
+          <div id="loop-copy" data-parallax="0.12"></div>
+          <div class="loop-preview-frame" id="loop-mockup" data-parallax="-0.08"></div>
+        </div>
+      </section>
+
+      <!-- CH 5: 3D PEDESTAL & CORE PETS -->
+      <section class="chapter" data-slide="5" data-title="함께할 네 친구">
+        <div class="pet-theater-grid">
+          <div class="open-3d-col interactive">
+            <div class="facing-bar">
+              <button type="button" class="ghost-pill is-active" data-facing="front">정면</button>
+              <button type="button" class="ghost-pill" data-facing="right">오른쪽</button>
+              <button type="button" class="ghost-pill" data-facing="back">뒷모습</button>
+              <button type="button" class="ghost-pill" data-facing="left">왼쪽</button>
+            </div>
+          </div>
+
+          <div class="interactive" data-parallax="-0.08">
+            <div class="story-lead-tag">분야별 전담 AI 동반자</div>
+            <h2 class="chapter-title" style="margin-bottom:18px;">기능을 좁혀 깊이를 키운 네 친구</h2>
+            <div class="pet-roster-strip">
+              <button type="button" class="pet-pick-btn is-active" data-pet="fox">
+                <img class="pixel" id="thumb-fox" alt="루미" />
+                <div><strong>루미</strong><span>공부 · 자격증</span></div>
+              </button>
+              <button type="button" class="pet-pick-btn" data-pet="shiba">
+                <img class="pixel" id="thumb-shiba" alt="탄이" />
+                <div><strong>탄이</strong><span>건강 · 루틴</span></div>
+              </button>
+              <button type="button" class="pet-pick-btn" data-pet="dragon">
+                <img class="pixel" id="thumb-dragon" alt="카이" />
+                <div><strong>카이</strong><span>경제 · 일정</span></div>
+              </button>
+              <button type="button" class="pet-pick-btn" data-pet="spirit">
+                <img class="pixel" id="thumb-spirit" alt="아라" />
+                <div><strong>아라</strong><span>힐링 · 사주</span></div>
+              </button>
+            </div>
+            <div class="pet-detail-open" id="pet-spec-box"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CH 6: CURRICULUM & VERIFICATION -->
+      <section class="chapter" data-slide="6" data-title="현실 인증 방식">
+        <div class="chapter-head" style="margin-bottom:20px;">
+          <div class="story-lead-tag">과장 없이 믿을 수 있는 인증</div>
+          <h2 class="chapter-title">문제는 내지 않고, 진도만 함께 봅니다</h2>
+          <p class="chapter-lead">AI가 시험 문제를 잘못 내는 위험을 피하고, 검증된 목차에 맞춰 현실 인증만 남겼습니다.</p>
+        </div>
+
+        <div class="flow-line">
+          <span>4문항 설문</span>
+          <span class="flow-arrow">⟶</span>
+          <span>검증된 표준 목차</span>
+          <span class="flow-arrow">⟶</span>
+          <span>오늘 끝낼 20분 분량</span>
+        </div>
+
+        <div class="verify-open-grid">
+          <table class="clean-table" data-parallax="0.1">
+            <thead>
+              <tr>
+                <th>확인 방법</th>
+                <th>상태</th>
+                <th>어떻게 동작하는가</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>사진과 한 줄 기록</strong></td>
+                <td class="status">구현 완료</td>
+                <td class="muted">필기, 운동, 영수증 사진과 소감을 남기면 50% 추가 보상 지급</td>
+              </tr>
+              <tr>
+                <td><strong>공부 집중 타이머</strong></td>
+                <td class="status">1순위 추가</td>
+                <td class="muted">타이머를 켜는 동안 바탕화면 펫이 책상에서 함께 대기</td>
+              </tr>
+              <tr>
+                <td><strong>공부 폴더 수정 시각</strong></td>
+                <td class="status">데스크톱 특화</td>
+                <td class="muted">지정한 폴더의 PDF나 노트 수정 시각만 확인 (파일 내용 미전송)</td>
+              </tr>
+              <tr>
+                <td><strong>캘린더 · 걸음 수 연동</strong></td>
+                <td class="status">경량 연동</td>
+                <td class="muted">시험 일정 파일 가져오기와 모바일 단축어로 걸음 수 자동 수신</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="interactive" data-parallax="-0.08">
+            <div class="timer-device">
+              <div style="font-size:0.86rem;color:var(--ink-muted);">공부 펫 집중 타이머</div>
+              <div class="timer-digits" id="pomo-display">25:00</div>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="ghost-pill is-active" id="pomo-toggle">집중 시작</button>
+                <button type="button" class="ghost-pill" id="pomo-reset">초기화</button>
+              </div>
+            </div>
+            <p class="scope-footnote">
+              <strong>하지 않기로 정한 것:</strong><br />
+              노트북 상시 화면 녹화와 AI 자체 시험 문제 출제는 프라이버시와 정확도 문제로 제외했습니다.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- CH 7: 3D ROOM & EVOLUTION -->
+      <section class="chapter" data-slide="7" data-title="공간과 진화">
+        <div class="room-theater-grid">
+          <div class="open-3d-col interactive">
+            <div class="room-controls-dock">
+              <button type="button" class="ghost-pill" data-room-time="morning">아침</button>
+              <button type="button" class="ghost-pill is-active" data-room-time="day">낮</button>
+              <button type="button" class="ghost-pill" data-room-time="sunset">노을</button>
+              <button type="button" class="ghost-pill" data-room-time="night">밤</button>
+              <button type="button" class="ghost-pill" data-evo="1">1단계</button>
+              <button type="button" class="ghost-pill is-active" data-evo="2">2단계</button>
+              <button type="button" class="ghost-pill gold-outline" data-evo="3">3단계 진화</button>
+            </div>
+          </div>
+
+          <div class="interactive" data-parallax="-0.08">
+            <div class="story-lead-tag">그 노력이 남는 2.5D 공간</div>
+            <h2 class="chapter-title">현실 시간과 함께 살아 숨 쉬는 방</h2>
+            <div class="room-editorial-points">
+              <div class="room-point"><strong>시간대 연동 조명</strong> — 밤이 되면 창밖이 어두워지고 책상 스탠드가 켜집니다.</div>
+              <div class="room-point"><strong>행동 가중치 진화</strong> — 야간 공부와 사진 인증 빈도가 외형과 도감에 반영됩니다.</div>
+              <div class="room-point"><strong>주간 기억 보관</strong> — 주말마다 모은 기록을 기억 구슬로 마인드 허브에 남깁니다.</div>
+            </div>
+
+            <div class="shots-3-large">
+              <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/04-room-day-390.png" data-caption="낮 시간대 2.5D 펫방">
+                <img src="../../ui-shots/v2/04-room-day-390.png" alt="낮 펫방 실제 화면" />
+                <span>낮 펫방</span>
+              </button>
+              <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/06-room-night-390.png" data-caption="밤 무드등 점등 펫방">
+                <img src="../../ui-shots/v2/06-room-night-390.png" alt="밤 펫방 실제 화면" />
+                <span>밤 무드등</span>
+              </button>
+              <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/09-evolution-dex-390.png" data-caption="진화 도감 기록 화면">
+                <img src="../../ui-shots/v2/09-evolution-dex-390.png" alt="진화 도감 실제 화면" />
+                <span>진화 도감</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CH 8: SYSTEM ARCHITECTURE -->
+      <section class="chapter" data-slide="8" data-title="끊김 없는 구조">
+        <div class="chapter-head" style="margin-bottom:24px;">
+          <div class="story-lead-tag">흔들리지 않는 기술 기반</div>
+          <h2 class="chapter-title">외부 서버가 느려져도 펫은 멈추지 않습니다</h2>
+          <p class="chapter-lead">웹과 데스크톱이 같은 그림과 데이터를 공유하고, AI 응답은 세 단계로 끊김 없이 이어집니다.</p>
+        </div>
+
+        <div class="arch-split">
+          <div data-parallax="0.1">
+            <svg viewBox="0 0 640 330" width="100%" aria-label="시스템 구성도">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 8 5 L 0 9 z" fill="#f5b841" />
+                </marker>
+              </defs>
+              <line x1="160" y1="72" x2="160" y2="108" stroke="rgba(245,184,65,0.65)" stroke-width="2" marker-end="url(#arr)" />
+              <line x1="480" y1="72" x2="480" y2="108" stroke="rgba(245,184,65,0.65)" stroke-width="2" marker-end="url(#arr)" />
+              <line x1="320" y1="162" x2="320" y2="198" stroke="rgba(245,184,65,0.65)" stroke-width="2" marker-end="url(#arr)" />
+              <line x1="320" y1="252" x2="320" y2="280" stroke="rgba(245,184,65,0.65)" stroke-width="2" marker-end="url(#arr)" />
+
+              <circle cx="160" cy="90" r="3.5" fill="#f5b841">
+                <animate attributeName="cy" values="74;106" dur="1.6s" repeatCount="indefinite" />
+              </circle>
+              <circle cx="480" cy="90" r="3.5" fill="#f5b841">
+                <animate attributeName="cy" values="74;106" dur="1.6s" repeatCount="indefinite" />
+              </circle>
+              <circle cx="320" cy="180" r="3.5" fill="#6bd4a5">
+                <animate attributeName="cy" values="164;196" dur="1.6s" repeatCount="indefinite" />
+              </circle>
+
+              <rect x="20" y="10" width="280" height="62" rx="12" fill="rgba(247,243,234,0.04)" stroke="rgba(247,243,234,0.22)" stroke-width="1.5" />
+              <text x="38" y="37" fill="#f7f3ea" font-size="16" font-weight="800">웹 · 모바일 (2.5D 공간)</text>
+              <text x="38" y="57" fill="#a6b4cc" font-size="13">Next.js 15 · React · Three.js</text>
+
+              <rect x="340" y="10" width="280" height="62" rx="12" fill="rgba(247,243,234,0.04)" stroke="rgba(247,243,234,0.22)" stroke-width="1.5" />
+              <text x="358" y="37" fill="#f7f3ea" font-size="16" font-weight="800">macOS 바탕화면 펫</text>
+              <text x="358" y="57" fill="#a6b4cc" font-size="13">Electron 투명 창 · 실시간 이벤트 구독</text>
+
+              <rect x="20" y="110" width="600" height="52" rx="12" fill="rgba(245,184,65,0.1)" stroke="rgba(245,184,65,0.5)" stroke-width="1.5" />
+              <text x="38" y="141" fill="#ffe39c" font-size="16" font-weight="800">공용 64×64 4방향 픽셀 엔진 — 웹과 바탕화면에 똑같은 모습 렌더링</text>
+
+              <rect x="20" y="200" width="600" height="52" rx="12" fill="rgba(247,243,234,0.04)" stroke="rgba(247,243,234,0.22)" stroke-width="1.5" />
+              <text x="38" y="231" fill="#f7f3ea" font-size="16" font-weight="800">서버 원장 · SQLite DB — 포인트 중복 차단, KASI 만세력, 14세 미만 보호</text>
+
+              <rect x="20" y="282" width="600" height="42" rx="10" fill="rgba(107,212,165,0.14)" stroke="rgba(107,212,165,0.45)" stroke-width="1.2" />
+              <text x="38" y="308" fill="#a7f3d0" font-size="15" font-weight="700">3단 AI 연결: 학교 GPU 서버 → 로컬 Ollama → 기본 안전 응답</text>
+            </svg>
+          </div>
+
+          <div class="terminal-console interactive" data-parallax="-0.08">
+            <div>
+              <div style="font-size:0.86rem;color:var(--ink-muted);margin-bottom:10px;">장애 대응 시뮬레이터</div>
+              <div class="console-tabs">
+                <button type="button" class="console-btn is-active" data-llm="spark">1차 Spark 서버</button>
+                <button type="button" class="console-btn" data-llm="ollama">2차 로컬 Ollama</button>
+                <button type="button" class="console-btn" data-llm="template">3차 기본 응답</button>
+              </div>
+            </div>
+            <div class="console-body" id="llm-output-box"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CH 9: PROTOTYPE & SSE DEMO -->
+      <section class="chapter" data-slide="9" data-title="실구동 시연">
+        <div class="chapter-head" style="margin-bottom:20px;">
+          <div class="story-lead-tag">지금 바로 시연하는 완성도</div>
+          <h2 class="chapter-title">기획서가 아니라, 이미 움직이는 프로토타입</h2>
+          <p class="chapter-lead">자동 테스트 123건(웹 107 · 데스크톱 16) 통과, 빌드 오류 0건 상태로 동작합니다.</p>
+        </div>
+
+        <div class="proto-grid">
+          <div class="proto-gallery interactive" data-parallax="0.1">
+            <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/16-hub-1440.png" data-caption="데스크톱 마인드 허브 전체 화면">
+              <img src="../../ui-shots/v2/16-hub-1440.png" style="height:305px;" alt="데스크톱 마인드 허브" />
+              <span>데스크톱 2.5D 마인드 허브</span>
             </button>
-            <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/10-shop-wardrobe-390.png" data-caption="상점 및 펫 착용 화면">
-              <img src="../../ui-shots/v2/10-shop-wardrobe-390.png" style="height:138px;" alt="상점과 옷장" />
-              <span>상점과 옷장</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="interactive">
-          <div class="demo-cue-list">
-            <div class="demo-cue-row">
-              <strong>0:00 ~ 0:20</strong>
-              <span>2.5D 마인드 허브 입장 후 공부 여우 방에서 4방향 회전과 밤 무드등 시연</span>
-            </div>
-            <div class="demo-cue-row">
-              <strong>0:20 ~ 0:45</strong>
-              <span>할 일 한 줄 기록 인증(50% 보너스) 후 라이브 진화와 도감 기록 확인</span>
-            </div>
-            <div class="demo-cue-row">
-              <strong>0:45 ~ 1:15</strong>
-              <span>바탕화면으로 펫 꺼낸 뒤 모바일 완료 버튼으로 실시간 축하 점프 연동</span>
+            <div class="proto-side-shots">
+              <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/02-hub-390.png" data-caption="모바일 390px 마인드 허브">
+                <img src="../../ui-shots/v2/02-hub-390.png" style="height:136px;" alt="모바일 허브" />
+                <span>모바일 허브</span>
+              </button>
+              <button type="button" class="shot-frame" data-lightbox="../../ui-shots/v2/10-shop-wardrobe-390.png" data-caption="상점 및 펫 착용 화면">
+                <img src="../../ui-shots/v2/10-shop-wardrobe-390.png" style="height:136px;" alt="상점과 옷장" />
+                <span>상점과 옷장</span>
+              </button>
             </div>
           </div>
 
-          <div class="sse-dock" id="sse-box">
-            <img class="pixel sse-pet-img" id="sse-pet-img" alt="바탕화면 펫 루미" />
-            <div style="flex:1;">
-              <div style="font-size:0.84rem;color:var(--gold);font-weight:700;" id="sse-status">바탕화면 펫 대기 중</div>
-              <p style="font-size:0.95rem;line-height:1.5;margin:6px 0 10px;" id="sse-bubble">
-                “모바일에서 할 일을 끝내면 바탕화면에서 바로 반겨줄게.”
-              </p>
-              <button type="button" class="ghost-pill is-active" id="sse-trigger">모바일 완료 눌러보기</button>
+          <div class="interactive" data-parallax="-0.08">
+            <div class="demo-cue-list">
+              <div class="demo-cue-row">
+                <strong>0:00 ~ 0:20</strong>
+                <span>2.5D 마인드 허브 입장 후 공부 여우 방에서 4방향 회전과 밤 무드등 시연</span>
+              </div>
+              <div class="demo-cue-row">
+                <strong>0:20 ~ 0:45</strong>
+                <span>할 일 한 줄 기록 인증(50% 보너스) 후 라이브 진화와 도감 기록 확인</span>
+              </div>
+              <div class="demo-cue-row">
+                <strong>0:45 ~ 1:15</strong>
+                <span>바탕화면으로 펫 꺼낸 뒤 모바일 완료 버튼으로 실시간 축하 점프 연동</span>
+              </div>
+            </div>
+
+            <div class="sse-dock" id="sse-box">
+              <img class="pixel sse-pet-img" id="sse-pet-img" alt="바탕화면 펫 루미" />
+              <div style="flex:1;">
+                <div style="font-size:0.84rem;color:var(--gold);font-weight:700;" id="sse-status">바탕화면 펫 대기 중</div>
+                <p style="font-size:0.95rem;line-height:1.5;margin:6px 0 10px;" id="sse-bubble">
+                  “모바일에서 할 일을 끝내면 바탕화면에서 바로 반겨줄게.”
+                </p>
+                <button type="button" class="ghost-pill is-active" id="sse-trigger">모바일 완료 눌러보기</button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- SLIDE 10: LIGHT EDITORIAL — ROADMAP & R&R -->
-    <section class="slide" data-slide="10" data-theme="light" data-title="앞으로의 계획과 역할">
-      <div class="slide-head" style="margin-bottom:28px;">
-        <h2 class="slide-title">앞으로 4주, 발표 내용 중심으로 완성합니다</h2>
-        <p class="slide-lead">주차를 클릭하면 목표 마일스톤과 팀 역할 배분을 확인할 수 있습니다.</p>
-      </div>
-
-      <div class="roadmap-timeline interactive">
-        <button type="button" class="week-col is-active" data-week="0">
-          <div class="week-label">1주차</div>
-          <h3>설문과 표준 목차</h3>
-          <p>30초 온보딩 설문, 분야별 표준 목차 데이터, 즐겨찾기 펫 고정 기능</p>
-        </button>
-        <button type="button" class="week-col" data-week="1">
-          <div class="week-label">2주차</div>
-          <h3>펫별 인증 수단</h3>
-          <p>공부 집중 타이머, 바탕화면 폴더 수정 시각 감지, 캘린더 일정 가져오기</p>
-        </button>
-        <button type="button" class="week-col" data-week="2">
-          <div class="week-label">3주차</div>
-          <h3>주간 자랑과 다듬기</h3>
-          <p>주간 리캡 카드, 기억 구슬 회상, 상점과 방 꾸미기 미리보기 고도화</p>
-        </button>
-        <button type="button" class="week-col" data-week="3">
-          <div class="week-label">4주차</div>
-          <h3>기억력 강화와 검증</h3>
-          <p>장기 기억 요약, 모바일 걸음 수 단축어 연동, 학생 사용성 테스트</p>
-        </button>
-      </div>
-
-      <div class="rr-columns">
-        <div class="rr-col">
-          <strong>AI · 목차 설계</strong>
-          <p>공부·건강·경제 표준 목차 정리, 설문 기반 퀘스트 배분, 주간 요약 말투 다듬기</p>
+      <!-- CH 10: ROADMAP & R&R -->
+      <section class="chapter" data-slide="10" data-title="앞으로 4주 계획">
+        <div class="chapter-head" style="margin-bottom:28px;">
+          <div class="story-lead-tag">남은 4주간의 실행 계획</div>
+          <h2 class="chapter-title">앞으로 4주, 발표 내용 중심으로 완성합니다</h2>
+          <p class="chapter-lead">주차를 클릭하면 목표 마일스톤과 팀 역할 배분을 확인할 수 있습니다.</p>
         </div>
-        <div class="rr-col">
-          <strong>화면 · 인터랙션</strong>
-          <p>설문 온보딩 화면, 타이머 UI, 주간 자랑 카드, 상점 픽셀 미리보기 완성</p>
-        </div>
-        <div class="rr-col">
-          <strong>데스크톱 · 연동</strong>
-          <p>폴더 수정 시각 감지, 캘린더 파일 파싱, 사진 인증 갤러리, 단축어 수신</p>
-        </div>
-        <div class="rr-col">
-          <strong>테스트 · 발표</strong>
-          <p>학생 5명 파일럿 사용성 검증, 완주율 기록 측정, 최종 발표 및 시연 점검</p>
-        </div>
-      </div>
-    </section>
 
-    <!-- SLIDE 11: DARK 3D FINALE -->
-    <section class="slide" data-slide="11" data-theme="dark" data-title="기대 효과와 마무리">
-      <div class="closing-grid">
-        <div>
-          <h2 class="slide-title" style="font-size:clamp(2.2rem,3.3vw,2.95rem);">
-            혼자 버티던 목표를,<br />
-            같이 키우는 일상으로
-          </h2>
-          <p class="slide-lead">
-            규칙은 가볍고 분명하게, 성취의 경험은 살아 움직이게 만드는 2.5D AI 펫 플랫폼입니다.
-          </p>
+        <div class="roadmap-timeline interactive" data-parallax="0.1">
+          <button type="button" class="week-col is-active" data-week="0">
+            <div class="week-label">1주차</div>
+            <h3>설문과 표준 목차</h3>
+            <p>30초 온보딩 설문, 분야별 표준 목차 데이터, 즐겨찾기 펫 고정 기능</p>
+          </button>
+          <button type="button" class="week-col" data-week="1">
+            <div class="week-label">2주차</div>
+            <h3>펫별 인증 수단</h3>
+            <p>공부 집중 타이머, 바탕화면 폴더 수정 시각 감지, 캘린더 일정 가져오기</p>
+          </button>
+          <button type="button" class="week-col" data-week="2">
+            <div class="week-label">3주차</div>
+            <h3>주간 자랑과 다듬기</h3>
+            <p>주간 리캡 카드, 기억 구슬 회상, 상점과 방 꾸미기 미리보기 고도화</p>
+          </button>
+          <button type="button" class="week-col" data-week="3">
+            <div class="week-label">4주차</div>
+            <h3>기억력 강화와 검증</h3>
+            <p>장기 기억 요약, 모바일 걸음 수 단축어 연동, 학생 사용성 테스트</p>
+          </button>
+        </div>
 
-          <div class="closing-list">
-            <div class="closing-item"><strong>부담 없는 지속</strong> — 30초 설문으로 시작하고 바탕화면에서 함께 버팁니다.</div>
-            <div class="closing-item"><strong>웹과 데스크톱의 실시간 연결</strong> — 2.5D 방과 맥북 바탕화면이 한 몸처럼 움직입니다.</div>
-            <div class="closing-item"><strong>안전한 확장</strong> — 만 14세 이상 학생 검증 후 보호자 연동 초등 모드로 넓혀갑니다.</div>
+        <div class="rr-columns" data-parallax="-0.06">
+          <div class="rr-col">
+            <strong>AI · 목차 설계</strong>
+            <p>공부·건강·경제 표준 목차 정리, 설문 기반 퀘스트 배분, 주간 요약 말투 다듬기</p>
           </div>
-
-          <div style="margin-top:26px;display:flex;gap:12px;" class="interactive">
-            <button type="button" class="ghost-pill is-active" id="open-qa-cta">예상 Q&amp;A 보기 (Q)</button>
-            <button type="button" class="ghost-pill" data-jump="9">실구동 화면 다시 보기</button>
+          <div class="rr-col">
+            <strong>화면 · 인터랙션</strong>
+            <p>설문 온보딩 화면, 타이머 UI, 주간 자랑 카드, 상점 픽셀 미리보기 완성</p>
+          </div>
+          <div class="rr-col">
+            <strong>데스크톱 · 연동</strong>
+            <p>폴더 수정 시각 감지, 캘린더 파일 파싱, 사진 인증 갤러리, 단축어 수신</p>
+          </div>
+          <div class="rr-col">
+            <strong>테스트 · 발표</strong>
+            <p>학생 5명 파일럿 사용성 검증, 완주율 기록 측정, 최종 발표 및 시연 점검</p>
           </div>
         </div>
-        <div></div>
-      </div>
-    </section>
-  </main>
+      </section>
 
-  <!-- Whisper-Quiet Adaptive HUD -->
-  <nav class="hud-bar" aria-label="슬라이드 제어">
-    <div class="hud-group left">
+      <!-- CH 11: CLOSING -->
+      <section class="chapter" data-slide="11" data-title="기대 효과와 마무리">
+        <div class="closing-grid">
+          <div data-parallax="0.1">
+            <div class="story-lead-tag">우리가 만들고 싶은 일상</div>
+            <h2 class="chapter-title" style="font-size:clamp(2.2rem,3.3vw,2.95rem);">
+              혼자 버티던 목표를,<br />
+              같이 키우는 일상으로
+            </h2>
+            <p class="chapter-lead">
+              규칙은 가볍고 분명하게, 성취의 경험은 살아 움직이게 만드는 2.5D AI 펫 플랫폼입니다.
+            </p>
+
+            <div class="closing-list">
+              <div class="closing-item"><strong>부담 없는 지속</strong> — 30초 설문으로 시작하고 바탕화면에서 함께 버팁니다.</div>
+              <div class="closing-item"><strong>웹과 데스크톱의 실시간 연결</strong> — 2.5D 방과 맥북 바탕화면이 한 몸처럼 움직입니다.</div>
+              <div class="closing-item"><strong>안전한 확장</strong> — 만 14세 이상 학생 검증 후 보호자 연동 초등 모드로 넓혀갑니다.</div>
+            </div>
+
+            <div style="margin-top:26px;display:flex;gap:12px;" class="interactive">
+              <button type="button" class="ghost-pill is-active" id="open-qa-cta">예상 Q&amp;A 보기 (Q)</button>
+              <button type="button" class="ghost-pill" data-jump="9">실구동 화면 다시 보기</button>
+            </div>
+          </div>
+          <div></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Continuous Bottom Horizon Bar -->
+  <nav class="horizon-bar" aria-label="스토리 진행 제어">
+    <div class="hud-group">
       <button type="button" class="hud-btn" id="btn-prev" title="이전 (←)">←</button>
       <span class="hud-meta" id="hud-counter">01 / 11</span>
       <button type="button" class="hud-btn" id="btn-next" title="다음 (→ / Space)">→</button>
       <span class="hud-meta" id="hud-timer" title="타이머 초기화 (R)">00:00</span>
     </div>
-    <div class="hud-group right">
+
+    <div class="timeline-track" id="timeline-track" title="클릭하여 원하는 장면으로 이동">
+      <div class="timeline-rail">
+        <div class="timeline-fill" id="hud-progress"></div>
+        <div class="timeline-dots" id="timeline-dots"></div>
+      </div>
+      <img class="pixel horizon-pet" id="horizon-pet" alt="루미" />
+    </div>
+
+    <div class="hud-group">
       <button type="button" class="hud-btn" id="btn-notes" title="발표 대본 (N)">대본</button>
       <button type="button" class="hud-btn" id="btn-overview" title="전체 보기 (G)">전체</button>
       <button type="button" class="hud-btn" id="btn-qa" title="예상 Q&amp;A (Q)">Q&amp;A</button>
       <button type="button" class="hud-btn" id="btn-full" title="전체화면 (F)">전체화면</button>
     </div>
   </nav>
-  <div class="progress-hairline"><div class="progress-fill" id="hud-progress"></div></div>
 
   <!-- Presenter Notes Drawer -->
   <aside class="drawer" id="notes-drawer" aria-label="발표자 대본">
@@ -504,11 +516,11 @@
     <p id="notes-body"></p>
   </aside>
 
-  <!-- Slide Overview Modal -->
+  <!-- Overview Modal -->
   <div class="modal-backdrop" id="overview-modal" aria-hidden="true">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>전체 슬라이드 (11장)</h3>
+        <h3>전체 장면 (11개 챕터)</h3>
         <button type="button" class="ghost-pill" data-close-modal="overview-modal">닫기 (Esc)</button>
       </div>
       <div class="overview-grid" id="overview-grid"></div>
@@ -526,7 +538,7 @@
     </div>
   </div>
 
-  <!-- Screenshot Lightbox Modal -->
+  <!-- Lightbox Modal -->
   <div class="modal-backdrop" id="lightbox-modal" aria-hidden="true">
     <div class="modal-card" style="width:min(760px,95%);text-align:center;">
       <div class="modal-head">

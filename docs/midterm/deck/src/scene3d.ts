@@ -219,8 +219,8 @@ function createGlowParticleTexture(): THREE.CanvasTexture {
   const ctx = c.getContext("2d");
   if (ctx) {
     const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    grad.addColorStop(0, "rgba(255,248,220,1)");
-    grad.addColorStop(0.4, "rgba(245,198,92,0.65)");
+    grad.addColorStop(0, "rgba(255,248,224,1)");
+    grad.addColorStop(0.42, "rgba(245,198,92,0.65)");
     grad.addColorStop(1, "rgba(245,198,92,0)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 64);
@@ -254,119 +254,31 @@ function createPlankFloorTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-interface ModeConfig {
-  active3d: boolean;
-  camPos: THREE.Vector3;
-  lookAt: THREE.Vector3;
-  fov: number;
-  bgColor: THREE.Color;
-  fogDensity: number;
-  ambientColor: THREE.Color;
-  ambientIntensity: number;
-  keyColor: THREE.Color;
-  keyIntensity: number;
-}
-
-const DARK_OFF_CFG: ModeConfig = {
-  active3d: false,
-  camPos: new THREE.Vector3(0, 2.5, 9),
-  lookAt: new THREE.Vector3(0, 0, 0),
-  fov: 42,
-  bgColor: new THREE.Color("#0d1322"),
-  fogDensity: 0.04,
-  ambientColor: new THREE.Color("#88a4dc"),
-  ambientIntensity: 0.75,
-  keyColor: new THREE.Color("#ffe7bc"),
-  keyIntensity: 1.0,
-};
-
-const MODE_CONFIGS: Record<number, ModeConfig> = {
-  1: {
-    active3d: true,
-    camPos: new THREE.Vector3(0.3, 3.3, 8.2),
-    lookAt: new THREE.Vector3(-2.35, 0.35, 0),
-    fov: 40,
-    bgColor: new THREE.Color("#0d1322"),
-    fogDensity: 0.03,
-    ambientColor: new THREE.Color("#88a4dc"),
-    ambientIntensity: 0.9,
-    keyColor: new THREE.Color("#ffe7bc"),
-    keyIntensity: 1.4,
-  },
-  2: DARK_OFF_CFG,
-  3: DARK_OFF_CFG,
-  4: DARK_OFF_CFG,
-  5: {
-    active3d: true,
-    camPos: new THREE.Vector3(0.1, 1.75, 5.95),
-    lookAt: new THREE.Vector3(2.38, 0.72, 0),
-    fov: 38,
-    bgColor: new THREE.Color("#0d1322"),
-    fogDensity: 0.032,
-    ambientColor: new THREE.Color("#b0c5f2"),
-    ambientIntensity: 1.0,
-    keyColor: new THREE.Color("#fff0cc"),
-    keyIntensity: 1.45,
-  },
-  6: DARK_OFF_CFG,
-  7: {
-    active3d: true,
-    camPos: new THREE.Vector3(3.45, 3.35, 5.85),
-    lookAt: new THREE.Vector3(2.05, 0.72, -0.25),
-    fov: 39,
-    bgColor: new THREE.Color("#101729"),
-    fogDensity: 0.03,
-    ambientColor: new THREE.Color("#a5b8e3"),
-    ambientIntensity: 0.92,
-    keyColor: new THREE.Color("#ffdca1"),
-    keyIntensity: 1.35,
-  },
-  8: DARK_OFF_CFG,
-  9: {
-    active3d: true,
-    camPos: new THREE.Vector3(0, 2.4, 9.6),
-    lookAt: new THREE.Vector3(0, 0.2, 0),
-    fov: 44,
-    bgColor: new THREE.Color("#0d1322"),
-    fogDensity: 0.048,
-    ambientColor: new THREE.Color("#7e97c9"),
-    ambientIntensity: 0.65,
-    keyColor: new THREE.Color("#f5b841"),
-    keyIntensity: 0.85,
-  },
-  10: DARK_OFF_CFG,
-  11: {
-    active3d: true,
-    camPos: new THREE.Vector3(0.2, 3.25, 8.6),
-    lookAt: new THREE.Vector3(-2.85, 0.35, 0),
-    fov: 40,
-    bgColor: new THREE.Color("#0d1322"),
-    fogDensity: 0.028,
-    ambientColor: new THREE.Color("#aac0ee"),
-    ambientIntensity: 0.95,
-    keyColor: new THREE.Color("#ffe194"),
-    keyIntensity: 1.5,
-  },
-};
+const CHAPTER_SPACING = 14;
 
 export interface StageOptions {
   onFacingSpin?: (facing: FacingDirection) => void;
+}
+
+interface HubRig {
+  group: THREE.Group;
+  coreCrystal: THREE.Mesh;
+  orbs: { mesh: THREE.Mesh; ringRadius: number; angle: number; speed: number; yTilt: number }[];
+  petSprites: { mesh: THREE.Mesh; baseY: number; phase: number }[];
 }
 
 export class Deck3DStage {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 100);
+  private camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 140);
   private ambientLight = new THREE.AmbientLight(0x88a4dc, 0.9);
-  private keyLight = new THREE.DirectionalLight(0xffe7bc, 1.4);
-  private fillLight = new THREE.PointLight(0x6da9ff, 0.9, 18);
+  private keyLight = new THREE.DirectionalLight(0xffe7bc, 1.35);
+  private fillLight = new THREE.PointLight(0x6da9ff, 0.85, 24);
 
-  private currentSlide = 1;
-  private userYaw = 0;
-  private targetYaw = 0;
-  private userPitch = 0;
-  private targetPitch = 0;
+  private progress = 0;
+  private localYaw = 0;
+  private targetLocalYaw = 0;
   private mouseX = 0;
   private mouseY = 0;
   private isDragging = false;
@@ -375,26 +287,21 @@ export class Deck3DStage {
   private dragMoved = false;
   private options: StageOptions;
 
-  // Ambient starfield
+  // Star corridor & story horizon thread
   private stars: THREE.Points | null = null;
-  private starMaterial: THREE.PointsMaterial | null = null;
+  private storyNodes: THREE.Mesh[] = [];
 
-  // Hub (Slides 1 & 11)
-  private hubGroup = new THREE.Group();
-  private hubCoreCrystal: THREE.Mesh | null = null;
-  private hubOrbs: { mesh: THREE.Mesh; ringRadius: number; angle: number; speed: number; yTilt: number }[] = [];
-  private hubPetSprites: { mesh: THREE.Mesh; baseY: number; phase: number }[] = [];
+  // Landmarks placed cleanly along X = chapterIndex * CHAPTER_SPACING
+  private introHub: HubRig | null = null;
+  private finaleHub: HubRig | null = null;
 
-  // Pedestal (Slide 5)
   private pedestalGroup = new THREE.Group();
   private pedestalDisc: THREE.Mesh | null = null;
-  private pedestalRing: THREE.Mesh | null = null;
   private pedestalBillboard: THREE.Mesh | null = null;
   private pedestalPet: "fox" | "shiba" | "dragon" | "spirit" = "fox";
   private pedestalFacing: FacingDirection = "front";
   private pedestalTargetAngle = 0;
 
-  // Room + Evolution (Slide 7)
   private roomGroup = new THREE.Group();
   private roomWindowPane: THREE.Mesh | null = null;
   private roomShaft: THREE.Mesh | null = null;
@@ -409,8 +316,8 @@ export class Deck3DStage {
   private evoSparkOffsets: Float32Array = new Float32Array(0);
   private evoTimer = 0;
 
-  private camPosCurr = new THREE.Vector3(0.3, 3.3, 8.2);
-  private lookAtCurr = new THREE.Vector3(-2.35, 0.35, 0);
+  private camPosCurr = new THREE.Vector3(0, 2.2, 8.6);
+  private lookAtCurr = new THREE.Vector3(0, 0.25, 0);
   private reducedMotion = false;
   private rafId = 0;
   private clock = new THREE.Clock();
@@ -442,75 +349,108 @@ export class Deck3DStage {
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.06;
 
-    this.scene.background = new THREE.Color("#0d1322");
-    this.scene.fog = new THREE.FogExp2("#0d1322", 0.03);
+    this.scene.background = new THREE.Color("#0c1220");
+    this.scene.fog = new THREE.FogExp2("#0c1220", 0.022);
 
     this.scene.add(this.ambientLight);
-    this.keyLight.position.set(5, 8, 6);
+    this.keyLight.position.set(12, 14, 10);
     this.scene.add(this.keyLight);
-    this.fillLight.position.set(-4, 3, -3);
+    this.fillLight.position.set(0, 4, -4);
     this.scene.add(this.fillLight);
 
-    this.buildStarfield();
-    this.buildHubGroup();
-    this.buildPedestalGroup();
-    this.buildRoomGroup();
+    this.buildCorridor();
+    this.introHub = this.createMindHubAt(2.45, 0.15, 0, 1.02);
+    this.buildPedestalAt(4 * CHAPTER_SPACING - 2.35, -0.3, 0);
+    this.buildRoomAt(6 * CHAPTER_SPACING - 2.15, -0.35, 0);
+    this.finaleHub = this.createMindHubAt(10 * CHAPTER_SPACING + 2.55, 0.15, 0, 1.02);
 
-    this.applyVisibility();
     this.bindEvents();
     this.onResize();
     this.animate();
   }
 
-  private buildStarfield(): void {
-    const count = 96;
+  private buildCorridor(): void {
+    // 260 starlight / firefly particles spanning X = -12 to X = 156
+    const count = 260;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 24;
-      positions[i * 3 + 1] = (Math.random() - 0.35) * 13;
-      positions[i * 3 + 2] = -2.5 - Math.random() * 14;
+      positions[i * 3] = -12 + Math.random() * 168;
+      positions[i * 3 + 1] = -2.4 + Math.random() * 7.8;
+      positions[i * 3 + 2] = -2.2 - Math.random() * 11;
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    this.starMaterial = new THREE.PointsMaterial({
-      size: 0.24,
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const starMat = new THREE.PointsMaterial({
+      size: 0.22,
       map: createGlowParticleTexture(),
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.56,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    this.stars = new THREE.Points(geo, this.starMaterial);
+    this.stars = new THREE.Points(starGeo, starMat);
     this.scene.add(this.stars);
+
+    // Continuous 3D golden horizon story curve below slide copy height
+    const pts: THREE.Vector3[] = [];
+    for (let x = -8; x <= 152; x += 2) {
+      pts.push(new THREE.Vector3(x, -2.72 + Math.sin(x * 0.11) * 0.12, -2.5));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const tubeGeo = new THREE.TubeGeometry(curve, 180, 0.014, 6, false);
+    const tubeMat = new THREE.MeshBasicMaterial({
+      color: "#f5b841",
+      transparent: true,
+      opacity: 0.22,
+    });
+    this.scene.add(new THREE.Mesh(tubeGeo, tubeMat));
+
+    // Chapter glow waypoints along the lower horizon curve
+    const nodeGeo = new THREE.SphereGeometry(0.058, 12, 12);
+    for (let i = 0; i < 11; i++) {
+      const wx = i * CHAPTER_SPACING;
+      const wy = -2.72 + Math.sin(wx * 0.11) * 0.12;
+      const mat = new THREE.MeshBasicMaterial({
+        color: "#f5b841",
+        transparent: true,
+        opacity: 0.45,
+      });
+      const node = new THREE.Mesh(nodeGeo, mat);
+      node.position.set(wx, wy, -2.5);
+      this.scene.add(node);
+      this.storyNodes.push(node);
+    }
   }
 
-  private buildHubGroup(): void {
-    this.hubGroup.scale.setScalar(1.08);
+  private createMindHubAt(x: number, y: number, z: number, scale: number): HubRig {
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    group.scale.setScalar(scale);
 
     const baseStone = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.35, 1.35, 0.9, 8),
+      new THREE.CylinderGeometry(2.25, 1.3, 0.85, 8),
       new THREE.MeshStandardMaterial({ color: "#28334f", roughness: 0.85, metalness: 0.1 })
     );
     baseStone.position.y = -0.58;
-    this.hubGroup.add(baseStone);
+    group.add(baseStone);
 
     const underCone = new THREE.Mesh(
-      new THREE.ConeGeometry(1.35, 1.25, 8),
+      new THREE.ConeGeometry(1.3, 1.2, 8),
       new THREE.MeshStandardMaterial({ color: "#1c243b", roughness: 0.9 })
     );
     underCone.rotation.x = Math.PI;
-    underCone.position.y = -1.6;
-    this.hubGroup.add(underCone);
+    underCone.position.y = -1.55;
+    group.add(underCone);
 
     const mossDeck = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.42, 2.38, 0.24, 8),
+      new THREE.CylinderGeometry(2.32, 2.28, 0.22, 8),
       new THREE.MeshStandardMaterial({ color: "#3d6e5f", roughness: 0.75, metalness: 0.08 })
     );
     mossDeck.position.y = -0.04;
-    this.hubGroup.add(mossDeck);
+    group.add(mossDeck);
 
     const rimRing = new THREE.Mesh(
-      new THREE.TorusGeometry(2.46, 0.035, 8, 48),
+      new THREE.TorusGeometry(2.36, 0.032, 8, 48),
       new THREE.MeshStandardMaterial({
         color: "#f5b841",
         emissive: "#b57a1c",
@@ -519,11 +459,11 @@ export class Deck3DStage {
       })
     );
     rimRing.rotation.x = Math.PI / 2;
-    rimRing.position.y = 0.08;
-    this.hubGroup.add(rimRing);
+    rimRing.position.y = 0.07;
+    group.add(rimRing);
 
-    this.hubCoreCrystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.46, 0),
+    const coreCrystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.44, 0),
       new THREE.MeshStandardMaterial({
         color: "#ffea9f",
         emissive: "#f5b841",
@@ -532,38 +472,35 @@ export class Deck3DStage {
         metalness: 0.25,
       })
     );
-    this.hubCoreCrystal.position.set(0, 1.05, 0);
-    this.hubGroup.add(this.hubCoreCrystal);
+    coreCrystal.position.set(0, 1.02, 0);
+    group.add(coreCrystal);
 
     const plinth = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.48, 0.62, 0.34, 8),
+      new THREE.CylinderGeometry(0.45, 0.58, 0.32, 8),
       new THREE.MeshStandardMaterial({ color: "#384669", roughness: 0.5 })
     );
-    plinth.position.y = 0.24;
-    this.hubGroup.add(plinth);
+    plinth.position.y = 0.22;
+    group.add(plinth);
 
+    const orbs: HubRig["orbs"] = [];
     const trackConfigs = [
-      { radius: 2.9, color: "#f08a4b", tilt: 0.22, speed: 0.42 },
-      { radius: 3.15, color: "#52c98a", tilt: -0.28, speed: 0.34 },
-      { radius: 3.4, color: "#59a5f5", tilt: 0.16, speed: 0.27 },
-      { radius: 2.7, color: "#b088f9", tilt: -0.18, speed: 0.5 },
+      { radius: 2.75, color: "#f08a4b", tilt: 0.22, speed: 0.42 },
+      { radius: 3.0, color: "#52c98a", tilt: -0.28, speed: 0.34 },
+      { radius: 3.22, color: "#59a5f5", tilt: 0.16, speed: 0.27 },
+      { radius: 2.58, color: "#b088f9", tilt: -0.18, speed: 0.5 },
     ];
     trackConfigs.forEach((cfg, idx) => {
       const orbitRing = new THREE.Mesh(
         new THREE.TorusGeometry(cfg.radius, 0.014, 8, 64),
-        new THREE.MeshBasicMaterial({
-          color: cfg.color,
-          transparent: true,
-          opacity: 0.35,
-        })
+        new THREE.MeshBasicMaterial({ color: cfg.color, transparent: true, opacity: 0.34 })
       );
       orbitRing.rotation.x = Math.PI / 2 + cfg.tilt;
-      orbitRing.position.y = 0.95;
-      this.hubGroup.add(orbitRing);
+      orbitRing.position.y = 0.92;
+      group.add(orbitRing);
 
       for (let k = 0; k < 2; k++) {
         const orb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.14, 16, 16),
+          new THREE.SphereGeometry(0.135, 16, 16),
           new THREE.MeshStandardMaterial({
             color: cfg.color,
             emissive: cfg.color,
@@ -571,8 +508,8 @@ export class Deck3DStage {
             roughness: 0.18,
           })
         );
-        this.hubGroup.add(orb);
-        this.hubOrbs.push({
+        group.add(orb);
+        orbs.push({
           mesh: orb,
           ringRadius: cfg.radius,
           angle: idx * 1.3 + k * Math.PI,
@@ -582,17 +519,18 @@ export class Deck3DStage {
       }
     });
 
+    const petSprites: HubRig["petSprites"] = [];
     const slots: { species: "fox" | "shiba" | "dragon" | "spirit"; pos: [number, number, number]; facing: FacingDirection }[] = [
-      { species: "fox", pos: [-1.15, 0.65, 0.95], facing: "front" },
-      { species: "shiba", pos: [1.22, 0.65, 0.88], facing: "left" },
-      { species: "dragon", pos: [1.05, 0.65, -0.95], facing: "front" },
-      { species: "spirit", pos: [-1.05, 0.78, -0.9], facing: "right" },
+      { species: "fox", pos: [-1.1, 0.62, 0.9], facing: "front" },
+      { species: "shiba", pos: [1.16, 0.62, 0.84], facing: "left" },
+      { species: "dragon", pos: [1.0, 0.62, -0.9], facing: "front" },
+      { species: "spirit", pos: [-1.0, 0.75, -0.85], facing: "right" },
     ];
     slots.forEach((slot, i) => {
       const hero = HERO_PETS[slot.species];
       const tex = getPixelTexture(slot.species, 2, slot.facing, hero.wearables, "idle", 0);
       const plane = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.2, 1.2),
+        new THREE.PlaneGeometry(1.16, 1.16),
         new THREE.MeshBasicMaterial({
           map: tex,
           transparent: true,
@@ -601,21 +539,20 @@ export class Deck3DStage {
         })
       );
       plane.position.set(slot.pos[0], slot.pos[1], slot.pos[2]);
-      this.hubGroup.add(plane);
-      this.hubPetSprites.push({
-        mesh: plane,
-        baseY: slot.pos[1],
-        phase: i * 1.4,
-      });
+      group.add(plane);
+      petSprites.push({ mesh: plane, baseY: slot.pos[1], phase: i * 1.4 });
     });
 
-    this.scene.add(this.hubGroup);
+    this.scene.add(group);
+    return { group, coreCrystal, orbs, petSprites };
   }
 
-  private buildPedestalGroup(): void {
-    this.pedestalGroup.scale.setScalar(0.9);
+  private buildPedestalAt(x: number, y: number, z: number): void {
+    this.pedestalGroup.position.set(x, y, z);
+    this.pedestalGroup.scale.setScalar(0.92);
+
     this.pedestalDisc = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.48, 1.65, 0.34, 6),
+      new THREE.CylinderGeometry(1.42, 1.6, 0.34, 6),
       new THREE.MeshStandardMaterial({
         color: "#2b3757",
         roughness: 0.52,
@@ -635,26 +572,26 @@ export class Deck3DStage {
           emissiveIntensity: i === 0 ? 0.85 : 0.2,
         })
       );
-      notch.position.set(Math.sin(ang) * 1.4, -0.05, Math.cos(ang) * 1.4);
+      notch.position.set(Math.sin(ang) * 1.35, -0.05, Math.cos(ang) * 1.35);
       notch.rotation.y = ang;
       this.pedestalDisc.add(notch);
     }
 
-    this.pedestalRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.78, 0.032, 8, 48),
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.72, 0.032, 8, 48),
       new THREE.MeshStandardMaterial({
         color: "#f5b841",
         emissive: "#d68d1e",
         emissiveIntensity: 0.72,
       })
     );
-    this.pedestalRing.rotation.x = Math.PI / 2;
-    this.pedestalRing.position.y = -0.06;
-    this.pedestalGroup.add(this.pedestalRing);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -0.06;
+    this.pedestalGroup.add(ring);
 
     const tex = getPixelTexture("fox", 2, "front", HERO_PETS.fox.wearables, "idle", 0);
     this.pedestalBillboard = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.55, 2.55),
+      new THREE.PlaneGeometry(2.5, 2.5),
       new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
@@ -662,14 +599,16 @@ export class Deck3DStage {
         side: THREE.DoubleSide,
       })
     );
-    this.pedestalBillboard.position.y = 1.18;
+    this.pedestalBillboard.position.y = 1.15;
     this.pedestalGroup.add(this.pedestalBillboard);
 
     this.scene.add(this.pedestalGroup);
   }
 
-  private buildRoomGroup(): void {
-    this.roomGroup.scale.setScalar(1.06);
+  private buildRoomAt(x: number, y: number, z: number): void {
+    this.roomGroup.position.set(x, y, z);
+    this.roomGroup.rotation.set(0.08, 0.44, 0);
+    this.roomGroup.scale.setScalar(1.0);
 
     const tray = new THREE.Mesh(
       new THREE.BoxGeometry(3.4, 0.24, 3.4),
@@ -714,7 +653,7 @@ export class Deck3DStage {
       new THREE.MeshBasicMaterial({
         color: "#ffe7a3",
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.15,
         depthWrite: false,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
@@ -816,7 +755,6 @@ export class Deck3DStage {
     this.evoPillar.position.set(0.12, 1.08, 0.25);
     this.roomGroup.add(this.evoPillar);
 
-    // Rising golden evolution spark particles
     const sparkCount = 36;
     const sparkPos = new Float32Array(sparkCount * 3);
     this.evoSparkOffsets = new Float32Array(sparkCount * 2);
@@ -882,19 +820,15 @@ export class Deck3DStage {
 
     if (!this.isDragging) return;
     const dx = ev.clientX - this.dragStartX;
-    const dy = ev.clientY - this.dragStartY;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-      this.dragMoved = true;
-    }
+    if (Math.abs(dx) > 4) this.dragMoved = true;
     this.dragStartX = ev.clientX;
     this.dragStartY = ev.clientY;
 
-    this.targetYaw += dx * 0.008;
-    this.targetPitch = Math.max(-0.35, Math.min(0.45, this.targetPitch + dy * 0.004));
+    this.targetLocalYaw += dx * 0.009;
 
-    if (this.currentSlide === 5 && this.dragMoved) {
+    if (Math.round(this.progress) === 4 && this.dragMoved) {
       const normalized =
-        ((this.targetYaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        ((this.targetLocalYaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       let nextFacing: FacingDirection = "front";
       if (normalized >= Math.PI * 0.25 && normalized < Math.PI * 0.75) {
         nextFacing = "right";
@@ -905,7 +839,7 @@ export class Deck3DStage {
       }
       if (nextFacing !== this.pedestalFacing) {
         this.pedestalFacing = nextFacing;
-        this.pedestalTargetAngle = this.targetYaw;
+        this.pedestalTargetAngle = this.targetLocalYaw;
         this.updatePedestalTexture();
         this.options.onFacingSpin?.(nextFacing);
       }
@@ -916,24 +850,17 @@ export class Deck3DStage {
     this.isDragging = false;
   };
 
-  private applyVisibility(): void {
-    const s = this.currentSlide;
-    this.hubGroup.visible = s === 1 || s === 11;
-    this.pedestalGroup.visible = s === 5;
-    this.roomGroup.visible = s === 7;
-    if (this.stars) {
-      this.stars.visible = s === 1 || s === 5 || s === 7 || s === 9 || s === 11;
+  public setProgress(progress: number): void {
+    const prevChapter = Math.round(this.progress);
+    this.progress = Math.max(0, Math.min(10, progress));
+    if (Math.round(this.progress) !== prevChapter) {
+      this.targetLocalYaw = 0;
     }
   }
 
   public setSlide(slideNumber: number): void {
-    this.currentSlide = Math.max(1, Math.min(11, slideNumber));
-    this.targetYaw = 0;
-    this.targetPitch = 0;
-    this.applyVisibility();
+    this.setProgress(slideNumber - 1);
   }
-
-  public setLoopStep(_stepIndex: number): void {}
 
   public setPedestalPet(species: "fox" | "shiba" | "dragon" | "spirit"): void {
     this.pedestalPet = species;
@@ -949,7 +876,7 @@ export class Deck3DStage {
       left: -Math.PI / 2,
     };
     this.pedestalTargetAngle = angleMap[facing];
-    this.targetYaw = angleMap[facing];
+    this.targetLocalYaw = angleMap[facing];
     this.updatePedestalTexture();
   }
 
@@ -989,60 +916,81 @@ export class Deck3DStage {
     }
   }
 
-  public setLlmMode(_mode: LlmMode): void {}
-  public setRoadmapWeek(_weekIndex: number): void {}
+  private animateHubRig(rig: HubRig | null, t: number, extraYaw: number, celebration = false): void {
+    if (!rig) return;
+    rig.group.rotation.y = extraYaw + (this.reducedMotion ? 0 : Math.sin(t * 0.25) * 0.14);
+    if (!this.reducedMotion) {
+      rig.coreCrystal.rotation.y = t * 0.7;
+      rig.coreCrystal.position.y = 1.02 + Math.sin(t * 1.8) * 0.08;
+    }
+    rig.orbs.forEach((o) => {
+      const a = o.angle + (this.reducedMotion ? 0 : t * o.speed);
+      o.mesh.position.set(
+        Math.cos(a) * o.ringRadius,
+        0.92 + Math.sin(a) * Math.sin(o.yTilt) * o.ringRadius,
+        Math.sin(a) * o.ringRadius
+      );
+    });
+    rig.petSprites.forEach((p) => {
+      p.mesh.quaternion.copy(this.camera.quaternion);
+      if (!this.reducedMotion) {
+        const bounce = celebration ? 0.095 : 0.045;
+        p.mesh.position.y = p.baseY + Math.abs(Math.sin(t * 2.3 + p.phase)) * bounce;
+      }
+    });
+  }
 
   private animate = (): void => {
     if (this.disposed || !this.renderer) return;
     this.rafId = requestAnimationFrame(this.animate);
 
-    const cfg = MODE_CONFIGS[this.currentSlide] ?? DARK_OFF_CFG;
-    if (!cfg.active3d) {
-      return;
-    }
-
     const dt = Math.min(0.05, this.clock.getDelta());
     const t = this.clock.elapsedTime;
+    this.localYaw += (this.targetLocalYaw - this.localYaw) * 0.1;
 
-    this.userYaw += (this.targetYaw - this.userYaw) * 0.08;
-    this.userPitch += (this.targetPitch - this.userPitch) * 0.08;
+    const worldX = this.progress * CHAPTER_SPACING;
+    const parallaxX = this.reducedMotion ? 0 : this.mouseX * 0.18;
+    const parallaxY = this.reducedMotion ? 0 : -this.mouseY * 0.11;
 
-    const parallaxX = this.reducedMotion ? 0 : this.mouseX * 0.2;
-    const parallaxY = this.reducedMotion ? 0 : -this.mouseY * 0.12;
+    // Gentle camera Z & Y breathing per landmark chapter
+    const dPedestal = Math.max(0, 1 - Math.abs(this.progress - 4));
+    const dRoom = Math.max(0, 1 - Math.abs(this.progress - 6));
+    const targetZ = 8.75 - dPedestal * 2.35 - dRoom * 2.15;
+    const targetY = 2.05 - dPedestal * 0.45 + dRoom * 0.35 + parallaxY;
+    const targetLookY = 0.25 + dPedestal * 0.18;
 
-    const desiredPos = cfg.camPos.clone();
-    if (this.currentSlide === 1 || this.currentSlide === 11) {
-      const r = 8.4;
-      const baseYaw = this.currentSlide === 11 && !this.reducedMotion ? t * 0.14 : this.userYaw * 0.6;
-      desiredPos.x = Math.sin(baseYaw) * r * 0.45 + cfg.camPos.x + parallaxX;
-      desiredPos.y = cfg.camPos.y + this.userPitch * 2.0 + parallaxY;
-    } else {
-      desiredPos.x += parallaxX;
-      desiredPos.y += parallaxY;
-    }
-
-    this.camPosCurr.lerp(desiredPos, 0.08);
-    this.lookAtCurr.lerp(cfg.lookAt, 0.08);
+    this.camPosCurr.set(worldX + parallaxX, targetY, targetZ);
+    this.lookAtCurr.set(worldX, targetLookY, 0);
     this.camera.position.copy(this.camPosCurr);
     this.camera.lookAt(this.lookAtCurr);
-    if (Math.abs(this.camera.fov - cfg.fov) > 0.05) {
-      this.camera.fov += (cfg.fov - this.camera.fov) * 0.08;
-      this.camera.updateProjectionMatrix();
-    }
+    this.fillLight.position.set(worldX - 4, 4, 4);
 
-    let targetBg = cfg.bgColor;
-    let targetAmbColor = cfg.ambientColor;
-    let targetAmbInt = cfg.ambientIntensity;
-    let targetKeyColor = cfg.keyColor;
-    let targetKeyInt = cfg.keyIntensity;
+    // Subtle atmospheric sky temperature shift along the journey
+    const bgHexes = [
+      "#0c1220", // 1 Cover
+      "#0d1424", // 2 Problem
+      "#0e1824", // 3 Concept
+      "#0f1726", // 4 Flow
+      "#0c1322", // 5 3D Pets
+      "#0e1624", // 6 Curriculum
+      "#101729", // 7 3D Room (overridden when night)
+      "#0d1526", // 8 Arch
+      "#0c1220", // 9 Demo
+      "#0f1724", // 10 Plan
+      "#11172a", // 11 Finale
+    ];
+    const i0 = Math.floor(this.progress);
+    const i1 = Math.min(10, i0 + 1);
+    const frac = this.progress - i0;
+    const targetBg = new THREE.Color(bgHexes[i0]).lerp(new THREE.Color(bgHexes[i1]), frac);
 
-    if (this.currentSlide === 7) {
+    if (dRoom > 0.35) {
       const roomLightMap: Record<
         RoomTime,
         { bg: string; win: string; shaft: string; shaftOp: number; lamp: number; amb: string; ambInt: number; key: string; keyInt: number }
       > = {
         morning: {
-          bg: "#161f36",
+          bg: "#151d32",
           win: "#ffcb91",
           shaft: "#ffd59c",
           shaftOp: 0.18,
@@ -1064,7 +1012,7 @@ export class Deck3DStage {
           keyInt: 1.45,
         },
         sunset: {
-          bg: "#1a162b",
+          bg: "#191529",
           win: "#ff8c5a",
           shaft: "#ff9b5e",
           shaftOp: 0.22,
@@ -1075,7 +1023,7 @@ export class Deck3DStage {
           keyInt: 1.25,
         },
         night: {
-          bg: "#0a0f1d",
+          bg: "#090e1c",
           win: "#243b6b",
           shaft: "#8cb0ff",
           shaftOp: 0.08,
@@ -1087,11 +1035,11 @@ export class Deck3DStage {
         },
       };
       const rl = roomLightMap[this.roomTime];
-      targetBg = new THREE.Color(rl.bg);
-      targetAmbColor = new THREE.Color(rl.amb);
-      targetAmbInt = rl.ambInt;
-      targetKeyColor = new THREE.Color(rl.key);
-      targetKeyInt = rl.keyInt;
+      targetBg.lerp(new THREE.Color(rl.bg), dRoom);
+      this.ambientLight.color.lerp(new THREE.Color(rl.amb), 0.1);
+      this.ambientLight.intensity += (rl.ambInt - this.ambientLight.intensity) * 0.1;
+      this.keyLight.color.lerp(new THREE.Color(rl.key), 0.1);
+      this.keyLight.intensity += (rl.keyInt - this.keyLight.intensity) * 0.1;
 
       if (this.roomWindowPane) {
         (this.roomWindowPane.material as THREE.MeshBasicMaterial).color.lerp(new THREE.Color(rl.win), 0.1);
@@ -1114,59 +1062,48 @@ export class Deck3DStage {
         const targetEm = this.roomTime === "night" ? 1.5 : this.roomTime === "sunset" ? 0.65 : 0.12;
         lm.emissiveIntensity += (targetEm - lm.emissiveIntensity) * 0.12;
       }
+    } else {
+      this.ambientLight.color.lerp(new THREE.Color("#8ea7db"), 0.08);
+      this.ambientLight.intensity += (0.9 - this.ambientLight.intensity) * 0.08;
+      this.keyLight.color.lerp(new THREE.Color("#ffe5b8"), 0.08);
+      this.keyLight.intensity += (1.35 - this.keyLight.intensity) * 0.08;
     }
 
-    (this.scene.background as THREE.Color).lerp(targetBg, 0.08);
+    (this.scene.background as THREE.Color).lerp(targetBg, 0.1);
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.lerp(targetBg, 0.08);
-      this.scene.fog.density += (cfg.fogDensity - this.scene.fog.density) * 0.08;
-    }
-    this.ambientLight.color.lerp(targetAmbColor, 0.08);
-    this.ambientLight.intensity += (targetAmbInt - this.ambientLight.intensity) * 0.08;
-    this.keyLight.color.lerp(targetKeyColor, 0.08);
-    this.keyLight.intensity += (targetKeyInt - this.keyLight.intensity) * 0.08;
-
-    if (this.stars && !this.reducedMotion) {
-      this.stars.rotation.y = t * 0.015;
+      this.scene.fog.color.lerp(targetBg, 0.1);
     }
 
-    if (this.hubGroup.visible) {
-      this.hubGroup.rotation.y = this.userYaw * 0.7 + (this.reducedMotion ? 0 : Math.sin(t * 0.25) * 0.14);
-      if (this.hubCoreCrystal && !this.reducedMotion) {
-        this.hubCoreCrystal.rotation.y = t * 0.7;
-        this.hubCoreCrystal.position.y = 1.05 + Math.sin(t * 1.8) * 0.09;
-      }
-      this.hubOrbs.forEach((o) => {
-        const a = o.angle + (this.reducedMotion ? 0 : t * o.speed);
-        o.mesh.position.set(
-          Math.cos(a) * o.ringRadius,
-          0.95 + Math.sin(a) * Math.sin(o.yTilt) * o.ringRadius,
-          Math.sin(a) * o.ringRadius
-        );
-      });
-      this.hubPetSprites.forEach((p) => {
-        p.mesh.quaternion.copy(this.camera.quaternion);
-        if (!this.reducedMotion) {
-          const bounce = this.currentSlide === 11 ? 0.1 : 0.045;
-          p.mesh.position.y = p.baseY + Math.abs(Math.sin(t * 2.3 + p.phase)) * bounce;
-        }
-      });
+    // Highlight active story waypoint on horizon thread
+    this.storyNodes.forEach((node, idx) => {
+      const near = Math.max(0, 1 - Math.abs(this.progress - idx));
+      const mat = node.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.25 + near * 0.7;
+      const sc = 0.75 + near * 0.75;
+      node.scale.setScalar(sc);
+    });
+
+    if (this.progress < 1.8) {
+      this.animateHubRig(this.introHub, t, this.localYaw * 0.7, false);
+    }
+    if (this.progress > 8.2) {
+      this.animateHubRig(this.finaleHub, t, this.localYaw * 0.7 + (this.reducedMotion ? 0 : t * 0.12), true);
     }
 
-    if (this.pedestalGroup.visible) {
+    if (this.progress > 2.2 && this.progress < 5.8) {
       if (this.pedestalDisc) {
         this.pedestalDisc.rotation.y += (this.pedestalTargetAngle - this.pedestalDisc.rotation.y) * 0.12;
       }
       if (this.pedestalBillboard) {
         this.pedestalBillboard.quaternion.copy(this.camera.quaternion);
         if (!this.reducedMotion) {
-          this.pedestalBillboard.position.y = 1.18 + Math.sin(t * 2.4) * 0.05;
+          this.pedestalBillboard.position.y = 1.15 + Math.sin(t * 2.4) * 0.05;
         }
       }
     }
 
-    if (this.roomGroup.visible) {
-      this.roomGroup.rotation.y = this.userYaw * 0.35;
+    if (this.progress > 4.2 && this.progress < 7.8) {
+      this.roomGroup.rotation.y = 0.44 + this.localYaw * 0.35;
       if (this.roomPetMesh) {
         this.roomPetMesh.quaternion.copy(this.camera.quaternion);
         if (!this.reducedMotion) {
@@ -1185,7 +1122,7 @@ export class Deck3DStage {
           for (let i = 0; i < posAttr.count; i++) {
             const ang = this.evoSparkOffsets[i * 2] + t * 2.2;
             const rad = this.evoSparkOffsets[i * 2 + 1];
-            const y = ((posAttr.getY(i) + dt * 1.4) % 2.1);
+            const y = (posAttr.getY(i) + dt * 1.4) % 2.1;
             posAttr.setXYZ(i, 0.12 + Math.cos(ang) * rad, y, 0.25 + Math.sin(ang) * rad);
           }
           posAttr.needsUpdate = true;

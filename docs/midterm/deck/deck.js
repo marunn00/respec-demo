@@ -1,8 +1,11 @@
 (function () {
   "use strict";
 
-  var TOTAL_SLIDES = 11;
+  var TOTAL_CHAPTERS = 11;
+  var currentProgress = 0;
+  var targetProgress = 0;
   var currentSlide = 1;
+  var snapTimer = null;
   var stage = null;
 
   var canvas = document.getElementById("bg3d");
@@ -14,9 +17,16 @@
     });
   }
 
-  function getSprite(species, stageNum, facing) {
+  function getSprite(species, stageNum, facing, state, frame) {
     if (window.RespecDeck3D && typeof window.RespecDeck3D.getPetSpriteUrl === "function") {
-      return window.RespecDeck3D.getPetSpriteUrl(species, stageNum || 2, facing || "front");
+      return window.RespecDeck3D.getPetSpriteUrl(
+        species,
+        stageNum || 2,
+        facing || "front",
+        undefined,
+        state || "idle",
+        frame || 0
+      );
     }
     return "";
   }
@@ -27,6 +37,17 @@
   });
   var ssePetImg = document.getElementById("sse-pet-img");
   if (ssePetImg) ssePetImg.src = getSprite("fox", 2, "front");
+
+  // Preload walking/idle fox frames for the bottom horizon companion
+  var companionFrames = {
+    front: getSprite("fox", 2, "front", "idle", 0),
+    right0: getSprite("fox", 2, "right", "walk", 0),
+    right1: getSprite("fox", 2, "right", "walk", 1),
+    left0: getSprite("fox", 2, "left", "walk", 0),
+    left1: getSprite("fox", 2, "left", "walk", 1),
+  };
+  var horizonPetEl = document.getElementById("horizon-pet");
+  if (horizonPetEl) horizonPetEl.src = companionFrames.front;
 
   var TARGET_DATA = {
     core: {
@@ -204,45 +225,169 @@
     },
   ];
 
-  // ==================== SLIDE NAVIGATION & THEME SYNC ====================
-  var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+  // ==================== CONTINUOUS HORIZONTAL SCROLL ENGINE ====================
+  var trackEl = document.getElementById("h-track");
+  var chapters = Array.prototype.slice.call(document.querySelectorAll(".chapter"));
+  var parallaxNodes = Array.prototype.slice.call(document.querySelectorAll("[data-parallax]")).map(
+    function (node) {
+      var section = node.closest(".chapter");
+      var idx = section ? Number(section.getAttribute("data-slide")) - 1 : 0;
+      var strength = Number(node.getAttribute("data-parallax")) || 0;
+      return { node: node, chapterIdx: idx, strength: strength };
+    }
+  );
+
   var counterEl = document.getElementById("hud-counter");
   var progressEl = document.getElementById("hud-progress");
   var notesTitleEl = document.getElementById("notes-title");
   var notesBodyEl = document.getElementById("notes-body");
+  var timelineTrack = document.getElementById("timeline-track");
+  var timelineDotsEl = document.getElementById("timeline-dots");
+  var dotButtons = [];
+
+  if (timelineDotsEl) {
+    for (var d = 0; d < TOTAL_CHAPTERS; d++) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "t-dot" + (d === 0 ? " is-current" : "");
+      btn.setAttribute("aria-label", "챕터 " + (d + 1));
+      (function (idx) {
+        btn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          goToSlide(idx + 1);
+        });
+      })(d);
+      timelineDotsEl.appendChild(btn);
+      dotButtons.push(btn);
+    }
+  }
 
   function pad2(n) {
     return n < 10 ? "0" + n : String(n);
   }
 
-  function goToSlide(num, skipHash) {
-    var target = Math.max(1, Math.min(TOTAL_SLIDES, num));
-    currentSlide = target;
-    var activeTheme = "dark";
-    slides.forEach(function (el) {
-      var n = Number(el.getAttribute("data-slide"));
-      var isCurrent = n === currentSlide;
-      el.classList.toggle("is-active", isCurrent);
-      if (isCurrent) {
-        activeTheme = el.getAttribute("data-theme") || "dark";
-      }
+  function syncChapterUi(chapterNum) {
+    currentSlide = chapterNum;
+    if (counterEl) counterEl.textContent = pad2(currentSlide) + " / " + pad2(TOTAL_CHAPTERS);
+    dotButtons.forEach(function (b, idx) {
+      b.classList.toggle("is-current", idx === currentSlide - 1);
     });
-    document.body.setAttribute("data-theme", activeTheme);
-
-    if (counterEl) counterEl.textContent = pad2(currentSlide) + " / " + pad2(TOTAL_SLIDES);
-    if (progressEl) progressEl.style.width = ((currentSlide / TOTAL_SLIDES) * 100).toFixed(1) + "%";
     if (notesTitleEl) {
-      var title = slides[currentSlide - 1].getAttribute("data-title") || "";
-      notesTitleEl.textContent = "슬라이드 " + currentSlide + " 대본 — " + title;
+      var title = chapters[currentSlide - 1]?.getAttribute("data-title") || "";
+      notesTitleEl.textContent = "챕터 " + currentSlide + " 대본 — " + title;
     }
     if (notesBodyEl) notesBodyEl.textContent = PRESENTER_NOTES[currentSlide] || "";
-
-    if (!skipHash) {
-      history.replaceState(null, "", "#slide-" + currentSlide);
-    }
-    if (stage) stage.setSlide(currentSlide);
     syncOverviewHighlight();
   }
+
+  function goToSlide(num, immediate) {
+    var clamped = Math.max(1, Math.min(TOTAL_CHAPTERS, Math.round(num)));
+    targetProgress = clamped - 1;
+    if (immediate) {
+      currentProgress = targetProgress;
+    }
+    syncChapterUi(clamped);
+    history.replaceState(null, "", "#slide-" + clamped);
+  }
+
+  function scheduleSnapAfterWheel() {
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(function () {
+      var nearest = Math.max(1, Math.min(TOTAL_CHAPTERS, Math.round(targetProgress) + 1));
+      goToSlide(nearest);
+    }, 360);
+  }
+
+  // Smooth wheel / trackpad horizontal & vertical scrolling
+  window.addEventListener(
+    "wheel",
+    function (ev) {
+      if (
+        document.getElementById("overview-modal")?.classList.contains("is-open") ||
+        document.getElementById("qa-modal")?.classList.contains("is-open") ||
+        document.getElementById("lightbox-modal")?.classList.contains("is-open")
+      ) {
+        return;
+      }
+      var delta = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+      if (Math.abs(delta) < 0.5) return;
+      ev.preventDefault();
+      targetProgress = Math.max(0, Math.min(TOTAL_CHAPTERS - 1, targetProgress + delta * 0.0022));
+      var nearest = Math.max(1, Math.min(TOTAL_CHAPTERS, Math.round(targetProgress) + 1));
+      if (nearest !== currentSlide) {
+        syncChapterUi(nearest);
+      }
+      scheduleSnapAfterWheel();
+    },
+    { passive: false }
+  );
+
+  // Scrubber click on bottom timeline rail
+  if (timelineTrack) {
+    timelineTrack.addEventListener("click", function (ev) {
+      var rect = timelineTrack.getBoundingClientRect();
+      var ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+      goToSlide(Math.round(ratio * (TOTAL_CHAPTERS - 1)) + 1);
+    });
+  }
+
+  var reducedMotion =
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var walkTick = 0;
+
+  function renderFrame() {
+    requestAnimationFrame(renderFrame);
+    var ease = reducedMotion ? 1 : 0.11;
+    var diff = targetProgress - currentProgress;
+    if (Math.abs(diff) < 0.0005) {
+      currentProgress = targetProgress;
+    } else {
+      currentProgress += diff * ease;
+    }
+
+    if (trackEl) {
+      trackEl.style.transform = "translate3d(" + (-currentProgress * 100).toFixed(4) + "vw, 0, 0)";
+    }
+
+    if (stage && typeof stage.setProgress === "function") {
+      stage.setProgress(currentProgress);
+    }
+
+    // Subtle parallax offsets on inner elements as chapter passes center
+    var vw = window.innerWidth || 1440;
+    for (var i = 0; i < parallaxNodes.length; i++) {
+      var p = parallaxNodes[i];
+      var rel = p.chapterIdx - currentProgress;
+      if (Math.abs(rel) < 1.5 && !reducedMotion) {
+        var shiftPx = rel * p.strength * vw * 0.35;
+        p.node.style.transform = "translate3d(" + shiftPx.toFixed(1) + "px, 0, 0)";
+      } else if (reducedMotion) {
+        p.node.style.transform = "";
+      }
+    }
+
+    // Bottom timeline progress & walking fox sprite
+    var pct = (currentProgress / (TOTAL_CHAPTERS - 1)) * 100;
+    if (progressEl) progressEl.style.width = pct.toFixed(2) + "%";
+    if (horizonPetEl) {
+      horizonPetEl.style.left = pct.toFixed(2) + "%";
+      if (Math.abs(diff) > 0.02) {
+        walkTick += 1;
+        var frameIdx = Math.floor(walkTick / 8) % 2;
+        horizonPetEl.src =
+          diff > 0
+            ? frameIdx === 0
+              ? companionFrames.right0
+              : companionFrames.right1
+            : frameIdx === 0
+              ? companionFrames.left0
+              : companionFrames.left1;
+      } else {
+        horizonPetEl.src = companionFrames.front;
+      }
+    }
+  }
+  renderFrame();
 
   // ==================== INTERACTIVE CONTROLLERS ====================
   var targetBox = document.getElementById("target-detail-box");
@@ -275,8 +420,8 @@
     if (loopMockEl) {
       loopMockEl.innerHTML =
         "<img class='pixel' src='" + d.sprite + "' alt='루미' />" +
-        "<div><div style='font-size:0.86rem;font-weight:700;color:#18543f;margin-bottom:6px;'>" + d.mockTitle + "</div>" +
-        "<p style='font-size:1rem;line-height:1.58;color:#111622;'>" + d.mockText + "</p></div>";
+        "<div><div style='font-size:0.86rem;font-weight:700;color:#f5b841;margin-bottom:6px;'>" + d.mockTitle + "</div>" +
+        "<p style='font-size:1rem;line-height:1.58;color:#f7f3ea;'>" + d.mockText + "</p></div>";
     }
     document.querySelectorAll("[data-loop]").forEach(function (b) {
       b.classList.toggle("is-active", Number(b.getAttribute("data-loop")) === idx);
@@ -327,7 +472,7 @@
     });
   });
 
-  // Slide 6 Mini Pomodoro timer
+  // Pomodoro timer
   var pomoSeconds = 25 * 60;
   var pomoRunning = false;
   var pomoInterval = null;
@@ -361,7 +506,7 @@
     });
   }
 
-  // Slide 7 Room time & evolution
+  // Room time & evolution
   document.querySelectorAll("[data-room-time]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       document.querySelectorAll("[data-room-time]").forEach(function (b) {
@@ -379,15 +524,15 @@
     });
   });
 
-  // Slide 8 LLM fallback console
+  // LLM fallback console
   var llmOutputBox = document.getElementById("llm-output-box");
   function renderLlmMode(mode) {
     var d = LLM_MODES[mode] || LLM_MODES.spark;
     if (llmOutputBox) {
       llmOutputBox.innerHTML =
-        "<div style='font-size:0.9rem;font-weight:700;color:#ffe39c;'>" + d.title + "</div>" +
-        "<div style='font-size:0.82rem;color:#94a3b8;margin-top:4px;'>" + d.meta + "</div>" +
-        "<p style='margin-top:16px;font-size:1.05rem;line-height:1.65;color:#f8fafc;'>" + d.msg + "</p>";
+        "<div style='font-size:0.92rem;font-weight:700;color:#ffe39c;'>" + d.title + "</div>" +
+        "<div style='font-size:0.82rem;color:#a6b4cc;margin-top:4px;'>" + d.meta + "</div>" +
+        "<p style='margin-top:16px;font-size:1.05rem;line-height:1.65;color:#f7f3ea;'>" + d.msg + "</p>";
     }
     document.querySelectorAll("[data-llm]").forEach(function (b) {
       b.classList.toggle("is-active", b.getAttribute("data-llm") === mode);
@@ -400,7 +545,7 @@
     });
   });
 
-  // Slide 9 SSE Desktop Celebration
+  // SSE celebration trigger
   var sseTrigger = document.getElementById("sse-trigger");
   var sseBox = document.getElementById("sse-box");
   var sseStatus = document.getElementById("sse-status");
@@ -418,7 +563,7 @@
     });
   }
 
-  // Slide 10 Roadmap week highlight
+  // Roadmap week highlight
   document.querySelectorAll("[data-week]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       document.querySelectorAll("[data-week]").forEach(function (b) {
@@ -452,13 +597,13 @@
   }
 
   if (overviewGrid) {
-    overviewGrid.innerHTML = slides
+    overviewGrid.innerHTML = chapters
       .map(function (el) {
         var n = Number(el.getAttribute("data-slide"));
         var title = el.getAttribute("data-title") || "";
         return (
           "<button type='button' class='overview-tile' data-jump-tile='" + n + "'>" +
-          "<strong>SLIDE " + pad2(n) + "</strong><span>" + title + "</span></button>"
+          "<strong>CH " + pad2(n) + "</strong><span>" + title + "</span></button>"
         );
       })
       .join("");
@@ -583,6 +728,14 @@
       if (timerEl) timerEl.textContent = "00:00";
     }
   });
+
+  window.__deckState = function () {
+    return {
+      currentSlide: currentSlide,
+      currentProgress: currentProgress,
+      targetProgress: targetProgress,
+    };
+  };
 
   var hashMatch = window.location.hash.match(/^#slide-(\d+)$/);
   if (hashMatch) {
