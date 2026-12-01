@@ -56,13 +56,15 @@ function pickRampColor(
   ramp: ShadeRamp,
   dither = true
 ): Rgba {
-  const dot = nx * LIGHT_X + ny * LIGHT_Y;
+  // The forward-facing surface keeps a broad midtone. Only the curved rim falls into shadow.
+  const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+  const dot = 0.62 * (nx * LIGHT_X + ny * LIGHT_Y) + 0.66 * nz;
   const checker = ((px + py) & 1) === 0;
-  if (dot > 0.34) return ramp.light;
-  if (dither && dot > 0.22) return checker ? ramp.light : ramp.main;
-  if (dot > -0.24) return ramp.main;
-  if (dither && dot > -0.36) return checker ? ramp.main : ramp.shadow;
-  if (ramp.deep && dot < -0.64) return ramp.deep;
+  if (dot > 0.84) return ramp.light;
+  if (dither && dot > 0.81) return checker ? ramp.light : ramp.main;
+  if (dot > 0.05) return ramp.main;
+  if (dither && dot > 0.02) return checker ? ramp.main : ramp.shadow;
+  if (ramp.deep && dot < -0.48) return ramp.deep;
   return ramp.shadow;
 }
 

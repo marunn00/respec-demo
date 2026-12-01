@@ -55,27 +55,17 @@ export function composePetFrame(
 
   // Add traits & wearables into proper directional depth layers
   const backTarget = view === "back" ? layers.frontOver : layers.behindBody;
-  const capeUnderTailLayer = view === "back" ? new PixelGrid(GRID_SIZE) : null;
+  const capeUnderTailLayer = view === "back" && wearables.back === "cape_star" ? new PixelGrid() : null;
+  const shoulderGear = wearables.back && (view === "side" || (view === "front" &&
+    (wearables.back === "back_backpack" || wearables.back === "back_charm"))) ? new PixelGrid() : null;
 
-  drawAuraWingTrait(
-    backTarget,
-    genome.traits.auraWing,
-    anchors,
-    palette,
-    motion.bodyDx,
-    motion.bodyDy,
-    view
-  );
+  drawAuraWingTrait(backTarget, genome.traits.auraWing, anchors, palette, 0, 0, view);
   drawBackWearable(
-    view === "back" && wearables.back === "cape_star" && capeUnderTailLayer
-      ? capeUnderTailLayer
-      : wearables.back === "back_backpack" && view === "front"
-        ? layers.frontOver
-        : backTarget,
+    shoulderGear ?? capeUnderTailLayer ?? backTarget,
     wearables.back,
     anchors,
-    motion.bodyDx,
-    motion.bodyDy,
+    0,
+    0,
     view,
     palette.outline
   );
@@ -84,22 +74,23 @@ export function composePetFrame(
     genome.traits.tailBack,
     anchors,
     palette,
-    motion.bodyDx + motion.tailDx,
-    motion.bodyDy + motion.tailDy,
+    motion.tailDx,
+    motion.tailDy,
     view
   );
 
   // Outline each anatomical depth layer cleanly
   layers.behindBody.applyOutline(palette.outline);
   layers.torso.applyOutline(palette.outline);
+  shoulderGear?.applyOutline(palette.outline);
   layers.head.applyOutline(palette.outline);
   layers.frontOver.applyOutline(palette.outline);
 
-  // Assemble base composite in strict z-order:
-  // behindBody -> torso -> head -> cape (back view) -> face & face wearables -> frontOver
+  // Side-mounted gear rides between the near shoulder and the head.
   const finalGrid = new PixelGrid(GRID_SIZE);
   finalGrid.blitFrom(layers.behindBody);
   finalGrid.blitFrom(layers.torso);
+  if (shoulderGear) finalGrid.blitFrom(shoulderGear);
   finalGrid.blitFrom(layers.head);
   if (capeUnderTailLayer) {
     finalGrid.blitFrom(capeUnderTailLayer);

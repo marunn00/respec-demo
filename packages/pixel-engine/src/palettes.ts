@@ -42,8 +42,8 @@ function mix(a: Rgba, b: Rgba, t: number): Rgba {
   ];
 }
 
-// Shared ink outline from repo pixel-art language (#222034)
-export const INK_OUTLINE: Rgba = hex("#222034");
+// Cocoa ink gives cream, pastel and orange coats a common contour.
+export const INK_OUTLINE: Rgba = hex("#382428");
 
 interface CoatRamp {
   bodyLight: Rgba;
@@ -62,88 +62,88 @@ interface CoatRamp {
 
 const SPECIES_DEFAULT_RAMPS: Record<SpeciesId, CoatRamp> = {
   fox: {
-    bodyLight: hex("#f59351"),
-    bodyMain: hex("#e06838"),
-    bodyShadow: hex("#ad4036"),
-    bodyDeep: hex("#732934"),
-    accentLight: hex("#fbf4e4"),
-    accentMain: hex("#ead9bc"),
-    accentShadow: hex("#bfa48c"),
-    trimLight: hex("#ffea75"),
-    trimMain: hex("#e6a83c"),
-    trimShadow: hex("#9e5d2b"),
-    eyeMain: hex("#3b5c78"),
-    nose: hex("#362638"),
+    bodyLight: hex("#ffab62"),
+    bodyMain: hex("#f08643"),
+    bodyShadow: hex("#cc6641"),
+    bodyDeep: hex("#995047"),
+    accentLight: hex("#fff2d9"),
+    accentMain: hex("#f8dfbc"),
+    accentShadow: hex("#e7bd98"),
+    trimLight: hex("#ffe6a1"),
+    trimMain: hex("#e7b357"),
+    trimShadow: hex("#b17c42"),
+    eyeMain: hex("#443037"),
+    nose: hex("#482c30"),
   },
   cat: {
-    bodyLight: hex("#a8b6cf"),
-    bodyMain: hex("#7c8aa8"),
-    bodyShadow: hex("#535d7d"),
-    bodyDeep: hex("#383e59"),
-    accentLight: hex("#f6f2e9"),
-    accentMain: hex("#ddd5c7"),
-    accentShadow: hex("#a89fa1"),
-    trimLight: hex("#f5c27a"),
-    trimMain: hex("#cf8a4c"),
-    trimShadow: hex("#854f3c"),
-    eyeMain: hex("#4ba888"),
-    nose: hex("#d97c84"),
+    bodyLight: hex("#aeb9df"),
+    bodyMain: hex("#8c98c2"),
+    bodyShadow: hex("#7380a8"),
+    bodyDeep: hex("#545c82"),
+    accentLight: hex("#fdf1e3"),
+    accentMain: hex("#eddfd9"),
+    accentShadow: hex("#c9bac4"),
+    trimLight: hex("#f28f82"),
+    trimMain: hex("#c75456"),
+    trimShadow: hex("#923c49"),
+    eyeMain: hex("#403042"),
+    nose: hex("#724450"),
   },
   owl: {
-    bodyLight: hex("#b5815a"),
-    bodyMain: hex("#8c5b43"),
-    bodyShadow: hex("#5f3a38"),
-    bodyDeep: hex("#3e262e"),
-    accentLight: hex("#f7ebd0"),
-    accentMain: hex("#e0cb9f"),
-    accentShadow: hex("#b0926d"),
-    trimLight: hex("#ffe073"),
-    trimMain: hex("#de9f3a"),
-    trimShadow: hex("#945b28"),
-    eyeMain: hex("#f0a830"),
-    nose: hex("#e09938"),
+    bodyLight: hex("#b8845c"),
+    bodyMain: hex("#8f5d42"),
+    bodyShadow: hex("#794d40"),
+    bodyDeep: hex("#5b3937"),
+    accentLight: hex("#fff0ce"),
+    accentMain: hex("#f5dcac"),
+    accentShadow: hex("#dbb789"),
+    trimLight: hex("#ffe699"),
+    trimMain: hex("#ecb955"),
+    trimShadow: hex("#c58448"),
+    eyeMain: hex("#40292d"),
+    nose: hex("#d79345"),
   },
   dragon: {
-    bodyLight: hex("#63c49d"),
-    bodyMain: hex("#3d9b7f"),
-    bodyShadow: hex("#266a6b"),
-    bodyDeep: hex("#1d4452"),
-    accentLight: hex("#f7e8a4"),
-    accentMain: hex("#dec16f"),
-    accentShadow: hex("#a38246"),
-    trimLight: hex("#ff9e6e"),
-    trimMain: hex("#d65c4a"),
-    trimShadow: hex("#8c313b"),
-    eyeMain: hex("#e89c38"),
-    nose: hex("#244c54"),
+    bodyLight: hex("#7ddbc6"),
+    bodyMain: hex("#54bfaa"),
+    bodyShadow: hex("#399c92"),
+    bodyDeep: hex("#28777b"),
+    accentLight: hex("#ffe99e"),
+    accentMain: hex("#f2cf77"),
+    accentShadow: hex("#d5a259"),
+    trimLight: hex("#ffeaa7"),
+    trimMain: hex("#e8bc6e"),
+    trimShadow: hex("#ba874b"),
+    eyeMain: hex("#413141"),
+    nose: hex("#3d4750"),
   },
   shiba: {
-    bodyLight: hex("#f2b863"),
-    bodyMain: hex("#de8f40"),
-    bodyShadow: hex("#ad5b34"),
-    bodyDeep: hex("#73382c"),
-    accentLight: hex("#fcf7eb"),
-    accentMain: hex("#ede0c7"),
-    accentShadow: hex("#c2ad91"),
-    trimLight: hex("#f0786c"),
-    trimMain: hex("#c44949"),
-    trimShadow: hex("#7c2b36"),
-    eyeMain: hex("#362834"),
-    nose: hex("#2e2436"),
+    bodyLight: hex("#f8be72"),
+    bodyMain: hex("#e89c4c"),
+    bodyShadow: hex("#cc7c44"),
+    bodyDeep: hex("#975f40"),
+    accentLight: hex("#fff4dd"),
+    accentMain: hex("#f7e3c4"),
+    accentShadow: hex("#e4c6a6"),
+    trimLight: hex("#ef856d"),
+    trimMain: hex("#be4c49"),
+    trimShadow: hex("#913945"),
+    eyeMain: hex("#443032"),
+    nose: hex("#4d3130"),
   },
   spirit: {
-    bodyLight: hex("#a4f0e4"),
-    bodyMain: hex("#66cfc9"),
-    bodyShadow: hex("#3e92a1"),
-    bodyDeep: hex("#2c5d78"),
-    accentLight: hex("#f5fffd"),
-    accentMain: hex("#d3f2ee"),
-    accentShadow: hex("#90c2c9"),
-    trimLight: hex("#fff08a"),
-    trimMain: hex("#e8ba48"),
-    trimShadow: hex("#9e7234"),
-    eyeMain: hex("#34446e"),
-    nose: hex("#49a6b0"),
+    bodyLight: hex("#bcf1ff"),
+    bodyMain: hex("#87ddf5"),
+    bodyShadow: hex("#65bdde"),
+    bodyDeep: hex("#5295b7"),
+    accentLight: hex("#edfcff"),
+    accentMain: hex("#d1f2f9"),
+    accentShadow: hex("#a2dae9"),
+    trimLight: hex("#fff1a0"),
+    trimMain: hex("#efc862"),
+    trimShadow: hex("#c89945"),
+    eyeMain: hex("#423445"),
+    nose: hex("#805566"),
   },
 };
 
@@ -296,15 +296,15 @@ const RARITY_AURA: Record<Rarity, { light: Rgba; main: Rgba; shadow: Rgba }> = {
 
 const EYE_TRAIT_COLORS: Record<string, { main: Rgba; glow: Rgba }> = {
   default: { main: hex("#2c2a42"), glow: hex("#ffffff") },
-  bright: { main: hex("#3e7cd6"), glow: hex("#b8f0ff") },
-  mystic: { main: hex("#8f52d9"), glow: hex("#f5b8ff") },
-  radiant: { main: hex("#e0982b"), glow: hex("#fff6a3") },
-  sharp: { main: hex("#c93e52"), glow: hex("#ffd1b3") },
+  bright: { main: hex("#524047"), glow: hex("#b8f0ff") },
+  mystic: { main: hex("#60415f"), glow: hex("#f5b8ff") },
+  radiant: { main: hex("#644438"), glow: hex("#fff6a3") },
+  sharp: { main: hex("#5e3841"), glow: hex("#ffd1b3") },
 };
 
 /**
  * Resolves a harmonized 18-role pixel palette from genome species, paletteId, rarity, and eye traits.
- * All shadows shift cooler toward deep indigo; outlines use dark tinted ink instead of pure #000000.
+ * Coat shadows retain their hue family and outlined details share a warm dark ink.
  */
 export function resolvePetPalette(genome: PetGenome): PetPalette {
   const base = SPECIES_DEFAULT_RAMPS[genome.species];
@@ -341,6 +341,7 @@ export function resolvePetPalette(genome: PetGenome): PetPalette {
   } else if (genome.rarity === "rare") {
     ramp = {
       ...ramp,
+      bodyLight: mix(ramp.bodyLight, hex("#d4f3f6"), 0.30),
       trimLight: hex("#b3f6ff"),
       trimMain: hex("#57bce6"),
       trimShadow: hex("#2e73a3"),
@@ -355,9 +356,9 @@ export function resolvePetPalette(genome: PetGenome): PetPalette {
 
   const outline =
     genome.rarity === "shiny"
-      ? hex("#382347")
+      ? hex("#48303d")
       : genome.rarity === "epic"
-        ? hex("#291e3d")
+        ? hex("#3c2935")
         : INK_OUTLINE;
 
   return {
@@ -372,11 +373,11 @@ export function resolvePetPalette(genome: PetGenome): PetPalette {
     trimLight: ramp.trimLight,
     trimMain: ramp.trimMain,
     trimShadow: ramp.trimShadow,
-    eyeWhite: hex("#faf6eb"),
+    eyeWhite: hex("#fff9ee"),
     eyeMain: eyeChoice ? eyeChoice.main : ramp.eyeMain,
     eyeGlow: eyeChoice ? eyeChoice.glow : hex("#ffffff"),
     nose: ramp.nose,
-    blush: hex("#f29496"),
+    blush: hex("#f28d96"),
     auraLight: aura.light,
     auraMain: aura.main,
     auraShadow: aura.shadow,
@@ -395,6 +396,7 @@ export const FIXED_SWATCHES = {
   headsetMain: hex("#46556e"),
   headsetShadow: hex("#2c364a"),
   cyanGlow: hex("#72ebe0"),
+  kerchiefRed: hex("#b8424a"),
   capLight: hex("#f08065"),
   capMain: hex("#d4644e"),
   capShadow: hex("#943c35"),
