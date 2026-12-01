@@ -3,6 +3,7 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const chapters = [...document.querySelectorAll(".chapter")];
   const last = chapters.length - 1;
+  $("#total").textContent = chapters.length;
   const bound = (n, a = 0, b = last) => Math.max(a, Math.min(b, n));
   const pad = (n) => String(n + 1).padStart(2, "0");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -33,6 +34,7 @@
   }
 
   function readHash() {
+    if (location.hash === "#village") history.replaceState(null, "", "#service-flow");
     const slug = location.hash.slice(1);
     const chapter = chapters.findIndex((x) => x.id === slug);
     return chapter >= 0 ? chapter : bound(Math.round(Number(slug.replace(/^\//, "")) || 1) - 1);
@@ -396,7 +398,11 @@
   world.parentElement.addEventListener(
     "touchstart",
     (e) => {
-      if (e.touches.length === 1) touch = [e.touches[0].clientX, e.touches[0].clientY];
+      const diagram = e.target.closest(".diagram-scroll");
+      const scrolls = diagram && getComputedStyle(diagram).overflowX === "auto" && diagram.scrollWidth > diagram.clientWidth;
+      touch = e.touches.length === 1 && !scrolls
+        ? [e.touches[0].clientX, e.touches[0].clientY]
+        : null;
     },
     { passive: true },
   );

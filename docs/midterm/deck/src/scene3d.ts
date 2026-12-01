@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
   renderPetToCanvas,
   type SpeciesId,
@@ -7,18 +8,18 @@ import {
 } from "../../../../packages/pixel-engine/src/index";
 
 const paper = "#edf1eb",
-  pine = "#386b56",
-  sage = "#99b58a",
-  grass = "#a6bd80";
-const oak = "#ba8054",
-  maple = "#e4be85",
-  walnut = "#78523e",
+  pine = "#527a57",
+  sage = "#a2b982",
+  grass = "#a9c27a";
+const oak = "#b98854",
+  maple = "#e2b980",
+  walnut = "#76523e",
   cream = "#f5e5c4";
-const clay = "#bc7057",
-  warm = "#edaa71",
+const clay = "#b86d52",
+  warm = "#efa86a",
   brass = "#d4a255",
   slate = "#45636c";
-const allSpecies: SpeciesId[] = ["fox", "cat", "owl", "dragon", "shiba", "spirit"];
+
 const smooth = (n: number) => THREE.MathUtils.smoothstep(n, 0, 1);
 const lerp = THREE.MathUtils.lerp;
 
@@ -37,7 +38,7 @@ export function paintPet(
       formStage: form,
       paletteId: "default",
       rarity: form === 3 ? "shiny" : "common",
-      traits: { headGear: "none", tailBack: "tail_1", auraWing: "none", eyes: "bright", effect: "none" },
+      traits: { headGear: "none", tailBack: "tail_1", auraWing: "none", eyes: "default", effect: "none" },
       archetype: "동반자",
     },
     { head: null, face: null, back: null },
@@ -88,12 +89,32 @@ function gable() {
   shape.lineTo(0, 1);
   shape.lineTo(0.5, 0);
   shape.closePath();
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1 });
   geometry.translate(0, -0.5, -0.5);
   return geometry;
 }
+function footpath() {
+  // A broad bend between both porches narrows as it passes the pond.
+  const path = new THREE.Shape();
+  path.moveTo(-1.66, 0.52);
+  path.bezierCurveTo(-1.56, 0.86, -0.70, 0.57, -0.34, 0.69);
+  path.bezierCurveTo(0.24, 0.98, 0.91, 0.89, 1.42, 0.40);
+  path.bezierCurveTo(1.91, -0.10, 2.00, -0.47, 1.73, -0.82);
+  path.bezierCurveTo(1.38, -1.31, 0.58, -1.37, -0.10, -1.23);
+  path.bezierCurveTo(-0.99, -1.11, -1.87, -0.78, -1.74, -0.34);
+  path.bezierCurveTo(-1.65, -0.02, -1.39, 0.13, -1.66, 0.52);
+  const geometry = new THREE.ShapeGeometry(path, 12);
+  return geometry.rotateX(-Math.PI/2);
+}
+const platter = new THREE.LatheGeometry([
+  new THREE.Vector2(0, -0.5), new THREE.Vector2(0.475, -0.5),
+  new THREE.Vector2(0.498, -0.29), new THREE.Vector2(0.5, 0.25),
+  new THREE.Vector2(0.487, 0.5), new THREE.Vector2(0, 0.5),
+], 72);
+
 const shape = {
-  box: new THREE.BoxGeometry(),
+  box: new RoundedBoxGeometry(1, 1, 1, 1, 0.027),
+  platter, path: footpath(),
   round: new THREE.CylinderGeometry(0.5, 0.5, 1, 56),
   post: new THREE.CylinderGeometry(0.5, 0.5, 1, 12),
   pot: new THREE.CylinderGeometry(0.5, 0.36, 1, 10),
@@ -107,7 +128,7 @@ const shape = {
 type Shape = keyof typeof shape;
 type Instance = { matrix: THREE.Matrix4; color: THREE.Color };
 const clayMaterial = new THREE.MeshStandardMaterial({
-  roughness: 0.88,
+  roughness: 0.96,
   metalness: 0,
   flatShading: true,
 });
@@ -163,7 +184,7 @@ class Miniature extends THREE.Group {
     this.batches.clear();
     return this;
   }
-  pet(kind: SpeciesId, x: number, y: number, z: number, height: number, form: FormStage = 2) {
+  pet(kind: SpeciesId, x: number, y: number, z: number, height: number, form: FormStage = 2, ground: number | null = y) {
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.13, depthWrite: false }),
     );
@@ -172,7 +193,7 @@ class Miniature extends THREE.Group {
     sprite.userData = { kind, form, height, floor: y };
     this.pets.push(sprite);
     this.add(sprite);
-    shadow(this, x, y + 0.008, z, height * 0.98, height * 0.52, 0.3);
+    if (ground !== null) shadow(this, x, ground + 0.008, z, height * 0.82, height * 0.38, 0.24);
     return sprite;
   }
 }
@@ -253,14 +274,15 @@ function disc(
 }
 function base(m: Miniature, w: number, d: number, top: string) {
   disc(m, walnut, 0, -0.19, 0, w * 0.94, 0.12, d * 0.94);
-  disc(m, maple, 0, -0.08, 0, w, 0.19, d);
-  disc(m, "#b78356", 0, 0.012, 0, w * 0.993, 0.025, d * 0.993);
+  m.part("platter", oak, 0, -0.09, 0, w, 0.23, d);
+  m.part("platter", maple, 0, -0.005, 0, w * 0.998, 0.08, d * 0.998);
+
   disc(m, top, 0, 0.077, 0, w * 0.983, 0.116, d * 0.983);
-  shadow(m, -0.03, -0.26, 0.08, w * 1.36, d * 1.42, 0.47);
+  shadow(m, -0.03, -0.26, 0.08, w * 1.36, d * 1.37, 0.37);
 }
 function pineTree(m: Miniature, x: number, y: number, z: number, h: number) {
   m.part("post", walnut, x, y + h * 0.27, z, h * 0.12, h * 0.54, h * 0.12);
-  [pine, "#598368", "#769773"].forEach((c, i) =>
+  ["#486c52", "#527a57", "#678f63"].forEach((c, i) =>
     m.part(
       "cone",
       c,
@@ -283,7 +305,7 @@ function tree(m: Miniature, x: number, y: number, z: number, h: number) {
   ].forEach(([a, b, c, s], i) => {
     m.part(
       "leaf",
-      ["#749875", "#97ad71", "#a7ba82", "#82a273"][i],
+      ["#7c9c68", "#91ad70", "#a6bf82", "#87a66c"][i],
       x + h * a,
       y + h * b,
       z + h * c,
@@ -335,17 +357,26 @@ function cottage(m: Miniature, x: number, z: number, s: number, roof: string) {
     w = s,
     h = s * 0.7,
     d = s * 0.9;
-  m.box("#dec8a5", x, y + h / 2, z, w, h, d);
+  m.box("#e6d8b5", x, y + h / 2, z, w, h, d);
   m.part("roof", roof, x, y + h + s * 0.25, z, w * 1.2, s * 0.52, d * 1.22);
-  m.box("#a47955", x, y + 0.26 * s, z + d / 2 + 0.012, s * 0.24, s * 0.52, 0.035);
+  m.box(walnut, x, y + 0.27 * s, z + d / 2 + 0.008, s * 0.28, s * 0.55, 0.034);
+  m.box("#b78b62", x, y + 0.26 * s, z + d / 2 + 0.012, s * 0.24, s * 0.52, 0.035);
+  m.part("stone", brass, x+0.076*s, y+0.25*s, z+d/2+0.046, 0.035*s, 0.035*s, 0.025*s);
   for (const side of [-1, 1]) {
     const xx = x + side * w * 0.31;
     m.box(cream, xx, y + 0.41 * s, z + d / 2 + 0.022, s * 0.2, s * 0.23, 0.045);
     m.box("#759894", xx, y + 0.42 * s, z + d / 2 + 0.05, s * 0.135, s * 0.145, 0.018);
     m.box(cream, xx, y + 0.42 * s, z + d / 2 + 0.064, s * 0.018, s * 0.15, 0.014);
+    m.box(maple, xx, y+0.29*s, z+d/2+0.047, s*0.25, s*0.035, s*0.10);
   }
+  const sideWall=x+w/2;
+  m.box(cream, sideWall+0.012, y+0.4*s, z-0.05*s, 0.035, 0.25*s, 0.24*s);
+  for(const pane of [-1,1])
+    m.box("#70918e", sideWall+0.034, y+0.4*s, z-0.05*s+pane*0.046*s, 0.018, 0.18*s, 0.074*s);
+  m.box("#dac29a", x,y+0.047*s,z+d/2+0.2*s,0.46*s,0.09*s,0.24*s);
   m.box(cream, x, y + 0.13 * s, z + d / 2 + s * 0.095, s * 0.4, s * 0.11, s * 0.2);
   m.box(clay, x + w * 0.28, y + h + s * 0.38, z - 0.24 * d, s * 0.15, s * 0.38, s * 0.15);
+  m.box("#cb8668", x+w*0.28, y+h+s*0.58, z-0.24*d, s*0.185, s*0.055, s*0.185);
   for (let i = 0; i < 5; i++) {
     const zz = z - d * 0.5 + i * d * 0.24;
     for (const side of [-1, 1])
@@ -366,52 +397,45 @@ function cottage(m: Miniature, x: number, z: number, s: number, roof: string) {
 function village() {
   const m = new Miniature();
   base(m, 5.5, 4.05, grass);
-  // A village green, footpaths and a planted rim leave the six residents in view.
-  disc(m, "#cfcca2", 0.12, 0.148, 0.09, 3.28, 0.026, 2.23);
-  disc(m, "#8baca0", 0.02, 0.169, 0.25, 1.44, 0.035, 1.02);
-  disc(m, "#73aaa8", 0.02, 0.19, 0.25, 1.22, 0.025, 0.82);
-  disc(m, "#cfdbc0", -0.13, 0.206, 0.24, 0.27, 0.02, 0.1);
-  for (let i = 0; i < 28; i++) {
-    const a = (i * Math.PI * 2) / 28;
-    m.part(
-      "stone",
-      i % 3 ? "#d9c7a0" : "#ecddbc",
-      Math.cos(a) * 1.68,
-      0.17,
-      Math.sin(a) * 1.16,
-      0.25,
-      0.075,
-      0.16,
-      0,
-      -a,
-      0,
-    );
-  }
+  m.part("path", "#e6d8b1", 0, 0.144, 0, 1, 1, 1);
+  m.part("platter", "#d6c7a5", 0.03, 0.155, 0.22, 1.49, 0.046, 1.03);
+  disc(m, "#689b9c", 0.03, 0.18, 0.22, 1.35, 0.031, 0.92);
+  disc(m, "#7cb3b3", 0.03, 0.198, 0.22, 1.31, 0.016, 0.88);
+  for (const [x,z,w] of [[-0.31,0.16,0.23],[-0.18,0.22,0.13],[0.36,0.38,0.15]])
+    m.part("leaf","#b4d2c3",x,0.209,z,w,0.008,0.032);
+  // Interrupted stone borders leave both cottage doors and the meadow accessible.
+  for (const [x,z,turn] of [
+    [-1.63,0.46,0.32],[-1.48,0.73,0.6],[-1.15,0.89,0.23],[-0.82,1.04,0.4],
+    [-0.43,1.16,0.18],[0.03,1.23,0.24],[0.85,1.26,-0.2],[1.21,1.15,-0.35],
+    [1.55,0.97,-0.65],[1.76,0.7,-0.98],[1.84,0.37,-1.4],[1.78,0.04,-1.6],
+    [1.59,-0.23,-1.2],[-1.46,-0.05,0.88],
+  ]) m.part("stone", "#e3cfaa", x,0.167,z,0.23,0.07,0.15,0,turn);
   cottage(m, -1.22, -0.69, 1.12, clay);
-  cottage(m, 0.22, -1.02, 0.87, "#63877a");
-  pineTree(m, -2.03, 0.135, -0.18, 1.6);
-  pineTree(m, -1.93, 0.135, 0.32, 1.1);
-  tree(m, 1.46, 0.13, -0.84, 1.85);
-  tree(m, 1.98, 0.13, -0.26, 1.16);
-  flowers(m, -1.46, 0.64, 10);
-  flowers(m, 1.9, 0.4, 8);
-  flowers(m, -0.17, -0.63, 6);
-  const residents = [
-    [-1.43, 0.18, 0.98, 0.77],
-    [-0.56, 0.18, 0.95, 0.65],
-    [-1.22, 1.51, -0.43, 0.59],
-    [0.94, 0.18, -0.46, 0.78],
-    [0.43, 0.18, 1.21, 0.75],
-    [1.49, 0.18, 0.54, 0.66],
-  ];
-  residents.forEach(([x, y, z, h], i) => m.pet(allSpecies[i], x, y, z, h));
+  cottage(m, 0.22, -1.02, 0.91, "#527d65");
+  pineTree(m, -2.02, 0.135, -0.37, 1.72);
+  pineTree(m, -2.10, 0.135, 0.12, 1.17);
+  pineTree(m, -1.74, 0.135, -1.10, 0.99);
+  tree(m, 1.44, 0.13, -0.89, 1.95);
+  tree(m, 1.99, 0.13, -0.32, 1.26);
+  flowers(m, -1.77, 0.55, 8);
+  flowers(m, -1.15, 0.73, 5);
+  flowers(m, 2.05, 0.80, 9);
+  flowers(m, 1.20, -0.50, 5);
+  flowers(m, -0.28, -0.61, 5);
+  m.pet("fox", -1.54, 0.15, 0.82, 0.85);
+  m.pet("cat", -0.65, 0.15, 0.96, 0.70);
+  m.pet("owl", -1.22, 1.51, -0.56, 0.65, 2, null);
+  m.pet("dragon", 0.90, 0.15, -0.47, 0.79);
+  m.pet("shiba", 0.42, 0.15, 1.31, 0.85);
+  m.pet("spirit", 1.88, 0.27, 1.15, 0.69, 2, 0.15);
   for (let i = 0; i < 5; i++) {
     const x = -0.94 + i * 0.39,
       z = -1.59 + 0.08 * Math.abs(i - 2);
     m.box(cream, x, 0.38, z, 0.074, 0.47, 0.07);
     if (i < 4) m.box(maple, x + 0.18, 0.43, z, 0.4, 0.07, 0.07);
   }
-  label(m, "Mind Hub", 0.05, -0.045, 2.03, 1.06, 0.17, "#dfbf90", "#534332");
+  m.box("#bd9465",0.03,-0.068,2.018,1.12,0.19,0.065);
+  label(m, "Mind Hub", 0.03, -0.062, 2.054, 1.08, 0.16, "#e2bb85", "#4e352b");
   return m.finish();
 }
 function signpost() {
@@ -683,7 +707,8 @@ const poses = [
   [3.82, 3.88, 8.85, 0.87, 0.822, 0.5, 0.92],
   [3.53, 4.08, 9.2, 0.95, 0.813, 0.5, 0.88],
   [4.0, 4.58, 8.95, 0.66, 0.817, 0.51, 0.96],
-  [4.32, 5.64, 8.76, 0.78, 0.756, 0.5, 0.93],
+  [4.32, 5.64, 8.76, -0.06, 0.83, 0.21, 0.255],
+  [3.82, 4.65, 8.92, -0.08, 0.83, 0.21, 0.275],
   [4.08, 4.53, 8.66, 1.02, 0.746, 0.5, 0.98],
   [3.57, 3.87, 8.45, 1.05, 0.747, 0.5, 1.06],
   [3.79, 4.35, 9.25, 0.91, 0.755, 0.5, 1.01],
@@ -715,15 +740,16 @@ export function createStage(canvas: HTMLCanvasElement) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(paper);
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 70);
-  const skyLight = new THREE.HemisphereLight("#fffaec", "#b6bda6", 1.82);
+  const skyLight = new THREE.HemisphereLight("#fff6e8", "#c7c6b8", 1.67);
   const sun = new THREE.DirectionalLight("#ffe9cd", 2.4);
-  sun.position.set(-3.5, 7.5, 5.1);
+  sun.position.set(-4.5, 7.2, 4.8);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.5, far: 18 });
+  sun.shadow.radius = 2.1;
   sun.shadow.bias = -0.00048;
   sun.shadow.normalBias = 0.026;
-  const edge = new THREE.DirectionalLight("#d1e9e1", 0.78);
+  const edge = new THREE.DirectionalLight("#dcebe6", 0.65);
   edge.position.set(4, 4, -5);
   scene.add(skyLight, sun, edge);
   const hub = village(),
@@ -738,6 +764,7 @@ export function createStage(canvas: HTMLCanvasElement) {
     planner(),
     studyProps(),
     hub,
+    roomSet,
     roomSet,
     exhibit,
     mac,
@@ -777,7 +804,7 @@ export function createStage(canvas: HTMLCanvasElement) {
     projected = new THREE.Vector3();
   const daySky = new THREE.Color("#9dc9d0"),
     nightSky = new THREE.Color("#28344f");
-  const noon = new THREE.Color("#ffe9cd"),
+  const noon = new THREE.Color("#ffecd3"),
     evening = new THREE.Color("#a3acd6");
   let width = 0,
     height = 0,
@@ -809,17 +836,17 @@ export function createStage(canvas: HTMLCanvasElement) {
     targets.forEach((rt) => rt.setSize(canvas.width, canvas.height));
     camera.aspect = w / h;
   }
-  function dress(model: Miniature, idx: number, clock: number, settings: Controls, amount: number) {
-    const dark = idx === 5 ? settings.night : 0;
+  function dress(model: Miniature, idx: number, clock: number, settings: Controls, amount: number, scale: number) {
+    const dark = idx === 6 ? settings.night : 0;
     sun.color.copy(noon).lerp(evening, dark);
-    sun.intensity = 2.4 - 1.52 * dark;
-    skyLight.intensity = 1.82 - 0.96 * dark;
+    sun.intensity = 2.10 - 1.27 * dark;
+    skyLight.intensity = 1.67 - 0.82 * dark;
     model.rotation.y =
       model === hub
-        ? (idx === 4 ? 0.1 : idx === 12 ? -0.09 : 0) +
+        ? (idx === 4 ? 0.1 : idx === 13 ? -0.09 : 0) +
           Math.sin(clock * 0.13) * (idx === 4 ? 0.075 : 0.028)
         : 0;
-    model.scale.setScalar(poses[idx][6] * (1 - 0.025 * amount));
+    model.scale.setScalar(scale * (1 - 0.025 * amount));
     if (model === roomSet) {
       const { sky, stars, lamp, bulb } = model.userData;
       sky.material.color.copy(daySky).lerp(nightSky, dark);
@@ -850,7 +877,7 @@ export function createStage(canvas: HTMLCanvasElement) {
       const { inset, signal, curve } = model.userData;
       inset.userData.stars.visible = false;
       // The same cutaway room tucks inside the monitor as the desktop enters.
-      const tuck = idx === 7 ? amount : 0;
+      const tuck = model === mac ? amount : 0;
       inset.scale.setScalar(0.38 + 0.16 * tuck);
       inset.position.z = -0.24 + 0.35 * tuck;
       curve.getPointAt((clock * 0.24 + 0.41) % 1, signal.position);
@@ -880,10 +907,14 @@ export function createStage(canvas: HTMLCanvasElement) {
     resize();
     if (!width || !height) return;
     const lo = Math.floor(t),
-      hi = Math.min(lo + 1, 12),
+      hi = Math.min(lo + 1, poses.length - 1),
       frac = t - lo,
       s = smooth(frac);
-    const at = (col: number) => lerp(poses[lo][col], poses[hi][col], s);
+    // Clear the diagram before its copy appears, and leave the header only after it fades.
+    const intoDiagram = lo === 3;
+    const outOfDiagram = lo === 5;
+    const framing = intoDiagram ? smooth(frac / 0.33) : outOfDiagram ? smooth((frac - 0.33) / 0.67) : s;
+    const at = (col: number) => lerp(poses[lo][col], poses[hi][col], framing);
     const pump = 1 + 0.02 * Math.sin(Math.PI * frac) ** 2;
     target.set(0, at(3), 0);
     const azimuth = Math.atan2(at(0), at(2)) + settings.orbit * 0.085 + settings.parallaxX * 0.024;
@@ -908,7 +939,8 @@ export function createStage(canvas: HTMLCanvasElement) {
       const model = models[idx];
       model.visible = true;
       lastIndex = idx;
-      dress(model, idx, clock, settings, amount);
+      const scale = intoDiagram || outOfDiagram ? at(6) : poses[idx][6];
+      dress(model, idx, clock, settings, amount, scale);
       renderer.setRenderTarget(rt);
       renderer.render(scene, camera);
     };
