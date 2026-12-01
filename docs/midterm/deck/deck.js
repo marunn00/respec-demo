@@ -21,7 +21,6 @@
     return "";
   }
 
-  // Hydrate pixel thumbnails on Slide 5 & Slide 9
   ["fox", "shiba", "dragon", "spirit"].forEach(function (sp) {
     var img = document.getElementById("thumb-" + sp);
     if (img) img.src = getSprite(sp, 2, "front");
@@ -29,220 +28,183 @@
   var ssePetImg = document.getElementById("sse-pet-img");
   if (ssePetImg) ssePetImg.src = getSprite("fox", 2, "front");
 
-  // ==================== SLIDE DATA ====================
   var TARGET_DATA = {
     core: {
-      badge: "Core 타깃 · 만 14~25세 고등학생 · 대학생",
-      title: "시험 · 자격증 · 루틴 · 용돈 관리의 실수요자",
+      title: "고등학생 · 대학생 (만 14~25세)",
       points: [
-        "만 14세 미만 개인정보 보호 이슈가 없는 자율 가입 연령대 (현재 코드의 birthYear 14세 게이트와 100% 일치)",
-        "노트북·아이패드·스마트폰을 넘나드는 학습 환경 → Electron 바탕화면 펫 효용 극대화",
-        "내신·수능·전공·어학·자격증·절약 등 '스스로 계획하고 증명할 목표'가 가장 선명한 세대",
+        "시험·자격증·운동·용돈 관리를 스스로 해내야 하는 핵심 사용자층입니다.",
+        "노트북으로 공부하거나 과제를 할 때 바탕화면 펫의 동반 효과가 가장 큽니다.",
+        "만 14세 이상 자율 가입 기준을 적용해 개인정보보호법 이슈 없이 바로 검증합니다.",
       ],
     },
     sub: {
-      badge: "Sub 타깃 · 중학생 (만 14세 이상)",
-      title: "수행평가 · 내신 기초 습관 형성",
+      title: "중학생 (만 14세 이상)",
       points: [
-        "30초 진단 설문과 15분 단위 미니 퀘스트 덕분에 진입 장벽 없이 습관 형성 가능",
-        "과도한 학습량 대신 하루 3개 이하 퀘스트 + 뽀모도로 타이머로 집중력 유지",
-        "학교 시험 기간에는 캘린더(.ics) 일정과 연동해 수행평가 마감 D-Day 관리",
+        "30초 진단 설문과 15분 단위 작은 과제로 부담 없이 공부 습관을 잡을 수 있습니다.",
+        "하루 3개 이하의 퀘스트만 보여주어 과한 목록에 압도되지 않도록 설계했습니다.",
+        "학교 시험 기간에는 캘린더 일정과 연결해 수행평가 마감을 함께 챙깁니다.",
       ],
     },
     future: {
-      badge: "Future 확장 · 초등학생 (만 14세 미만)",
-      title: "향후 보호자 연동(Parent-Link) 모드로 안전 확장",
+      title: "초등학생 (보호자 연동 모드로 분리 확장)",
       points: [
-        "개인정보보호법상 법정대리인 동의 및 보호자 대시보드 인프라 분리 필요",
-        "1차 발표에서는 만 14세+ 타깃으로 뾰족하게 검증하고, 2차 로드맵에서 보호자 연동 트랙 분리 출시",
-        "금전 관리 대신 칭찬 스티커·생활 습관 중심 커리큘럼 팩 적용 예정",
+        "만 14세 미만은 법정대리인 동의 절차와 별도 보호자 화면이 필요합니다.",
+        "1차 발표에서는 만 14세 이상으로 뾰족하게 검증한 뒤, 다음 단계에서 분리 출시합니다.",
+        "금전 절약 대신 칭찬 스티커와 생활 습관 중심으로 구성을 따로 설계합니다.",
       ],
     },
   };
 
   var LOOP_DATA = [
     {
-      title: "① 30초 객관식 진단 설문 → 빈 화면 공포 제거",
-      desc: "첫 진입 시 '가장 챙기고 싶은 목표 · 현재 수준 · 하루 가용 시간 · 펫 성격' 4문항만 고르면 즉시 맞춤 펫이 태어나고 오늘 당장 10분 만에 끝낼 첫 퀘스트 2개가 생성됩니다.",
-      tags: ["객관식 4문항", "맞춤 펫 추천", "첫 주 퀘스트 자동 생성"],
-      mockTitle: "온보딩 미니 설문 예시",
-      mockHtml:
-        "<div style='display:flex;flex-direction:column;gap:8px;font-size:0.86rem;'>" +
-        "<div><strong>Q1.</strong> 요즘 가장 챙기고 싶은 영역은? → <span style='color:#ffe299;'>📚 공부·자격증</span></div>" +
-        "<div><strong>Q2.</strong> 하루 투자 가능 시간은? → <span style='color:#9accff;'>⏱ 30분 (집중 1세트)</span></div>" +
-        "<div style='margin-top:6px;padding:10px;border-radius:10px;background:rgba(240,138,75,0.16);border:1px solid rgba(240,138,75,0.4);'>✨ 공부 여우 <strong>루미</strong> 탄생! 오늘 첫 퀘스트 2개 배정 완료</div>" +
-        "</div>",
+      num: "01",
+      title: "30초 설문만으로 바로 시작합니다",
+      desc: "관심 분야와 하루 투자 가능 시간, 네 가지 질문에만 답하면 첫 펫이 태어나고 오늘 끝낼 20분 분량의 첫 할 일이 바로 정해집니다.",
+      mockTitle: "온보딩 설문 결과",
+      mockText: "공부·자격증 분야 + 하루 30분 선택 → 여우 '루미'가 태어나고 오늘 첫 할 일 2개가 자동 배정되었습니다.",
+      sprite: getSprite("fox", 1, "front"),
     },
     {
-      title: "② 적응형 난이도 조절 & 바탕화면 상주 (오버플로우 차단)",
-      desc: "오늘 화면에는 퀘스트 최대 3~4개만 노출해 압박감을 막고, 2일 연속 못 해도 벌금 대신 '오늘은 10분짜리 가벼운 복귀 퀘스트만 할래?'로 페이스를 맞춰줍니다. 웹을 닫아도 즐겨찾기 펫(⭐)이 바탕화면에서 함께합니다.",
-      tags: ["하루 최대 3개 노출", "2일 미달성 시 난이도 하향", "즐겨찾기 펫 ⭐ 바탕화면 고정"],
-      mockTitle: "적응형 페이스메이커 메시지",
-      mockHtml:
-        "<div style='font-size:0.87rem;line-height:1.55;'>" +
-        "<span class='badge study' style='margin-bottom:8px;'>루미 · 적응형 제안</span><br />" +
-        "“이틀 동안 바빴지? 무리하지 말고 <strong>오늘은 오답 3문제(10분)</strong>만 보고 끝내자. 책상 구석에서 나도 같이 타이머 재줄게!”" +
-        "</div>",
+      num: "02",
+      title: "바탕화면에서 지치지 않게 맞춰줍니다",
+      desc: "할 일이 쌓여 포기하지 않도록 하루 3개만 보여줍니다. 이틀 쉬어도 벌금 대신 '오늘은 10분만 볼래?'라며 페이스를 낮춰줍니다.",
+      mockTitle: "바탕화면 펫의 한마디",
+      mockText: "“이틀 동안 바빴지? 무리하지 말고 오늘은 오답 3문제만 보고 끝내자. 책상 옆에서 타이머 같이 켜둘게.”",
+      sprite: getSprite("fox", 2, "right"),
     },
     {
-      title: "③ 다중 현실 인증 → +50% 원장 보상 & 2.5D 진화",
-      desc: "집중 타이머, 필기/오운완/영수증 사진 인증, Electron 공부 폴더 수정시각 감지로 행동을 증명하면 +50% 보너스를 지급합니다. 모든 보상은 서버 원장(PointLog) 1회만 지급되며 2.5D 방과 펫 진화로 이어집니다.",
-      tags: ["사진+회고 +50%", "PointLog 멱등 가드", "Form I → II → III 진화"],
-      mockTitle: "서버 검증 원장 트랜잭션",
-      mockHtml:
-        "<div style='font-size:0.86rem;display:flex;flex-direction:column;gap:6px;'>" +
-        "<div>✅ 사진 인증 &amp; 한 줄 회고 첨부 완료</div>" +
-        "<div style='color:#8be8b6;'><strong>+30P / +60XP 지급</strong> (기본 + 인증 보너스 50%)</div>" +
-        "<div style='color:#7f8ca8;font-size:0.78rem;'>PointLog.taskId 유니크 제약으로 동일 태스크 중복 적립 0건</div>" +
-        "</div>",
+      num: "03",
+      title: "타이머와 사진 인증으로 확실히 보상합니다",
+      desc: "집중 타이머를 끝내거나 필기·운동 사진을 올리면 50% 보너스를 받습니다. 모든 보상은 서버 거래 내역에서 중복 없이 한 번만 처리됩니다.",
+      mockTitle: "인증 완료 기록",
+      mockText: "사진 + 한 줄 회고 인증 완료! 기본 보상에 50% 보너스가 더해져 경험치가 크게 올랐습니다.",
+      sprite: getSprite("fox", 2, "front"),
     },
     {
-      title: "④ 주간 자랑하기 (Weekly Brag) & 기억 구슬 적립",
-      desc: "주말에 이번 주 완료 기록·집중 시간·인증 사진 콜라주를 모아 펫에게 자랑하면, 펫이 구체적 노력을 짚어 칭찬하고 인사이드 아웃 마인드 허브에 '주간 기억 구슬'로 영구 보존됩니다.",
-      tags: ["Weekly Brag 리캡 카드", "인증 사진 콜라주", "마인드 허브 기억 구슬"],
-      mockTitle: "이번 주 자랑 리포트 미리보기",
-      mockHtml:
-        "<div style='font-size:0.86rem;display:flex;flex-direction:column;gap:6px;'>" +
-        "<div>🏆 이번 주 <strong>14개 퀘스트 완료</strong> · 총 집중 <strong>5시간 40분</strong></div>" +
-        "<div style='color:#ffe299;'>🔮 마인드 허브에 황금색 <strong>12월 1주차 기억 구슬</strong> 저장!</div>" +
-        "<div style='color:#b9c4da;font-size:0.8rem;'>“수요일 새벽에 끝낸 모의고사 오답이 제일 멋졌어!” — 루미</div>" +
-        "</div>",
+      num: "04",
+      title: "일주일의 노력을 펫에게 자랑합니다",
+      desc: "주말에 한 주간의 인증 사진과 집중 시간을 모은 요약 카드를 펫에게 보여주면, 맞춤형 칭찬과 함께 마인드 허브의 기억 구슬로 남습니다.",
+      mockTitle: "주간 리캡 요약",
+      mockText: "이번 주 14개 목표 완료, 총 집중 5시간 40분! 마인드 허브에 이번 주 황금 기억 구슬이 저장되었습니다.",
+      sprite: getSprite("fox", 3, "front"),
     },
   ];
 
   var PET_SPECS = {
     fox: {
-      badge: "Core 1 · 공부 · 자격증 · 루미 (Form II)",
-      title: "📚 공부 · 자격증 펫 — 루미 (여우)",
-      tagClass: "study",
-      tagText: "Core 1",
+      title: "공부 · 자격증 펫 — 루미 (여우)",
       features: [
-        "목표별 검증된 표준 목차(Curriculum JSON) 기반 일간 분배",
-        "집중 타이머(뽀모도로 25/50m) 실행 시 바탕화면 펫 동반",
-        "공부 종료 후 1줄 오답·요약 회고 대화 & 기억 저장",
+        "검증된 분야별 표준 목차를 기준으로 오늘 진도 안내",
+        "공부 집중 타이머 실행 중 바탕화면에서 함께 대기",
+        "학습 후 한 줄 오답·요약 기록을 장기 기억으로 보관",
       ],
       methods: [
-        "4문항 진단 설문 + D-Day 기반 자동 진도 계산",
-        "타이머 완주 자동 인증 & 필기 사진 업로드 (+50%)",
-        "Electron 지정 공부폴더 PDF/노트 수정시각(mtime) 감지",
+        "목표일(D-Day)과 가용 시간 설문으로 분량 자동 분배",
+        "타이머 완주 자동 확인 및 필기 사진 인증(50% 보너스)",
+        "데스크톱 지정 폴더의 PDF·노트 수정 시각만 감지",
       ],
     },
     shiba: {
-      badge: "Core 2 · 건강 · 루틴 · 탄이 (Form II)",
-      title: "🏃 건강 · 생활루틴 펫 — 탄이 (시바견)",
-      tagClass: "health",
-      tagText: "Core 2",
+      title: "건강 · 루틴 펫 — 탄이 (시바견)",
       features: [
-        "현실 시계 연동 아침 기상 / 밤 취침 선톡 코칭",
-        "시간대별 완료 가중치(오전·야간 패턴 진화 희귀도 반영)",
-        "극단적 다이어트·섭식장애 위험 발화 사전 차단(safety.ts)",
+        "현실 시계에 맞춘 아침 기상·밤 취침 다정한 선톡",
+        "완료 시간대 패턴이 진화 단계와 외형 희귀도에 반영",
+        "무리한 단식이나 섭식장애 위험 발화는 사전에 안전 차단",
       ],
       methods: [
-        "주간 운동 빈도 설문 기반 무리 없는 루틴 세팅",
-        "오운완 · 만보기 · 식단 사진 인증 (+50% 보너스)",
-        "(확장) iOS 단축어 Webhook으로 걸음수 일 1회 자동 수신",
+        "주간 운동 횟수 설문 기반의 현실적인 루틴 제안",
+        "오운완·만보기·식단 사진 업로드로 50% 보너스 지급",
+        "iOS 단축어로 하루 걸음 수를 자동 수신하도록 확장",
       ],
     },
     dragon: {
-      badge: "Core 3 · 경제 · 일정 · 카이 (Form II)",
-      title: "💰 경제 · 일정 펫 — 카이 (드래곤)",
-      tagClass: "finance",
-      tagText: "Core 3",
+      title: "경제 · 일정 펫 — 카이 (드래곤)",
       features: [
-        "1일 1금융 개념 표준 목차 카드 가이드 (예산·금리·신용)",
-        "무지출 데이 / 커피값 절약 3초 소비 체크",
-        "시험 · 과제 · 팀플 마감 D-Day 일일 브리핑",
+        "금리·신용·예산 등 하루 한 가지 기초 금융 목차 안내",
+        "무지출·커피값 절약을 세 번의 터치 없이 빠르게 체크",
+        "시험·과제·팀플 마감 일정을 놓치지 않게 미리 알림",
       ],
       methods: [
-        "월 용돈/절약 목표 설문 기반 소비 퀘스트 배정",
-        "영수증/가계부 화면 사진 인증 또는 원터치 절약 체크",
-        ".ics 파일 / Google Calendar 읽기 전용 마감일 가져오기",
+        "한 달 용돈과 절약 목표액 설문으로 소비 과제 생성",
+        "영수증·가계부 화면 캡처 인증 또는 원터치 절약 기록",
+        "구글·학교 캘린더 일정(.ics) 가져오기 지원",
       ],
     },
     spirit: {
-      badge: "Sub · 힐링 · 사주 · 아라 (Form II)",
-      title: "🔮 힐링 · 사주(라이프) 펫 — 아라 (별정령)",
-      tagClass: "saju",
-      tagText: "Sub 리텐션",
+      title: "힐링 · 사주 펫 — 아라 (별정령)",
       features: [
-        "KASI 만세력 + 진태양시(-30m) 정밀 사주 · 오행 궁합",
-        "이해하기 쉬운 일상 한국어 풀이 + 전문가 명식표 토글",
-        "친구 방 방문 · 방명록 소셜 바이럴 & 정서적 쉼터",
+        "한국천문연구원(KASI) 만세력과 진태양시 보정 기반 운세",
+        "어려운 한자 대신 쉬운 일상 풀이와 전문가 명식표 선택 제공",
+        "친구 방 방문과 방명록 기능으로 지칠 때 쉬는 공간",
       ],
       methods: [
-        "결정론적 서버 계산 엔진(saju.ts)으로 날짜 환각 0건",
-        "일일 보상 상한(dailyRewardLimit = 2)으로 주객전도 차단",
-        "이미 100% 구현 완료 — 매일 재방문 훅(Hook) 담당",
+        "서버 정밀 계산 엔진으로 날짜·간지 계산 오류 제로",
+        "하루 보상 상한을 2회로 묶어 본 목표와의 균형 유지",
+        "현재 100% 구현 완료 — 매일 앱을 켜는 즐거움 담당",
       ],
     },
   };
 
   var LLM_MODES = {
     spark: {
-      label: "Primary 활성 · DGX Spark (qwen3.8-27b)",
-      badgeClass: "finance",
-      latency: "응답 1.1s · 세마포어 동시성 max 2",
-      sample:
-        "\"오늘 토익 파트5 30문제 오답노트까지 완료했네! 어제 헷갈려하던 관계대명사 빈출 포인트, 내일 15분만 더 복습해서 완전히 굳히자.\"",
+      title: "1차 연결 활성 · 학교 GPU 서버 (qwen3.8-27b)",
+      meta: "응답 1.1초 · 동시 요청 제어로 안정 응답",
+      msg: "“오늘 토익 파트5 30문제 오답 정리까지 끝냈구나! 어제 헷갈렸던 관계대명사만 내일 15분 더 보고 넘어가자.”",
     },
     ollama: {
-      label: "자동 폴백 전환 · 로컬 Ollama (gemma4:e4b)",
-      badgeClass: "health",
-      latency: "Spark 타임아웃/429 감지 → 로컬 무중단 전환 (1.8s)",
-      sample:
-        "\"공유 GPU 서버가 잠깐 바빠서 내 책상 위 로컬 엔진으로 바로 이어서 답했어! 오늘 집중 목표 25분 타이머 켜고 시작해 볼까?\"",
+      title: "자동 전환 · 맥북 로컬 Ollama (gemma4:e4b)",
+      meta: "외부 GPU 지연 감지 즉시 로컬 엔진으로 전환 (1.8초)",
+      msg: "“외부 서버가 잠시 바빠서 내 책상 위 로컬 엔진으로 바로 이어서 답했어. 이제 25분 타이머 켜고 시작해 볼까?”",
     },
     template: {
-      label: "최종 안전망 · 결정론적 템플릿 + 원장 보호",
-      badgeClass: "gold",
-      latency: "0.02s · LLM 장애 상황에서도 서비스 무중단 + 안전 필터 우선",
-      sample:
-        "\"할 일 '미적분 예제 5문제' 인증이 서버 원장에 안전하게 기록되었어요! (+30P / +60XP 적립 완료)\"",
+      title: "최종 안전망 · 기본 정해진 응답",
+      meta: "0.02초 · AI 서버가 꺼져 있어도 서비스와 보상은 정상 유지",
+      msg: "“‘미적분 예제 5문제’ 인증이 서버 원장에 안전하게 기록되었어요! 기본 보상에 인증 보너스 50%가 적립되었습니다.”",
     },
   };
 
   var PRESENTER_NOTES = {
-    1: "【0:00~0:20 · 약 20초】 안녕하세요, re:spec 팀입니다. 많은 학생들이 공부는 공부대로, 운동은 운동대로, 용돈 관리는 또 다른 앱에서 하다가 며칠 만에 지쳐 포기합니다. 저희는 인사이드 아웃처럼 내 삶의 목표마다 나만의 AI 펫을 두고, 웹과 맥북 바탕화면에서 함께 자라며 끝까지 완주하게 만드는 2.5D 멀티 펫 플랫폼 re:spec을 만들고 있습니다.",
-    2: "【0:20~0:50 · 약 30초】 저희가 타깃으로 삼은 고등학생·대학생들은 시험, 자격증, 운동, 용돈 관리를 동시에 해내야 합니다. 하지만 기존 투두 앱은 매일 체크만 하는 건조한 리스트라 외롭고, 돈 거는 챌린지 앱은 실패하면 스트레스가 큽니다. 반대로 기존 AI 챗봇은 말만 잘할 뿐 실제 행동 인증이나 성취의 축적이 빠져 있습니다.",
-    3: "【0:50~1:20 · 약 30초】 그래서 저희는 대상을 무리하게 초등학생부터 대학생까지 넓히지 않고, 만 14세 이상 고등학생·대학생으로 명확히 좁혔습니다. 법적 연령 게이트와 UX 톤을 지키면서, 인사이드 아웃의 목표별 펫, 다마고치의 정서적 애착, 챌린저스의 현실 인증을 하나로 결합했습니다.",
-    4: "【1:20~2:00 · 약 40초】 성실함을 끌어내는 핵심은 UX 오버플로우를 줄이는 것입니다. 처음 30초 설문만으로 바로 오늘 할 일 3개 이하가 정해지고, 실패해도 벌금을 물리지 않고 10분짜리 쉬운 퀘스트로 페이스를 낮춰줍니다. 반대로 해내면 2.5D 방과 펫이 진화하고, 주말마다 펫에게 한 주를 자랑하며 기억 구슬을 모읍니다.",
-    5: "【2:00~2:45 · 약 45초】 항목을 좁혀 핵심 3대 갓생 펫에 집중했습니다. 특히 교육과 경제 분야는 AI가 시험 문제를 직접 내면 오답 환각 위험이 큽니다. 그래서 서버가 검증된 표준 목차 트리를 갖고, 펫은 설문에 맞춰 오늘 20분 분량으로 쪼개 가이드하는 데 집중합니다. 이미 구축된 만세력 사주 펫은 일 2회 보상 상한이 걸린 서브 힐링 펫으로 두어 매일 들어올 이유를 챙겼습니다.",
-    6: "【2:45~3:25 · 약 40초】 어떻게 현실 행동을 믿을 수 있게 인증할지도 현실적으로 설계했습니다. 노트북 화면 녹화는 프라이버시 거부감과 권한 장벽 때문에 과감히 버렸습니다. 대신 이미 저희에게 Electron 데스크톱 앱이 있으므로, 사용자가 지정한 공부 폴더의 PDF나 노트 수정 시간만 체크하고, 집중 타이머와 사진+회고 인증을 결합했습니다.",
-    7: "【3:25~4:00 · 약 35초】 비주얼은 이미 1차 고도화를 마쳤습니다. 64×64 4방향 픽셀 엔진으로 앞뒤좌우가 입체적으로 전환되고, 실제 현실 시간에 맞춰 방의 빛줄기와 밤 무드등이 바뀝니다. 이 공간 안에서 행동 패턴에 따라 펫이 다르게 진화합니다.",
-    8: "【4:00~4:30 · 약 30초】 기술 스택은 웹과 데스크톱이 하나의 픽셀 엔진 패키지와 단일 SQLite DB를 공유합니다. 특히 AI 호출은 GPU 서버가 지연되거나 키가 없어도 로컬 Ollama와 템플릿으로 자동 폴백되어 시연이나 실사용 중 절대 멈추지 않고, 모든 보상은 서버 원장 트랜잭션으로만 처리합니다.",
-    9: "【4:30~6:00 · 약 15초 설명 + 75초 라이브 시연】 그럼 지금까지 구현된 프로토타입의 핵심 장면(허브 입장 → 밤 무드등 → +50% 인증 & 진화 VFX → 모바일에서 누르면 바탕화면 펫이 실시간 축하 점프하는 SSE 연동)을 바로 시연해 드리겠습니다.",
-    10: "【6:00~6:25 · 약 25초】 오늘 보여드린 프로토타입을 기반으로 앞으로 4주간 온보딩 설문, 표준 목차 기반 퀘스트 엔진, 집중 타이머와 파일 수정 감지, 주간 자랑 리포트를 순차 구현해 최종 발표 전 학생 파일럿 테스트까지 마칠 계획입니다.",
-    11: "【6:25~6:40 · 약 15초】 규칙은 단순하게, 경험은 살아 움직이게 만드는 AI 동반자 플랫폼 re:spec 발표를 마치겠습니다. 질문 주시면 답변드리겠습니다.",
+    1: "【0:00~0:20】 안녕하세요, re:spec 팀입니다. 많은 학생들이 공부는 공부대로, 운동은 운동대로 따로 관리하다가 며칠 만에 지쳐 포기합니다. 저희는 목표마다 나만의 AI 펫을 두고, 웹의 2.5D 방과 맥북 바탕화면을 오가며 끝까지 함께 가는 동반자 플랫폼 re:spec을 만들고 있습니다.",
+    2: "【0:20~0:50】 학생들이 포기하는 건 의지가 약해서가 아닙니다. 거창한 목표를 오늘 20분 할 일로 쪼개기 막막하고, 앱을 닫으면 시야에서 사라지며, 열심히 버텨도 남는 게 없기 때문입니다.",
+    3: "【0:50~1:20】 그래서 목표별 펫, 성장하는 2.5D 방, 현실 인증을 하나로 모았습니다. 특히 만 14세 미만 법적 이슈와 UX 톤 차이를 고려해, 실제 니즈가 가장 큰 만 14세 이상 고·대학생에 집중하고 초등 모드는 추후 분리 확장하기로 정리했습니다.",
+    4: "【1:20~2:00】 성실하게 만드는 UX는 네 단계입니다. 30초 설문으로 첫 퀘스트가 정해지고, 못 한 날엔 벌금 대신 난이도를 낮춰줍니다. 바탕화면 펫과 함께 인증을 쌓고, 주말엔 펫에게 한 주를 자랑하며 기억 구슬을 모읍니다.",
+    5: "【2:00~2:45】 기능을 좁혀 핵심 3대 펫에 집중했습니다. 공부 펫은 목차 가이드와 타이머·폴더 감지를, 건강 펫은 사진과 걸음 수를, 경제·일정 펫은 절약과 캘린더 마감을 챙깁니다. 사주 펫은 하루 보상 상한을 둔 힐링 쉼터로 유지합니다.",
+    6: "【2:45~3:25】 교육과 경제에서 AI가 문제를 잘못 내면 신뢰가 깨지므로, 서버가 검증된 표준 목차를 갖고 진도만 함께 봅니다. 화면 녹화나 상시 캡처는 프라이버시 반감 때문에 제외하고, 대신 데스크톱 앱이 지정된 공부 폴더의 수정 시각만 확인합니다.",
+    7: "【3:25~4:00】 2.5D 공간과 64×64 4방향 픽셀 엔진은 이미 구현되어 있습니다. 현실 시간에 맞춰 밤이 되면 무드등이 켜지고, 행동 패턴에 따라 펫이 다르게 진화합니다.",
+    8: "【4:00~4:30】 웹과 바탕화면 펫이 같은 픽셀 엔진과 단일 DB를 공유합니다. 학교 GPU 서버가 느려져도 로컬 Ollama와 기본 응답으로 자동 전환되어 발표나 실사용 중 대화가 끊기지 않습니다.",
+    9: "【4:30~6:00】 지금까지 구현된 핵심 화면(2.5D 마인드 허브 → 밤 무드등과 50% 인증 → 라이브 진화 → 모바일 완료 시 바탕화면 펫 실시간 점프)을 바로 시연해 드리겠습니다.",
+    10: "【6:00~6:25】 앞으로 4주간 온보딩 설문, 표준 목차, 집중 타이머와 폴더 감지, 주간 자랑 리포트를 순차 완성해 학생 파일럿 검증까지 마칠 계획입니다.",
+    11: "【6:25~6:40】 혼자 버티던 목표를 같이 키우는 일상으로 바꾸는 re:spec 발표를 마치겠습니다. 감사합니다.",
   };
 
   var QA_ITEMS = [
     {
-      q: "Q1. 초등학생부터 대학생까지 다 쓰면 더 크지 않나요? 왜 만 14세 이상으로 좁혔나요?",
-      a: "초등학생(만 14세 미만)을 포함하면 개인정보보호법상 법정대리인 동의 인프라가 필수이고 UX 톤도 대학생의 자격증·경제 관리와 충돌합니다. 현 단계에서는 자기주도 학습·갓생 니즈가 가장 높고 이미 연령 게이트(birthYear)에 부합하는 만 14세+ 고등학생·대학생으로 뾰족하게 검증한 뒤, 향후 보호자 연동 모드로 초등 트랙을 분리 확장하는 전략을 택했습니다.",
+      q: "Q1. 초등학생까지 포함하지 않고 만 14세 이상 고·대학생으로 좁힌 이유는 무엇인가요?",
+      a: "만 14세 미만은 개인정보보호법상 법정대리인 동의 절차와 보호자용 화면이 따로 필요하며, 대학생의 자격증·용돈 관리와 화면 구성도 맞지 않습니다. 먼저 니즈가 뚜렷한 만 14세 이상 학생층에서 완성도를 검증한 뒤, 보호자 연동 모드로 초등 트랙을 분리 확장할 계획입니다.",
     },
     {
-      q: "Q2. 교육이나 경제 분야에서 AI가 틀린 지식이나 잘못된 시험 문제를 내면 어떻게 하나요?",
-      a: "그래서 AI가 시험 문제를 출제하거나 정답을 단정하지 않도록 역할을 제한했습니다. 검증된 표준 목차(Curriculum JSON)를 서버가 보유하고 LLM은 가용 시간에 맞춰 오늘 볼 단원과 학습 가이드를 안내하며, 사주·날짜·포인트 계산도 전부 서버 결정론적 엔진(saju.ts, tasks.ts)이 처리해 환각 리스크를 차단합니다.",
+      q: "Q2. 공부나 경제 분야에서 AI가 틀린 지식을 알려주면 어떻게 하나요?",
+      a: "AI가 시험 문제를 직접 출제하거나 정답을 단정하지 않도록 역할을 제한했습니다. 서버가 검증된 표준 목차를 보유하고 AI는 오늘 볼 분량만 안내하며, 날짜와 포인트 계산도 전부 서버의 고정 로직이 담당합니다.",
     },
     {
-      q: "Q3. 노트북 PDF나 메모 수정시간을 감지하면 개인 파일이 유출되지 않나요?",
-      a: "Electron 데스크톱 앱이 사용자가 명시적으로 지정한 1개 공부 폴더 안에서 파일 내용이나 화면을 전혀 읽지 않고, 오직 fs.watch/fs.stat의 파일 수정 시각(mtime)과 변경 여부 메타데이터만 로컬에서 확인합니다. 화면 녹화·상시 캡처는 프라이버시 리스크 때문에 아예 배제했습니다.",
+      q: "Q3. 공부 폴더 파일 수정 시각을 감지하면 개인 자료가 유출되지 않나요?",
+      a: "사용자가 직접 고른 1개 폴더 안에서 데스크톱 앱이 로컬로 파일 수정 시각만 확인하며, 문서나 PDF의 실제 내용은 서버로 전혀 전송하지 않습니다. 상시 화면 녹화 역시 같은 이유로 제외했습니다.",
     },
     {
-      q: "Q4. 사진 인증에 아무 사진이나 올려도 보상을 주나요? 어뷰징 방지는 어떻게 하나요?",
-      a: "현재 백엔드에서는 PointLog.taskId 유니크 제약으로 동일 퀘스트 중복 보상을 차단하고 있으며 한 줄 회고 입력을 병행하도록 설계되어 있습니다. 향후에는 업로드 이미지 해시 중복 검사, 주간 자랑 갤러리에서 스스로 본인의 인증 사진 모아보기, 타이머/파일 감지와의 교차 인증으로 정교화할 예정입니다.",
+      q: "Q4. 아무 사진이나 올려서 보상만 타가는 어뷰징은 어떻게 막나요?",
+      a: "동일 할 일에 대해서는 서버 거래 원장에서 중복 보상을 원천 차단하며, 한 줄 회고 작성을 병행합니다. 향후에는 같은 이미지 중복 검사, 주간 자랑 갤러리 모아보기, 타이머·폴더 감지 교차 확인으로 정교화합니다.",
     },
     {
-      q: "Q5. 발표나 실사용 중에 GPU 서버가 느려지거나 끊기면 펫 대화가 멈추지 않나요?",
-      a: "이미 3단 폴백 아키텍처를 구현했습니다. 1차로 DGX Spark(qwen3.8-27b)를 호출하되 동시 요청 제한 및 타임아웃 시 자동으로 맥북 로컬 Ollama(gemma4:e4b)로 전환하고, Ollama까지 중단되면 즉시 템플릿 안전망이 응답하므로 어떤 상황에서도 서비스가 멈추지 않습니다.",
+      q: "Q5. 시연이나 실사용 중 AI 서버가 느려지거나 꺼지면 어떻게 되나요?",
+      a: "1차 학교 GPU 서버가 지연되면 즉시 맥북 로컬 Ollama로 자동 전환되고, 로컬 모델까지 중단될 때는 미리 준비된 안전 템플릿이 응답해 대화가 멈추지 않습니다.",
     },
     {
-      q: "Q6. 기존 투두앱·포레스트(Forest)·챌린저스와 가장 큰 차이점은 무엇인가요?",
-      a: "포레스트는 타이머만 있고 목표별 맥락 대화가 없고, 챌린저스는 금전 페널티 피로감이 큽니다. re:spec은 목표별 전담 AI 펫 + 2.5D 방 성장 + 바탕화면 투명 펫 실시간 동반 + 현실 인증(사진·타이머·파일감지) + 주간 자랑 리캡을 하나로 묶어 '매일 켜고 싶은 정서적 생산성 파트너'를 만든 것이 가장 큰 차이입니다.",
+      q: "Q6. 포레스트(Forest)나 챌린저스 같은 기존 앱과 가장 큰 차이는 무엇인가요?",
+      a: "타이머나 벌금 하나에만 의존하지 않고, 목표별 전담 AI 펫·2.5D 공간 성장·바탕화면 실시간 동반·주간 자랑 리캡을 하나로 묶어 지치지 않고 오래 가게 만든 점이 다릅니다.",
     },
   ];
 
-  // ==================== SLIDE NAVIGATION ====================
+  // ==================== SLIDE NAVIGATION & THEME SYNC ====================
   var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
   var counterEl = document.getElementById("hud-counter");
   var progressEl = document.getElementById("hud-progress");
@@ -256,10 +218,17 @@
   function goToSlide(num, skipHash) {
     var target = Math.max(1, Math.min(TOTAL_SLIDES, num));
     currentSlide = target;
+    var activeTheme = "dark";
     slides.forEach(function (el) {
       var n = Number(el.getAttribute("data-slide"));
-      el.classList.toggle("is-active", n === currentSlide);
+      var isCurrent = n === currentSlide;
+      el.classList.toggle("is-active", isCurrent);
+      if (isCurrent) {
+        activeTheme = el.getAttribute("data-theme") || "dark";
+      }
     });
+    document.body.setAttribute("data-theme", activeTheme);
+
     if (counterEl) counterEl.textContent = pad2(currentSlide) + " / " + pad2(TOTAL_SLIDES);
     if (progressEl) progressEl.style.width = ((currentSlide / TOTAL_SLIDES) * 100).toFixed(1) + "%";
     if (notesTitleEl) {
@@ -271,22 +240,18 @@
     if (!skipHash) {
       history.replaceState(null, "", "#slide-" + currentSlide);
     }
-    if (stage) {
-      stage.setSlide(currentSlide);
-    }
+    if (stage) stage.setSlide(currentSlide);
     syncOverviewHighlight();
   }
 
   // ==================== INTERACTIVE CONTROLLERS ====================
-  // Slide 3 Target switcher
   var targetBox = document.getElementById("target-detail-box");
   function renderTarget(key) {
     var d = TARGET_DATA[key] || TARGET_DATA.core;
     if (!targetBox) return;
     targetBox.innerHTML =
-      "<span class='badge gold' style='align-self:flex-start;'>" + d.badge + "</span>" +
       "<h3>" + d.title + "</h3>" +
-      "<ul>" + d.points.map(function (pt) { return "<li>" + pt + "</li>"; }).join("") + "</ul>";
+      "<ul class='target-bullets'>" + d.points.map(function (pt) { return "<li>" + pt + "</li>"; }).join("") + "</ul>";
     document.querySelectorAll("[data-target]").forEach(function (b) {
       b.classList.toggle("is-active", b.getAttribute("data-target") === key);
     });
@@ -298,27 +263,24 @@
     });
   });
 
-  // Slide 4 Loop stepper
   var loopCopyEl = document.getElementById("loop-copy");
   var loopMockEl = document.getElementById("loop-mockup");
   function renderLoopStep(idx) {
     var d = LOOP_DATA[idx] || LOOP_DATA[0];
     if (loopCopyEl) {
       loopCopyEl.innerHTML =
-        "<h3>" + d.title + "</h3><p>" + d.desc + "</p>" +
-        "<div class='loop-preview-tags'>" +
-        d.tags.map(function (t) { return "<span class='badge gold'>" + t + "</span>"; }).join("") +
-        "</div>";
+        "<div class='loop-ghost-num'>" + d.num + "</div>" +
+        "<h3>" + d.title + "</h3><p>" + d.desc + "</p>";
     }
     if (loopMockEl) {
       loopMockEl.innerHTML =
-        "<div style='font-size:0.78rem;color:#7f8ca8;margin-bottom:8px;font-weight:700;'>" + d.mockTitle + "</div>" +
-        d.mockHtml;
+        "<img class='pixel' src='" + d.sprite + "' alt='루미' />" +
+        "<div><div style='font-size:0.86rem;font-weight:700;color:#18543f;margin-bottom:6px;'>" + d.mockTitle + "</div>" +
+        "<p style='font-size:1rem;line-height:1.58;color:#111622;'>" + d.mockText + "</p></div>";
     }
     document.querySelectorAll("[data-loop]").forEach(function (b) {
       b.classList.toggle("is-active", Number(b.getAttribute("data-loop")) === idx);
     });
-    if (stage) stage.setLoopStep(idx);
   }
   renderLoopStep(0);
   document.querySelectorAll("[data-loop]").forEach(function (btn) {
@@ -327,9 +289,7 @@
     });
   });
 
-  // Slide 5 Pedestal & Pet Roster
   var petSpecEl = document.getElementById("pet-spec-box");
-  var petBadgeEl = document.getElementById("pedestal-pet-badge");
   function updateFacingButtons(facing) {
     document.querySelectorAll("[data-facing]").forEach(function (b) {
       b.classList.toggle("is-active", b.getAttribute("data-facing") === facing);
@@ -337,15 +297,14 @@
   }
   function renderPetSpec(species) {
     var d = PET_SPECS[species] || PET_SPECS.fox;
-    if (petBadgeEl) petBadgeEl.textContent = d.badge;
     if (petSpecEl) {
       petSpecEl.innerHTML =
-        "<div class='pet-spec-head'><h3>" + d.title + "</h3><span class='badge " + d.tagClass + "'>" + d.tagText + "</span></div>" +
-        "<div class='pet-spec-cols'>" +
-        "<div class='spec-block'><h4>펫 고유 기능</h4><ul>" +
+        "<h3>" + d.title + "</h3>" +
+        "<div class='pet-open-rows'>" +
+        "<div class='pet-open-col'><h4>하는 일</h4><ul>" +
         d.features.map(function (f) { return "<li>" + f + "</li>"; }).join("") +
         "</ul></div>" +
-        "<div class='spec-block'><h4>퀘스트 구체화 &amp; 인증 수단</h4><ul>" +
+        "<div class='pet-open-col'><h4>확인 방법</h4><ul>" +
         d.methods.map(function (m) { return "<li>" + m + "</li>"; }).join("") +
         "</ul></div></div>";
     }
@@ -377,14 +336,12 @@
   var pomoReset = document.getElementById("pomo-reset");
   function renderPomo() {
     if (!pomoDisplay) return;
-    var m = Math.floor(pomoSeconds / 60);
-    var s = pomoSeconds % 60;
-    pomoDisplay.textContent = pad2(m) + ":" + pad2(s);
+    pomoDisplay.textContent = pad2(Math.floor(pomoSeconds / 60)) + ":" + pad2(pomoSeconds % 60);
   }
   if (pomoToggle) {
     pomoToggle.addEventListener("click", function () {
       pomoRunning = !pomoRunning;
-      pomoToggle.textContent = pomoRunning ? "일시정지" : "집중 재개";
+      pomoToggle.textContent = pomoRunning ? "잠시 멈춤" : "집중 이어가기";
       if (pomoRunning && !pomoInterval) {
         pomoInterval = setInterval(function () {
           if (pomoRunning && pomoSeconds > 0) {
@@ -404,42 +361,37 @@
     });
   }
 
-  // Slide 7 Room time & evolution triggers
+  // Slide 7 Room time & evolution
   document.querySelectorAll("[data-room-time]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      var t = btn.getAttribute("data-room-time");
       document.querySelectorAll("[data-room-time]").forEach(function (b) {
         b.classList.toggle("is-active", b === btn);
       });
-      if (stage) stage.setRoomTime(t);
+      if (stage) stage.setRoomTime(btn.getAttribute("data-room-time"));
     });
   });
   document.querySelectorAll("[data-evo]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      var st = Number(btn.getAttribute("data-evo"));
       document.querySelectorAll("[data-evo]").forEach(function (b) {
         b.classList.toggle("is-active", b === btn);
       });
-      if (stage) stage.triggerEvolution(st);
+      if (stage) stage.triggerEvolution(Number(btn.getAttribute("data-evo")));
     });
   });
 
-  // Slide 8 LLM fallback simulator
+  // Slide 8 LLM fallback console
   var llmOutputBox = document.getElementById("llm-output-box");
   function renderLlmMode(mode) {
     var d = LLM_MODES[mode] || LLM_MODES.spark;
     if (llmOutputBox) {
       llmOutputBox.innerHTML =
-        "<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;'>" +
-        "<span class='badge " + d.badgeClass + "'>" + d.label + "</span>" +
-        "<span style='font-size:0.78rem;color:#7f8ca8;'>" + d.latency + "</span>" +
-        "</div>" +
-        "<p style='font-size:0.94rem;line-height:1.6;color:#f6f1e7;margin-top:6px;'>" + d.sample + "</p>";
+        "<div style='font-size:0.9rem;font-weight:700;color:#ffe39c;'>" + d.title + "</div>" +
+        "<div style='font-size:0.82rem;color:#94a3b8;margin-top:4px;'>" + d.meta + "</div>" +
+        "<p style='margin-top:16px;font-size:1.05rem;line-height:1.65;color:#f8fafc;'>" + d.msg + "</p>";
     }
     document.querySelectorAll("[data-llm]").forEach(function (b) {
       b.classList.toggle("is-active", b.getAttribute("data-llm") === mode);
     });
-    if (stage) stage.setLlmMode(mode);
   }
   renderLlmMode("spark");
   document.querySelectorAll("[data-llm]").forEach(function (btn) {
@@ -448,28 +400,20 @@
     });
   });
 
-  // Slide 9 SSE Desktop Celebration simulator
+  // Slide 9 SSE Desktop Celebration
   var sseTrigger = document.getElementById("sse-trigger");
   var sseBox = document.getElementById("sse-box");
   var sseStatus = document.getElementById("sse-status");
   var sseBubble = document.getElementById("sse-bubble");
-  var sseXpLog = document.getElementById("sse-xp-log");
   if (sseTrigger && sseBox) {
     sseTrigger.addEventListener("click", function () {
       sseBox.classList.remove("is-celebrating");
       void sseBox.offsetWidth;
       sseBox.classList.add("is-celebrating");
-      if (ssePetImg) ssePetImg.src = getSprite("fox", 2, "front");
-      if (sseStatus) {
-        sseStatus.className = "badge gold";
-        sseStatus.textContent = "SSE 수신: task_completed → CELEBRATE 점프!";
-      }
+      if (ssePetImg) ssePetImg.src = getSprite("fox", 3, "front");
+      if (sseStatus) sseStatus.textContent = "실시간 이벤트 수신 완료 — 바탕화면 펫 점프";
       if (sseBubble) {
-        sseBubble.textContent =
-          "“오답노트 30문제 인증 최고야!! +30P / +60XP 적립돼서 Form II 진화 조건 달성!”";
-      }
-      if (sseXpLog) {
-        sseXpLog.textContent = "보상 원장 업데이트: 530P · XP 255 (Lv.5 Form II 진화 가능!)";
+        sseBubble.textContent = "“오답노트 인증 최고야! 50% 보너스가 더해져서 바로 다음 단계로 진화할 수 있어!”";
       }
     });
   }
@@ -477,15 +421,12 @@
   // Slide 10 Roadmap week highlight
   document.querySelectorAll("[data-week]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      var w = Number(btn.getAttribute("data-week"));
       document.querySelectorAll("[data-week]").forEach(function (b) {
         b.classList.toggle("is-active", b === btn);
       });
-      if (stage) stage.setRoadmapWeek(w);
     });
   });
 
-  // Quick slide jumps (e.g. Slide 11 button)
   document.querySelectorAll("[data-jump]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       goToSlide(Number(btn.getAttribute("data-jump")));
@@ -605,7 +546,6 @@
   document.getElementById("open-qa-cta")?.addEventListener("click", toggleQa);
   document.getElementById("btn-full")?.addEventListener("click", toggleFullscreen);
 
-  // Elapsed timer
   var elapsedSec = 0;
   var timerEl = document.getElementById("hud-timer");
   setInterval(function () {
@@ -615,7 +555,6 @@
     }
   }, 1000);
 
-  // Keyboard shortcuts
   window.addEventListener("keydown", function (ev) {
     var key = ev.key;
     if (key === "Escape") {
@@ -645,7 +584,6 @@
     }
   });
 
-  // Initialize from URL hash if provided (#slide-7)
   var hashMatch = window.location.hash.match(/^#slide-(\d+)$/);
   if (hashMatch) {
     goToSlide(Number(hashMatch[1]), true);
