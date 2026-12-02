@@ -36,6 +36,14 @@ npm run start:demo
 - 데모 데이터를 처음 상태로 되돌리고 싶을 때: `npm run reset:db`
 - 서버는 켜지 않고 초기 설치·DB 준비만 먼저 하고 싶을 때: `npm run setup`
 
+### 방법 C. Render 클라우드 상시 호스팅 (무료 플랜)
+
+Mac/PC를 꺼 두어도 웹 URL로 누구나 접속할 수 있도록 `render.yaml` Blueprint가 포함되어 있습니다.
+
+1. [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/marunn00/respec-demo)
+2. Render 로그인(GitHub 연동) 후 **Apply** 를 클릭하면 자동으로 빌드 및 데모 DB 시드가 진행됩니다.
+3. 무료 플랜 특성상 15분간 접속이 없으면 절전되며, 재접속 시 초기 로딩이 약 30초 소요될 수 있습니다(재시작 시 데모 계정 `demo`/`jisu`/`minsu`는 자동 복구됩니다).
+
 ---
 
 ## 2. 1분 체험 가이드
