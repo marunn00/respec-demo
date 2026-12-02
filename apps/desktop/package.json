@@ -1,0 +1,54 @@
+{
+  "name": "@respec/desktop",
+  "version": "2.0.0",
+  "private": true,
+  "author": "re:spec",
+  "description": "re:spec macOS Electron thin client with autonomous desktop pixel pet",
+  "main": "main.js",
+  "scripts": {
+    "bundle:pixels": "node scripts/bundle-pixel-engine.mjs",
+    "predev": "npm run bundle:pixels",
+    "dev": "electron .",
+    "prestart": "npm run bundle:pixels",
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "prepack:dir": "npm run bundle:pixels",
+    "pack:dir": "electron-builder --mac dir",
+    "prebuild:mac": "npm run bundle:pixels",
+    "build:mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^45.4.1",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.respec.desktop",
+    "productName": "re-spec",
+    "electronVersion": "45.5.0",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload-main.js",
+      "preload-pet.js",
+      "fsm.js",
+      "connection.js",
+      "renderer/**/*",
+      "package.json",
+      "!**/*.db",
+      "!**/*.db-journal",
+      "!**/.env*",
+      "!test/**/*",
+      "!scripts/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg",
+        "dir"
+      ],
+      "identity": null
+    }
+  }
+}

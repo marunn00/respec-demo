@@ -1,0 +1,2439 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=390, height=844, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>re:spec 확정 HUD 최종 목업 (A+B+C 조합 & 말풍선 대화)</title>
+  <style>
+    /* 
+      re:spec P12 확정 HUD 통합 목업
+      - 상단 뼈대(A): 목표 전환 탭(펫 아바타, +) + 포인트 + 연속일 + 대화 기록 버튼
+      - 하단 바(A): 5버튼 액션 바 (할일, 대화, 계획, 꾸미기, 친구)
+      - 오늘 미션 카드(B): 하단 바 바로 위 오늘 실천 과제 1줄 + [완료] 버튼
+      - 펫 상호작용(C): 펫 탭 메뉴(말풍선 + 대화하기/쓰다듬기/퀘스트)
+      - 펫 머리 위 말풍선 대화: 타자기 효과, 감정/말하기 스프라이트 연동, 사용자 선택 칩, 생각 중 ..., 문장 분할(▼)
+      - 16색 제한 픽셀 팔레트, 도트 SVG 아이콘, 정수 배율 렌더링
+    */
+    :root {
+      --px-ink: #222034;
+      --px-white: #ffffff;
+      --px-cream: #f2f0e6;
+      --px-cream-dark: #e5e2d3;
+      --px-grey: #9badb7;
+      --px-dark-grey: #5b6e78;
+      --px-wood-dark: #45283c;
+      --px-wood-mid: #8a4836;
+      --px-oak: #cf6536;
+      --px-honey: #e89f41;
+      --px-lamp: #ffea6c;
+      --px-green-dark: #32533d;
+      --px-green-leaf: #5a944c;
+      --px-terracotta: #b55038;
+      --px-coral: #d95763;
+      --px-peach: #f4a69a;
+      --px-navy: #323e59;
+      --px-denim: #5b7faa;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: #12101a;
+      color: var(--px-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      font-size: 13px;
+      line-height: 1.35;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* 캡처 모드: 정확히 390x844 (0,0)에 고정 및 애니메이션 완료 프레임 */
+    body.capture-clean {
+      display: block !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #222034 !important;
+    }
+    body.capture-clean *,
+    body.capture-clean *::before,
+    body.capture-clean *::after {
+      animation-duration: 0s !important;
+      animation-delay: 0s !important;
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+    }
+    body.capture-clean .state-switcher-bar {
+      display: none !important;
+    }
+    body.capture-clean .app-screen {
+      position: absolute !important;
+      top: 0 !important;
+      left: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+    }
+
+    /* 상단 상태 전환 컨트롤러 바 (개발 및 검토용) */
+    .state-switcher-bar {
+      position: sticky;
+      top: 6px;
+      z-index: 9999;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 4px;
+      background: var(--px-ink);
+      padding: 6px 8px;
+      border: 2px solid var(--px-grey);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+      margin-bottom: 8px;
+      max-width: 900px;
+    }
+    .state-btn {
+      background: var(--px-cream);
+      border: 1px solid var(--px-ink);
+      padding: 6px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--px-ink);
+      transition: all 0.1s ease;
+      white-space: nowrap;
+    }
+    .state-btn:hover {
+      background: var(--px-honey);
+      color: var(--px-white);
+    }
+    .state-btn.active {
+      background: var(--px-oak);
+      color: var(--px-white);
+      border-color: var(--px-white);
+      box-shadow: inset 1px 1px 0 var(--px-lamp);
+    }
+
+    /* =========================================================
+       모바일 앱 뷰포트 (390 x 844 고정 프레임)
+       ========================================================= */
+    .app-screen {
+      width: 390px;
+      height: 844px;
+      position: relative;
+      background-color: var(--px-wood-dark);
+      overflow: hidden;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8), 0 0 0 3px var(--px-ink);
+      image-rendering: pixelated;
+      image-rendering: -webkit-optimize-contrast;
+    }
+
+    /* =========================================================
+       LAYER 0: 390x844 전체 화면 방 배경 (Backdrop)
+       ========================================================= */
+    .room-scene-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 390px;
+      height: 844px;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* 상부 벽면 (0 ~ 254px) */
+    .room-wall {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 390px;
+      height: 254px;
+      background-color: #ede4d1;
+      background-image: repeating-linear-gradient(90deg, #e4d8c0 0px, #e4d8c0 2px, #ede4d1 2px, #ede4d1 14px);
+      z-index: 1;
+    }
+    .wall-top-trim {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 6px;
+      background: #45283c;
+      border-bottom: 2px solid #8a4836;
+      z-index: 2;
+    }
+
+    /* 픽셀 창문 */
+    .pixel-window {
+      position: absolute;
+      left: 20px;
+      top: 76px;
+      width: 72px;
+      height: 96px;
+      border: 4px solid #45283c;
+      background: #5b7faa;
+      box-shadow: inset -2px -2px 0 #323e59, inset 2px 2px 0 #8a4836, 0 4px 8px rgba(0,0,0,0.25);
+      z-index: 3;
+      overflow: hidden;
+    }
+    .window-sky {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(180deg, #4fc3b8 0%, #a4e4dc 70%, #d8f5ef 100%);
+    }
+    .window-cloud {
+      position: absolute;
+      top: 14px;
+      left: 10px;
+      width: 32px;
+      height: 12px;
+      background: #ffffff;
+      box-shadow: 6px -4px 0 #ffffff, 18px 2px 0 #ffffff;
+      opacity: 0.95;
+    }
+    .window-frame-cross {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .window-frame-cross::before {
+      content: '';
+      position: absolute;
+      top: 48px;
+      left: 0;
+      width: 100%;
+      height: 4px;
+      background: #45283c;
+    }
+    .window-frame-cross::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 34px;
+      width: 4px;
+      height: 100%;
+      background: #45283c;
+    }
+    .window-sill {
+      position: absolute;
+      left: 16px;
+      top: 172px;
+      width: 80px;
+      height: 6px;
+      background: #8a4836;
+      border: 2px solid #45283c;
+      z-index: 4;
+    }
+
+    /* 벽 선반 & 소품 */
+    .pixel-wall-shelf {
+      position: absolute;
+      left: 130px;
+      top: 104px;
+      width: 86px;
+      height: 6px;
+      background: #8a4836;
+      border-bottom: 2px solid #45283c;
+      z-index: 3;
+    }
+    .shelf-books {
+      position: absolute;
+      left: 136px;
+      top: 86px;
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      z-index: 4;
+    }
+    .shelf-book {
+      width: 5px;
+      border: 1px solid #222034;
+    }
+    .shelf-succulent {
+      position: absolute;
+      left: 194px;
+      top: 90px;
+      width: 14px;
+      height: 16px;
+      z-index: 4;
+    }
+
+    /* 벽 액자 (목표 산봉우리) */
+    .pixel-wall-frame {
+      position: absolute;
+      right: 22px;
+      top: 86px;
+      width: 54px;
+      height: 62px;
+      border: 3px solid #45283c;
+      background: #f2f0e6;
+      box-shadow: inset 1px 1px 0 #ffffff, 2px 3px 0 rgba(0,0,0,0.15);
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 걸레받이 몰딩 (254px 경계) */
+    .room-baseboard {
+      position: absolute;
+      top: 254px;
+      left: 0;
+      width: 390px;
+      height: 10px;
+      background: #8a4836;
+      border-top: 2px solid #45283c;
+      border-bottom: 2px solid #222034;
+      z-index: 4;
+    }
+
+    /* 하부 바닥 타일 전체 (화면 바닥 끝까지 텍스처) */
+    .room-floor-layer {
+      position: absolute;
+      top: 264px;
+      left: 0;
+      width: 390px;
+      height: 580px;
+      background-color: #9b7255;
+      background-image: 
+        repeating-linear-gradient(0deg, #815b42 0px, #815b42 2px, transparent 2px, transparent 32px),
+        repeating-linear-gradient(90deg, #74513a 0px, #74513a 2px, transparent 2px, transparent 64px);
+      z-index: 5;
+    }
+    .room-floor-tint {
+      position: absolute;
+      top: 264px;
+      left: 0;
+      width: 390px;
+      height: 580px;
+      background: rgba(238, 224, 205, 0.18);
+      mix-blend-mode: soft-light;
+      pointer-events: none;
+      z-index: 6;
+    }
+
+    /* 창문 햇살 광선 (따뜻한 레트로 무드) */
+    .sunlight-beam {
+      position: absolute;
+      top: 100px;
+      left: 40px;
+      width: 280px;
+      height: 680px;
+      background: linear-gradient(145deg, rgba(255, 248, 214, 0.22) 0%, rgba(255, 234, 108, 0.10) 35%, rgba(255, 234, 108, 0) 75%);
+      transform: rotate(-10deg);
+      transform-origin: top left;
+      pointer-events: none;
+      z-index: 7;
+    }
+
+    /* =========================================================
+       8x8 방 타일맵 (Placable Grid Zone)
+       ========================================================= */
+    .room-tilemap {
+      position: absolute;
+      top: 266px;
+      left: 15px;
+      width: 360px;
+      height: 360px;
+      display: grid;
+      grid-template-columns: repeat(8, 45px);
+      grid-template-rows: repeat(8, 45px);
+      z-index: 10;
+      outline: 1px dashed rgba(69, 40, 60, 0.18);
+      pointer-events: auto;
+    }
+
+    .tile-cell {
+      width: 45px;
+      height: 45px;
+      position: relative;
+    }
+
+    .furniture-sprite {
+      position: absolute;
+      image-rendering: pixelated;
+      pointer-events: none;
+    }
+
+    /* 펫 컨테이너 */
+    .pet-container {
+      position: absolute;
+      width: 45px;
+      height: 45px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      pointer-events: auto;
+    }
+    .pet-shadow {
+      position: absolute;
+      bottom: 2px;
+      width: 30px;
+      height: 8px;
+      background: rgba(34, 32, 52, 0.35);
+      border-radius: 50%;
+      z-index: 1;
+    }
+    .pet-active-halo {
+      position: absolute;
+      width: 42px;
+      height: 42px;
+      border: 2px solid var(--px-lamp);
+      border-radius: 4px;
+      box-shadow: 0 0 6px var(--px-lamp);
+      animation: pulseHalo 1.4s infinite alternate ease-in-out;
+      z-index: 2;
+      pointer-events: none;
+    }
+    @keyframes pulseHalo {
+      0% { transform: scale(0.96); opacity: 0.6; }
+      100% { transform: scale(1.06); opacity: 1; }
+    }
+    .pet-img {
+      position: relative;
+      width: 42px;
+      height: 42px;
+      image-rendering: pixelated;
+      z-index: 3;
+      transition: transform 0.15s ease;
+    }
+    .pet-img:hover {
+      transform: scale(1.1);
+    }
+    .coral-pet {
+      filter: hue-rotate(145deg) saturate(1.2);
+    }
+
+    /* =========================================================
+       LAYER 2: 확정 HUD 레이어 (Overlay)
+       - 상시 지속 HUD: 상단 바 + 하단 미션 카드 + 하단 액션 바
+       - 화면 높이 25% 이내 (<211px) 완벽 유지
+       ========================================================= */
+    .hud-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 390px;
+      height: 844px;
+      z-index: 100;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .hud-interactive {
+      pointer-events: auto;
+    }
+
+    /* ---------------------------------------------------------
+       (1) 상단 HUD: 목표 전환 탭 2개 + (+) + 포인트 + 연속일 + 대화 기록 버튼
+       --------------------------------------------------------- */
+    .top-hud-bar {
+      width: 100%;
+      padding: 10px 12px 6px 12px;
+      background: linear-gradient(180deg, rgba(34,32,52,0.92) 0%, rgba(34,32,52,0.72) 80%, rgba(34,32,52,0) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .goal-pet-switcher {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .pet-avatar-tab {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), 2px 2px 0 rgba(0,0,0,0.5);
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--px-ink);
+      min-height: 44px;
+      transition: all 0.1s ease;
+    }
+    .pet-avatar-tab.active {
+      background: var(--px-honey);
+      color: var(--px-ink);
+      border-color: var(--px-ink);
+      box-shadow: inset 2px 2px 0 var(--px-lamp), 1px 1px 0 rgba(0,0,0,0.4);
+      transform: translateY(1px);
+    }
+    .pet-avatar-tab.inactive {
+      background: #cfcbbe;
+      opacity: 0.85;
+    }
+    .avatar-mini-icon {
+      width: 22px;
+      height: 22px;
+      image-rendering: pixelated;
+    }
+    .goal-tab-label-col {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      line-height: 1.15;
+    }
+    .goal-tag {
+      font-size: 9px;
+      font-weight: 800;
+    }
+
+    .btn-add-goal {
+      min-width: 40px;
+      min-height: 44px;
+      padding: 0 8px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), 2px 2px 0 rgba(0,0,0,0.5);
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--px-ink);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-add-goal:active {
+      transform: translateY(2px);
+      box-shadow: none;
+    }
+
+    .user-stat-badges {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .stat-badge {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 7px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), 2px 2px 0 rgba(0,0,0,0.5);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--px-ink);
+      min-height: 44px;
+    }
+    .badge-points {
+      color: var(--px-wood-mid);
+    }
+    .badge-streak {
+      color: var(--px-terracotta);
+    }
+    .btn-log-sheet {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 6px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), 2px 2px 0 rgba(0,0,0,0.5);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      color: var(--px-ink);
+      font-size: 9px;
+      font-weight: 700;
+    }
+    .btn-log-sheet:active {
+      transform: translateY(2px);
+      box-shadow: none;
+    }
+
+    /* ---------------------------------------------------------
+       (2) 하단 HUD: 오늘 미션 카드(B) + 5버튼 액션 바(A)
+       --------------------------------------------------------- */
+    .bottom-hud-container {
+      width: 100%;
+      padding: 6px 10px 10px 10px;
+      background: linear-gradient(0deg, rgba(34,32,52,0.95) 0%, rgba(34,32,52,0.85) 85%, rgba(34,32,52,0) 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* 오늘 미션 카드 (후보 B 결합안) */
+    .today-mission-card {
+      width: 100%;
+      min-height: 46px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), inset -1px -1px 0 var(--px-grey), 2px 2px 0 rgba(0,0,0,0.5);
+      padding: 5px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.1s ease;
+    }
+    .today-mission-card:hover {
+      background: #fbf9f2;
+    }
+    .mission-badge {
+      background: var(--px-wood-mid);
+      color: var(--px-white);
+      font-size: 10px;
+      font-weight: 800;
+      padding: 3px 6px;
+      border: 1px solid var(--px-ink);
+      white-space: nowrap;
+    }
+    .mission-text-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow: hidden;
+      line-height: 1.2;
+    }
+    .mission-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--px-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mission-sub {
+      font-size: 10px;
+      color: var(--px-dark-grey);
+      display: flex;
+      gap: 4px;
+    }
+    .btn-mission-complete {
+      min-height: 44px;
+      min-width: 60px;
+      padding: 0 10px;
+      background: var(--px-oak);
+      border: 2px solid var(--px-ink);
+      color: var(--px-white);
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: inset 1px 1px 0 var(--px-peach), 2px 2px 0 rgba(0,0,0,0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      transition: all 0.1s ease;
+    }
+    .btn-mission-complete:active {
+      transform: translateY(2px);
+      box-shadow: none;
+    }
+    .btn-mission-complete.done {
+      background: var(--px-green-leaf);
+      border-color: var(--px-green-dark);
+      box-shadow: inset 1px 1px 0 #a2d694;
+    }
+
+    /* 하단 5버튼 액션 바 (후보 A 뼈대) */
+    .action-tab-bar {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+      background: var(--px-ink);
+      padding: 4px;
+      border: 2px solid var(--px-grey);
+      box-shadow: 2px 3px 0 rgba(0,0,0,0.6);
+    }
+    .tab-item {
+      min-height: 48px;
+      background: var(--px-cream);
+      border: 1px solid var(--px-ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--px-ink);
+      cursor: pointer;
+      box-shadow: inset 1px 1px 0 var(--px-white);
+      transition: all 0.1s ease;
+    }
+    .tab-item:active, .tab-item.active {
+      background: var(--px-honey);
+      color: var(--px-ink);
+      border-color: var(--px-white);
+      box-shadow: inset 1px 1px 0 var(--px-lamp);
+    }
+    .tab-icon {
+      width: 16px;
+      height: 16px;
+    }
+
+    /* =========================================================
+       말풍선 시스템 (Pixel Speech Bubble System)
+       - 가구 및 뒷벽 위에서도 100% 가독성 확보 (고대비 크림 배경 + 잉크 테두리)
+       - 도트 꼬리가 펫 머리를 가리키며 매끄럽게 연결됨
+       - 최대 너비 260px 이내, 글자 크기 13.5px
+       ========================================================= */
+    .speech-bubble-anchor {
+      position: absolute;
+      z-index: 200;
+      pointer-events: auto;
+      max-width: 260px;
+      width: max-content;
+      transition: all 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+
+    .pixel-bubble-card {
+      position: relative;
+      background: var(--px-cream);
+      border: 3px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), inset -1px -1px 0 var(--px-grey), 3px 3px 0 rgba(0,0,0,0.35);
+      padding: 10px 12px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--px-ink);
+      font-weight: 600;
+      word-break: keep-all;
+    }
+
+    .bubble-header-tag {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+      padding-bottom: 3px;
+      border-bottom: 1px dashed var(--px-grey);
+    }
+    .bubble-speaker-name {
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--px-wood-mid);
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .bubble-step-badge {
+      font-size: 9px;
+      font-weight: 700;
+      background: var(--px-cream-dark);
+      padding: 1px 4px;
+      border: 1px solid var(--px-dark-grey);
+      color: var(--px-dark-grey);
+    }
+
+    .bubble-text-content {
+      min-height: 20px;
+    }
+
+    /* 타자기 커서 */
+    .typing-cursor {
+      display: inline-block;
+      width: 6px;
+      height: 12px;
+      background: var(--px-oak);
+      vertical-align: -1px;
+      margin-left: 2px;
+      animation: blinkCursor 0.6s infinite steps(1);
+    }
+    @keyframes blinkCursor {
+      0%, 50% { opacity: 1; }
+      51%, 100% { opacity: 0; }
+    }
+
+    /* 다음 문장 전환 화살표 (▼) */
+    .next-sentence-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin-top: 6px;
+      float: right;
+      font-size: 10.5px;
+      font-weight: 800;
+      color: var(--px-oak);
+      background: var(--px-cream-dark);
+      border: 1px solid var(--px-ink);
+      padding: 2px 6px;
+      cursor: pointer;
+      animation: bounceDown 0.8s infinite alternate ease-in-out;
+    }
+    @keyframes bounceDown {
+      0% { transform: translateY(0); }
+      100% { transform: translateY(3px); }
+    }
+
+    /* 픽셀 도트 꼬리 공통 */
+    .bubble-tail {
+      position: absolute;
+      pointer-events: none;
+      z-index: 10;
+    }
+    /* 1. 아래 꼬리 (말풍선이 펫 위에 있을 때) - 테두리와 매끄럽게 연결 */
+    .tail-down {
+      bottom: -8px;
+      top: auto;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    /* 2. 위 꼬리 (말풍선이 펫 아래에 있을 때) */
+    .tail-up {
+      top: -8px;
+      bottom: auto;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    /* 3. 우측 꼬리 (말풍선이 펫 왼쪽에 있을 때) */
+    .tail-right {
+      right: -8px;
+      left: auto;
+      top: 38px;
+      transform: none;
+    }
+
+    /* 생각 중 (...) 애니메이션 */
+    .thinking-dots-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 6px;
+    }
+    .dot-square {
+      width: 7px;
+      height: 7px;
+      background: var(--px-ink);
+      animation: dotPulse 1.2s infinite ease-in-out;
+    }
+    .dot-square:nth-child(2) { animation-delay: 0.2s; }
+    .dot-square:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes dotPulse {
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.3; }
+      40% { transform: scale(1.15); opacity: 1; background: var(--px-oak); }
+    }
+    .thinking-caption {
+      font-size: 11px;
+      color: var(--px-dark-grey);
+      font-weight: 700;
+      margin-left: 4px;
+    }
+
+    /* ---------------------------------------------------------
+       펫 탭 빠른 행동 3개 (State 2: pet-menu)
+       --------------------------------------------------------- */
+    .pet-quick-actions-bar {
+      display: flex;
+      gap: 4px;
+      margin-top: 6px;
+      justify-content: center;
+    }
+    .quick-action-chip {
+      min-height: 44px;
+      padding: 0 10px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), 2px 2px 0 rgba(0,0,0,0.4);
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--px-ink);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.1s ease;
+    }
+    .quick-action-chip.primary {
+      background: var(--px-oak);
+      color: var(--px-white);
+      box-shadow: inset 1px 1px 0 var(--px-peach), 2px 2px 0 rgba(0,0,0,0.5);
+    }
+    .quick-action-chip:active {
+      transform: translateY(2px);
+      box-shadow: none;
+    }
+
+    /* ---------------------------------------------------------
+       말풍선 대화 하단 도킹 선택지 패널 (State 3: talk)
+       --------------------------------------------------------- */
+    .dialogue-choice-dock {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 390px;
+      background: var(--px-cream);
+      border-top: 3px solid var(--px-ink);
+      box-shadow: 0 -4px 16px rgba(0,0,0,0.4);
+      padding: 10px 14px 16px 14px;
+      z-index: 300;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      animation: slideUp 0.25s cubic-bezier(0.1, 0.9, 0.2, 1);
+    }
+    @keyframes slideUp {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+    .choice-dock-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--px-dark-grey);
+      margin-bottom: 2px;
+    }
+    .choice-chip-btn {
+      width: 100%;
+      min-height: 48px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), 2px 2px 0 rgba(0,0,0,0.4);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--px-ink);
+      text-align: left;
+      transition: all 0.1s ease;
+    }
+    .choice-chip-btn:hover {
+      background: #faf8f0;
+      border-color: var(--px-oak);
+    }
+    .choice-chip-btn:active {
+      transform: translateY(2px);
+      box-shadow: none;
+    }
+    .choice-chip-btn.recommended {
+      border-color: var(--px-oak);
+      background: #fff8f0;
+    }
+    .choice-tag {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border: 1px solid var(--px-ink);
+      background: var(--px-cream-dark);
+      color: var(--px-ink);
+      white-space: nowrap;
+    }
+    .choice-tag.tag-rec {
+      background: var(--px-honey);
+      color: var(--px-ink);
+    }
+    .choice-tag.tag-hard {
+      background: var(--px-terracotta);
+      color: var(--px-white);
+    }
+
+    /* 사용자 답변 비행 연출 (State 4: thinking) */
+    .user-flying-answer {
+      position: absolute;
+      background: var(--px-ink);
+      color: var(--px-lamp);
+      border: 2px solid var(--px-lamp);
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      box-shadow: 3px 3px 0 rgba(0,0,0,0.5);
+      z-index: 250;
+      pointer-events: none;
+      animation: flyTowardsPet 0.8s forwards cubic-bezier(0.2, 0.8, 0.4, 1);
+    }
+    @keyframes flyTowardsPet {
+      0% {
+        bottom: 120px;
+        left: 60px;
+        transform: scale(1);
+        opacity: 1;
+      }
+      80% {
+        opacity: 0.95;
+      }
+      100% {
+        bottom: 450px;
+        left: 120px;
+        transform: scale(0.9);
+        opacity: 0.95;
+      }
+    }
+
+    /* 계획 초안 확정/수정 칩 (State 5: reply) */
+    .reply-action-dock {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 390px;
+      background: var(--px-cream);
+      border-top: 3px solid var(--px-ink);
+      padding: 12px 14px 18px 14px;
+      z-index: 300;
+      display: flex;
+      gap: 8px;
+      box-shadow: 0 -4px 16px rgba(0,0,0,0.4);
+    }
+    .btn-plan-confirm {
+      flex: 1.4;
+      min-height: 48px;
+      background: var(--px-oak);
+      border: 2px solid var(--px-ink);
+      color: var(--px-white);
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: inset 1px 1px 0 var(--px-peach), 2px 2px 0 rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .btn-plan-modify {
+      flex: 1;
+      min-height: 48px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      color: var(--px-ink);
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: inset 1px 1px 0 var(--px-white), 2px 2px 0 rgba(0,0,0,0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    /* =========================================================
+       서랍 & 시트 모달 (State 6: tasks, State 7: plan, State 8: log)
+       ========================================================= */
+    .modal-backdrop {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 390px;
+      height: 844px;
+      background: rgba(18, 16, 26, 0.65);
+      z-index: 400;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+
+    .modal-sheet {
+      width: 390px;
+      max-height: 580px;
+      background: var(--px-cream);
+      border-top: 4px solid var(--px-ink);
+      box-shadow: 0 -6px 20px rgba(0,0,0,0.6);
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 24px;
+    }
+
+    .sheet-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 2px solid var(--px-ink);
+      background: var(--px-cream-dark);
+    }
+    .sheet-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--px-ink);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-sheet-close {
+      min-width: 44px;
+      min-height: 44px;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), 1px 1px 0 rgba(0,0,0,0.4);
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--px-ink);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .sheet-scroll-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* State 6: 할 일 서랍 카드 */
+    .task-item-card {
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      box-shadow: inset 1px 1px 0 var(--px-white), 2px 2px 0 rgba(0,0,0,0.3);
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 52px;
+      cursor: pointer;
+    }
+    .task-item-card.done {
+      background: #e8ede3;
+      border-color: var(--px-green-dark);
+    }
+    .task-checkbox-box {
+      width: 24px;
+      height: 24px;
+      border: 2px solid var(--px-ink);
+      background: var(--px-white);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--px-green-dark);
+    }
+    .task-checkbox-box.checked {
+      background: var(--px-green-leaf);
+      color: var(--px-white);
+      border-color: var(--px-green-dark);
+    }
+    .task-content-col {
+      flex: 1;
+    }
+    .task-title-text {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--px-ink);
+    }
+    .task-meta-text {
+      font-size: 10.5px;
+      color: var(--px-dark-grey);
+    }
+    .task-reward-pill {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border: 1px solid var(--px-ink);
+      background: var(--px-cream-dark);
+      color: var(--px-dark-grey);
+      white-space: nowrap;
+    }
+    .task-reward-pill.pill-active {
+      background: var(--px-oak);
+      color: var(--px-white);
+    }
+
+    /* State 7: 계획 타임라인 */
+    .timeline-track-box {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+    }
+    .timeline-stage-row {
+      display: flex;
+      align-items: stretch;
+      gap: 12px;
+    }
+    .timeline-node-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 32px;
+    }
+    .timeline-badge {
+      width: 32px;
+      height: 32px;
+      border: 2px solid var(--px-ink);
+      background: var(--px-cream);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--px-ink);
+    }
+    .timeline-badge.done {
+      background: var(--px-green-leaf);
+      color: var(--px-white);
+      border-color: var(--px-green-dark);
+    }
+    .timeline-badge.current {
+      background: var(--px-oak);
+      color: var(--px-white);
+      box-shadow: 0 0 6px var(--px-lamp);
+    }
+    .timeline-badge.locked {
+      background: var(--px-grey);
+      color: var(--px-dark-grey);
+    }
+    .timeline-line {
+      flex: 1;
+      width: 3px;
+      background: var(--px-ink);
+      margin: 4px 0;
+    }
+    .timeline-card {
+      flex: 1;
+      background: var(--px-cream);
+      border: 2px solid var(--px-ink);
+      padding: 10px 12px;
+      box-shadow: inset 1px 1px 0 var(--px-white), 2px 2px 0 rgba(0,0,0,0.3);
+    }
+    .timeline-card.current {
+      border-color: var(--px-oak);
+      background: #fffbf5;
+    }
+
+    /* State 8: 대화 기록 (Log) 시트 */
+    .log-transcript-box {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .log-bubble-item {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-width: 88%;
+    }
+    .log-bubble-item.pet {
+      align-self: flex-start;
+    }
+    .log-bubble-item.user {
+      align-self: flex-end;
+    }
+    .log-speaker-label {
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--px-dark-grey);
+    }
+    .log-msg-box {
+      padding: 8px 12px;
+      border: 2px solid var(--px-ink);
+      font-size: 12.5px;
+      line-height: 1.4;
+      font-weight: 600;
+    }
+    .log-bubble-item.pet .log-msg-box {
+      background: var(--px-cream);
+      box-shadow: 2px 2px 0 rgba(0,0,0,0.3);
+    }
+    .log-bubble-item.user .log-msg-box {
+      background: var(--px-navy);
+      color: var(--px-white);
+      border-color: var(--px-ink);
+      box-shadow: 2px 2px 0 rgba(0,0,0,0.3);
+    }
+
+    /* ---------------------------------------------------------
+       사운드리스 쥬스 피드백 알림 토스트 (Game-feel)
+       --------------------------------------------------------- */
+    .juice-toast-popup {
+      position: absolute;
+      top: 70px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--px-lamp);
+      border: 3px solid var(--px-ink);
+      color: var(--px-ink);
+      font-size: 12px;
+      font-weight: 800;
+      padding: 6px 14px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+      z-index: 500;
+      pointer-events: none;
+      display: none;
+      animation: popOvershoot 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    @keyframes popOvershoot {
+      0% { transform: translateX(-50%) scale(0.7); opacity: 0; }
+      100% { transform: translateX(-50%) scale(1); opacity: 1; }
+    }
+
+  </style>
+</head>
+<body>
+
+  <!-- 상단 상태 전환 컨트롤러 바 (검토/시연 및 URL 해시 연동) -->
+  <div class="state-switcher-bar" id="switcherBar">
+    <button class="state-btn" onclick="goToState('home')">1. home</button>
+    <button class="state-btn" onclick="goToState('pet-menu')">2. pet-menu</button>
+    <button class="state-btn" onclick="goToState('talk')">3. talk</button>
+    <button class="state-btn" onclick="goToState('thinking')">4. thinking</button>
+    <button class="state-btn" onclick="goToState('reply')">5. reply</button>
+    <button class="state-btn" onclick="goToState('tasks')">6. tasks</button>
+    <button class="state-btn" onclick="goToState('plan')">7. plan</button>
+    <button class="state-btn" onclick="goToState('log')">8. log</button>
+    <button class="state-btn" onclick="goToState('bubble-edge')">9. bubble-edge</button>
+  </div>
+
+  <!-- 모바일 390x844 고정 뷰포트 컨테이너 -->
+  <div class="app-screen" id="appScreen">
+
+    <!-- LAYER 0: 390x844 전체 화면 방 배경 -->
+    <div class="room-scene-layer">
+      <!-- (1) 상부 뒷벽 -->
+      <div class="room-wall">
+        <div class="wall-top-trim"></div>
+
+        <!-- 창문 & 구름 풍경 -->
+        <div class="pixel-window">
+          <div class="window-sky"></div>
+          <div class="window-cloud"></div>
+          <div class="window-frame-cross"></div>
+        </div>
+        <div class="window-sill"></div>
+
+        <!-- 벽 선반 & 책/화분 -->
+        <div class="pixel-wall-shelf"></div>
+        <div class="shelf-books">
+          <div class="shelf-book" style="height:14px; background:#b55038;"></div>
+          <div class="shelf-book" style="height:17px; background:#5b7faa;"></div>
+          <div class="shelf-book" style="height:12px; background:#5a944c;"></div>
+        </div>
+        <svg class="shelf-succulent" viewBox="0 0 14 16" shape-rendering="crispEdges">
+          <rect x="2" y="8" width="10" height="8" fill="#8a4836"/>
+          <rect x="3" y="10" width="8" height="5" fill="#cf6536"/>
+          <rect x="5" y="3" width="4" height="6" fill="#5a944c"/>
+          <rect x="3" y="5" width="2" height="4" fill="#32533d"/>
+          <rect x="9" y="5" width="2" height="4" fill="#32533d"/>
+        </svg>
+
+        <!-- 벽 액자 (목표 산봉우리) -->
+        <div class="pixel-wall-frame">
+          <svg width="46" height="52" viewBox="0 0 24 28" shape-rendering="crispEdges">
+            <rect x="2" y="2" width="20" height="24" fill="#ede4d1"/>
+            <polygon points="12,6 5,20 19,20" fill="#5b6e78"/>
+            <polygon points="12,6 9,12 15,12" fill="#ffffff"/>
+            <rect x="11" y="4" width="2" height="4" fill="#222034"/>
+            <polygon points="13,4 17,5 13,7" fill="#cf6536"/>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 걸레받이 몰딩 -->
+      <div class="room-baseboard"></div>
+
+      <!-- (2) 하부 바닥 타일 (화면 바닥 끝까지 확장) -->
+      <div class="room-floor-layer"></div>
+      <div class="room-floor-tint"></div>
+
+      <!-- 창문 햇살 광선 -->
+      <div class="sunlight-beam"></div>
+
+      <!-- (3) 8x8 놓기 가능 구역 (Placable Grid Zone) -->
+      <div class="room-tilemap" id="tilemap"></div>
+    </div>
+
+    <!-- LAYER 2: 확정 상시 HUD 오버레이 -->
+    <div class="hud-layer">
+      <!-- 상단 HUD 바 (A): 목표 전환 탭 2개 + (+) + 포인트 + 연속일 + 대화 기록 버튼 -->
+      <div class="top-hud-bar hud-interactive">
+        <div class="goal-pet-switcher">
+          <!-- 목표 1: 정보처리기사 (모디) -->
+          <div class="pet-avatar-tab active" id="goalTab1" onclick="switchActiveGoal(1)" title="현재 목표: 정보처리기사 (모디)">
+            <svg class="avatar-mini-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="3" y="2" width="10" height="12" fill="#e89f41"/>
+              <rect x="4" y="4" width="3" height="3" fill="#222034"/>
+              <rect x="9" y="4" width="3" height="3" fill="#222034"/>
+              <rect x="5" y="5" width="1" height="1" fill="#ffffff"/>
+              <rect x="10" y="5" width="1" height="1" fill="#ffffff"/>
+              <rect x="3" y="8" width="2" height="2" fill="#f4a69a"/>
+              <rect x="11" y="8" width="2" height="2" fill="#f4a69a"/>
+              <rect x="6" y="10" width="4" height="2" fill="#ffffff"/>
+            </svg>
+            <div class="goal-tab-label-col">
+              <span class="goal-tag" style="color:var(--px-wood-mid)">공부</span>
+              <span>모디</span>
+            </div>
+          </div>
+
+          <!-- 목표 2: 10km 마라톤 (루비) -->
+          <div class="pet-avatar-tab inactive" id="goalTab2" onclick="switchActiveGoal(2)" title="목표 전환: 10km 마라톤 (루비)">
+            <svg class="avatar-mini-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="3" y="2" width="10" height="12" fill="#4fc3b8"/>
+              <rect x="4" y="4" width="3" height="3" fill="#222034"/>
+              <rect x="9" y="4" width="3" height="3" fill="#222034"/>
+              <rect x="5" y="5" width="1" height="1" fill="#ffffff"/>
+              <rect x="10" y="5" width="1" height="1" fill="#ffffff"/>
+              <rect x="3" y="8" width="2" height="2" fill="#f4a69a"/>
+              <rect x="11" y="8" width="2" height="2" fill="#f4a69a"/>
+              <rect x="6" y="10" width="4" height="2" fill="#ffffff"/>
+            </svg>
+            <div class="goal-tab-label-col">
+              <span class="goal-tag" style="color:var(--px-denim)">운동</span>
+              <span>루비</span>
+            </div>
+          </div>
+
+          <!-- 새 목표 추가 버튼 (+) -->
+          <button class="btn-add-goal" onclick="triggerToast('새 목표 입양은 최대 3마리까지 가능합니다.')" title="새 목표 입양">+</button>
+        </div>
+
+        <!-- 우측 배지 그룹: 포인트, 연속일, 대화 기록 시트 버튼 -->
+        <div class="user-stat-badges">
+          <!-- 포인트 -->
+          <div class="stat-badge badge-points" title="보유 포인트">
+            <svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges">
+              <rect x="2" y="1" width="8" height="10" fill="#e89f41"/>
+              <rect x="3" y="2" width="6" height="8" fill="#ffea6c"/>
+              <rect x="5" y="4" width="2" height="4" fill="#8a4836"/>
+            </svg>
+            <span id="badgePointsVal">1,250P</span>
+          </div>
+
+          <!-- 연속 달성일 -->
+          <div class="stat-badge badge-streak" title="연속 실천일">
+            <svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges">
+              <rect x="5" y="1" width="2" height="3" fill="#cf6536"/>
+              <rect x="3" y="4" width="6" height="7" fill="#cf6536"/>
+              <rect x="4" y="6" width="4" height="4" fill="#ffea6c"/>
+            </svg>
+            <span>7일</span>
+          </div>
+
+          <!-- 대화 기록 시트 버튼 (요구사항: 상단 작은 버튼으로 대화 기록 확인) -->
+          <button class="btn-log-sheet" onclick="goToState('log')" title="대화 기록 보기">
+            <svg width="14" height="12" viewBox="0 0 14 12" shape-rendering="crispEdges">
+              <rect x="1" y="1" width="12" height="8" fill="#323e59"/>
+              <rect x="3" y="3" width="8" height="1" fill="#f2f0e6"/>
+              <rect x="3" y="5" width="5" height="1" fill="#f2f0e6"/>
+              <rect x="3" y="9" width="3" height="2" fill="#323e59"/>
+            </svg>
+            <span>기록</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 하단 HUD 컨테이너: 오늘 미션 카드(B) + 5버튼 액션 바(A) -->
+      <div class="bottom-hud-container hud-interactive" id="bottomHudContainer">
+        <!-- 오늘 미션 카드: 오늘의 가장 중요한 할 일 한 줄 + [완료] 버튼 -->
+        <div class="today-mission-card" onclick="handleMissionCardClick(event)">
+          <span class="mission-badge">오늘 과제</span>
+          <div class="mission-text-col">
+            <div class="mission-title" id="missionCardTitle">[모디] 기출 2023년 1회 1과목 풀기</div>
+            <div class="mission-sub">
+              <span>2/3 달성</span>
+              <span>·</span>
+              <span style="color:var(--px-oak)">보상 +30P</span>
+            </div>
+          </div>
+          <button class="btn-mission-complete" id="btnMissionComplete" onclick="completeTodayMission(event)">완료</button>
+        </div>
+
+        <!-- 하단 5버튼 바: 할일, 대화, 계획, 꾸미기, 친구 -->
+        <nav class="action-tab-bar">
+          <button class="tab-item" id="tabTasks" onclick="goToState('tasks')">
+            <svg class="tab-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="3" y="2" width="10" height="12" fill="#ffffff"/>
+              <rect x="5" y="5" width="6" height="1" fill="#222034"/>
+              <rect x="5" y="8" width="6" height="1" fill="#222034"/>
+              <rect x="5" y="11" width="4" height="1" fill="#222034"/>
+            </svg>
+            <span>할일</span>
+          </button>
+
+          <button class="tab-item" id="tabDialogue" onclick="goToState('talk')">
+            <svg class="tab-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="2" y="3" width="12" height="8" fill="#ffffff"/>
+              <rect x="3" y="11" width="4" height="2" fill="#ffffff"/>
+              <rect x="5" y="6" width="2" height="2" fill="#222034"/>
+              <rect x="9" y="6" width="2" height="2" fill="#222034"/>
+            </svg>
+            <span>대화</span>
+          </button>
+
+          <button class="tab-item" id="tabPlan" onclick="goToState('plan')">
+            <svg class="tab-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="3" y="2" width="2" height="12" fill="#222034"/>
+              <rect x="5" y="3" width="7" height="5" fill="#cf6536"/>
+            </svg>
+            <span>계획</span>
+          </button>
+
+          <button class="tab-item" onclick="triggerToast('가구 상점 꾸미기는 추후 업데이트 예정입니다.')">
+            <svg class="tab-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="3" y="6" width="10" height="2" fill="#8a4836"/>
+              <rect x="4" y="8" width="2" height="5" fill="#8a4836"/>
+              <rect x="10" y="8" width="2" height="5" fill="#8a4836"/>
+            </svg>
+            <span>꾸미기</span>
+          </button>
+
+          <button class="tab-item" onclick="triggerToast('친구 방명록 방문은 추후 업데이트 예정입니다.')">
+            <svg class="tab-icon" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="3" y="3" width="4" height="4" fill="#5b7faa"/>
+              <rect x="9" y="3" width="4" height="4" fill="#cf6536"/>
+              <rect x="2" y="8" width="6" height="4" fill="#5b7faa"/>
+              <rect x="8" y="8" width="6" height="4" fill="#cf6536"/>
+            </svg>
+            <span>친구</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <!-- =========================================================
+       LAYER 3: 펫 머리 위 동적 말풍선 앵커 (Speech Bubble)
+       ========================================================= -->
+    <div class="speech-bubble-anchor" id="speechBubbleAnchor" style="display: none;">
+      <div class="pixel-bubble-card" id="bubbleCard">
+        <div class="bubble-header-tag" id="bubbleHeader">
+          <span class="bubble-speaker-name" id="bubbleSpeakerName">
+            <svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges">
+              <rect x="1" y="1" width="8" height="8" fill="#e89f41"/>
+              <rect x="3" y="3" width="2" height="2" fill="#222034"/>
+              <rect x="6" y="3" width="2" height="2" fill="#222034"/>
+            </svg>
+            <span>모디</span>
+          </span>
+          <span class="bubble-step-badge" id="bubbleStepBadge">목표 인터뷰</span>
+        </div>
+
+        <!-- 말풍선 본문 영역 -->
+        <div class="bubble-text-content" id="bubbleTextContent"></div>
+
+        <!-- 펫 탭 빠른 행동 3개 (State 2: pet-menu) -->
+        <div class="pet-quick-actions-bar" id="petQuickActions" style="display: none;">
+          <button class="quick-action-chip primary" onclick="goToState('talk')">대화하기</button>
+          <button class="quick-action-chip" onclick="petPetted()">쓰다듬기</button>
+          <button class="quick-action-chip" onclick="goToState('tasks')">퀘스트</button>
+        </div>
+      </div>
+
+      <!-- 말풍선 픽셀 도트 꼬리: 테두리와 내부가 매끄럽게 결합된 구조 -->
+      <svg class="bubble-tail tail-down" id="bubbleTailSvg" width="18" height="10" viewBox="0 0 18 10" shape-rendering="crispEdges">
+        <!-- 3px 상단 오버랩으로 말풍선 하단 테두리를 지우고 내부 연결 -->
+        <rect x="3" y="0" width="12" height="3" fill="#f2f0e6"/>
+        <rect x="0" y="0" width="3" height="3" fill="#222034"/>
+        <rect x="15" y="0" width="3" height="3" fill="#222034"/>
+        <!-- 중간 계단 -->
+        <rect x="5" y="3" width="8" height="2" fill="#f2f0e6"/>
+        <rect x="3" y="3" width="2" height="2" fill="#222034"/>
+        <rect x="13" y="3" width="2" height="2" fill="#222034"/>
+        <!-- 아래 계단 -->
+        <rect x="7" y="5" width="4" height="2" fill="#f2f0e6"/>
+        <rect x="5" y="5" width="2" height="2" fill="#222034"/>
+        <rect x="11" y="5" width="2" height="2" fill="#222034"/>
+        <!-- 꼬리 끝점 -->
+        <rect x="7" y="7" width="4" height="3" fill="#222034"/>
+      </svg>
+    </div>
+
+    <!-- 엣지 상태 2번째 말풍선 앵커 (State 9: bubble-edge 전용) -->
+    <div class="speech-bubble-anchor" id="speechBubbleAnchorEdge2" style="display: none;">
+      <div class="pixel-bubble-card" id="bubbleCardEdge2">
+        <div class="bubble-header-tag">
+          <span class="bubble-speaker-name" style="color:var(--px-denim)">
+            <svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges">
+              <rect x="1" y="1" width="8" height="8" fill="#4fc3b8"/>
+              <rect x="3" y="3" width="2" height="2" fill="#222034"/>
+              <rect x="6" y="3" width="2" height="2" fill="#222034"/>
+            </svg>
+            <span>루비</span>
+          </span>
+          <span class="bubble-step-badge">우측 가장자리</span>
+        </div>
+        <div class="bubble-text-content">
+          "오른쪽 끝에선 말풍선이 왼쪽으로 꺾여서 390px 화면 밖으로 안 잘려!"
+        </div>
+      </div>
+      <!-- 우측 꼬리: 펫 루비 머리(오른쪽)를 정확히 가리킴 -->
+      <svg class="bubble-tail tail-right" width="10" height="18" viewBox="0 0 10 18" shape-rendering="crispEdges">
+        <rect x="0" y="3" width="3" height="12" fill="#f2f0e6"/>
+        <rect x="0" y="0" width="3" height="3" fill="#222034"/>
+        <rect x="0" y="15" width="3" height="3" fill="#222034"/>
+        <rect x="3" y="5" width="2" height="8" fill="#f2f0e6"/>
+        <rect x="3" y="3" width="2" height="2" fill="#222034"/>
+        <rect x="3" y="13" width="2" height="2" fill="#222034"/>
+        <rect x="5" y="7" width="2" height="4" fill="#f2f0e6"/>
+        <rect x="5" y="5" width="2" height="2" fill="#222034"/>
+        <rect x="5" y="11" width="2" height="2" fill="#222034"/>
+        <rect x="7" y="7" width="3" height="4" fill="#222034"/>
+      </svg>
+    </div>
+
+    <!-- State 3 (talk): 하단 선택 칩 3개 + 직접 입력 도킹 독 -->
+    <div class="dialogue-choice-dock" id="choiceDock" style="display: none;">
+      <div class="choice-dock-header">
+        <span>모디의 질문에 답하기</span>
+        <span>인터뷰 1/3</span>
+      </div>
+      <button class="choice-chip-btn" onclick="handleSelectChoice('A. 가볍게 하루 30분 ~ 1시간')">
+        <span>A. 가볍게 하루 30분 ~ 1시간</span>
+        <span class="choice-tag">여유</span>
+      </button>
+      <button class="choice-chip-btn recommended" onclick="handleSelectChoice('B. 매일 1~2시간 꾸준히')">
+        <span>B. 매일 1~2시간 꾸준히</span>
+        <span class="choice-tag tag-rec">추천</span>
+      </button>
+      <button class="choice-chip-btn" onclick="handleSelectChoice('C. 하루 3시간 이상 집중 몰입!')">
+        <span>C. 하루 3시간 이상 집중 몰입!</span>
+        <span class="choice-tag tag-hard">스파르타</span>
+      </button>
+      <button class="choice-chip-btn" style="background:#f4f1e4;" onclick="handleSelectChoice('직접 일정 입력: 주말 4시간 집중')">
+        <span style="color:var(--px-dark-grey)">✏️ 직접 일정 입력하기...</span>
+        <span class="choice-tag">입력</span>
+      </button>
+    </div>
+
+    <!-- State 4 (thinking): 사용자 답변 날아가는 시각 잔상 -->
+    <div class="user-flying-answer" id="flyingAnswerPill" style="display: none;">
+      💬 "매일 1~2시간 꾸준히"
+    </div>
+
+    <!-- State 5 (reply): 계획 초안 요약 후 [확정] [수정] 칩 도크 -->
+    <div class="reply-action-dock" id="replyActionDock" style="display: none;">
+      <button class="btn-plan-confirm" onclick="confirmPlan()">
+        ✓ 이대로 계획 확정 (+50P)
+      </button>
+      <button class="btn-plan-modify" onclick="goToState('talk')">
+        ✎ 세부 수정
+      </button>
+    </div>
+
+    <!-- =========================================================
+       LAYER 4: 모달 & 서랍 시트 (tasks, plan, log)
+       ========================================================= -->
+
+    <!-- State 6: 오늘 할 일 서랍 (tasks) -->
+    <div class="modal-backdrop" id="modalTasks" style="display: none;" onclick="handleBackdropClick(event)">
+      <div class="modal-sheet">
+        <div class="sheet-header">
+          <div class="sheet-title">
+            <svg width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="2" y="2" width="12" height="12" fill="#222034"/>
+              <rect x="4" y="4" width="8" height="8" fill="#ffffff"/>
+              <rect x="6" y="6" width="4" height="4" fill="#cf6536"/>
+            </svg>
+            <span id="tasksDrawerTitle">오늘의 실천 과제 (모디: 2/3 완료)</span>
+          </div>
+          <button class="btn-sheet-close" onclick="goToState('home')">✕</button>
+        </div>
+        <div class="sheet-scroll-body">
+          <!-- 할 일 1: 완료 -->
+          <div class="task-item-card done">
+            <div class="task-checkbox-box checked">✓</div>
+            <div class="task-content-col">
+              <div class="task-title-text" style="text-decoration:line-through; color:var(--px-dark-grey);">기출 2023년 1회 1과목 풀기</div>
+              <div class="task-meta-text">난이도 ★★★ · 필기 핵심</div>
+            </div>
+            <span class="task-reward-pill">+30P 완료</span>
+          </div>
+
+          <!-- 할 일 2: 완료 -->
+          <div class="task-item-card done">
+            <div class="task-checkbox-box checked">✓</div>
+            <div class="task-content-col">
+              <div class="task-title-text" style="text-decoration:line-through; color:var(--px-dark-grey);">데이터베이스 정규화 개념 복습</div>
+              <div class="task-meta-text">난이도 ★★☆ · 암기 필수</div>
+            </div>
+            <span class="task-reward-pill">+20P 완료</span>
+          </div>
+
+          <!-- 할 일 3: 미완료 (체크 가능) -->
+          <div class="task-item-card" id="taskCard3" onclick="toggleTaskInSheet(this)">
+            <div class="task-checkbox-box" id="taskBox3"></div>
+            <div class="task-content-col">
+              <div class="task-title-text" id="taskTitle3" style="color:var(--px-oak);">컴퓨터구조 3강 핵심 요약 노트</div>
+              <div class="task-meta-text">난이도 ★★☆ · 오늘 마감</div>
+            </div>
+            <button class="task-reward-pill pill-active" id="taskBtn3" style="border:none; cursor:pointer;">실천 완료 +20P</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- State 7: 계획 타임라인 (plan) -->
+    <div class="modal-backdrop" id="modalPlan" style="display: none;" onclick="handleBackdropClick(event)">
+      <div class="modal-sheet">
+        <div class="sheet-header">
+          <div class="sheet-title">
+            <svg width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="2" y="2" width="3" height="12" fill="#222034"/>
+              <rect x="5" y="3" width="9" height="6" fill="#cf6536"/>
+            </svg>
+            <span>목표 계획: 정보처리기사 4주 완성</span>
+          </div>
+          <button class="btn-sheet-close" onclick="goToState('home')">✕</button>
+        </div>
+        <div class="sheet-scroll-body">
+          <div style="background:var(--px-cream-dark); border:1px solid var(--px-ink); padding:8px 10px; display:flex; justify-content:space-between; font-size:11.5px; font-weight:700;">
+            <span>전체 로드맵 진척도</span>
+            <span style="color:var(--px-oak)">38% 진행 중 (D-21)</span>
+          </div>
+
+          <div class="timeline-track-box">
+            <!-- 1주차 -->
+            <div class="timeline-stage-row">
+              <div class="timeline-node-col">
+                <div class="timeline-badge done">✓</div>
+                <div class="timeline-line"></div>
+              </div>
+              <div class="timeline-card">
+                <div style="font-size:12.5px; font-weight:800; color:var(--px-green-dark)">1주차: 필기 전 과목 핵심 이론 다지기</div>
+                <div style="font-size:10.5px; color:var(--px-dark-grey); margin-top:2px;">100% 달성 완료 · +150P 획득</div>
+              </div>
+            </div>
+
+            <!-- 2주차 (현재) -->
+            <div class="timeline-stage-row">
+              <div class="timeline-node-col">
+                <div class="timeline-badge current">2</div>
+                <div class="timeline-line"></div>
+              </div>
+              <div class="timeline-card current">
+                <div style="font-size:12.5px; font-weight:800; color:var(--px-oak)">2주차 (현재 단계): 단원별 기출문제 500제</div>
+                <div style="font-size:10.5px; color:var(--px-dark-grey); margin-top:2px;">진행 67% (2/3 과제 완료) · 일일 목표 진행 중</div>
+              </div>
+            </div>
+
+            <!-- 3주차 -->
+            <div class="timeline-stage-row">
+              <div class="timeline-node-col">
+                <div class="timeline-badge locked">3</div>
+                <div class="timeline-line"></div>
+              </div>
+              <div class="timeline-card" style="opacity:0.8;">
+                <div style="font-size:12.5px; font-weight:700; color:var(--px-dark-grey)">3주차: 최신 3개년 오답 집중 분석</div>
+                <div style="font-size:10.5px; color:var(--px-dark-grey); margin-top:2px;">잠김 · 2주차 완료 시 자동 해금</div>
+              </div>
+            </div>
+
+            <!-- 4주차 -->
+            <div class="timeline-stage-row">
+              <div class="timeline-node-col">
+                <div class="timeline-badge locked">4</div>
+              </div>
+              <div class="timeline-card" style="opacity:0.8;">
+                <div style="font-size:12.5px; font-weight:700; color:var(--px-dark-grey)">4주차: 실전 CBT 모의고사 3회 & 합격</div>
+                <div style="font-size:10.5px; color:var(--px-dark-grey); margin-top:2px;">최종 파이널 점검</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- State 8: 대화 기록 시트 (log) -->
+    <div class="modal-backdrop" id="modalLog" style="display: none;" onclick="handleBackdropClick(event)">
+      <div class="modal-sheet">
+        <div class="sheet-header">
+          <div class="sheet-title">
+            <svg width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="2" y="2" width="12" height="10" fill="#222034"/>
+              <rect x="4" y="4" width="8" height="2" fill="#f2f0e6"/>
+              <rect x="4" y="8" width="5" height="2" fill="#f2f0e6"/>
+            </svg>
+            <span>대화 기록: 모디와의 목표 인터뷰</span>
+          </div>
+          <button class="btn-sheet-close" onclick="goToState('home')">✕</button>
+        </div>
+        <div class="sheet-scroll-body">
+          <div class="log-transcript-box">
+            <!-- 턴 1: 펫 -->
+            <div class="log-bubble-item pet">
+              <span class="log-speaker-label">모디 (10:14)</span>
+              <div class="log-msg-box">
+                "정보처리기사 자격증을 목표로 골랐구나! 이번 시험 꼭 한 번에 합격하자."
+              </div>
+            </div>
+
+            <!-- 턴 2: 사용자 -->
+            <div class="log-bubble-item user">
+              <span class="log-speaker-label" style="text-align:right;">나 (10:15)</span>
+              <div class="log-msg-box">
+                "응, 다음 달 필기시험이라 시간 맞춰 준비하고 싶어."
+              </div>
+            </div>
+
+            <!-- 턴 3: 펫 -->
+            <div class="log-bubble-item pet">
+              <span class="log-speaker-label">모디 (10:15)</span>
+              <div class="log-msg-box">
+                "평일에 하루 몇 시간 정도 공부에 쓸 수 있어? 네 패턴에 딱 맞는 계획을 짜줄게!"
+              </div>
+            </div>
+
+            <!-- 턴 4: 사용자 -->
+            <div class="log-bubble-item user">
+              <span class="log-speaker-label" style="text-align:right;">나 (10:16)</span>
+              <div class="log-msg-box">
+                "매일 1~2시간 꾸준히 할 수 있어."
+              </div>
+            </div>
+
+            <!-- 턴 5: 펫 -->
+            <div class="log-bubble-item pet">
+              <span class="log-speaker-label">모디 (10:16)</span>
+              <div class="log-msg-box">
+                "좋아! 하루 1시간 반 기준 4주 완성 로드맵 초안을 만들었어. 2주차까지 기출 500제를 끝내보자."
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 사운드리스 쥬스 알림 팝업 토스트 -->
+    <div class="juice-toast-popup" id="juiceToast">
+      +30P 획득! 오늘 과제 완료 ⭐
+    </div>
+
+  </div>
+
+  <script>
+    /* =========================================================
+       8x8 가구 및 펫 배치 데이터
+       ========================================================= */
+    const defaultFurniture = [
+      { code: 'item_lamp', x: 0, y: 0, img: '../../apps/web/public/assets/item_lamp.png', size: 45 },
+      { code: 'item_desk', x: 1, y: 0, img: '../../apps/web/public/assets/item_desk.png', size: 45 },
+      { code: 'item_bed', x: 6, y: 0, img: '../../apps/web/public/assets/item_bed.png', size: 45 },
+      { code: 'item_rug', x: 4, y: 4, img: '../../apps/web/public/assets/item_rug.png', size: 45 },
+      { code: 'item_cat', x: 5, y: 4, img: '../../apps/web/public/assets/item_cat.png', size: 34, offset: 6 },
+      { code: 'item_plant', x: 6, y: 6, img: '../../apps/web/public/assets/item_plant.png', size: 45 }
+    ];
+
+    let activeGoalId = 1; // 1: 모디 (공부), 2: 루비 (운동)
+    let currentScreenState = 'home';
+    let isStaticMode = false;
+    let replySentenceIndex = 0;
+    let typewriterTimer = null;
+
+    // 타자기 문구 데이터
+    const dialogues = {
+      home: "오늘도 정보처리기사 목표 힘내보자! 오늘 할 일이 1개 남았어.",
+      petMenu: "무슨 이야기할까? 오늘 공부 계획이나 할 일을 점검해줄게!",
+      talk: "평일에 하루 몇 시간 정도 공부에 쓸 수 있어? 네 패턴에 딱 맞는 계획을 짜줄게!",
+      replySentence1: "네 패턴에 맞춰 '정처기 4주 완성 로드맵'을 설계했어! 2주차까지 단원별 기출 500제를 끝내는 구성이야.",
+      replySentence2: "2주차까지 이렇게 해볼래? 하루 1시간 반이면 충분히 합격권이야. 이 계획으로 확정할래?"
+    };
+
+    /* =========================================================
+       방 타일맵 렌더링
+       ========================================================= */
+    function renderRoomTilemap(overridePositions) {
+      const tilemap = document.getElementById('tilemap');
+      tilemap.innerHTML = '';
+
+      // 펫 위치: bubble-edge 상태는 모디(2,0) 상단 벽, 루비(7,5) 우측 벽
+      const isEdgeState = (currentScreenState === 'bubble-edge');
+      const pet1Pos = (overridePositions && overridePositions.pet1) || (isEdgeState ? { x: 2, y: 0 } : { x: 3, y: 1 });
+      const pet2Pos = (overridePositions && overridePositions.pet2) || (isEdgeState ? { x: 7, y: 5 } : { x: 2, y: 5 });
+
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          const cell = document.createElement('div');
+          cell.className = 'tile-cell';
+          cell.dataset.x = x;
+          cell.dataset.y = y;
+
+          // 가구 배치
+          const furniture = defaultFurniture.find(f => f.x === x && f.y === y);
+          if (furniture) {
+            // bubble-edge 상태에서 펫 위치와 겹치는 가구만 조정
+            if (!(isEdgeState && x === 1 && y === 0)) {
+              const img = document.createElement('img');
+              img.src = furniture.img;
+              img.className = 'furniture-sprite';
+              img.style.width = furniture.size + 'px';
+              img.style.height = furniture.size + 'px';
+              img.style.left = (furniture.offset || 0) + 'px';
+              img.style.top = (furniture.offset || 0) + 'px';
+              img.style.zIndex = y * 8 + x + 1;
+              cell.appendChild(img);
+            }
+          }
+
+          // 펫 1: 모디 (공부 펫)
+          if (x === pet1Pos.x && y === pet1Pos.y) {
+            const petContainer = document.createElement('div');
+            petContainer.className = 'pet-container';
+            petContainer.id = 'roomPet1';
+            petContainer.title = '공부 펫 모디 (탭하여 상호작용)';
+            petContainer.onclick = (e) => {
+              e.stopPropagation();
+              switchActiveGoal(1);
+              if (currentScreenState === 'home') {
+                goToState('pet-menu');
+              } else if (currentScreenState === 'pet-menu') {
+                goToState('home');
+              }
+            };
+
+            const shadow = document.createElement('div');
+            shadow.className = 'pet-shadow';
+
+            const halo = document.createElement('div');
+            halo.className = 'pet-active-halo';
+            halo.id = 'pet1Halo';
+
+            const petImg = document.createElement('img');
+            petImg.id = 'petSpriteImg1';
+            petImg.className = 'pet-img';
+            petImg.alt = '공부 펫 모디';
+            // talk 또는 reply 중 말할 때는 talk 스프라이트
+            const isTalking = (currentScreenState === 'talk' || currentScreenState === 'reply');
+            petImg.src = isTalking ? '../../apps/web/public/assets/pet_study_talk.png' : '../../apps/web/public/assets/pet_study_idle.png';
+
+            petContainer.appendChild(shadow);
+            petContainer.appendChild(halo);
+            petContainer.appendChild(petImg);
+            cell.appendChild(petContainer);
+          }
+
+          // 펫 2: 루비 (운동 펫)
+          if (x === pet2Pos.x && y === pet2Pos.y) {
+            const petContainer = document.createElement('div');
+            petContainer.className = 'pet-container';
+            petContainer.id = 'roomPet2';
+            petContainer.title = '운동 펫 루비 (탭하여 상호작용)';
+            petContainer.onclick = (e) => {
+              e.stopPropagation();
+              switchActiveGoal(2);
+            };
+
+            const shadow = document.createElement('div');
+            shadow.className = 'pet-shadow';
+
+            const halo = document.createElement('div');
+            halo.className = 'pet-active-halo';
+            halo.id = 'pet2Halo';
+            halo.style.display = (activeGoalId === 2) ? 'block' : 'none';
+
+            const petImg = document.createElement('img');
+            petImg.id = 'petSpriteImg2';
+            petImg.src = '../../apps/web/public/assets/pet_study_idle.png';
+            petImg.className = 'pet-img coral-pet';
+            petImg.alt = '운동 펫 루비';
+
+            petContainer.appendChild(shadow);
+            petContainer.appendChild(halo);
+            petContainer.appendChild(petImg);
+            cell.appendChild(petContainer);
+          }
+
+          tilemap.appendChild(cell);
+        }
+      }
+    }
+
+    /* =========================================================
+       목표 전환 (Goal Tab Switch)
+       ========================================================= */
+    function switchActiveGoal(goalId) {
+      activeGoalId = goalId;
+      document.getElementById('goalTab1').classList.toggle('active', goalId === 1);
+      document.getElementById('goalTab1').classList.toggle('inactive', goalId !== 1);
+      document.getElementById('goalTab2').classList.toggle('active', goalId === 2);
+      document.getElementById('goalTab2').classList.toggle('inactive', goalId !== 2);
+
+      const halo1 = document.getElementById('pet1Halo');
+      const halo2 = document.getElementById('pet2Halo');
+      if (halo1) halo1.style.display = goalId === 1 ? 'block' : 'none';
+      if (halo2) halo2.style.display = goalId === 2 ? 'block' : 'none';
+
+      // 상단 및 미션 카드 텍스트 갱신
+      const speakerName = document.getElementById('bubbleSpeakerName');
+      const missionTitle = document.getElementById('missionCardTitle');
+      const tasksDrawerTitle = document.getElementById('tasksDrawerTitle');
+
+      if (goalId === 1) {
+        if (speakerName) speakerName.innerHTML = `<svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges"><rect x="1" y="1" width="8" height="8" fill="#e89f41"/><rect x="3" y="3" width="2" height="2" fill="#222034"/><rect x="6" y="3" width="2" height="2" fill="#222034"/></svg><span>모디</span>`;
+        if (missionTitle) missionTitle.textContent = '[모디] 기출 2023년 1회 1과목 풀기';
+        if (tasksDrawerTitle) tasksDrawerTitle.textContent = '오늘의 실천 과제 (모디: 2/3 완료)';
+      } else {
+        if (speakerName) speakerName.innerHTML = `<svg width="10" height="10" viewBox="0 0 10 10" shape-rendering="crispEdges"><rect x="1" y="1" width="8" height="8" fill="#4fc3b8"/><rect x="3" y="3" width="2" height="2" fill="#222034"/><rect x="6" y="3" width="2" height="2" fill="#222034"/></svg><span>루비</span>`;
+        if (missionTitle) missionTitle.textContent = '[루비] 저녁 3km 가벼운 조깅';
+        if (tasksDrawerTitle) tasksDrawerTitle.textContent = '오늘의 실천 과제 (루비: 1/2 완료)';
+      }
+    }
+
+    /* =========================================================
+       타자기 텍스트 애니메이션 함수
+       ========================================================= */
+    function typewriteText(targetElem, text, onComplete, keepTalking) {
+      if (typewriterTimer) clearInterval(typewriterTimer);
+      targetElem.innerHTML = '';
+
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (isStaticMode || prefersReduced) {
+        targetElem.textContent = text;
+        if (onComplete) onComplete();
+        return;
+      }
+
+      let idx = 0;
+      const cursor = document.createElement('span');
+      cursor.className = 'typing-cursor';
+      targetElem.appendChild(cursor);
+
+      typewriterTimer = setInterval(() => {
+        if (idx < text.length) {
+          cursor.insertAdjacentText('beforebegin', text.charAt(idx));
+          idx++;
+        } else {
+          clearInterval(typewriterTimer);
+          typewriterTimer = null;
+          cursor.remove();
+          if (onComplete) onComplete();
+        }
+      }, 26);
+    }
+
+    /* =========================================================
+       핵심 상태 머신 (9대 상태)
+       ========================================================= */
+    function goToState(stateName) {
+      currentScreenState = stateName;
+      if (typewriterTimer) clearInterval(typewriterTimer);
+
+      // 개발 스위처 바 하이라이트
+      const buttons = document.querySelectorAll('.state-btn');
+      buttons.forEach(btn => {
+        const text = btn.textContent.toLowerCase();
+        btn.classList.toggle('active', text.includes(stateName.toLowerCase()));
+      });
+
+      // 모달/독 닫기 초기화
+      document.getElementById('modalTasks').style.display = 'none';
+      document.getElementById('modalPlan').style.display = 'none';
+      document.getElementById('modalLog').style.display = 'none';
+      document.getElementById('choiceDock').style.display = 'none';
+      document.getElementById('replyActionDock').style.display = 'none';
+      document.getElementById('flyingAnswerPill').style.display = 'none';
+      document.getElementById('petQuickActions').style.display = 'none';
+      document.getElementById('speechBubbleAnchorEdge2').style.display = 'none';
+
+      // 말풍선 앵커 요소
+      const bubbleAnchor = document.getElementById('speechBubbleAnchor');
+      const bubbleCard = document.getElementById('bubbleCard');
+      const textContent = document.getElementById('bubbleTextContent');
+      const stepBadge = document.getElementById('bubbleStepBadge');
+      const tailSvg = document.getElementById('bubbleTailSvg');
+
+      // 방 타일맵 렌더
+      renderRoomTilemap();
+
+      // 말풍선 기본 위치 (모디 (3,1) 위: tilemap top 266px + 45px = 311px)
+      // 모디 상단은 약 310px, x는 150px
+      bubbleAnchor.style.display = 'block';
+      bubbleAnchor.style.top = '195px';
+      bubbleAnchor.style.left = '45px';
+      bubbleAnchor.style.width = '250px';
+      bubbleAnchor.style.maxWidth = '250px';
+
+      // 꼬리 기본: 아래쪽 꼬리 (tail-down)
+      tailSvg.setAttribute('class', 'bubble-tail tail-down');
+      tailSvg.style.left = '50%';
+      tailSvg.style.transform = 'translateX(-50%)';
+      tailSvg.setAttribute('width', '18');
+      tailSvg.setAttribute('height', '10');
+      tailSvg.setAttribute('viewBox', '0 0 18 10');
+      tailSvg.innerHTML = `
+        <rect x="3" y="0" width="12" height="3" fill="#f2f0e6"/>
+        <rect x="0" y="0" width="3" height="3" fill="#222034"/>
+        <rect x="15" y="0" width="3" height="3" fill="#222034"/>
+        <rect x="5" y="3" width="8" height="2" fill="#f2f0e6"/>
+        <rect x="3" y="3" width="2" height="2" fill="#222034"/>
+        <rect x="13" y="3" width="2" height="2" fill="#222034"/>
+        <rect x="7" y="5" width="4" height="2" fill="#f2f0e6"/>
+        <rect x="5" y="5" width="2" height="2" fill="#222034"/>
+        <rect x="11" y="5" width="2" height="2" fill="#222034"/>
+        <rect x="7" y="7" width="4" height="3" fill="#222034"/>
+      `;
+
+      // 탭 바 하이라이트
+      document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+
+      // 상태별 분기 처리
+      switch (stateName) {
+        // 1. home: 기본 화면 (상단 탭 + 미션 카드 + 5버튼 바 + 펫 인사 말풍선)
+        case 'home':
+          stepBadge.textContent = '인사';
+          bubbleAnchor.style.top = '210px';
+          bubbleAnchor.style.left = '50px';
+          typewriteText(textContent, dialogues.home);
+          setPetSpriteTalking(false);
+          break;
+
+        // 2. pet-menu: 펫 탭 상태 (말풍선 + 빠른 행동 3개: 대화하기, 쓰다듬기, 퀘스트)
+        case 'pet-menu':
+          stepBadge.textContent = '빠른 메뉴';
+          bubbleAnchor.style.top = '175px';
+          bubbleAnchor.style.left = '42px';
+          bubbleAnchor.style.width = '265px';
+          bubbleAnchor.style.maxWidth = '265px';
+          document.getElementById('petQuickActions').style.display = 'flex';
+          typewriteText(textContent, dialogues.petMenu);
+          setPetSpriteTalking(false);
+          break;
+
+        // 3. talk: 말풍선 대화 (목표 인터뷰 질문 타자기 + 하단 선택 칩 3개 및 직접 입력)
+        case 'talk':
+          document.getElementById('tabDialogue').classList.add('active');
+          stepBadge.textContent = '목표 인터뷰';
+          bubbleAnchor.style.top = '190px';
+          bubbleAnchor.style.left = '45px';
+          document.getElementById('choiceDock').style.display = 'flex';
+          setPetSpriteTalking(true); // 대화 중 말하기 스프라이트
+
+          // 중간 프레임 검증 모드 (?frame=mid)
+          if (window.isMidFrame) {
+            textContent.innerHTML = '평일에 하루 몇 시간 정도 공부에 <span class="typing-cursor"></span>';
+          } else {
+            typewriteText(textContent, dialogues.talk, () => {
+              if (!isStaticMode) {
+                setPetSpriteTalking(false);
+              }
+            });
+          }
+          break;
+
+        // 4. thinking: 사용자가 답한 직후 펫 생각 중 (... 애니메이션 + 비행 잔상)
+        case 'thinking':
+          document.getElementById('tabDialogue').classList.add('active');
+          stepBadge.textContent = '생각 중...';
+          bubbleAnchor.style.top = '220px';
+          bubbleAnchor.style.left = '75px';
+          bubbleAnchor.style.width = '200px';
+          bubbleAnchor.style.maxWidth = '200px';
+
+          // 중간 프레임 모드에서는 2번째 점이 점등된 순간 캡처
+          if (window.isMidFrame) {
+            textContent.innerHTML = `
+              <div class="thinking-dots-box">
+                <div class="dot-square" style="transform:scale(1); opacity:0.8;"></div>
+                <div class="dot-square" style="transform:scale(1.2); opacity:1; background:var(--px-oak);"></div>
+                <div class="dot-square" style="transform:scale(0.6); opacity:0.3;"></div>
+                <span class="thinking-caption">계획 설계 중...</span>
+              </div>
+            `;
+          } else {
+            textContent.innerHTML = `
+              <div class="thinking-dots-box">
+                <div class="dot-square"></div>
+                <div class="dot-square"></div>
+                <div class="dot-square"></div>
+                <span class="thinking-caption">계획 설계 중...</span>
+              </div>
+            `;
+          }
+          const flyingPill = document.getElementById('flyingAnswerPill');
+          flyingPill.style.display = 'block';
+          if (isStaticMode || window.isMidFrame) {
+            flyingPill.style.bottom = '460px';
+            flyingPill.style.left = '100px';
+            flyingPill.style.opacity = '1';
+          }
+          setPetSpriteTalking(false);
+
+          // 비정적 모드일 때 자동 전환 (1.8초 후 reply)
+          if (!isStaticMode && !window.isMidFrame) {
+            setTimeout(() => {
+              if (currentScreenState === 'thinking') goToState('reply');
+            }, 1800);
+          }
+          break;
+
+        // 5. reply: 계획 초안 요약 (2문장 분할, ▼ 탭 전환, 하단 [확정] [수정] 칩)
+        case 'reply':
+          document.getElementById('tabDialogue').classList.add('active');
+          stepBadge.textContent = '계획 제안';
+          bubbleAnchor.style.top = '185px';
+          bubbleAnchor.style.left = '45px';
+          // 정적 모드에서는 완성된 2번째 문장과 [확정] [수정] 칩을 표시
+          if (isStaticMode) {
+            replySentenceIndex = 1;
+          } else {
+            replySentenceIndex = 0;
+          }
+          renderReplySentence();
+          break;
+
+        // 6. tasks: 오늘 할 일 서랍 모달 (체크 가능한 3개)
+        case 'tasks':
+          document.getElementById('tabTasks').classList.add('active');
+          bubbleAnchor.style.display = 'none';
+          document.getElementById('modalTasks').style.display = 'flex';
+          setPetSpriteTalking(false);
+          break;
+
+        // 7. plan: 계획 타임라인 모달 (단계, 현재 위치)
+        case 'plan':
+          document.getElementById('tabPlan').classList.add('active');
+          bubbleAnchor.style.display = 'none';
+          document.getElementById('modalPlan').style.display = 'flex';
+          setPetSpriteTalking(false);
+          break;
+
+        // 8. log: 상단 작은 버튼으로 연 대화 기록 시트
+        case 'log':
+          bubbleAnchor.style.display = 'none';
+          document.getElementById('modalLog').style.display = 'flex';
+          setPetSpriteTalking(false);
+          break;
+
+        // 9. bubble-edge: 상단 벽 근처 & 우측 끝 배치 대응 검증
+        case 'bubble-edge':
+          // 펫 1 모디: (2, 0) - 상단 벽 근처 -> 말풍선이 펫 '아래'로 내려오고 꼬리가 위를 향함
+          stepBadge.textContent = '상단 가장자리';
+          bubbleAnchor.style.top = '315px'; // 펫(y=0, 266px) 아래
+          bubbleAnchor.style.left = '16px';
+          bubbleAnchor.style.width = '240px';
+          bubbleAnchor.style.maxWidth = '240px';
+          textContent.textContent = "위쪽 벽 근처에선 말풍선이 아래로 내려와서 상단 HUD에 안 가려져!";
+
+          // 꼬리를 위쪽으로 반전 (tail-up) 및 모디 중심(111px)에 정렬
+          tailSvg.setAttribute('class', 'bubble-tail tail-up');
+          tailSvg.style.left = '111px';
+          tailSvg.style.transform = 'none';
+          tailSvg.setAttribute('width', '18');
+          tailSvg.setAttribute('height', '10');
+          tailSvg.setAttribute('viewBox', '0 0 18 10');
+          tailSvg.innerHTML = `
+            <rect x="7" y="0" width="4" height="3" fill="#222034"/>
+            <rect x="5" y="3" width="2" height="2" fill="#222034"/>
+            <rect x="11" y="3" width="2" height="2" fill="#222034"/>
+            <rect x="7" y="3" width="4" height="2" fill="#f2f0e6"/>
+            <rect x="3" y="5" width="2" height="2" fill="#222034"/>
+            <rect x="13" y="5" width="2" height="2" fill="#222034"/>
+            <rect x="5" y="5" width="8" height="2" fill="#f2f0e6"/>
+            <rect x="0" y="7" width="3" height="3" fill="#222034"/>
+            <rect x="15" y="7" width="3" height="3" fill="#222034"/>
+            <rect x="3" y="7" width="12" height="3" fill="#f2f0e6"/>
+          `;
+
+          // 펫 2 루비: (7, 5) - 우측 끝 -> 2번째 말풍선 앵커를 켜서 펫 '왼쪽'에 배치
+          const edgeAnchor2 = document.getElementById('speechBubbleAnchorEdge2');
+          edgeAnchor2.style.display = 'block';
+          edgeAnchor2.style.top = '475px'; // 루비(y=5, 491px) 눈높이에 맞춤
+          edgeAnchor2.style.left = '60px';  // 루비(330px)의 왼쪽
+          edgeAnchor2.style.width = '250px';
+          edgeAnchor2.style.maxWidth = '250px';
+
+          setPetSpriteTalking(false);
+          break;
+      }
+    }
+
+    /* 펫 말하기 스프라이트 토글 */
+    function setPetSpriteTalking(talking) {
+      const img = document.getElementById('petSpriteImg1');
+      if (img) {
+        img.src = talking ? '../../apps/web/public/assets/pet_study_talk.png' : '../../apps/web/public/assets/pet_study_idle.png';
+      }
+    }
+
+    /* State 5 (reply): 문장 분할 렌더러 */
+    function renderReplySentence() {
+      const textContent = document.getElementById('bubbleTextContent');
+      const actionDock = document.getElementById('replyActionDock');
+
+      if (replySentenceIndex === 0) {
+        actionDock.style.display = 'none';
+        setPetSpriteTalking(true);
+        typewriteText(textContent, dialogues.replySentence1, () => {
+          setPetSpriteTalking(false);
+          // 2번째 문장으로 넘기는 [▼ 다음] 버튼 추가
+          const btnNext = document.createElement('div');
+          btnNext.className = 'next-sentence-btn';
+          btnNext.innerHTML = '다음 ▼';
+          btnNext.onclick = (e) => {
+            e.stopPropagation();
+            replySentenceIndex = 1;
+            renderReplySentence();
+          };
+          textContent.appendChild(btnNext);
+        });
+      } else {
+        // 문장 2 표시 및 하단 [확정] [수정] 칩 표시
+        actionDock.style.display = 'flex';
+        setPetSpriteTalking(true);
+        typewriteText(textContent, dialogues.replySentence2, () => {
+          if (!isStaticMode) {
+            setPetSpriteTalking(false);
+          }
+        });
+      }
+    }
+
+    /* 선택 칩 클릭 -> 답변 비행 및 thinking 상태 전환 */
+    function handleSelectChoice(choiceText) {
+      const pill = document.getElementById('flyingAnswerPill');
+      pill.textContent = `💬 "${choiceText.replace(/^[A-C]\.\s*/, '')}"`;
+      goToState('thinking');
+    }
+
+    /* 계획 확정 동작 */
+    function confirmPlan() {
+      triggerToast('계획이 확정되었습니다! +50P 획득 🎉');
+      const badge = document.getElementById('badgePointsVal');
+      if (badge) badge.textContent = '1,300P';
+      setTimeout(() => {
+        goToState('home');
+      }, 900);
+    }
+
+    /* 펫 쓰다듬기 */
+    function petPetted() {
+      triggerToast('모디를 쓰다듬었습니다! (+5 친밀도) 💖');
+      setPetSpriteTalking(true);
+      setTimeout(() => setPetSpriteTalking(false), 500);
+    }
+
+    /* 오늘 미션 카드 클릭 시 서랍 열기 */
+    function handleMissionCardClick(e) {
+      if (e.target.closest('#btnMissionComplete')) return;
+      goToState('tasks');
+    }
+
+    /* 오늘 미션 카드 [완료] 버튼 클릭 시 쥬스 연출 */
+    function completeTodayMission(e) {
+      e.stopPropagation();
+      const btn = document.getElementById('btnMissionComplete');
+      if (btn.classList.contains('done')) {
+        triggerToast('이미 오늘의 미션을 완료했습니다!');
+        return;
+      }
+      btn.classList.add('done');
+      btn.textContent = '✓ 완료!';
+      triggerToast('+30P 완료! 오늘 과제를 달성했습니다 ⭐');
+      const badge = document.getElementById('badgePointsVal');
+      if (badge) badge.textContent = '1,280P';
+    }
+
+    /* 서랍 시트 내 할일 체크 */
+    function toggleTaskInSheet(elem) {
+      const box = document.getElementById('taskBox3');
+      const title = document.getElementById('taskTitle3');
+      const btn = document.getElementById('taskBtn3');
+
+      if (box.classList.contains('checked')) {
+        box.classList.remove('checked');
+        box.textContent = '';
+        title.style.textDecoration = 'none';
+        title.style.color = 'var(--px-oak)';
+        btn.textContent = '실천 완료 +20P';
+        elem.classList.remove('done');
+      } else {
+        box.classList.add('checked');
+        box.textContent = '✓';
+        title.style.textDecoration = 'line-through';
+        title.style.color = 'var(--px-dark-grey)';
+        btn.textContent = '+20P 완료';
+        elem.classList.add('done');
+        triggerToast('+20P 획득! 과제를 실천했습니다 ⭐');
+      }
+    }
+
+    /* 모달 배경 탭 시 닫기 */
+    function handleBackdropClick(e) {
+      if (e.target.classList.contains('modal-backdrop')) {
+        goToState('home');
+      }
+    }
+
+    /* 토스트 팝업 (무음 쥬스 피드백) */
+    function triggerToast(msg) {
+      const toast = document.getElementById('juiceToast');
+      toast.textContent = msg;
+      toast.style.display = 'block';
+      setTimeout(() => {
+        toast.style.display = 'none';
+      }, 1600);
+    }
+
+    /* =========================================================
+       초기화 및 URL 파라미터 / 해시 파싱
+       ========================================================= */
+    function parseAndApplyState() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const hash = window.location.hash;
+
+      // 정적 캡처 모드 판단 (?static=1 또는 #...&static=1 또는 ?capture=1)
+      if (urlParams.get('static') === '1' || urlParams.get('capture') === '1' || hash.includes('static=1')) {
+        isStaticMode = true;
+        document.body.classList.add('capture-clean');
+      }
+
+      // 중간 프레임 검증 모드 (?frame=mid)
+      window.isMidFrame = (urlParams.get('frame') === 'mid' || hash.includes('frame=mid'));
+      if (window.isMidFrame) {
+        document.body.classList.add('capture-clean');
+      }
+
+      // 상태 추출: #state=... 또는 ?state=...
+      let targetState = 'home';
+      const hashMatch = hash.match(/state=([a-zA-Z0-9_-]+)/);
+      if (hashMatch) {
+        targetState = hashMatch[1];
+      } else if (urlParams.get('state')) {
+        targetState = urlParams.get('state');
+      }
+
+      // 숫자 별칭 지원 (1~9)
+      const numMap = {
+        '1': 'home',
+        '2': 'pet-menu',
+        '3': 'talk',
+        '4': 'thinking',
+        '5': 'reply',
+        '6': 'tasks',
+        '7': 'plan',
+        '8': 'log',
+        '9': 'bubble-edge'
+      };
+      if (numMap[targetState]) {
+        targetState = numMap[targetState];
+      }
+
+      goToState(targetState);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      parseAndApplyState();
+    });
+
+    window.addEventListener('hashchange', () => {
+      parseAndApplyState();
+    });
+
+  </script>
+</body>
+</html>

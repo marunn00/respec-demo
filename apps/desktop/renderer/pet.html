@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>re:spec Pet</title>
+    <link rel="stylesheet" href="./pet.css" />
+  </head>
+  <body>
+    <div id="stage" class="stage">
+      <section id="pet-bubble" class="bubble hidden" aria-live="polite">
+        <header class="bubble-header">
+          <div class="pet-meta">
+            <span id="pet-name" class="pet-name">로딩 중...</span>
+            <span id="pet-level" class="pet-level">Lv.1</span>
+          </div>
+          <div class="header-actions">
+            <button id="open-main-btn" type="button" class="mini-btn">메인 창 열기</button>
+            <button id="recall-btn" type="button" class="mini-btn ghost" title="데스크톱에서 내리기">내리기</button>
+            <button id="close-bubble-btn" type="button" class="icon-btn" aria-label="닫기">×</button>
+          </div>
+        </header>
+
+        <div id="bubble-message" class="bubble-message">
+          안녕! 오늘도 한 걸음씩 같이 해보자.
+        </div>
+
+        <div id="tasks-section" class="tasks-section">
+          <div class="section-label">오늘의 할 일</div>
+          <ul id="task-list" class="task-list"></ul>
+        </div>
+
+        <form id="chat-form" class="chat-form">
+          <input
+            id="chat-input"
+            type="text"
+            maxlength="240"
+            placeholder="펫에게 말 걸기..."
+            autocomplete="off"
+          />
+          <button id="chat-send-btn" type="submit" class="send-btn">전송</button>
+        </form>
+      </section>
+
+      <div id="pet-hitbox" class="pet-hitbox" title="클릭해서 대화 / 드래그해서 이동">
+        <div id="celebrate-fx" class="celebrate-fx hidden">♥ ★ ♥</div>
+        <div id="sleep-fx" class="sleep-fx hidden">Zzz</div>
+        <canvas id="pet-canvas" width="128" height="128"></canvas>
+      </div>
+    </div>
+
+    <script type="module" src="./pet.js"></script>
+  </body>
+</html>

@@ -1,0 +1,336 @@
+const DEFAULT_SERVER_URL = "http://localhost:3000";
+const CHAT_TIMEOUT_MS = 10500;
+
+function normalizeServerUrl(rawUrl) {
+  const trimmed = typeof rawUrl === "string" ? rawUrl.trim() : "";
+  if (!trimmed) return DEFAULT_SERVER_URL;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return DEFAULT_SERVER_URL;
+    }
+    return parsed.toString().replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_SERVER_URL;
+  }
+}
+
+/**
+ * Checks `${serverUrl}/api/health` within timeoutMs and determines whether to
+ * load the Next.js web client or fall back to the local offline connect screen.
+ */
+async function resolveStartupTarget(
+  serverUrl,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 2500
+) {
+  const normalized = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetchImpl(`${normalized}/api/health`, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response || !response.ok) {
+      return {
+        mode: "offline",
+        file: "renderer/connect.html",
+        serverUrl: normalized,
+        reason: `http_${response ? response.status : 0}`,
+      };
+    }
+
+    const payload = await response.json().catch(() => null);
+    if (!payload || payload.ok !== true) {
+      return {
+        mode: "offline",
+        file: "renderer/connect.html",
+        serverUrl: normalized,
+        reason: "invalid_health_payload",
+      };
+    }
+
+    return {
+      mode: "web",
+      url: normalized,
+      version: payload.version || null,
+    };
+  } catch (err) {
+    return {
+      mode: "offline",
+      file: "renderer/connect.html",
+      serverUrl: normalized,
+      reason: err && err.message ? err.message : "unreachable",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseSseBlock(block) {
+  const lines = block.split(/\r?\n/);
+  const dataLines = [];
+  for (const line of lines) {
+    if (!line || line.startsWith(":")) continue;
+    if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).trimStart());
+    }
+  }
+  if (dataLines.length === 0) return null;
+  const raw = dataLines.join("\n");
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Creates a single-stream SSE client with exponential backoff and strict
+ * cleanup of previous AbortControllers and timers on every reconnect.
+ */
+function createSseClient(opts = {}) {
+  let serverUrl = normalizeServerUrl(opts.serverUrl);
+  let nickname = typeof opts.nickname === "string" ? opts.nickname.trim() : "";
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  const setTimer = opts.setTimer || globalThis.setTimeout;
+  const clearTimer = opts.clearTimer || globalThis.clearTimeout;
+  const baseDelayMs = Number.isFinite(opts.baseDelayMs) ? opts.baseDelayMs : 1000;
+  const maxDelayMs = Number.isFinite(opts.maxDelayMs) ? opts.maxDelayMs : 30000;
+  const onEvent = typeof opts.onEvent === "function" ? opts.onEvent : () => {};
+  const onStatus = typeof opts.onStatus === "function" ? opts.onStatus : () => {};
+
+  let closed = true;
+  let attempt = 0;
+  let generation = 0;
+  let activeController = null;
+  let reconnectTimer = null;
+
+  function cleanupActive() {
+    generation += 1;
+    if (reconnectTimer !== null) {
+      clearTimer(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (activeController) {
+      try {
+        activeController.abort();
+      } catch {
+        // Ignore abort errors on already-closed controllers
+      }
+      activeController = null;
+    }
+  }
+
+  function scheduleReconnect(reason) {
+    if (closed || reconnectTimer !== null) return;
+    const delayMs = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt));
+    attempt += 1;
+    onStatus({
+      connected: false,
+      reconnecting: true,
+      attempt,
+      delayMs,
+      reason,
+    });
+    reconnectTimer = setTimer(() => {
+      reconnectTimer = null;
+      if (!closed) {
+        connect();
+      }
+    }, delayMs);
+  }
+
+  async function connect() {
+    cleanupActive();
+    if (closed || !nickname) return;
+
+    const myGen = generation;
+    const controller = new AbortController();
+    activeController = controller;
+    const streamUrl = `${serverUrl}/api/events/stream?nickname=${encodeURIComponent(
+      nickname
+    )}`;
+
+    try {
+      const response = await fetchImpl(streamUrl, {
+        headers: { Accept: "text/event-stream" },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+
+      if (myGen !== generation || closed) return;
+
+      if (!response || !response.ok || !response.body) {
+        cleanupActive();
+        scheduleReconnect(`http_${response ? response.status : 0}`);
+        return;
+      }
+
+      attempt = 0;
+      onStatus({ connected: true, reconnecting: false });
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (myGen === generation && !closed) {
+        const { done, value } = await reader.read();
+        if (myGen !== generation || closed) {
+          await reader.cancel().catch(() => {});
+          return;
+        }
+        if (done) {
+          break;
+        }
+
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        let splitIdx = buffer.indexOf("\n\n");
+        while (splitIdx !== -1) {
+          const block = buffer.slice(0, splitIdx);
+          buffer = buffer.slice(splitIdx + 2);
+          const parsed = parseSseBlock(block);
+          if (parsed) {
+            onEvent(parsed);
+          }
+          splitIdx = buffer.indexOf("\n\n");
+        }
+      }
+
+      if (myGen === generation && !closed) {
+        cleanupActive();
+        scheduleReconnect("stream_ended");
+      }
+    } catch (err) {
+      if (myGen === generation && !closed) {
+        cleanupActive();
+        scheduleReconnect(err && err.message ? err.message : "stream_error");
+      }
+    }
+  }
+
+  function start() {
+    closed = false;
+    attempt = 0;
+    connect();
+  }
+
+  function restart(nextOpts = {}) {
+    if (typeof nextOpts.serverUrl === "string") {
+      serverUrl = normalizeServerUrl(nextOpts.serverUrl);
+    }
+    if (typeof nextOpts.nickname === "string") {
+      nickname = nextOpts.nickname.trim();
+    }
+    closed = false;
+    attempt = 0;
+    connect();
+  }
+
+  function close() {
+    closed = true;
+    cleanupActive();
+    onStatus({ connected: false, reconnecting: false, closed: true });
+  }
+
+  return {
+    start,
+    restart,
+    close,
+  };
+}
+
+/**
+ * Determines whether connecting to the web server should restore a previously
+ * popped-out desktop pet window.
+ */
+function shouldRestorePetOnConnect(cfg, target) {
+  return Boolean(
+    target &&
+      target.mode === "web" &&
+      cfg &&
+      cfg.petPoppedOut &&
+      cfg.activeNickname &&
+      cfg.activePetId
+  );
+}
+
+/**
+ * Sends a quick chat message to `/api/pets/${petId}/chat` with a timeout budget
+ * aligned to the web client, distinguishing AbortError timeouts from failures.
+ */
+async function sendPetChatRequest({
+  serverUrl,
+  petId,
+  nickname,
+  message,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = CHAT_TIMEOUT_MS,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetchImpl(`${base}/api/pets/${petId}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ nickname, message }),
+      signal: controller.signal,
+    });
+    let data = null;
+    if (res) {
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        if (
+          controller.signal.aborted ||
+          (jsonErr && jsonErr.name === "AbortError")
+        ) {
+          throw jsonErr;
+        }
+        data = null;
+      }
+    }
+
+    if (!res || !res.ok || !data || data.ok === false) {
+      return {
+        ok: false,
+        timedOut: false,
+        error: (data && data.error) || `http_${res ? res.status : 0}`,
+        reply: "잠시 연결이 원활하지 않아. 조금 뒤에 다시 말해줄래?",
+      };
+    }
+
+    return data;
+  } catch (err) {
+    if (controller.signal.aborted || (err && err.name === "AbortError")) {
+      return {
+        ok: true,
+        timedOut: true,
+        reply: "응답이 조금 늦네! 천천히 같이 하자 💪",
+      };
+    }
+    return {
+      ok: false,
+      timedOut: false,
+      error: err && err.message ? err.message : "network_error",
+      reply: "서버와 연결할 수 없어. 잠시 뒤 다시 시도해 줘!",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+module.exports = {
+  DEFAULT_SERVER_URL,
+  CHAT_TIMEOUT_MS,
+  normalizeServerUrl,
+  resolveStartupTarget,
+  createSseClient,
+  shouldRestorePetOnConnect,
+  sendPetChatRequest,
+};

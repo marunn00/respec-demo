@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@respec/pixel-engine": ["../../packages/pixel-engine/src/index.ts"],
+      "@respec/pixel-engine/*": ["../../packages/pixel-engine/src/*"],
+      "@respec/feature-contract": ["../../packages/feature-contract/src/index.ts"],
+      "@respec/domain-pet-care": ["../../packages/domain-pet-care/src/index.ts"],
+      "@respec/domain-study-schedule": ["../../packages/domain-study-schedule/src/index.ts"],
+      "@respec/open-connectors": ["../../packages/open-connectors/src/index.ts"]
+    }
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}

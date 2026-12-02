@@ -1,0 +1,711 @@
+import path from "path";
+import { prisma } from "../src/lib/db";
+import {
+  computeDailyFortune,
+  computeFourPillars,
+  ELEMENT_ACTION_TIPS,
+  ELEMENT_EASY_LABELS,
+  ELEMENT_TRAIT_HINTS,
+  STRENGTH_EASY_LABELS,
+} from "../src/lib/saju";
+import type { PetGenome, PetWearables } from "../src/lib/types";
+
+function makeGenome(
+  overrides: Partial<PetGenome> & Pick<PetGenome, "species" | "formStage">
+): string {
+  const genome: PetGenome = {
+    species: overrides.species,
+    formStage: overrides.formStage,
+    paletteId: overrides.paletteId ?? "default",
+    rarity: overrides.rarity ?? "common",
+    traits: overrides.traits ?? {
+      headGear: "none",
+      tailBack: "tail_1",
+      auraWing: "none",
+      eyes: "default",
+      effect: "none",
+    },
+    archetype: overrides.archetype ?? "균형 잡힌 동반자",
+  };
+  return JSON.stringify(genome);
+}
+
+function makeWearables(wearables?: Partial<PetWearables>): string {
+  const full: PetWearables = {
+    head: wearables?.head ?? null,
+    face: wearables?.face ?? null,
+    back: wearables?.back ?? null,
+  };
+  return JSON.stringify(full);
+}
+
+export async function seedDatabase(): Promise<void> {
+  // Clean existing records idempotently in reverse dependency order
+  await prisma.guestbookEntry.deleteMany();
+  await prisma.chatMessage.deleteMany();
+  await prisma.evolutionLog.deleteMany();
+  await prisma.pointLog.deleteMany();
+  await prisma.placedFurniture.deleteMany();
+  await prisma.petRoom.deleteMany();
+  await prisma.inventoryItem.deleteMany();
+  await prisma.lifeReading.deleteMany();
+  await prisma.task.deleteMany();
+  await prisma.goalPlan.deleteMany();
+  await prisma.petMemory.deleteMany();
+  await prisma.pet.deleteMany();
+  await prisma.friendship.deleteMany();
+  await prisma.user.deleteMany();
+
+  // 1. Create Users
+  const demo = await prisma.user.create({
+    data: {
+      nickname: "demo",
+      birthYear: 1998,
+      birthDate: "1998-05-14",
+      birthHour: 10,
+      points: 500,
+    },
+  });
+
+  const jisu = await prisma.user.create({
+    data: {
+      nickname: "jisu",
+      birthYear: 1999,
+      birthDate: "1999-09-21",
+      birthHour: 14,
+      points: 350,
+    },
+  });
+
+  const minsu = await prisma.user.create({
+    data: {
+      nickname: "minsu",
+      birthYear: 1997,
+      birthDate: "1997-03-08",
+      birthHour: 22,
+      points: 420,
+    },
+  });
+
+  // 2. Demo Pet 1: 공부 여우 루미 (XP 195 / Lv.4 — 1 task triggers Form II evolution at 200 XP!)
+  const lumi = await prisma.pet.create({
+    data: {
+      userId: demo.id,
+      track: "goal",
+      category: "study",
+      name: "공부 여우 루미",
+      species: "fox",
+      formStage: 1,
+      rarity: "common",
+      archetype: "집중 탐구자",
+      genomeJson: makeGenome({
+        species: "fox",
+        formStage: 1,
+        rarity: "common",
+        archetype: "집중 탐구자",
+        traits: {
+          headGear: "none",
+          tailBack: "tail_1",
+          auraWing: "none",
+          eyes: "sharp",
+          effect: "spark",
+        },
+      }),
+      wearablesJson: makeWearables({ head: null, face: null, back: null }),
+      xp: 195,
+      level: 4,
+      streak: 4,
+      mood: "focused",
+      room: {
+        create: {
+          themeId: "theme_study",
+          furniture: {
+            create: [
+              { itemId: "desk_oak", x: 2, y: 1, rotation: 0 },
+              { itemId: "lamp_desk", x: 1, y: 1, rotation: 0 },
+              { itemId: "bookshelf_tall", x: 5, y: 1, rotation: 0 },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  const lumiPlan = await prisma.goalPlan.create({
+    data: {
+      petId: lumi.id,
+      goalTitle: "토익 900 달성 스터디 플랜",
+      status: "active",
+      answersJson: JSON.stringify({
+        duration: "8주",
+        currentLevel: "780점대",
+        weeklyHours: "주 10시간",
+      }),
+      planJson: JSON.stringify({
+        phases: [
+          { phase: 1, title: "핵심 문법 & 파트5 속도전" },
+          { phase: 2, title: "실전 모의고사 & 오답 루프" },
+        ],
+      }),
+    },
+  });
+
+  const now = new Date();
+  const yesterday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - 1,
+    20,
+    0,
+    0
+  );
+  await prisma.task.createMany({
+    data: [
+      {
+        petId: lumi.id,
+        planId: lumiPlan.id,
+        title: "문법 핵심 포인트 20개 복습하기",
+        phase: 1,
+        dueDate: yesterday,
+        difficulty: 1,
+        points: 10,
+        status: "done",
+        completedAt: yesterday,
+      },
+      {
+        petId: lumi.id,
+        planId: lumiPlan.id,
+        title: "파트5 실전 문제 30문항 풀고 오답 정리하기",
+        phase: 1,
+        dueDate: now,
+        difficulty: 2,
+        points: 20,
+        status: "todo",
+      },
+      {
+        petId: lumi.id,
+        planId: lumiPlan.id,
+        title: "핵심 빈출 어휘 40단어 회독하기",
+        phase: 1,
+        dueDate: now,
+        difficulty: 1,
+        points: 10,
+        status: "todo",
+      },
+      {
+        petId: lumi.id,
+        planId: lumiPlan.id,
+        title: "리스닝 파트3 쉐도잉 2세트 연습",
+        phase: 2,
+        dueDate: new Date(now.getTime() + 86400000),
+        difficulty: 1,
+        points: 10,
+        status: "todo",
+      },
+    ],
+  });
+
+  await prisma.petMemory.create({
+    data: {
+      petId: lumi.id,
+      key: "study_rhythm",
+      content: "저녁 9시 이후 조용한 스터디에서 어휘 집중력이 가장 높음",
+      importance: 2,
+    },
+  });
+
+  // 3. Demo Pet 2: 다이어트 시바 탄이 (Form II, rare)
+  const tani = await prisma.pet.create({
+    data: {
+      userId: demo.id,
+      track: "goal",
+      category: "diet",
+      name: "다이어트 시바 탄이",
+      species: "shiba",
+      formStage: 2,
+      rarity: "rare",
+      archetype: "꾸준한 러너",
+      genomeJson: makeGenome({
+        species: "shiba",
+        formStage: 2,
+        rarity: "rare",
+        paletteId: "amber",
+        archetype: "꾸준한 러너",
+        traits: {
+          headGear: "band_1",
+          tailBack: "tail_2",
+          auraWing: "none",
+          eyes: "bright",
+          effect: "ember",
+        },
+      }),
+      wearablesJson: makeWearables(),
+      xp: 260,
+      level: 6,
+      streak: 6,
+      mood: "energetic",
+      room: {
+        create: {
+          themeId: "theme_gym",
+          furniture: {
+            create: [
+              { itemId: "dumbbell_rack", x: 1, y: 1, rotation: 0 },
+              { itemId: "yoga_mat", x: 3, y: 3, rotation: 0 },
+              { itemId: "water_station", x: 6, y: 1, rotation: 0 },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  const taniPlan = await prisma.goalPlan.create({
+    data: {
+      petId: tani.id,
+      goalTitle: "건강한 체력 루틴 & 수분 습관",
+      status: "active",
+    },
+  });
+
+  await prisma.task.createMany({
+    data: [
+      {
+        petId: tani.id,
+        planId: taniPlan.id,
+        title: "아침 가벼운 스트레칭 15분 완료하기",
+        phase: 1,
+        dueDate: yesterday,
+        difficulty: 1,
+        points: 10,
+        status: "done",
+        completedAt: yesterday,
+      },
+      {
+        petId: tani.id,
+        planId: taniPlan.id,
+        title: "저녁 식사 후 30분 빠르게 걷기",
+        phase: 1,
+        dueDate: now,
+        difficulty: 2,
+        points: 20,
+        status: "todo",
+      },
+      {
+        petId: tani.id,
+        planId: taniPlan.id,
+        title: "물 1.5L 이상 마시고 컨디션 체크하기",
+        phase: 1,
+        dueDate: now,
+        difficulty: 1,
+        points: 10,
+        status: "todo",
+      },
+    ],
+  });
+
+  await prisma.evolutionLog.create({
+    data: {
+      petId: tani.id,
+      fromStage: 1,
+      toStage: 2,
+      rarity: "rare",
+      archetype: "꾸준한 러너",
+      genomeJson: tani.genomeJson,
+      reason: "Lv.5 달성 및 6일 연속 루틴 스트릭",
+    },
+  });
+
+  // 4. Demo Pet 3: 사주 별정령 아라 (Life Track)
+  const ara = await prisma.pet.create({
+    data: {
+      userId: demo.id,
+      track: "life",
+      category: "saju",
+      name: "사주 별정령 아라",
+      species: "spirit",
+      formStage: 1,
+      rarity: "common",
+      archetype: "별빛 관찰자",
+      genomeJson: makeGenome({
+        species: "spirit",
+        formStage: 1,
+        rarity: "common",
+        paletteId: "starlight",
+        archetype: "별빛 관찰자",
+        traits: {
+          headGear: "halo_1",
+          tailBack: "ribbon_1",
+          auraWing: "orb_1",
+          eyes: "mystic",
+          effect: "starlight",
+        },
+      }),
+      wearablesJson: makeWearables(),
+      xp: 60,
+      level: 2,
+      mood: "serene",
+      room: {
+        create: {
+          themeId: "theme_observatory",
+          furniture: {
+            create: [
+              { itemId: "crystal_orb", x: 3, y: 1, rotation: 0 },
+              { itemId: "lantern_paper", x: 1, y: 1, rotation: 0 },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  const demoSaju = computeFourPillars("1998-05-14", 10);
+  const demoDailyFortune = computeDailyFortune(demoSaju);
+
+  await prisma.lifeReading.create({
+    data: {
+      petId: ara.id,
+      kind: "saju",
+      sajuJson: JSON.stringify({
+        saju: demoSaju,
+        targetSaju: null,
+        compatibility: null,
+        dailyFortune: demoDailyFortune,
+        report: {
+          headline: `${demoSaju.dayMasterProfile.title} · ${STRENGTH_EASY_LABELS[demoSaju.strength.band]}`,
+          sections: [
+            {
+              title: "타고난 성향 · 에너지 스타일",
+              badge: `${demoSaju.dayPillar} · ${STRENGTH_EASY_LABELS[demoSaju.strength.band]}`,
+              body: `${demoSaju.dayMasterProfile.description} ${demoSaju.strength.summary}`,
+            },
+            {
+              title: "오늘의 운세 · 추천 행동",
+              badge: demoDailyFortune.theme,
+              body: demoDailyFortune.advice,
+            },
+          ],
+        },
+      }),
+      summaryText:
+        `${demoSaju.dayPillar} 기운을 지닌 '${demoSaju.dayMasterProfile.title}' 타입으로, ${ELEMENT_TRAIT_HINTS[demoSaju.dominant]}(${ELEMENT_EASY_LABELS[demoSaju.dominant]}) 강점이 돋보여요. ${ELEMENT_ACTION_TIPS[demoSaju.yongshin]} 같은 루틴을 더하면 균형이 살아납니다.`,
+      rewarded: false,
+    },
+  });
+
+  // 5. Demo Pet 4: 여행 드래곤 카이 (Goal Track, travel)
+  const kai = await prisma.pet.create({
+    data: {
+      userId: demo.id,
+      track: "goal",
+      category: "travel",
+      name: "여행 드래곤 카이",
+      species: "dragon",
+      formStage: 1,
+      rarity: "common",
+      archetype: "지평선 개척자",
+      genomeJson: makeGenome({
+        species: "dragon",
+        formStage: 1,
+        rarity: "common",
+        paletteId: "teal",
+        archetype: "지평선 개척자",
+        traits: {
+          headGear: "horn_1",
+          tailBack: "tail_1",
+          auraWing: "wing_1",
+          eyes: "bright",
+          effect: "breeze",
+        },
+      }),
+      wearablesJson: makeWearables(),
+      xp: 90,
+      level: 2,
+      streak: 2,
+      mood: "curious",
+      room: {
+        create: {
+          themeId: "theme_rooftop",
+          furniture: {
+            create: [
+              { itemId: "camp_chair", x: 2, y: 2, rotation: 90 },
+              { itemId: "globe_antique", x: 5, y: 1, rotation: 0 },
+              { itemId: "coffee_machine", x: 1, y: 1, rotation: 0 },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  const kaiPlan = await prisma.goalPlan.create({
+    data: {
+      petId: kai.id,
+      goalTitle: "가을 제주 도보 여행 루트 완성하기",
+      status: "active",
+    },
+  });
+
+  await prisma.task.createMany({
+    data: [
+      {
+        petId: kai.id,
+        planId: kaiPlan.id,
+        title: "제주 도보 코스 지도 북마크 정리하기",
+        phase: 1,
+        dueDate: yesterday,
+        difficulty: 1,
+        points: 10,
+        status: "done",
+        completedAt: yesterday,
+      },
+      {
+        petId: kai.id,
+        planId: kaiPlan.id,
+        title: "방문하고 싶은 로컬 서점 & 카페 3곳 리스트업",
+        phase: 1,
+        dueDate: now,
+        difficulty: 1,
+        points: 10,
+        status: "todo",
+      },
+      {
+        petId: kai.id,
+        planId: kaiPlan.id,
+        title: "2박 3일 교통편 및 숙소 후보 비교표 만들기",
+        phase: 1,
+        dueDate: new Date(now.getTime() + 86400000),
+        difficulty: 2,
+        points: 20,
+        status: "todo",
+      },
+    ],
+  });
+
+  await prisma.user.update({
+    where: { id: demo.id },
+    data: { activePetId: lumi.id },
+  });
+
+  // Demo inventory (4 unlocked themes + placed starter furniture + 1 spare wearable)
+  await prisma.inventoryItem.createMany({
+    data: [
+      { userId: demo.id, itemId: "theme_study", type: "room_theme", quantity: 1 },
+      { userId: demo.id, itemId: "theme_gym", type: "room_theme", quantity: 1 },
+      { userId: demo.id, itemId: "theme_observatory", type: "room_theme", quantity: 1 },
+      { userId: demo.id, itemId: "theme_rooftop", type: "room_theme", quantity: 1 },
+      { userId: demo.id, itemId: "desk_oak", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "lamp_desk", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "bookshelf_tall", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "dumbbell_rack", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "yoga_mat", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "water_station", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "crystal_orb", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "lantern_paper", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "camp_chair", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "globe_antique", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "coffee_machine", type: "furniture", quantity: 1 },
+      { userId: demo.id, itemId: "hat_beret", type: "wearable", quantity: 1 },
+    ],
+  });
+
+  // 6. Friend 1: jisu
+  const mocha = await prisma.pet.create({
+    data: {
+      userId: jisu.id,
+      track: "goal",
+      category: "cert",
+      name: "자격증 고양이 모카",
+      species: "cat",
+      formStage: 2,
+      rarity: "rare",
+      archetype: "꼼꼼 인증러",
+      genomeJson: makeGenome({
+        species: "cat",
+        formStage: 2,
+        rarity: "rare",
+        paletteId: "cream",
+        archetype: "꼼꼼 인증러",
+        traits: {
+          headGear: "ear_tuft",
+          tailBack: "tail_2",
+          auraWing: "none",
+          eyes: "gentle",
+          effect: "spark",
+        },
+      }),
+      wearablesJson: makeWearables({
+        head: "hat_beret",
+        face: "glasses_round",
+        back: null,
+      }),
+      xp: 240,
+      level: 5,
+      streak: 5,
+      mood: "happy",
+      room: {
+        create: {
+          themeId: "theme_teahouse",
+          furniture: {
+            create: [
+              { itemId: "tea_table", x: 3, y: 3, rotation: 0 },
+              { itemId: "folding_screen", x: 2, y: 0, rotation: 0 },
+              { itemId: "lantern_paper", x: 1, y: 1, rotation: 0 },
+              { itemId: "plant_monstera", x: 6, y: 2, rotation: 0 },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  await prisma.user.update({
+    where: { id: jisu.id },
+    data: { activePetId: mocha.id },
+  });
+
+  await prisma.task.create({
+    data: {
+      petId: mocha.id,
+      title: "자격증 핵심 기출 1회분 복습하기",
+      phase: 1,
+      dueDate: yesterday,
+      difficulty: 1,
+      points: 10,
+      status: "done",
+      completedAt: yesterday,
+    },
+  });
+
+  await prisma.inventoryItem.createMany({
+    data: [
+      { userId: jisu.id, itemId: "theme_teahouse", type: "room_theme", quantity: 1 },
+      { userId: jisu.id, itemId: "tea_table", type: "furniture", quantity: 1 },
+      { userId: jisu.id, itemId: "folding_screen", type: "furniture", quantity: 1 },
+      { userId: jisu.id, itemId: "lantern_paper", type: "furniture", quantity: 1 },
+      { userId: jisu.id, itemId: "plant_monstera", type: "furniture", quantity: 1 },
+      { userId: jisu.id, itemId: "hat_beret", type: "wearable", quantity: 1 },
+      { userId: jisu.id, itemId: "glasses_round", type: "wearable", quantity: 1 },
+    ],
+  });
+
+  // 7. Friend 2: minsu
+  const noah = await prisma.pet.create({
+    data: {
+      userId: minsu.id,
+      track: "life",
+      category: "compat",
+      name: "밤부엉이 노아",
+      species: "owl",
+      formStage: 3,
+      rarity: "epic",
+      archetype: "야행성 집중가",
+      genomeJson: makeGenome({
+        species: "owl",
+        formStage: 3,
+        rarity: "epic",
+        paletteId: "midnight",
+        archetype: "야행성 집중가",
+        traits: {
+          headGear: "horn_2",
+          tailBack: "tail_3",
+          auraWing: "wing_3",
+          eyes: "mystic",
+          effect: "constellation",
+        },
+      }),
+      wearablesJson: makeWearables({
+        head: "hat_crown",
+        face: null,
+        back: "cape_star",
+      }),
+      xp: 480,
+      level: 10,
+      streak: 12,
+      mood: "calm",
+      room: {
+        create: {
+          themeId: "theme_observatory",
+          furniture: {
+            create: [
+              { itemId: "desk_oak", x: 2, y: 1, rotation: 0 },
+              { itemId: "bookshelf_tall", x: 5, y: 1, rotation: 0 },
+              { itemId: "crystal_orb", x: 4, y: 4, rotation: 0 },
+              { itemId: "neon_sign", x: 1, y: 0, rotation: 0 },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  await prisma.user.update({
+    where: { id: minsu.id },
+    data: { activePetId: noah.id },
+  });
+
+  await prisma.inventoryItem.createMany({
+    data: [
+      { userId: minsu.id, itemId: "theme_observatory", type: "room_theme", quantity: 1 },
+      { userId: minsu.id, itemId: "desk_oak", type: "furniture", quantity: 1 },
+      { userId: minsu.id, itemId: "bookshelf_tall", type: "furniture", quantity: 1 },
+      { userId: minsu.id, itemId: "crystal_orb", type: "furniture", quantity: 1 },
+      { userId: minsu.id, itemId: "neon_sign", type: "furniture", quantity: 1 },
+      { userId: minsu.id, itemId: "hat_crown", type: "wearable", quantity: 1 },
+      { userId: minsu.id, itemId: "cape_star", type: "wearable", quantity: 1 },
+    ],
+  });
+
+  // 8. Mutual friendships
+  await prisma.friendship.createMany({
+    data: [
+      { userId: demo.id, friendId: jisu.id },
+      { userId: jisu.id, friendId: demo.id },
+      { userId: demo.id, friendId: minsu.id },
+      { userId: minsu.id, friendId: demo.id },
+      { userId: jisu.id, friendId: minsu.id },
+      { userId: minsu.id, friendId: jisu.id },
+    ],
+  });
+
+  // 9. Sample Guestbook entries
+  await prisma.guestbookEntry.createMany({
+    data: [
+      {
+        targetUserId: demo.id,
+        petId: lumi.id,
+        authorNickname: "jisu",
+        content: "루미 서재 조명 분위기 너무 따뜻하다! 곧 Form II 진화 기대할게!",
+      },
+      {
+        targetUserId: jisu.id,
+        petId: mocha.id,
+        authorNickname: "demo",
+        content: "모카 베레모랑 동글이 안경 찰떡이야! 다실 인테리어도 멋져.",
+      },
+      {
+        targetUserId: minsu.id,
+        petId: noah.id,
+        authorNickname: "demo",
+        content: "노아 3단계 에픽 날개랑 별자리 망토 부럽다... 천문대 야경 최고!",
+      },
+    ],
+  });
+}
+
+const isDirectRun =
+  !process.env.VITEST &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]).endsWith(`${path.sep}seed.ts`);
+
+if (isDirectRun) {
+  seedDatabase()
+    .then(async () => {
+      await prisma.$disconnect();
+      console.log("Seed completed: demo, jisu, minsu");
+    })
+    .catch(async (err) => {
+      console.error("Seed failed:", err);
+      await prisma.$disconnect();
+      process.exit(1);
+    });
+}

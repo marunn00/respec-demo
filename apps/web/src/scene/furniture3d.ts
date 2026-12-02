@@ -1,0 +1,553 @@
+import * as THREE from "three";
+import { getCatalogItem } from "../lib/catalog";
+import type { LightingState } from "./clock";
+import type { FurnitureTexKind, TextureRegistry } from "./textures";
+
+export interface LampHandle {
+  light: THREE.PointLight;
+  emissiveMaterial: THREE.MeshStandardMaterial;
+  baseIntensity: number;
+  baseEmissive: number;
+}
+
+export interface BuiltFurniture {
+  group: THREE.Group;
+  isWalkableSurface: boolean;
+  lamps: LampHandle[];
+  animateTargets: { mesh: THREE.Object3D; baseY: number; speed: number; amp: number }[];
+}
+
+function makeMat(
+  textures: TextureRegistry,
+  texKind: FurnitureTexKind | null,
+  colorHex: string,
+  opts: {
+    roughness?: number;
+    metalness?: number;
+    emissiveHex?: string;
+    emissiveIntensity?: number;
+    transparent?: boolean;
+    opacity?: number;
+    side?: THREE.Side;
+  } = {}
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: texKind ? "#ffffff" : colorHex,
+    map: texKind ? textures.getMaterialTexture(texKind) : null,
+    roughness: opts.roughness ?? 0.85,
+    metalness: opts.metalness ?? 0.05,
+    emissive: opts.emissiveHex ? new THREE.Color(opts.emissiveHex) : new THREE.Color(0x000000),
+    emissiveIntensity: opts.emissiveIntensity ?? 0,
+    transparent: opts.transparent ?? false,
+    opacity: opts.opacity ?? 1,
+    side: opts.side ?? THREE.FrontSide,
+  });
+}
+
+function addBox(
+  parent: THREE.Object3D,
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  material: THREE.Material,
+  castShadow = true,
+  receiveShadow = true
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addCylinder(
+  parent: THREE.Object3D,
+  rt: number,
+  rb: number,
+  h: number,
+  seg: number,
+  x: number,
+  y: number,
+  z: number,
+  material: THREE.Material,
+  castShadow = true
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function attachWarmLight(
+  parent: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  colorHex: string,
+  emissiveMaterial: THREE.MeshStandardMaterial,
+  lamps: LampHandle[],
+  baseIntensity = 2.4,
+  baseEmissive = 1.25
+): void {
+  const light = new THREE.PointLight(colorHex, 0, 5.2, 1.7);
+  light.position.set(x, y, z);
+  light.castShadow = false;
+  parent.add(light);
+  lamps.push({
+    light,
+    emissiveMaterial,
+    baseIntensity,
+    baseEmissive,
+  });
+}
+
+export function normalizeQuarterRotation(rotation: number): 0 | 90 | 180 | 270 {
+  if (!Number.isFinite(rotation)) return 0;
+  const snapped = (((Math.round(rotation / 90) * 90) % 360) + 360) % 360;
+  return snapped as 0 | 90 | 180 | 270;
+}
+
+/**
+ * Updates emissive brightness and PointLight output on placed lighting furniture
+ * according to the current time-of-day lighting state.
+ */
+export function applyFurnitureLighting(
+  lamps: readonly LampHandle[],
+  lighting: LightingState
+): void {
+  const factor = lighting.lightsOn
+    ? 1.0
+    : lighting.period === "sunset"
+      ? 0.35
+      : 0.0;
+
+  for (const lamp of lamps) {
+    lamp.light.intensity = lamp.baseIntensity * factor;
+    lamp.emissiveMaterial.emissiveIntensity =
+      factor > 0 ? lamp.baseEmissive * factor : 0;
+  }
+}
+
+/**
+ * Procedurally constructs a tailored low-poly / voxel 3D furniture group for any
+ * catalog furniture ID, centered on an 8x8 tile at y=0 and rotated in 90° steps.
+ */
+export function buildFurnitureMesh(
+  itemId: string,
+  rotation: number,
+  textures: TextureRegistry
+): BuiltFurniture {
+  const group = new THREE.Group();
+  const lamps: LampHandle[] = [];
+  const animateTargets: BuiltFurniture["animateTargets"] = [];
+  let isWalkableSurface = false;
+
+  const deg = normalizeQuarterRotation(rotation);
+  group.rotation.y = (deg * Math.PI) / 180;
+
+  const matCache = new Map<string, THREE.MeshStandardMaterial>();
+  const getMat = (
+    key: string,
+    texKind: FurnitureTexKind | null,
+    colorHex: string,
+    opts?: Parameters<typeof makeMat>[3]
+  ): THREE.MeshStandardMaterial => {
+    const existing = matCache.get(key);
+    if (existing) return existing;
+    const created = makeMat(textures, texKind, colorHex, opts);
+    matCache.set(key, created);
+    return created;
+  };
+
+  const oakMat = () => getMat("oak", "wood_oak", "#9e6b43");
+  const darkWoodMat = () => getMat("darkWood", "wood_dark", "#66432b");
+  const cedarMat = () => getMat("cedar", "wood_cedar", "#7d4f32");
+  const brassMat = () =>
+    getMat("brass", "brass", "#cfa246", { metalness: 0.45, roughness: 0.4 });
+  const steelMat = () =>
+    getMat("steel", "metal_steel", "#8894a0", { metalness: 0.4, roughness: 0.45 });
+  const slateMat = () =>
+    getMat("slate", "stone_slate", "#55606e", { metalness: 0.2, roughness: 0.65 });
+
+  switch (itemId) {
+    case "desk_oak": {
+      // Tabletop
+      addBox(group, 0.88, 0.08, 0.56, 0, 0.54, 0, oakMat());
+      // Four sturdy legs
+      for (const lx of [-0.36, 0.36]) {
+        for (const lz of [-0.21, 0.21]) {
+          addBox(group, 0.07, 0.5, 0.07, lx, 0.25, lz, darkWoodMat());
+        }
+      }
+      // Side drawer cabinet + brass handle
+      addBox(group, 0.28, 0.24, 0.48, 0.23, 0.38, 0, oakMat());
+      addBox(group, 0.1, 0.03, 0.03, 0.23, 0.4, 0.25, brassMat(), false);
+      // Open notebook & pencil on top
+      const pageMat = makeMat(textures, "fabric_cream", "#f4efe4");
+      addBox(group, 0.24, 0.025, 0.18, -0.14, 0.595, 0.04, pageMat, false);
+      addBox(group, 0.02, 0.02, 0.14, 0.04, 0.59, 0.05, brassMat(), false);
+      break;
+    }
+
+    case "lamp_desk": {
+      // Weighted brass base + angled stem + pleated lamp shade + bulb light
+      addCylinder(group, 0.14, 0.17, 0.05, 8, 0, 0.025, 0, brassMat());
+      addBox(group, 0.05, 0.36, 0.05, 0, 0.22, -0.02, brassMat());
+      addBox(group, 0.04, 0.04, 0.14, 0, 0.39, 0.03, brassMat());
+      const shadeMat = makeMat(textures, "lamp_shade", "#f3c15a", {
+        emissiveHex: "#f3c15a",
+        emissiveIntensity: 0.05,
+        roughness: 0.6,
+      });
+      addCylinder(group, 0.11, 0.2, 0.22, 8, 0, 0.49, 0.06, shadeMat);
+      const bulbMat = makeMat(textures, null, "#fff2bd", {
+        emissiveHex: "#f3c15a",
+        emissiveIntensity: 0.05,
+      });
+      addBox(group, 0.08, 0.06, 0.08, 0, 0.39, 0.06, bulbMat, false);
+      attachWarmLight(group, 0, 0.46, 0.08, "#f3c15a", shadeMat, lamps, 2.5, 1.15);
+      break;
+    }
+
+    case "bookshelf_tall": {
+      // Back + side walls + 4 shelf planks + voxel book rows
+      addBox(group, 0.86, 1.32, 0.05, 0, 0.66, -0.18, darkWoodMat());
+      addBox(group, 0.06, 1.32, 0.4, -0.4, 0.66, 0, oakMat());
+      addBox(group, 0.06, 1.32, 0.4, 0.4, 0.66, 0, oakMat());
+      for (const sy of [0.06, 0.46, 0.86, 1.28]) {
+        addBox(group, 0.82, 0.05, 0.38, 0, sy, 0, oakMat());
+      }
+      const booksMat = makeMat(textures, "books_row", "#8f6b4e");
+      addBox(group, 0.68, 0.3, 0.26, 0, 0.24, 0.01, booksMat);
+      addBox(group, 0.56, 0.28, 0.26, -0.05, 0.63, 0.01, booksMat);
+      addBox(group, 0.62, 0.26, 0.26, 0.03, 1.02, 0.01, booksMat);
+      break;
+    }
+
+    case "chair_wood": {
+      for (const lx of [-0.18, 0.18]) {
+        for (const lz of [-0.18, 0.18]) {
+          addBox(group, 0.05, 0.32, 0.05, lx, 0.16, lz, darkWoodMat());
+        }
+      }
+      addBox(group, 0.44, 0.05, 0.44, 0, 0.34, 0, oakMat());
+      const padMat = makeMat(textures, "fabric_blue", "#7b8fa8");
+      addBox(group, 0.38, 0.04, 0.38, 0, 0.38, 0.01, padMat);
+      // Slatted backrest
+      addBox(group, 0.05, 0.4, 0.05, -0.18, 0.56, -0.19, darkWoodMat());
+      addBox(group, 0.05, 0.4, 0.05, 0.18, 0.56, -0.19, darkWoodMat());
+      addBox(group, 0.42, 0.1, 0.05, 0, 0.72, -0.19, oakMat());
+      addBox(group, 0.32, 0.07, 0.04, 0, 0.56, -0.19, oakMat());
+      break;
+    }
+
+    case "books_stack": {
+      const colors = ["#5f7e94", "#c95f4e", "#5b9468", "#d6a449"];
+      const offsets: [number, number, number][] = [
+        [0, 0, 0],
+        [0.02, 0.09, -0.02],
+        [-0.02, 0.18, 0.01],
+        [0.01, 0.26, 0],
+      ];
+      const pageMat = makeMat(textures, "fabric_cream", "#f2eadb");
+      offsets.forEach(([ox, oy, oz], idx) => {
+        const w = 0.42 - idx * 0.03;
+        const d = 0.32 - idx * 0.02;
+        const coverMat = makeMat(textures, null, colors[idx % colors.length]);
+        addBox(group, w, 0.075, d, ox, oy + 0.04, oz, coverMat);
+        addBox(group, w - 0.03, 0.05, d - 0.03, ox + 0.01, oy + 0.04, oz + 0.01, pageMat, false);
+      });
+      break;
+    }
+
+    case "bed_cozy": {
+      // Wooden frame + headboard
+      addBox(group, 0.84, 0.16, 0.92, 0, 0.14, 0, oakMat());
+      addBox(group, 0.86, 0.54, 0.08, 0, 0.3, -0.42, darkWoodMat());
+      for (const lx of [-0.36, 0.36]) {
+        for (const lz of [-0.4, 0.4]) {
+          addBox(group, 0.06, 0.08, 0.06, lx, 0.04, lz, darkWoodMat());
+        }
+      }
+      // Mattress + duvet + pillow
+      const sheetMat = makeMat(textures, "fabric_cream", "#eee8da");
+      const duvetMat = makeMat(textures, "fabric_blue", "#8597b0");
+      addBox(group, 0.76, 0.12, 0.82, 0, 0.26, 0.02, sheetMat);
+      addBox(group, 0.78, 0.1, 0.56, 0, 0.3, 0.15, duvetMat);
+      addBox(group, 0.44, 0.09, 0.2, 0, 0.35, -0.25, sheetMat);
+      break;
+    }
+
+    case "rug_woven": {
+      isWalkableSurface = true;
+      const rugMat = makeMat(textures, "rug_check", "#c96f53", { roughness: 0.95 });
+      const fringeMat = makeMat(textures, "fabric_cream", "#eadcc4", { roughness: 0.95 });
+      addBox(group, 0.9, 0.025, 0.82, 0, 0.013, 0, rugMat, false, true);
+      addBox(group, 0.94, 0.015, 0.05, 0, 0.008, -0.43, fringeMat, false, true);
+      addBox(group, 0.94, 0.015, 0.05, 0, 0.008, 0.43, fringeMat, false, true);
+      break;
+    }
+
+    case "plant_monstera": {
+      const potMat = makeMat(textures, "terracotta", "#b86342");
+      const soilMat = makeMat(textures, null, "#3b2a1e");
+      const leafMat = makeMat(textures, "leaf_monstera", "#4e8f58", { side: THREE.DoubleSide });
+      addCylinder(group, 0.18, 0.14, 0.26, 8, 0, 0.13, 0, potMat);
+      addCylinder(group, 0.2, 0.19, 0.05, 8, 0, 0.26, 0, potMat);
+      addCylinder(group, 0.16, 0.16, 0.02, 8, 0, 0.25, 0, soilMat);
+      // Stems & angled pixel monstera leaves
+      const leafAngles = [0, 1.25, 2.5, 3.8, 5.1];
+      leafAngles.forEach((ang, idx) => {
+        const stem = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.34, 0.03), leafMat);
+        stem.position.set(Math.cos(ang) * 0.08, 0.38 + (idx % 2) * 0.07, Math.sin(ang) * 0.08);
+        stem.rotation.z = -Math.cos(ang) * 0.35;
+        stem.rotation.x = Math.sin(ang) * 0.35;
+        stem.castShadow = true;
+        group.add(stem);
+
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.02, 0.22), leafMat);
+        leaf.position.set(Math.cos(ang) * 0.2, 0.54 + (idx % 2) * 0.09, Math.sin(ang) * 0.2);
+        leaf.rotation.y = ang;
+        leaf.rotation.z = -0.28;
+        leaf.castShadow = true;
+        leaf.receiveShadow = true;
+        group.add(leaf);
+      });
+      break;
+    }
+
+    case "dumbbell_rack": {
+      // A-frame rack + 3 tiers of weights
+      for (const sx of [-0.28, 0.28]) {
+        addBox(group, 0.06, 0.62, 0.12, sx, 0.31, -0.06, slateMat());
+        addBox(group, 0.08, 0.06, 0.36, sx, 0.03, 0, slateMat());
+      }
+      addBox(group, 0.62, 0.04, 0.2, 0, 0.24, 0.03, slateMat());
+      addBox(group, 0.62, 0.04, 0.18, 0, 0.48, -0.02, slateMat());
+      // Dumbbells
+      for (const [dy, dz, r] of [
+        [0.29, 0.03, 0.065],
+        [0.53, -0.02, 0.055],
+      ] as [number, number, number][]) {
+        for (const dx of [-0.16, 0.16]) {
+          addBox(group, 0.18, 0.03, 0.03, dx, dy, dz, steelMat());
+          addBox(group, 0.045, r * 2, r * 2, dx - 0.07, dy, dz, slateMat());
+          addBox(group, 0.045, r * 2, r * 2, dx + 0.07, dy, dz, slateMat());
+        }
+      }
+      break;
+    }
+
+    case "yoga_mat": {
+      isWalkableSurface = true;
+      const matMat = makeMat(textures, "yoga_teal", "#4ca393", { roughness: 0.9 });
+      addBox(group, 0.54, 0.025, 0.88, 0, 0.013, 0.02, matMat, false, true);
+      // Rolled cushion end
+      const roll = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.055, 0.54, 8),
+        matMat
+      );
+      roll.rotation.z = Math.PI / 2;
+      roll.position.set(0, 0.055, -0.37);
+      roll.castShadow = true;
+      roll.receiveShadow = true;
+      group.add(roll);
+      break;
+    }
+
+    case "water_station": {
+      const bodyMat = makeMat(textures, "fabric_cream", "#e6edf2");
+      const jugMat = makeMat(textures, "water_cyan", "#68b5d6", {
+        transparent: true,
+        opacity: 0.88,
+        roughness: 0.25,
+      });
+      const redTap = makeMat(textures, null, "#d9574a");
+      const blueTap = makeMat(textures, null, "#4a90d9");
+      addBox(group, 0.42, 0.68, 0.4, 0, 0.34, 0, bodyMat);
+      addBox(group, 0.32, 0.04, 0.14, 0, 0.44, 0.19, slateMat());
+      addBox(group, 0.04, 0.05, 0.06, -0.08, 0.56, 0.21, redTap, false);
+      addBox(group, 0.04, 0.05, 0.06, 0.08, 0.56, 0.21, blueTap, false);
+      addCylinder(group, 0.16, 0.17, 0.38, 8, 0, 0.87, 0, jugMat);
+      addCylinder(group, 0.07, 0.07, 0.06, 8, 0, 1.08, 0, blueTap);
+      break;
+    }
+
+    case "crystal_orb": {
+      addCylinder(group, 0.2, 0.24, 0.12, 6, 0, 0.06, 0, darkWoodMat());
+      addCylinder(group, 0.16, 0.18, 0.36, 6, 0, 0.3, 0, slateMat());
+      addCylinder(group, 0.2, 0.16, 0.06, 6, 0, 0.5, 0, brassMat());
+      const orbMat = makeMat(textures, "crystal_facet", "#7b9be6", {
+        emissiveHex: "#7b9be6",
+        emissiveIntensity: 0.1,
+        roughness: 0.2,
+        metalness: 0.1,
+      });
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 1), orbMat);
+      orb.position.set(0, 0.74, 0);
+      orb.castShadow = true;
+      group.add(orb);
+      animateTargets.push({ mesh: orb, baseY: 0.74, speed: 2.1, amp: 0.035 });
+      attachWarmLight(group, 0, 0.78, 0.05, "#7b9be6", orbMat, lamps, 2.3, 1.35);
+      break;
+    }
+
+    case "folding_screen": {
+      const artMat = makeMat(textures, "screen_art", "#d5c7a9");
+      // 4 angled traditional panels
+      const panelXs = [-0.33, -0.11, 0.11, 0.33];
+      panelXs.forEach((pxPos, idx) => {
+        const panelGroup = new THREE.Group();
+        panelGroup.position.set(pxPos, 0, idx % 2 === 0 ? 0.03 : -0.03);
+        panelGroup.rotation.y = idx % 2 === 0 ? 0.26 : -0.26;
+        addBox(panelGroup, 0.22, 1.05, 0.03, 0, 0.53, 0, cedarMat());
+        addBox(panelGroup, 0.17, 0.88, 0.035, 0, 0.55, 0, artMat, false);
+        group.add(panelGroup);
+      });
+      break;
+    }
+
+    case "tea_table": {
+      addBox(group, 0.76, 0.06, 0.54, 0, 0.25, 0, cedarMat());
+      for (const lx of [-0.3, 0.3]) {
+        for (const lz of [-0.2, 0.2]) {
+          addBox(group, 0.06, 0.22, 0.06, lx, 0.11, lz, darkWoodMat());
+        }
+      }
+      // Teapot + two ceramic teacups
+      const potMat = makeMat(textures, "terracotta", "#7d4f3d");
+      const cupMat = makeMat(textures, "fabric_cream", "#ece6d8");
+      addCylinder(group, 0.08, 0.1, 0.12, 8, -0.1, 0.34, 0, potMat);
+      addCylinder(group, 0.04, 0.03, 0.06, 6, 0.14, 0.31, -0.08, cupMat);
+      addCylinder(group, 0.04, 0.03, 0.06, 6, 0.14, 0.31, 0.1, cupMat);
+      break;
+    }
+
+    case "lantern_paper": {
+      // Wooden corner posts + warm glowing hanji box + peaked cap
+      for (const lx of [-0.14, 0.14]) {
+        for (const lz of [-0.14, 0.14]) {
+          addBox(group, 0.04, 0.62, 0.04, lx, 0.31, lz, darkWoodMat());
+        }
+      }
+      addBox(group, 0.34, 0.05, 0.34, 0, 0.025, 0, darkWoodMat());
+      addBox(group, 0.36, 0.05, 0.36, 0, 0.61, 0, darkWoodMat());
+      addBox(group, 0.14, 0.06, 0.14, 0, 0.66, 0, darkWoodMat());
+      const hanjiMat = makeMat(textures, "paper_hanji", "#f0c975", {
+        emissiveHex: "#f0c975",
+        emissiveIntensity: 0.06,
+        roughness: 0.75,
+      });
+      addBox(group, 0.26, 0.5, 0.26, 0, 0.32, 0, hanjiMat);
+      attachWarmLight(group, 0, 0.35, 0, "#f0c975", hanjiMat, lamps, 2.4, 1.2);
+      break;
+    }
+
+    case "coffee_machine": {
+      const redMat = makeMat(textures, "coffee_red", "#c95348", { roughness: 0.45 });
+      const cupMat = makeMat(textures, "fabric_cream", "#f4f1ea");
+      addBox(group, 0.48, 0.08, 0.46, 0, 0.04, 0, steelMat());
+      addBox(group, 0.46, 0.52, 0.34, 0, 0.34, -0.06, redMat);
+      addBox(group, 0.38, 0.04, 0.18, 0, 0.42, 0.14, steelMat());
+      addBox(group, 0.04, 0.04, 0.16, 0, 0.36, 0.2, darkWoodMat());
+      addCylinder(group, 0.065, 0.055, 0.11, 8, 0, 0.135, 0.14, cupMat);
+      break;
+    }
+
+    case "camp_chair": {
+      const canvasMat = makeMat(textures, "fabric_camp", "#c78f4a");
+      // Crossed steel frame legs
+      for (const lx of [-0.24, 0.24]) {
+        const legA = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.44, 0.04), steelMat());
+        legA.position.set(lx, 0.2, 0);
+        legA.rotation.x = 0.45;
+        legA.castShadow = true;
+        group.add(legA);
+
+        const legB = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.44, 0.04), steelMat());
+        legB.position.set(lx, 0.2, 0);
+        legB.rotation.x = -0.45;
+        legB.castShadow = true;
+        group.add(legB);
+      }
+      // Seat & angled backrest & wood armrests
+      addBox(group, 0.52, 0.05, 0.42, 0, 0.34, 0.02, canvasMat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.44, 0.05), canvasMat);
+      back.position.set(0, 0.54, -0.18);
+      back.rotation.x = -0.2;
+      back.castShadow = true;
+      group.add(back);
+      addBox(group, 0.06, 0.04, 0.4, -0.26, 0.48, 0, oakMat());
+      addBox(group, 0.06, 0.04, 0.4, 0.26, 0.48, 0, oakMat());
+      break;
+    }
+
+    case "globe_antique": {
+      addCylinder(group, 0.16, 0.2, 0.07, 8, 0, 0.035, 0, darkWoodMat());
+      addCylinder(group, 0.045, 0.055, 0.24, 8, 0, 0.18, 0, brassMat());
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.24, 0.022, 6, 16, Math.PI * 1.15),
+        brassMat()
+      );
+      ring.position.set(0, 0.52, 0);
+      ring.rotation.z = -Math.PI * 0.55;
+      ring.castShadow = true;
+      group.add(ring);
+
+      const globeMat = makeMat(textures, "globe_map", "#5b89a6", { roughness: 0.6 });
+      const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), globeMat);
+      sphere.position.set(0, 0.52, 0);
+      sphere.rotation.z = 0.22;
+      sphere.castShadow = true;
+      sphere.receiveShadow = true;
+      group.add(sphere);
+      break;
+    }
+
+    case "neon_sign": {
+      // Slim dark pedestal + neon sign face + bright teal PointLight
+      addBox(group, 0.44, 0.08, 0.24, 0, 0.04, 0, slateMat());
+      addBox(group, 0.06, 0.26, 0.06, -0.16, 0.2, 0, slateMat());
+      addBox(group, 0.06, 0.26, 0.06, 0.16, 0.2, 0, slateMat());
+      addBox(group, 0.72, 0.46, 0.08, 0, 0.52, -0.02, slateMat());
+      const neonMat = makeMat(textures, "neon_face", "#62d2c8", {
+        emissiveHex: "#62d2c8",
+        emissiveIntensity: 0.1,
+        roughness: 0.3,
+      });
+      addBox(group, 0.64, 0.38, 0.03, 0, 0.52, 0.03, neonMat, false);
+      attachWarmLight(group, 0, 0.54, 0.12, "#62d2c8", neonMat, lamps, 2.5, 1.45);
+      break;
+    }
+
+    case "cushion_cat": {
+      const roseMat = makeMat(textures, "fabric_rose", "#d47d8c", { roughness: 0.92 });
+      addBox(group, 0.56, 0.16, 0.54, 0, 0.08, 0, roseMat);
+      addBox(group, 0.46, 0.06, 0.44, 0, 0.17, 0, roseMat);
+      // Cute cat ear tufts on corners
+      addBox(group, 0.11, 0.1, 0.1, -0.19, 0.19, -0.18, roseMat);
+      addBox(group, 0.11, 0.1, 0.1, 0.19, 0.19, -0.18, roseMat);
+      break;
+    }
+
+    default: {
+      const meta = getCatalogItem(itemId);
+      const fallbackMat = makeMat(textures, null, meta?.paletteHex ?? "#8d7b68");
+      addBox(group, 0.52, 0.44, 0.52, 0, 0.22, 0, fallbackMat);
+      break;
+    }
+  }
+
+  return {
+    group,
+    isWalkableSurface,
+    lamps,
+    animateTargets,
+  };
+}

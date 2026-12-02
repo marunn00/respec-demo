@@ -1,0 +1,49 @@
+import { execSync } from "child_process";
+import path from "path";
+import { prisma } from "@/lib/db";
+
+let schemaPushed = false;
+
+export async function resetDb(): Promise<void> {
+  if (!schemaPushed) {
+    const webRoot = path.resolve(__dirname, "../..");
+    execSync("npx prisma db push --force-reset --skip-generate", {
+      cwd: webRoot,
+      env: {
+        ...process.env,
+        DATABASE_URL: process.env.DATABASE_URL ?? "file:./test.db",
+      },
+      stdio: "pipe",
+    });
+    schemaPushed = true;
+  }
+
+  await prisma.guestbookEntry.deleteMany();
+  await prisma.chatMessage.deleteMany();
+  await prisma.evolutionLog.deleteMany();
+  await prisma.pointLog.deleteMany();
+  await prisma.placedFurniture.deleteMany();
+  await prisma.petRoom.deleteMany();
+  await prisma.inventoryItem.deleteMany();
+  await prisma.lifeReading.deleteMany();
+  await prisma.task.deleteMany();
+  await prisma.goalPlan.deleteMany();
+  await prisma.petMemory.deleteMany();
+  await prisma.pet.deleteMany();
+  await prisma.friendship.deleteMany();
+  await prisma.user.deleteMany();
+}
+
+export function createJsonRequest(
+  url: string,
+  body: unknown,
+  method = "POST"
+): Request {
+  return new Request(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+export { prisma };

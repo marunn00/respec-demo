@@ -1,0 +1,223 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                    Int              @id @default(autoincrement())
+  nickname              String           @unique
+  birthYear             Int
+  birthDate             String?
+  birthHour             Int?
+  birthMinute           Int?
+  birthCalendar         String           @default("solar")
+  birthIsLeapMonth      Boolean          @default(false)
+  points                Int              @default(0)
+  activePetId           Int?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  pets                  Pet[]
+  inventory             InventoryItem[]
+  pointLogs             PointLog[]
+  friendshipsInitiated  Friendship[]     @relation("FriendshipUser")
+  friendshipsReceived   Friendship[]     @relation("FriendshipFriend")
+  guestbookReceived     GuestbookEntry[] @relation("GuestbookTarget")
+}
+
+model Friendship {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  friendId  Int
+  user      User     @relation("FriendshipUser", fields: [userId], references: [id], onDelete: Cascade)
+  friend    User     @relation("FriendshipFriend", fields: [friendId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, friendId])
+}
+
+model Pet {
+  id               Int              @id @default(autoincrement())
+  userId           Int
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  track            String
+  category         String
+  name             String
+  species          String
+  formStage        Int              @default(1)
+  rarity           String           @default("common")
+  archetype        String           @default("균형 잡힌 동반자")
+  genomeJson       String
+  wearablesJson    String           @default("{\"head\":null,\"face\":null,\"back\":null}")
+  xp               Int              @default(0)
+  level            Int              @default(1)
+  streak           Int              @default(0)
+  mood             String           @default("calm")
+  isOnDesktop      Boolean          @default(false)
+  lastProactiveAt  DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  memories         PetMemory[]
+  goalPlans        GoalPlan[]
+  tasks            Task[]
+  lifeReadings     LifeReading[]
+  room             PetRoom?
+  evolutionLogs    EvolutionLog[]
+  chatMessages     ChatMessage[]
+  guestbookEntries GuestbookEntry[]
+  ambientShown     AmbientShown[]
+}
+
+model AmbientShown {
+  id       Int      @id @default(autoincrement())
+  petId    Int
+  pet      Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  scriptId String
+  shownAt  DateTime @default(now())
+
+  @@index([petId, shownAt])
+}
+
+model PetMemory {
+  id         Int      @id @default(autoincrement())
+  petId      Int
+  pet        Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  key        String
+  content    String
+  importance Int      @default(1)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([petId, key])
+}
+
+model GoalPlan {
+  id          Int      @id @default(autoincrement())
+  petId       Int
+  pet         Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  goalTitle   String
+  status      String   @default("draft")
+  answersJson String?
+  planJson    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tasks       Task[]
+}
+
+model Task {
+  id             Int       @id @default(autoincrement())
+  petId          Int
+  pet            Pet       @relation(fields: [petId], references: [id], onDelete: Cascade)
+  planId         Int?
+  plan           GoalPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  title          String
+  phase          Int       @default(1)
+  dueDate        DateTime?
+  difficulty     Int       @default(1)
+  points         Int       @default(10)
+  status         String    @default("todo")
+  reflectionText String?
+  proofImagePath String?
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  pointLog       PointLog?
+}
+
+model LifeReading {
+  id              Int      @id @default(autoincrement())
+  petId           Int
+  pet             Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  kind            String
+  targetName      String?
+  targetBirthDate String?
+  targetBirthHour Int?
+  topic           String?
+  sajuJson        String
+  summaryText     String
+  rewarded        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+}
+
+model PetRoom {
+  id        Int               @id @default(autoincrement())
+  petId     Int               @unique
+  pet       Pet               @relation(fields: [petId], references: [id], onDelete: Cascade)
+  themeId   String
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  furniture PlacedFurniture[]
+}
+
+model PlacedFurniture {
+  id        Int      @id @default(autoincrement())
+  roomId    Int
+  room      PetRoom  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  itemId    String
+  x         Int
+  y         Int
+  rotation  Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+model InventoryItem {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itemId    String
+  type      String
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, itemId])
+}
+
+model PointLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  delta     Int
+  reason    String
+  taskId    Int?     @unique
+  task      Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+model EvolutionLog {
+  id         Int      @id @default(autoincrement())
+  petId      Int
+  pet        Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  fromStage  Int
+  toStage    Int
+  rarity     String
+  archetype  String
+  genomeJson String
+  reason     String?
+  createdAt  DateTime @default(now())
+}
+
+model ChatMessage {
+  id          Int      @id @default(autoincrement())
+  petId       Int
+  pet         Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  role        String
+  content     String
+  factBadge   String?
+  isProactive Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model GuestbookEntry {
+  id             Int      @id @default(autoincrement())
+  targetUserId   Int
+  targetUser     User     @relation("GuestbookTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  petId          Int?
+  pet            Pet?     @relation(fields: [petId], references: [id], onDelete: SetNull)
+  authorNickname String
+  content        String
+  createdAt      DateTime @default(now())
+}

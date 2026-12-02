@@ -1,0 +1,425 @@
+import { NextResponse } from "next/server";
+import { prisma } from "./db";
+import { listUserPets, type PetSummary } from "./pets";
+import { computeFourPillars } from "./saju";
+import type { CalendarType } from "./sajuMeta";
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  details?: Record<string, unknown>;
+
+  constructor(
+    status: number,
+    code: string,
+    details?: Record<string, unknown>
+  ) {
+    super(code);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function jsonOk<T extends object>(
+  data: T,
+  status = 200
+): NextResponse {
+  return NextResponse.json({ ok: true, ...data }, { status });
+}
+
+export function jsonError(
+  status: number,
+  error: string,
+  details?: Record<string, unknown>
+): NextResponse {
+  return NextResponse.json(
+    { ok: false, error, ...(details ?? {}) },
+    { status }
+  );
+}
+
+export function handleRouteError(err: unknown): NextResponse {
+  if (err instanceof ApiError) {
+    return jsonError(err.status, err.code, err.details);
+  }
+  console.error("[API error]", err);
+  return jsonError(500, "internal_error");
+}
+
+export function parsePositiveInt(
+  raw: string,
+  errorCode = "invalid_id"
+): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new ApiError(400, errorCode);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new ApiError(400, errorCode);
+  }
+  return value;
+}
+
+export async function readJsonBody(
+  request: Request
+): Promise<Record<string, unknown>> {
+  let parsed: unknown;
+  try {
+    parsed = await request.json();
+  } catch {
+    throw new ApiError(400, "invalid_json");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new ApiError(400, "invalid_json");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+export function normalizeNickname(raw: unknown): string {
+  if (typeof raw !== "string") {
+    throw new ApiError(400, "invalid_nickname");
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length < 1 || trimmed.length > 20) {
+    throw new ApiError(400, "invalid_nickname");
+  }
+  return trimmed;
+}
+
+function validateBirthCalendar(raw: unknown): CalendarType | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (raw !== "solar" && raw !== "lunar") {
+    throw new ApiError(400, "invalid_calendar_type");
+  }
+  return raw;
+}
+
+function validateBirthIsLeapMonth(raw: unknown): boolean | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw !== "boolean") {
+    throw new ApiError(400, "invalid_calendar_type");
+  }
+  return raw;
+}
+
+function validateBirthDate(
+  raw: unknown,
+  calendarType: CalendarType = "solar",
+  isLeapMonth = false
+): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  if (typeof raw !== "string") {
+    throw new ApiError(400, "invalid_birthdate");
+  }
+  const trimmed = raw.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) {
+    throw new ApiError(400, "invalid_birthdate");
+  }
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const currentYear = new Date().getFullYear();
+  if (y < 1900 || y > currentYear || m < 1 || m > 12 || d < 1 || d > 31) {
+    throw new ApiError(400, "invalid_birthdate");
+  }
+  if (calendarType === "lunar") {
+    computeFourPillars(trimmed, null, {
+      calendarType: "lunar",
+      isLeapMonth,
+    });
+    return trimmed;
+  }
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    throw new ApiError(400, "invalid_birthdate");
+  }
+  return trimmed;
+}
+
+function validateBirthHour(raw: unknown): number | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw === "string" && raw.trim() === "") return null;
+  if (typeof raw !== "number" && typeof raw !== "string") {
+    throw new ApiError(400, "invalid_birthhour");
+  }
+  const num =
+    typeof raw === "number"
+      ? raw
+      : /^\d+$/.test(raw.trim())
+        ? Number(raw.trim())
+        : NaN;
+  if (!Number.isInteger(num) || num < 0 || num > 23) {
+    throw new ApiError(400, "invalid_birthhour");
+  }
+  return num;
+}
+
+function validateBirthMinute(raw: unknown): number | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw === "string" && raw.trim() === "") return null;
+  if (typeof raw !== "number" && typeof raw !== "string") {
+    throw new ApiError(400, "invalid_birthminute");
+  }
+  const num =
+    typeof raw === "number"
+      ? raw
+      : /^\d+$/.test(raw.trim())
+        ? Number(raw.trim())
+        : NaN;
+  if (!Number.isInteger(num) || num < 0 || num > 59) {
+    throw new ApiError(400, "invalid_birthminute");
+  }
+  return num;
+}
+
+function validateBirthYear(raw: unknown): number {
+  if (
+    raw === undefined ||
+    raw === null ||
+    (typeof raw === "string" && raw.trim() === "")
+  ) {
+    throw new ApiError(400, "birthyear_required");
+  }
+  if (typeof raw !== "number" && typeof raw !== "string") {
+    throw new ApiError(400, "invalid_birthyear");
+  }
+  const year = typeof raw === "number" ? raw : Number(raw.trim());
+  const currentYear = new Date().getFullYear();
+  if (!Number.isInteger(year) || year < 1900 || year > currentYear) {
+    throw new ApiError(400, "invalid_birthyear");
+  }
+  if (currentYear - year < 14) {
+    throw new ApiError(403, "under_age");
+  }
+  return year;
+}
+
+export interface UserSummary {
+  id: number;
+  nickname: string;
+  birthYear: number;
+  birthDate: string | null;
+  birthHour: number | null;
+  birthMinute: number | null;
+  birthCalendar: CalendarType;
+  birthIsLeapMonth: boolean;
+  points: number;
+  activePetId: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function serializeUser(user: {
+  id: number;
+  nickname: string;
+  birthYear: number;
+  birthDate: string | null;
+  birthHour: number | null;
+  birthMinute: number | null;
+  birthCalendar: string;
+  birthIsLeapMonth: boolean;
+  points: number;
+  activePetId: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): UserSummary {
+  return {
+    id: user.id,
+    nickname: user.nickname,
+    birthYear: user.birthYear,
+    birthDate: user.birthDate,
+    birthHour: user.birthHour,
+    birthMinute: user.birthMinute,
+    birthCalendar: user.birthCalendar === "lunar" ? "lunar" : "solar",
+    birthIsLeapMonth: user.birthIsLeapMonth,
+    points: user.points,
+    activePetId: user.activePetId,
+    createdAt: user.createdAt.toISOString(),
+    updatedAt: user.updatedAt.toISOString(),
+  };
+}
+
+export async function requireUserByNickname(rawNickname: unknown) {
+  const nickname = normalizeNickname(rawNickname);
+  const user = await prisma.user.findUnique({ where: { nickname } });
+  if (!user) {
+    throw new ApiError(404, "user_not_found");
+  }
+  return user;
+}
+
+export async function enterUser(input: {
+  nickname: string;
+  birthYear?: number;
+  birthDate?: string | null;
+  birthHour?: number | null;
+  birthMinute?: number | null;
+  birthCalendar?: CalendarType;
+  birthIsLeapMonth?: boolean;
+}): Promise<{ user: UserSummary; pets: PetSummary[] }> {
+  const nickname = normalizeNickname(input.nickname);
+  const birthCalendar = validateBirthCalendar(input.birthCalendar);
+  const birthIsLeapMonth = validateBirthIsLeapMonth(input.birthIsLeapMonth);
+  const birthHour = validateBirthHour(input.birthHour);
+  const birthMinute = validateBirthMinute(input.birthMinute);
+
+  const existing = await prisma.user.findUnique({ where: { nickname } });
+  if (existing) {
+    if (input.birthYear !== undefined && input.birthYear !== null) {
+      validateBirthYear(input.birthYear);
+    } else if (new Date().getFullYear() - existing.birthYear < 14) {
+      throw new ApiError(403, "under_age");
+    }
+
+    const effectiveCalendar: CalendarType =
+      birthCalendar ?? (existing.birthCalendar === "lunar" ? "lunar" : "solar");
+    const effectiveLeap =
+      effectiveCalendar === "lunar"
+        ? (birthIsLeapMonth ?? existing.birthIsLeapMonth)
+        : false;
+    const birthDate = validateBirthDate(
+      input.birthDate,
+      effectiveCalendar,
+      effectiveLeap
+    );
+
+    let user = existing;
+    if (
+      birthDate !== undefined ||
+      birthHour !== undefined ||
+      birthMinute !== undefined ||
+      birthCalendar !== undefined ||
+      birthIsLeapMonth !== undefined
+    ) {
+      user = await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          ...(birthDate !== undefined ? { birthDate } : {}),
+          ...(birthHour !== undefined ? { birthHour } : {}),
+          ...(birthMinute !== undefined ? { birthMinute } : {}),
+          ...(birthCalendar !== undefined ? { birthCalendar } : {}),
+          ...(birthIsLeapMonth !== undefined || birthCalendar === "solar"
+            ? { birthIsLeapMonth: effectiveLeap }
+            : {}),
+        },
+      });
+    }
+    const pets = await listUserPets(user.id);
+    return { user: serializeUser(user), pets };
+  }
+
+  const birthYear = validateBirthYear(input.birthYear);
+  const effectiveCalendar: CalendarType = birthCalendar ?? "solar";
+  const effectiveLeap =
+    effectiveCalendar === "lunar" ? (birthIsLeapMonth ?? false) : false;
+  const birthDate = validateBirthDate(
+    input.birthDate,
+    effectiveCalendar,
+    effectiveLeap
+  );
+
+  try {
+    const created = await prisma.user.create({
+      data: {
+        nickname,
+        birthYear,
+        birthDate: birthDate ?? null,
+        birthHour: birthHour ?? null,
+        birthMinute: birthMinute ?? null,
+        birthCalendar: effectiveCalendar,
+        birthIsLeapMonth: effectiveLeap,
+      },
+    });
+    return { user: serializeUser(created), pets: [] };
+  } catch (err) {
+    // Handle concurrent first-time enter for the same nickname
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      "code" in err &&
+      (err as { code?: string }).code === "P2002"
+    ) {
+      const winner = await prisma.user.findUnique({ where: { nickname } });
+      if (winner) {
+        const pets = await listUserPets(winner.id);
+        return { user: serializeUser(winner), pets };
+      }
+    }
+    throw err;
+  }
+}
+
+export interface TodaySummary {
+  completedToday: number;
+  todoCount: number;
+  pointsToday: number;
+  petCount: number;
+}
+
+export async function getUserMe(rawNickname: unknown): Promise<{
+  user: UserSummary;
+  pets: PetSummary[];
+  todaySummary: TodaySummary;
+}> {
+  const user = await requireUserByNickname(rawNickname);
+  const pets = await listUserPets(user.id);
+
+  const now = new Date();
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  );
+  const startOfTomorrow = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1
+  );
+
+  const [completedToday, todoCount, pointsLogs] = await Promise.all([
+    prisma.task.count({
+      where: {
+        pet: { userId: user.id },
+        status: "done",
+        completedAt: { gte: startOfToday, lt: startOfTomorrow },
+      },
+    }),
+    prisma.task.count({
+      where: {
+        pet: { userId: user.id },
+        status: "todo",
+      },
+    }),
+    prisma.pointLog.findMany({
+      where: {
+        userId: user.id,
+        delta: { gt: 0 },
+        createdAt: { gte: startOfToday, lt: startOfTomorrow },
+      },
+      select: { delta: true },
+    }),
+  ]);
+
+  const pointsToday = pointsLogs.reduce((acc, row) => acc + row.delta, 0);
+
+  return {
+    user: serializeUser(user),
+    pets,
+    todaySummary: {
+      completedToday,
+      todoCount,
+      pointsToday,
+      petCount: pets.length,
+    },
+  };
+}

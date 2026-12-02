@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>re:spec — 서버 연결</title>
+    <style>
+      :root {
+        --bg: #f6efe2;
+        --card: #fffaf0;
+        --ink: #2a1f1a;
+        --muted: #6f5d52;
+        --accent: #e07a3d;
+        --accent-dark: #b95a22;
+        --sage: #3f7d58;
+        --warn: #b6463a;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background:
+          radial-gradient(circle at 20% 20%, #fff7e6 0%, transparent 45%),
+          repeating-linear-gradient(
+            0deg,
+            rgba(42, 31, 26, 0.03) 0px,
+            rgba(42, 31, 26, 0.03) 2px,
+            transparent 2px,
+            transparent 24px
+          ),
+          var(--bg);
+        color: var(--ink);
+        font-family: "Apple SD Gothic Neo", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+
+      .panel {
+        width: 100%;
+        max-width: 540px;
+        background: var(--card);
+        border: 3px solid var(--ink);
+        box-shadow: 6px 6px 0 var(--ink);
+        padding: 28px;
+      }
+
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border: 2px solid var(--ink);
+        background: #ffe8b8;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        margin-bottom: 12px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 24px;
+        line-height: 1.3;
+      }
+
+      p.desc {
+        margin: 0 0 20px;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      label {
+        display: block;
+        font-size: 13px;
+        font-weight: 700;
+        margin-bottom: 6px;
+      }
+
+      .row {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      input[type="url"] {
+        flex: 1;
+        padding: 10px 12px;
+        border: 2px solid var(--ink);
+        background: #ffffff;
+        color: var(--ink);
+        font-size: 14px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      input[type="url"]:focus {
+        outline: none;
+        box-shadow: 3px 3px 0 var(--accent);
+      }
+
+      button {
+        padding: 10px 16px;
+        border: 2px solid var(--ink);
+        background: var(--accent);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+        box-shadow: 3px 3px 0 var(--ink);
+        transition: transform 0.08s ease;
+      }
+
+      button:hover {
+        background: var(--accent-dark);
+      }
+
+      button:active {
+        transform: translate(2px, 2px);
+        box-shadow: 1px 1px 0 var(--ink);
+      }
+
+      button:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
+
+      .status {
+        min-height: 22px;
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 18px;
+        color: var(--warn);
+      }
+
+      .status.ok {
+        color: var(--sage);
+      }
+
+      .guide {
+        border: 2px dashed #b9a796;
+        background: #faf3e4;
+        padding: 14px 16px;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+
+      .guide strong {
+        display: block;
+        margin-bottom: 6px;
+      }
+
+      pre {
+        margin: 8px 0 0;
+        padding: 10px 12px;
+        background: #2a1f1a;
+        color: #fdf6e9;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        overflow-x: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="panel">
+      <span class="badge">re:spec DESKTOP</span>
+      <h1>웹 서버에 연결할 수 없어요</h1>
+      <p class="desc">
+        데스크톱 클라이언트는 실행 중인 <strong>re:spec</strong> 웹 서버와 동기화됩니다.
+        서버 주소를 확인하거나, 아래 명령어로 로컬 웹 서버를 실행한 뒤 다시 연결해 주세요.
+      </p>
+
+      <form id="connect-form">
+        <label for="server-url">서버 주소 (Server URL)</label>
+        <div class="row">
+          <input
+            id="server-url"
+            type="url"
+            required
+            placeholder="http://localhost:3000"
+            value="http://localhost:3000"
+          />
+          <button id="retry-btn" type="submit">연결하기</button>
+        </div>
+      </form>
+
+      <div id="status" class="status" role="status"></div>
+
+      <section class="guide">
+        <strong>로컬 웹 서버 실행 방법</strong>
+        프로젝트 루트 터미널에서 다음 명령을 실행하세요:
+        <pre>npm run dev:web</pre>
+      </section>
+    </main>
+
+    <script>
+      const urlInput = document.getElementById("server-url");
+      const retryBtn = document.getElementById("retry-btn");
+      const statusEl = document.getElementById("status");
+      const form = document.getElementById("connect-form");
+
+      async function init() {
+        if (!window.respecDesktop || !window.respecDesktop.getConnectionInfo) return;
+        const info = await window.respecDesktop.getConnectionInfo();
+        if (info && info.serverUrl) {
+          urlInput.value = info.serverUrl;
+        }
+        if (info && info.reason) {
+          statusEl.textContent = `연결 실패 (${info.reason}) — 서버가 켜져 있는지 확인해 주세요.`;
+        }
+      }
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!window.respecDesktop) return;
+        retryBtn.disabled = true;
+        statusEl.className = "status";
+        statusEl.textContent = "서버 상태를 확인하고 있어요...";
+        try {
+          const result = await window.respecDesktop.setServerUrl(urlInput.value);
+          if (result && result.target && result.target.mode === "web") {
+            statusEl.className = "status ok";
+            statusEl.textContent = "연결 성공! 메인 화면으로 이동합니다.";
+          } else {
+            const reason =
+              (result && result.target && result.target.reason) || "unreachable";
+            statusEl.textContent = `아직 연결할 수 없어요 (${reason}).`;
+          }
+        } catch {
+          statusEl.textContent = "연결 확인 중 오류가 발생했어요.";
+        } finally {
+          retryBtn.disabled = false;
+        }
+      });
+
+      init();
+    </script>
+  </body>
+</html>

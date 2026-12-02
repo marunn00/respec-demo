@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>re:spec P11 모바일 전체 화면 방 + HUD 목업 후보 비교</title>
+  <style>
+    :root {
+      --px-ink: #222034;
+      --px-white: #ffffff;
+      --px-cream: #f2f0e6;
+      --px-cream-dark: #e5e2d3;
+      --px-grey: #9badb7;
+      --px-dark-grey: #5b6e78;
+      --px-wood-dark: #45283c;
+      --px-wood-mid: #8a4836;
+      --px-oak: #cf6536;
+      --px-honey: #e89f41;
+      --px-lamp: #ffea6c;
+      --px-green-dark: #32533d;
+      --px-green-leaf: #5a944c;
+      --px-terracotta: #b55038;
+      --px-navy: #323e59;
+      --px-denim: #5b7faa;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: #12101a;
+      color: var(--px-cream);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      padding: 24px 16px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .pixel-card {
+      background: var(--px-cream);
+      color: var(--px-ink);
+      border: 3px solid var(--px-ink);
+      box-shadow: 
+        inset 2px 2px 0 var(--px-white),
+        inset -2px -2px 0 var(--px-grey),
+        4px 4px 0 rgba(0,0,0,0.6);
+      padding: 20px;
+    }
+
+    header.pixel-card {
+      background: var(--px-navy);
+      color: var(--px-white);
+      border-color: var(--px-ink);
+      box-shadow: 4px 4px 0 rgba(0,0,0,0.7);
+    }
+
+    h1 {
+      font-size: 22px;
+      font-weight: 800;
+      margin-bottom: 8px;
+      color: var(--px-lamp);
+      letter-spacing: -0.5px;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--px-cream);
+      line-height: 1.4;
+    }
+
+    .candidates-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 20px;
+    }
+
+    .candidate-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      border: 3px solid var(--px-ink);
+      background: var(--px-cream);
+      padding: 18px;
+      box-shadow: 4px 4px 0 rgba(0,0,0,0.5);
+    }
+
+    .cand-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      background: var(--px-ink);
+      color: var(--px-cream);
+      font-size: 11px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+
+    .cand-title {
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--px-wood-dark);
+      margin-bottom: 6px;
+    }
+
+    .cand-desc {
+      font-size: 12px;
+      color: var(--px-ink);
+      margin-bottom: 12px;
+      line-height: 1.4;
+    }
+
+    .preview-thumb-box {
+      border: 2px solid var(--px-ink);
+      background: #000;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: center;
+      overflow: hidden;
+      max-height: 320px;
+    }
+    .preview-thumb-box img {
+      width: 100%;
+      height: auto;
+      object-fit: cover;
+      object-position: top;
+      image-rendering: pixelated;
+    }
+
+    .pros-cons {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11px;
+      background: var(--px-white);
+      padding: 10px;
+      border: 2px solid var(--px-ink);
+      margin-bottom: 12px;
+    }
+
+    .pro-item {
+      color: var(--px-green-dark);
+      font-weight: 700;
+    }
+
+    .con-item {
+      color: var(--px-terracotta);
+      font-weight: 700;
+    }
+
+    .meta-specs {
+      font-size: 11px;
+      color: var(--px-dark-grey);
+      border-top: 1px dashed var(--px-grey);
+      padding-top: 8px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .btn-view-mockup {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--px-oak);
+      color: var(--px-white);
+      text-decoration: none;
+      padding: 12px;
+      font-size: 13px;
+      font-weight: 800;
+      border: 2px solid var(--px-ink);
+      box-shadow: 
+        inset 1px 1px 0 var(--px-peach),
+        2px 2px 0 var(--px-ink);
+      transition: transform 0.05s ease;
+      min-height: 44px;
+    }
+
+    .btn-view-mockup:hover {
+      background: #dc703f;
+    }
+
+    .btn-view-mockup:active {
+      transform: translate(2px, 2px);
+      box-shadow: inset 1px 1px 0 var(--px-ink);
+    }
+
+    .rules-card {
+      background: var(--px-ink);
+      color: var(--px-cream);
+      border: 2px solid var(--px-grey);
+      padding: 16px;
+      font-size: 12px;
+    }
+
+    .rules-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+
+    .rule-box {
+      background: rgba(255,255,255,0.06);
+      padding: 10px;
+      border-left: 3px solid var(--px-honey);
+    }
+    .rule-title {
+      font-weight: 800;
+      color: var(--px-lamp);
+      margin-bottom: 4px;
+    }
+
+    table.compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 12px;
+    }
+    table.compare-table th, table.compare-table td {
+      border: 1px solid var(--px-ink);
+      padding: 8px 10px;
+      text-align: left;
+    }
+    table.compare-table th {
+      background: var(--px-cream-dark);
+      font-weight: 800;
+    }
+    table.compare-table tr:nth-child(even) {
+      background: rgba(255,255,255,0.5);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <!-- P12 최종 확정 목업 바로가기 (final.html) -->
+    <div class="pixel-card" style="background:var(--px-honey); border:3px solid var(--px-ink); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; box-shadow:4px 4px 0 rgba(0,0,0,0.6);">
+      <div>
+        <div style="font-size:11px; font-weight:800; background:var(--px-ink); color:var(--px-white); display:inline-block; padding:2px 8px; margin-bottom:4px;">★ P12 최종 확정안</div>
+        <div style="font-size:17px; font-weight:800; color:var(--px-ink);">re:spec 확정 HUD 최종 목업 (A+B+C 조합 &amp; 펫 머리 위 말풍선 대화)</div>
+        <div style="font-size:12px; color:var(--px-wood-dark); margin-top:2px;">후보 A(5버튼 바) + B(오늘 미션 카드) + C(펫 탭 메뉴) 조합 및 9대 상태·타자기 효과·적응형 엣지 말풍선</div>
+      </div>
+      <a href="final.html" class="pixel-btn" style="background:var(--px-oak); color:var(--px-white); text-decoration:none; padding:10px 16px; font-size:13px; font-weight:800; display:inline-flex; align-items:center; gap:6px; border:2px solid var(--px-ink); box-shadow:2px 2px 0 rgba(0,0,0,0.5);">
+        <span>최종 목업 열기 (final.html)</span> ❯
+      </a>
+    </div>
+
+    <header class="pixel-card">
+      <h1>re:spec P11 모바일 방 + HUD 목업 후보 비교 (v2 개선판)</h1>
+      <p class="subtitle">
+        390×844 전체 뷰포트가 하나의 유기적인 게임 룸으로 구현되었습니다 (상부 뒷벽 + 창문/햇살/선반/몰딩 + 톤다운 바닥 전체 + 8×8 자연스러운 배치 구역 + 가구 비율에 맞춘 다중 펫 동시 입주).<br>
+        정보 구조가 확연히 다른 3가지 HUD 아키텍처 후보(A: 클래식 5탭, B: 벽면 도구함 & 미니 티커, C: 오비탈 & 플로팅 독)를 비교 체험할 수 있습니다.
+      </p>
+    </header>
+
+    <!-- 3대 후보 카드 -->
+    <div class="candidates-grid">
+
+      <!-- 후보 A -->
+      <div class="candidate-card">
+        <div>
+          <span class="cand-badge" style="background:var(--px-oak)">후보 A</span>
+          <h2 class="cand-title">클래식 5탭 액션 바</h2>
+          <p class="cand-desc">
+            <strong>한 줄 요약:</strong> 상단 목표 전환 탭(모디/루비) + 하단 오늘 할 일 진행 바 및 5탭 액션 바를 배치한 친숙하고 안정적인 정통 모바일 게임 셸 구조.
+          </p>
+
+          <div class="preview-thumb-box">
+            <img src="shots/a-1-home.png" alt="후보 A 기본 화면">
+          </div>
+
+          <div class="pros-cons">
+            <div class="pro-item">장점: 5개 핵심 기능이 하단 엄지 영역에 상시 노출되어 학습 비용이 가장 적고 퀘스트 진행도가 직관적으로 파악됨.</div>
+            <div class="con-item">단점: 하단 5탭 바가 상시 공간을 차지하여 세로 개방감이 다른 후보에 비해 다소 낮음 (지속 HUD 점유율 약 17.5%).</div>
+          </div>
+
+          <div class="meta-specs">
+            <div>• 방 장면: 390×844 전체 화면 (상부 창문/선반/햇살 + 톤다운 마루 + 모디 & 루비 2마리)</div>
+            <div>• 지속 HUD 높이: 상단 54px + 하단 94px = 148px (17.5% ≤ 25%)</div>
+            <div>• 터치 타겟: 전 탭 및 버튼 44px 이상 완벽 보장</div>
+            <div>• 검증 스크린샷: 5종 (shots/a-1 ~ a-5)</div>
+          </div>
+        </div>
+
+        <a href="hud-a.html" class="btn-view-mockup">후보 A 목업 체험하기 →</a>
+      </div>
+
+      <!-- 후보 B -->
+      <div class="candidate-card">
+        <div>
+          <span class="cand-badge" style="background:var(--px-honey); color:var(--px-ink);">후보 B</span>
+          <h2 class="cand-title">벽면 도구함 & 미니 티커</h2>
+          <p class="cand-desc">
+            <strong>한 줄 요약:</strong> 상단 벽면 영역(y:56~230px)에 배치된 픽셀 도구함(접기/펼치기 지원)과 하단 1줄 원터치 티커로 방 공간의 개방감을 극대화한 아케이드 RPG형 구조.
+          </p>
+
+          <div class="preview-thumb-box">
+            <img src="shots/b-1-home.png" alt="후보 B 기본 화면">
+          </div>
+
+          <div class="pros-cons">
+            <div class="pro-item">장점: 도구함이 벽면 상단에 위치하여 바닥 가구(0,0 조명 등)를 전혀 가리지 않으며, 지속 HUD가 10.6%로 가장 컴팩트함.</div>
+            <div class="con-item">단점: 좌측 도구함 아이콘의 기능을 익히는 데 약간의 초기 인지가 필요함.</div>
+          </div>
+
+          <div class="meta-specs">
+            <div>• 방 장면: 390×844 전체 화면 (벽면 도구함 + 접기 탭 + 중앙 창문/햇살 + 톤다운 마루)</div>
+            <div>• 지속 HUD 높이: 상단 44px + 하단 46px = 90px (10.6% ≤ 25%)</div>
+            <div>• 터치 타겟: 44×44px 벽면 도구함 및 44px 액션 버튼</div>
+            <div>• 검증 스크린샷: 5종 (shots/b-1 ~ b-5)</div>
+          </div>
+        </div>
+
+        <a href="hud-b.html" class="btn-view-mockup" style="background:var(--px-honey); color:var(--px-ink);">후보 B 목업 체험하기 →</a>
+      </div>
+
+      <!-- 후보 C -->
+      <div class="candidate-card">
+        <div>
+          <span class="cand-badge" style="background:var(--px-terracotta)">후보 C</span>
+          <h2 class="cand-title">펫 중심 오비탈 & 플로팅 독</h2>
+          <p class="cand-desc">
+            <strong>한 줄 요약:</strong> 상단 캡슐형 목표 전환 + 펫 탭 시 방사형(오비탈) 칩 전개 + 하단 플로팅 카세트 독을 결합한 다마고치 감성 구조.
+          </p>
+
+          <div class="preview-thumb-box">
+            <img src="shots/c-1-home.png" alt="후보 C 기본 화면">
+          </div>
+
+          <div class="pros-cons">
+            <div class="pro-item">장점: 펫(모디/루비)을 터치할 때마다 즉각적인 방사형 액션 피드백이 발생하여 애착 형성과 게임성이 가장 뛰어남.</div>
+            <div class="con-item">단점: 펫을 탭하기 전에는 주요 기능이 하단 독 버튼으로 압축되어 있어 기능 탐색이 다소 분산될 수 있음.</div>
+          </div>
+
+          <div class="meta-specs">
+            <div>• 방 장면: 390×844 전체 화면 (상부 창문/선반/햇살 + 톤다운 마루 + 방사형 오비탈 상호작용)</div>
+            <div>• 지속 HUD 높이: 상단 50px + 하단 60px = 110px (13.0% ≤ 25%)</div>
+            <div>• 터치 타겟: 전 액션 칩 및 독 버튼 44px 이상 보장</div>
+            <div>• 검증 스크린샷: 5종 (shots/c-1 ~ c-5)</div>
+          </div>
+        </div>
+
+        <a href="hud-c.html" class="btn-view-mockup" style="background:var(--px-terracotta);">후보 C 목업 체험하기 →</a>
+      </div>
+
+    </div>
+
+    <!-- 정보 구조 비교 매트릭스 테이블 -->
+    <div class="pixel-card">
+      <h3 style="font-size:16px; font-weight:800; margin-bottom:10px; color:var(--px-wood-dark)">3개 후보 정보 구조(IA) 정밀 비교</h3>
+      <table class="compare-table">
+        <thead>
+          <tr>
+            <th>비교 항목</th>
+            <th>후보 A (클래식 탭)</th>
+            <th>후보 B (벽면 도구함 & 티커)</th>
+            <th>후보 C (오비탈 독)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>방 장면 구현</strong></td>
+            <td>390×844 풀스크린 (벽+창문+햇살+톤다운 마루)</td>
+            <td>390×844 풀스크린 (벽면 도구함 일체화)</td>
+            <td>390×844 풀스크린 (펫 방사형 칩 연동)</td>
+          </tr>
+          <tr>
+            <td><strong>목표 전환 구조</strong></td>
+            <td>상단 가로 탭 [모디:정처기] / [루비:마라톤]</td>
+            <td>상단 드롭다운 캡슐 [모디 ▾ 정처기]</td>
+            <td>상단 플로팅 캡슐 [모디 67%] / [루비 50%]</td>
+          </tr>
+          <tr>
+            <td><strong>펫 배치 및 비례</strong></td>
+            <td>48×48px (가구 1칸 비례), 모디 & 루비 2마리</td>
+            <td>48×48px, 가구 비가림 안전 구역 배치</td>
+            <td>48×48px, 탭 시 각 펫 위치별 오비탈 전개</td>
+          </tr>
+          <tr>
+            <td><strong>주요 메뉴 배치</strong></td>
+            <td>하단 고정 5탭 액션 바</td>
+            <td>상단 벽면 도구함 (y:56~230px, 접기 지원)</td>
+            <td>하단 플로팅 카세트 독</td>
+          </tr>
+          <tr>
+            <td><strong>오늘 할 일 표시</strong></td>
+            <td>하단 진행 게이지 바 (탭 시 서랍)</td>
+            <td>하단 1줄 미니 티커 (원터치 완료)</td>
+            <td>하단 독 내부 상태 바 (탭 시 태스크 데크)</td>
+          </tr>
+          <tr>
+            <td><strong>지속 HUD 점유율</strong></td>
+            <td>약 17.5% (중앙 방 온전 노출)</td>
+            <td>약 10.6% (극대화된 개방감)</td>
+            <td>약 13.0% (균형 잡힌 플로팅 배치)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 스킬 및 품질 원칙 준수 내역 -->
+    <div class="rules-card">
+      <h3 style="font-size:15px; font-weight:800; color:var(--px-lamp); margin-bottom:6px;">피드백 반영 및 품질 원칙 준수 내역</h3>
+      <div class="rules-grid">
+        <div class="rule-box">
+          <div class="rule-title">1. 전체 화면 방 장면 구현</div>
+          <div>단색 여백 제거! 상부 뒷벽(스트라이프 벽지, 창문, 대각선 햇살, 선반, 걸레받이 몰딩) + 화면 끝까지 이어지는 원목 마루로 390×844 전체가 하나의 게임 룸으로 일체화되었습니다.</div>
+        </div>
+        <div class="rule-box">
+          <div class="rule-title">2. 바닥 타일 톤다운</div>
+          <div>채도(0.55)와 줄무늬 대비를 낮추고 매트한 틴트 오버레이를 적용하여, 바닥 위의 가구와 펫이 명확하게 입체적으로 분리됩니다.</div>
+        </div>
+        <div class="rule-box">
+          <div class="rule-title">3. 후보 B 가구 간섭 해결</div>
+          <div>좌측 도구함을 바닥 가구 구역 밖인 상단 벽면 영역(y:56~230px)으로 이전하여 조명(0,0)과 책상을 전혀 가리지 않으며, [◀] 접기 탭을 추가했습니다.</div>
+        </div>
+        <div class="rule-box">
+          <div class="rule-title">4. 펫 크기 축소 & 다중 펫</div>
+          <div>펫 크기를 48×48px(가구 1칸 비례)로 축소하고, 활성 목표별 스터디 펫(모디)과 러닝 펫(루비) 2마리를 방에 동시 배치하여 상단 목표 전환 바와 1:1 연동했습니다.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
