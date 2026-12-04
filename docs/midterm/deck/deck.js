@@ -68,7 +68,7 @@
     world.style.backgroundSize = "100% 100%";
     world.style.backgroundPosition = "center";
     if (id === "room" && prefs.light === "night") id += "-night";
-    if (id === "evolution") {
+    if (id === "lineup") {
       if (prefs.form !== 2) id += "-" + prefs.form;
       // Each form sheet has one full scene per species in control order.
       world.style.backgroundSize = "300% 100%";

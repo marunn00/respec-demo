@@ -1397,3 +1397,23 @@ dialog.lightbox {
 #system .wire { font-size: clamp(11px, .85vw, 14px); }
 .journey-steps.six, #system .journey-steps { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 #system .journey-steps b { font-size: clamp(13px, 1vw, 17px); }
+
+/* Merged chapters · problem→solution pairs and pet cards that drive the evolution exhibit. */
+.pairs { width: 100%; border-collapse: collapse; border-top: 2px solid var(--pine); }
+.pairs thead th { text-align: left; font-size: .86rem; font-weight: 600; color: var(--pine); padding: 8px 0; }
+.pairs th[scope="row"], .pairs td { text-align: left; vertical-align: top; padding: clamp(10px, 1.8vh, 18px) 0; border-bottom: 1px solid var(--line); font-weight: 400; }
+.pairs b { display: block; font-size: clamp(19px, 1.6vw, 27px); letter-spacing: -0.03em; }
+.pairs span { display: block; font-size: clamp(14.5px, 1.12vw, 19px); color: var(--muted); line-height: 1.4; margin-top: 2px; }
+.pairs td:last-child b { color: var(--pine); }
+.pairs td.arrow { width: 2.6em; text-align: center; color: var(--pine); font-size: clamp(18px, 1.5vw, 24px); }
+.pairs em { font-style: normal; font-size: .82em; font-weight: 650; color: var(--terra); white-space: nowrap; }
+.pets4 button, .pets4 .card { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; text-align: left; padding: 11px 14px; border: 0; border-top: 2px solid var(--pine); background: rgba(255, 255, 255, 0.45); font: inherit; color: var(--ink); cursor: pointer; }
+.pets4 .card { cursor: default; border-top-style: dashed; }
+.pets4 button[aria-pressed="true"] { background: var(--pine); color: #fff; }
+.pets4 button[aria-pressed="true"] small, .pets4 button[aria-pressed="true"] span { color: #e3efe9; }
+.pets4 button[aria-pressed="true"] em { color: #ffd9c9; }
+.pets4 button:focus-visible { outline: 2px solid var(--terra); outline-offset: 2px; }
+#lineup .pets4 { margin-bottom: 12px; }
+#lineup .pets4 span { font-size: clamp(14px, 1.08vw, 18px); }
+.evo-rule { font-size: clamp(15px, 1.2vw, 20px); margin-bottom: 4px; }
+.evo-rule b { color: var(--pine); margin-right: 6px; }

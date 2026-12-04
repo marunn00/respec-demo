@@ -49,71 +49,60 @@
         </article>
         <article
           id="problem"
-          class="chapter "
-          data-nav="문제"
-          data-section="문제"
+          class="chapter wide"
+          data-nav="문제와 해결"
+          data-section="문제 → 해결"
           data-caption="빠진 날이 보이는 플래너"
-          aria-label="2장 문제"
+          aria-label="2장 문제와 해결"
           inert
           aria-hidden="true"
         >
           <div class="copy">
-            <h2>계획은 세우는데,<br />하루 놓치면 끝난다.</h2>
-            <ol class="points">
-              <li><b>막막하다</b><span>목표는 큰데, 오늘 뭘 할지 모른다</span></li>
-              <li><b>흩어진다</b><span>공부·운동·돈 관리 앱이 따로 논다</span></li>
-              <li><b>끊긴다</b><span>하루 빠지면 빈칸이 싫어 다시 안 연다</span></li>
-            </ol>
+            <h2>하루 놓치면 끝나는 계획,<br />펫과 작게 다시 시작한다.</h2>
+            <table class="pairs">
+              <thead><tr><th scope="col">문제</th><th scope="col" aria-hidden="true"></th><th scope="col">해결</th></tr></thead>
+              <tbody>
+                <tr><th scope="row"><b>막막하다</b><span>목표는 큰데, 오늘 뭘 할지 모른다</span></th><td class="arrow">→</td><td><b>정하기</b><span>펫과 대화해 오늘 할 일을 정한다</span></td></tr>
+                <tr><th scope="row"><b>흩어진다</b><span>공부·운동·돈 관리 앱이 따로 논다</span></th><td class="arrow">→</td><td><b>한 마을</b><span>목표마다 펫 한 마리, 한 앱에 모은다</span></td></tr>
+                <tr><th scope="row"><b>끊긴다</b><span>하루 빠지면 빈칸이 싫어 다시 안 연다</span></th><td class="arrow">→</td><td><b>돌아오기</b><span>사진·한 줄 인증이면 보상 1.5배<br />이틀 비면 10분 복귀 퀘스트 <em>예정</em></span></td></tr>
+              </tbody>
+            </table>
             <p class="fine">대상 · 만 14세 이상 고등학생·대학생<br />기존 앱 · 분량 관리 앱엔 함께하는 캐릭터가 없고, 펫 앱은 목표를 함께 세우지 않는다</p>
           </div>
           <template class="notes">
-            고등학생과 대학생이 계획을 세워도 오래 못 가는 이유는 세 가지입니다. 오늘 뭘 할지 막막하고, 앱이 흩어져 있고, 하루 빠지면 다시 열기 싫어집니다.
-          </template>
-        </article>
-        <article
-          id="loop"
-          class="chapter "
-          data-nav="해결"
-          data-section="해결 방법"
-          data-caption="방향 표지 · 작게 시작하는 길"
-          aria-label="3장 해결"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>작게 시작하고,<br />빠진 날엔 다시 돌아온다.</h2>
-            <ol class="points">
-              <li><b>정하기</b><span>펫과 대화해 오늘 할 일을 정한다</span></li>
-              <li><b>인증하기</b><span>사진이나 한 줄 회고면 보상 1.5배</span></li>
-              <li><b>돌아오기</b><span>하루 최대 3개, 이틀 비면 10분 복귀 퀘스트 <em>예정</em></span></li>
-            </ol>
-          </div>
-          <template class="notes">
-            그래서 펫과 대화해 오늘 할 일을 정하고, 사진이나 한 줄로 인증하면 보상이 1.5배가 됩니다. 이틀을 비우면 10분짜리 복귀 퀘스트로 다시 시작하게 할 계획입니다.
+            고등학생과 대학생이 계획을 오래 못 가는 이유는 세 가지입니다. 오늘 뭘 할지 막막하고, 앱이 흩어져 있고, 하루 빠지면 다시 열기 싫어집니다. 그래서 펫과 대화해 오늘 할 일을 정하고, 목표별 펫을 한 마을에 모읍니다. 사진이나 한 줄로 인증하면 보상이 1.5배가 되고, 이틀을 비우면 10분짜리 복귀 퀘스트로 다시 시작하게 할 계획입니다.
           </template>
         </article>
         <article
           id="lineup"
           class="chapter wide"
-          data-nav="펫과 앱 구조"
-          data-section="앱 구조"
-          data-caption="마인드 허브 · 최대 8마리가 사는 마을"
-          aria-label="4장 펫과 앱 구조"
+          data-nav="목표별 펫과 진화"
+          data-section="펫 라인업 · 성장"
+          data-caption="진화 전시대 · 공용 픽셀 엔진의 실제 스프라이트"
+          aria-label="3장 목표별 펫과 진화"
           inert
           aria-hidden="true"
         >
           <div class="copy">
-            <h2>한 마을에,<br />목표마다 펫 한 마리.</h2>
-            <ul class="pets4">
-              <li><b>공부 펫</b><small>여우</small><span>오늘 공부 분량을 함께 정한다</span></li>
-              <li><b>건강 펫</b><small>시바</small><span>운동·식사 루틴을 챙긴다</span></li>
-              <li><b>경제 펫</b><small>드래곤</small><span>지출과 일정을 챙긴다 <em>예정</em></span></li>
-              <li><b>사주 펫</b><small>별정령</small><span>매일 들를 이유, 보상은 하루 2회</span></li>
-            </ul>
-            <ol class="ladder" aria-label="앱 구조"><li>입장 · 만 14세+</li><li>마을 · 최대 8마리</li><li>펫의 방</li><li>Mac 바탕화면</li></ol>
+            <h2>목표마다 펫 한 마리,<br />레벨과 연속 일수로 진화한다.</h2>
+            <div class="pets4" role="group" aria-label="펫을 눌러 진화 모습 보기">
+              <button type="button" data-species="fox" aria-pressed="true"><b>공부 펫</b><small>여우</small><span>오늘 공부 분량을 함께 정한다</span></button>
+              <button type="button" data-species="shiba" aria-pressed="false"><b>건강 펫</b><small>시바</small><span>운동·식사 루틴을 챙긴다</span></button>
+              <button type="button" data-species="dragon" aria-pressed="false"><b>경제 펫</b><small>드래곤</small><span>지출과 일정을 챙긴다 <em>예정</em></span></button>
+              <div class="card"><b>사주 펫</b><small>별정령</small><span>매일 들를 이유, 보상은 하루 2회</span></div>
+            </div>
+            <p class="evo-rule"><b>진화</b> 레벨 5 또는 7일 연속 → 형태 II　·　레벨 10 → 형태 III</p>
+            <div class="field">
+              <h3>진화 형태</h3>
+              <div class="choices" role="group" aria-label="진화 형태">
+                <button data-form="1" aria-pressed="false">형태 I</button
+                ><button data-form="2" aria-pressed="true">형태 II</button
+                ><button data-form="3" aria-pressed="false">형태 III</button>
+              </div>
+            </div>
           </div>
           <template class="notes">
-            한 마을에 최대 여덟 마리가 삽니다. 공부, 건강, 경제 펫이 핵심이고, 사주 펫은 매일 들를 이유를 줍니다. 마을에서 펫을 누르면 그 펫의 방으로 들어가고, Mac 바탕화면에도 따라 나옵니다.
+            한 마을에 최대 여덟 마리가 삽니다. 공부, 건강, 경제 펫이 핵심이고, 사주 펫은 매일 들를 이유를 줍니다. 완료가 쌓이면 진화하는데, 레벨 5나 7일 연속이면 두 번째, 레벨 10이면 세 번째 모습이 됩니다. 밤에 했는지, 며칠 연속했는지에 따라 같은 여우라도 희귀도와 성향이 달라집니다.
           </template>
         </article>
         <article
@@ -122,7 +111,7 @@
           data-nav="펫은 어떻게 움직이나"
           data-section="펫 동작 · 만드는 법"
           data-caption="공부 펫의 방 · 가구를 피해 걷는 펫"
-          aria-label="5장 펫은 어떻게 움직이나"
+          aria-label="4장 펫은 어떻게 움직이나"
           inert
           aria-hidden="true"
         >
@@ -140,46 +129,12 @@
           </template>
         </article>
         <article
-          id="evolution"
-          class="chapter "
-          data-nav="진화"
-          data-section="성장"
-          data-caption="진화 전시대 · 공용 픽셀 엔진의 실제 스프라이트"
-          aria-label="6장 진화"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>레벨과 연속 일수로<br />펫이 진화한다.</h2>
-            <p class="lead">레벨 5 또는 7일 연속 → 형태 II<br />레벨 10 → 형태 III</p>
-            <div class="field">
-              <h3>분야별 펫</h3>
-              <div class="choices" role="group" aria-label="분야별 펫 종">
-                <button data-species="fox" aria-pressed="true">공부 · 여우</button
-                ><button data-species="shiba" aria-pressed="false">건강 · 시바</button
-                ><button data-species="dragon" aria-pressed="false">경제 · 드래곤</button>
-              </div>
-            </div>
-            <div class="field">
-              <h3>진화 형태</h3>
-              <div class="choices" role="group" aria-label="진화 형태">
-                <button data-form="1" aria-pressed="false">형태 I</button
-                ><button data-form="2" aria-pressed="true">형태 II</button
-                ><button data-form="3" aria-pressed="false">형태 III</button>
-              </div>
-            </div>
-          </div>
-          <template class="notes">
-            완료가 쌓이면 진화합니다. 레벨 5나 7일 연속이면 두 번째, 레벨 10이면 세 번째 모습이 됩니다. 밤에 했는지, 며칠 연속했는지에 따라 같은 여우라도 희귀도와 성향이 달라집니다.
-          </template>
-        </article>
-        <article
           id="system"
           class="chapter diagram-page"
           data-nav="시스템 구성"
           data-section="시스템 아키텍처"
           data-caption="LLM 계층 · 자체 GPU 서버와 노트북"
-          aria-label="7장 시스템 구성"
+          aria-label="5장 시스템 구성"
           inert
           aria-hidden="true"
         >
@@ -244,7 +199,7 @@
     </main>
     <footer class="foot">
       <div class="page-label">
-        <b id="current">01</b><span>/ <span id="total">7</span></span><strong id="current-name">시작</strong>
+        <b id="current">01</b><span>/ <span id="total">5</span></span><strong id="current-name">시작</strong>
       </div>
       <nav id="rail" aria-label="장 바로가기"></nav>
       <div class="arrows">

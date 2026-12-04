@@ -704,11 +704,9 @@ function keepsakes() {
 // Camera X, height, depth, look-at height, screen anchor, anchor Y, model scale.
 const poses = [
   [4.12, 5.18, 8.7, 0.83, 0.747, 0.5, 1.02], // opening
-  [3.53, 4.08, 9.2, 0.95, 0.78, 0.5, 0.9], // problem
-  [3.82, 3.88, 8.85, 0.87, 0.78, 0.5, 0.94], // loop
-  [4.64, 5.34, 9.55, 0.92, 0.82, 0.54, 0.8], // lineup
+  [3.53, 4.08, 9.2, 0.95, 0.81, 0.5, 0.86], // problem
+  [3.57, 3.87, 8.45, 1.05, 0.81, 0.5, 0.92], // lineup (evolution exhibit)
   [3.9, 4.45, 8.9, 0.98, 0.8, 0.5, 0.8], // pet-life
-  [3.57, 3.87, 8.45, 1.05, 0.747, 0.5, 1.06], // evolution
   [3.48, 4.15, 9.14, -0.05, 0.86, 0.21, 0.3], // system (diagram corner)
 ];
 type Controls = {
@@ -756,18 +754,16 @@ export function createStage(canvas: HTMLCanvasElement) {
   const models = [
     hub, // opening
     plan, // problem
-    sign, // loop
-    hub, // lineup
+    exhibit, // lineup (evolution exhibit)
     roomSet, // pet-life
-    exhibit, // evolution
     localNode(), // system (diagram corner)
   ];
   // Chapter roles replace hard-coded indices so the order can change safely.
   const LIT_ROOM = -1,
     DIAGRAM_HUB = -1,
     FINALE_HUB = -1,
-    DIAGRAM_FIRST = 6,
-    DIAGRAM_LAST = 6;
+    DIAGRAM_FIRST = 4,
+    DIAGRAM_LAST = 4;
   const unique = [...new Set(models)];
   unique.forEach((m) => {
     m.visible = false;
