@@ -704,20 +704,12 @@ function keepsakes() {
 // Camera X, height, depth, look-at height, screen anchor, anchor Y, model scale.
 const poses = [
   [4.12, 5.18, 8.7, 0.83, 0.747, 0.5, 1.02], // opening
-  [3.82, 3.88, 8.85, 0.87, 0.822, 0.5, 0.92], // position
-  [3.53, 4.08, 9.2, 0.95, 0.813, 0.5, 0.88], // persona
-  [4.32, 5.64, 8.76, -0.06, 0.83, 0.21, 0.255], // service
-  [3.82, 4.65, 8.92, -0.08, 0.83, 0.21, 0.275], // app
-  [3.9, 4.45, 8.9, 0.98, 0.8, 0.5, 0.8], // petlife
+  [3.53, 4.08, 9.2, 0.95, 0.78, 0.5, 0.9], // problem
+  [3.82, 3.88, 8.85, 0.87, 0.78, 0.5, 0.94], // loop
+  [4.64, 5.34, 9.55, 0.92, 0.82, 0.54, 0.8], // lineup
+  [3.9, 4.45, 8.9, 0.98, 0.8, 0.5, 0.8], // pet-life
   [3.57, 3.87, 8.45, 1.05, 0.747, 0.5, 1.06], // evolution
-  [3.48, 4.15, 9.14, 0.92, 0.819, 0.5, 0.86], // llm
-  [3.48, 4.0, 9.31, 1.08, 0.805, 0.5, 0.9], // weekly
-  [4.1, 4.48, 9.3, 0.96, 0.806, 0.5, 0.88], // demo
-  [4.64, 5.34, 9.55, 0.92, 0.82, 0.54, 0.79], // decisions
-  [4.08, 4.53, 8.66, 1.02, 0.746, 0.5, 0.98], // room
-  [3.79, 4.35, 9.25, 0.91, 0.755, 0.5, 1.01], // desktop
-  [4.22, 5.17, 8.89, 0.54, 0.821, 0.51, 0.87], // first
-  [4.0, 4.58, 8.95, 0.66, 0.817, 0.51, 0.96], // pov
+  [3.48, 4.15, 9.14, -0.05, 0.86, 0.21, 0.3], // system (diagram corner)
 ];
 type Controls = {
   night: number;
@@ -759,29 +751,23 @@ export function createStage(canvas: HTMLCanvasElement) {
     mac = monitor(),
     board = keepsakes(),
     demo = monitor(true);
+  const sign = signpost(),
+    plan = planner();
   const models = [
     hub, // opening
-    signpost(), // position
-    planner(), // persona
-    hub, // service-flow (diagram corner)
-    roomSet, // app-flow (diagram corner)
+    plan, // problem
+    sign, // loop
+    hub, // lineup
     roomSet, // pet-life
     exhibit, // evolution
-    localNode(), // local-llm
-    board, // weekly-proof
-    demo, // demo
-    hub, // decisions
-    roomSet, // appendix: room (day/night)
-    mac, // appendix: desktop
-    notebook(), // appendix: first-quest
-    studyProps(), // appendix: pov
+    localNode(), // system (diagram corner)
   ];
   // Chapter roles replace hard-coded indices so the order can change safely.
-  const LIT_ROOM = 11,
-    DIAGRAM_HUB = 3,
-    FINALE_HUB = 10,
-    DIAGRAM_FIRST = 3,
-    DIAGRAM_LAST = 4;
+  const LIT_ROOM = -1,
+    DIAGRAM_HUB = -1,
+    FINALE_HUB = -1,
+    DIAGRAM_FIRST = 6,
+    DIAGRAM_LAST = 6;
   const unique = [...new Set(models)];
   unique.forEach((m) => {
     m.visible = false;

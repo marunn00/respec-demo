@@ -59,6 +59,7 @@
     button.dataset.goto = i;
     button.setAttribute("aria-label", pad(i) + " " + c.dataset.nav);
     button.title = pad(i) + " · " + c.dataset.nav;
+    if (c.hasAttribute("data-appendix")) button.classList.add("appx");
     rail.append(button);
     return button;
   });

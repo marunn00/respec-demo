@@ -1330,3 +1330,70 @@ dialog.lightbox {
   .anatomy th, .anatomy td { border: 0; padding-block: 4px; }
   .pathway ol { grid-template-columns: 1fr 1fr; }
 }
+
+/* Simplified deck · one message per page, three points at most. */
+.points { border-top: 2px solid var(--pine); counter-reset: pt; margin-top: 4px; }
+.points li { counter-increment: pt; display: grid; grid-template-columns: 2.2em 6.4em 1fr; align-items: baseline; gap: 4px 10px; padding: clamp(12px, 2vh, 20px) 0; border-bottom: 1px solid var(--line); }
+.points li::before { content: counter(pt); font: italic clamp(20px, 1.7vw, 28px)/1 Georgia, serif; color: var(--pine); }
+.points b { font-size: clamp(20px, 1.75vw, 30px); letter-spacing: -0.03em; }
+.points span { font-size: clamp(16px, 1.3vw, 22px); color: var(--muted); line-height: 1.4; }
+.points em, .pets4 em { font-style: normal; font-size: .78em; font-weight: 650; color: var(--terra); margin-left: 4px; white-space: nowrap; }
+.pets4 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: clamp(16px, 2.6vh, 28px); }
+.pets4 li { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; padding: 14px 16px; border-top: 2px solid var(--pine); background: rgba(255, 255, 255, 0.45); }
+.pets4 b { font-size: clamp(19px, 1.6vw, 27px); }
+.pets4 small { color: var(--muted); font-size: clamp(14px, 1.05vw, 17px); }
+.pets4 span { grid-column: 1 / -1; margin-top: 4px; font-size: clamp(15px, 1.2vw, 20px); color: var(--muted); }
+.layers3 { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 2px solid var(--pine); margin-bottom: clamp(16px, 2.6vh, 28px); }
+.layers3 li { display: grid; gap: 4px; padding: 16px 16px 16px 0; }
+.layers3 li + li { padding-left: 16px; border-left: 1px solid var(--line); }
+.layers3 b { font-size: clamp(28px, 2.5vw, 42px); letter-spacing: -0.04em; color: var(--pine); }
+.layers3 small { font-size: clamp(14px, 1.05vw, 17px); font-weight: 650; color: var(--terra); }
+.layers3 span { font-size: clamp(16px, 1.25vw, 21px); line-height: 1.4; }
+#rail button.appx { opacity: 0.4; }
+@media (max-width: 780px) {
+  .points li { grid-template-columns: 1.8em 1fr; }
+  .points span { grid-column: 2; }
+  .pets4, .layers3 { grid-template-columns: 1fr; }
+  .layers3 li + li { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* Chapter 07 · one-page system architecture for non-developers. */
+#system .copy { grid-template-rows: 27% minmax(0, 1fr) auto; }
+.arch { display: grid; grid-template-columns: 1fr minmax(104px, 8.6vw) 1.3fr minmax(104px, 8.6vw) 1fr; align-items: stretch; min-height: 0; }
+.zone { display: flex; flex-direction: column; gap: 6px; padding: clamp(12px, 1.6vh, 18px) clamp(12px, 1.1vw, 18px); background: var(--cell); border-top: 3px solid var(--pine); }
+.zone.server { background: var(--mint); border-color: var(--mint-ink); }
+.zone.brain { background: var(--sky); border-color: var(--sky-ink); }
+.zone h3 { display: flex; align-items: baseline; gap: 8px; font-size: var(--heading); letter-spacing: -0.03em; }
+.zone h3 i { font: italic clamp(18px, 1.5vw, 26px)/1 Georgia, serif; color: var(--pine); }
+.zone h3 em { font-style: normal; font-size: .6em; font-weight: 650; color: var(--terra); }
+.zone .role { font-size: clamp(14px, 1.08vw, 18px); color: var(--muted); margin-bottom: 2px; }
+.zone ul, .zone ol { display: grid; gap: 6px; flex: 1; align-content: start; }
+.zone li { display: grid; gap: 1px; padding: 7px 10px; background: rgba(255, 255, 255, .72); border-left: 3px solid var(--rule); }
+.zone li b { font-size: clamp(15px, 1.18vw, 20px); }
+.zone li span { font-size: clamp(13px, .98vw, 16px); color: var(--muted); line-height: 1.3; }
+.zone li.ledger { border-left-color: var(--terra); }
+.zone li.ledger b { color: var(--terra); }
+.zone.brain ol li + li { position: relative; }
+.zone.brain ol li + li::before { content: "↓ 안 되면"; position: absolute; right: 10px; top: -15px; font-size: 11px; font-weight: 650; color: var(--sky-ink); background: var(--sky); padding: 0 4px; }
+.zone small { font-size: clamp(12px, .9vw, 14px); color: var(--muted); font-family: ui-monospace, Menlo, monospace; letter-spacing: 0; }
+.wire { display: flex; flex-direction: column; justify-content: center; gap: 14px; padding-inline: 8px; font-size: clamp(12px, .95vw, 15px); font-weight: 650; color: var(--pine); text-align: center; }
+.wire span { border-bottom: 1.5px solid var(--pine); padding-bottom: 3px; }
+.wire span:last-child { border-bottom: 0; border-top: 1.5px dashed var(--terra); padding: 3px 0 0; color: var(--terra); }
+.wire b { font-size: 1.2em; }
+.journey-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: clamp(10px, 1.8vh, 18px); border-block: 1px solid var(--line); }
+.journey-steps li { position: relative; display: grid; padding: 8px 10px 8px 0; }
+.journey-steps li + li { padding-left: 18px; }
+.journey-steps li + li::before { content: "→"; position: absolute; left: 0; top: 40%; color: var(--pine); }
+.journey-steps small { font-size: 12.5px; color: var(--muted); }
+.journey-steps b { font-size: clamp(14.5px, 1.12vw, 19px); letter-spacing: -0.03em; }
+.journey-steps li:first-child b { color: var(--terra); }
+@media (max-width: 780px) {
+  .arch { grid-template-columns: 1fr; gap: 6px; }
+  .wire { flex-direction: row; justify-content: space-around; }
+  .journey-steps { grid-template-columns: 1fr 1fr; }
+}
+#system .zone code { font-size: .92em; color: var(--ink); }
+#system .zone h3 em { font-size: .55em; }
+#system .wire { font-size: clamp(11px, .85vw, 14px); }
+.journey-steps.six, #system .journey-steps { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#system .journey-steps b { font-size: clamp(13px, 1vw, 17px); }

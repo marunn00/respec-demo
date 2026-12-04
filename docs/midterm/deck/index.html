@@ -27,393 +27,131 @@
     </header>
     <main id="viewport">
       <div id="world" aria-hidden="true"><canvas id="bg3d"></canvas></div>
-      <div class="running"><span id="number">01</span><span id="section">UX 콘셉트</span></div>
+      <div class="running"><span id="number">01</span><span id="section">re:spec</span></div>
       <div id="track">
         <article
           id="opening"
           class="chapter hero"
           data-nav="시작"
-          data-section="UX 콘셉트"
+          data-section="re:spec"
           data-caption="마인드 허브 · 여섯 종이 함께 사는 펫 마을"
           aria-label="1장 시작"
         >
           <div class="copy">
             <h1 class="logotype">re:spec</h1>
-            <h2>갓생을 혼자 버티지 않게,<br />목표마다 함께 자라는 AI 펫.</h2>
-            <p class="lead">
-              공부 펫, 건강 펫, 경제 펫에 라이프 펫까지.<br />내 마을에는 최대 8마리가 산다.
-            </p>
-            <ol class="ladder">
-              <li>챌린저스</li>
-              <li>성장 다마고치</li>
-              <li>목표별 AI 펫 마을</li>
-            </ol>
+            <h2>목표마다 함께 자라는<br />AI 펫 마을.</h2>
+            <p class="lead">공부·건강·경제, 목표마다 펫 한 마리.<br />해낸 만큼 펫이 자란다.</p>
             <button class="start" data-goto="1">발표 시작 <span aria-hidden="true">→</span></button>
           </div>
           <template class="notes">
-            re:spec은 목표마다 함께 자라는 AI 펫 마을입니다. 인증 앱만으로는 다음 날 다시 올 이유가 부족해서, 목표마다 함께 자라는 펫을 두었습니다. 공부·건강·경제 펫과 사주 펫이 한 마을에 최대 여덟 마리까지 삽니다.
+            re:spec은 목표마다 함께 자라는 AI 펫 마을입니다. 공부, 건강, 경제처럼 목표마다 펫을 한 마리씩 키우고, 해낸 만큼 펫이 자랍니다.
           </template>
         </article>
         <article
-          id="position"
+          id="problem"
+          class="chapter "
+          data-nav="문제"
+          data-section="문제"
+          data-caption="빠진 날이 보이는 플래너"
+          aria-label="2장 문제"
+          inert
+          aria-hidden="true"
+        >
+          <div class="copy">
+            <h2>계획은 세우는데,<br />하루 놓치면 끝난다.</h2>
+            <ol class="points">
+              <li><b>막막하다</b><span>목표는 큰데, 오늘 뭘 할지 모른다</span></li>
+              <li><b>흩어진다</b><span>공부·운동·돈 관리 앱이 따로 논다</span></li>
+              <li><b>끊긴다</b><span>하루 빠지면 빈칸이 싫어 다시 안 연다</span></li>
+            </ol>
+            <p class="fine">대상 · 만 14세 이상 고등학생·대학생<br />기존 앱 · 분량 관리 앱엔 함께하는 캐릭터가 없고, 펫 앱은 목표를 함께 세우지 않는다</p>
+          </div>
+          <template class="notes">
+            고등학생과 대학생이 계획을 세워도 오래 못 가는 이유는 세 가지입니다. 오늘 뭘 할지 막막하고, 앱이 흩어져 있고, 하루 빠지면 다시 열기 싫어집니다.
+          </template>
+        </article>
+        <article
+          id="loop"
+          class="chapter "
+          data-nav="해결"
+          data-section="해결 방법"
+          data-caption="방향 표지 · 작게 시작하는 길"
+          aria-label="3장 해결"
+          inert
+          aria-hidden="true"
+        >
+          <div class="copy">
+            <h2>작게 시작하고,<br />빠진 날엔 다시 돌아온다.</h2>
+            <ol class="points">
+              <li><b>정하기</b><span>펫과 대화해 오늘 할 일을 정한다</span></li>
+              <li><b>인증하기</b><span>사진이나 한 줄 회고면 보상 1.5배</span></li>
+              <li><b>돌아오기</b><span>하루 최대 3개, 이틀 비면 10분 복귀 퀘스트 <em>예정</em></span></li>
+            </ol>
+          </div>
+          <template class="notes">
+            그래서 펫과 대화해 오늘 할 일을 정하고, 사진이나 한 줄로 인증하면 보상이 1.5배가 됩니다. 이틀을 비우면 10분짜리 복귀 퀘스트로 다시 시작하게 할 계획입니다.
+          </template>
+        </article>
+        <article
+          id="lineup"
           class="chapter wide"
-          data-nav="포지션 맵"
-          data-section="데스크 리서치"
-          data-caption="방향 표지 · 목표 설계와 동반"
-          aria-label="2장 포지션 맵"
+          data-nav="펫과 앱 구조"
+          data-section="앱 구조"
+          data-caption="마인드 허브 · 최대 8마리가 사는 마을"
+          aria-label="4장 펫과 앱 구조"
           inert
           aria-hidden="true"
         >
           <div class="copy">
-            <h2>분량 도구는 차갑고,<br />펫 앱은 가볍다.</h2>
-            <figure class="map">
-              <svg viewBox="0 0 650 325" role="img" aria-labelledby="map-title">
-                <title id="map-title">
-                  스토리보드의 정성적 포지션 맵. 왼쪽 위 Todait, 오른쪽 위 re:spec. 아래에는 챌린저스,
-                  열품타, Forest, Finch, Habitica.
-                </title>
-                <g class="axis"><path d="M19 151H633m-6 -4 6 4-6 4 M322 303V32m-4 6 4-6 4 6" /></g>
-                <g class="axis-text">
-                  <text x="322" y="21" text-anchor="middle">목표를 함께 설계</text>
-                  <text x="322" y="323" text-anchor="middle">직접 기록·관리</text>
-                  <text x="15" y="143">기록·측정 도구</text>
-                  <text x="635" y="143" text-anchor="end">캐릭터와 동반</text>
-                </g>
-                <g transform="translate(86 79)">
-                  <circle r="4" />
-                  <text x="10" y="5">Todait</text>
-                  <text class="map-detail" x="10" y="24">공부 분량 분배</text>
-                </g>
-                <g transform="translate(70 205)">
-                  <circle r="4" />
-                  <text x="10" y="5">챌린저스</text>
-                  <text class="map-detail" x="10" y="24">사진 인증</text>
-                </g>
-                <g transform="translate(112 265)">
-                  <circle r="4" />
-                  <text x="10" y="5">열품타</text>
-                  <text class="map-detail" x="10" y="24">타이머·랭킹</text>
-                </g>
-                <g transform="translate(311 237)">
-                  <circle r="4" />
-                  <text x="10" y="5">Forest</text>
-                  <text class="map-detail" x="10" y="24">집중 시간</text>
-                </g>
-                <g transform="translate(458 175)">
-                  <circle r="4" />
-                  <text x="10" y="5">Finch</text>
-                  <text class="map-detail" x="10" y="24">자기돌봄</text>
-                </g>
-                <g transform="translate(492 265)">
-                  <circle r="4" />
-                  <text x="10" y="5">Habitica</text>
-                  <text class="map-detail" x="10" y="24">할 일을 RPG로</text>
-                </g>
-                <g class="special" transform="translate(438 68)">
-                  <circle r="7" />
-                  <circle r="13" class="ring" />
-                  <text x="21" y="8">re:spec</text>
-                  <text x="21" y="33" class="map-detail">목표별 AI 펫 + 현실 인증</text>
-                </g>
-              </svg>
-              <figcaption>
-                각 앱의 스토어 소개(2026.12 확인) 기준 · 팀 스토리보드의 정성적 분류
-              </figcaption>
-            </figure>
+            <h2>한 마을에,<br />목표마다 펫 한 마리.</h2>
+            <ul class="pets4">
+              <li><b>공부 펫</b><small>여우</small><span>오늘 공부 분량을 함께 정한다</span></li>
+              <li><b>건강 펫</b><small>시바</small><span>운동·식사 루틴을 챙긴다</span></li>
+              <li><b>경제 펫</b><small>드래곤</small><span>지출과 일정을 챙긴다 <em>예정</em></span></li>
+              <li><b>사주 펫</b><small>별정령</small><span>매일 들를 이유, 보상은 하루 2회</span></li>
+            </ul>
+            <ol class="ladder" aria-label="앱 구조"><li>입장 · 만 14세+</li><li>마을 · 최대 8마리</li><li>펫의 방</li><li>Mac 바탕화면</li></ol>
           </div>
           <template class="notes">
-            분량 관리 앱은 정확하지만 차갑고, 펫 앱은 따뜻하지만 목표를 함께 설계하지 않습니다. 저희는 그 둘이 겹치는 오른쪽 위, 목표를 나눠 주는 펫과 실제 인증을 노립니다.
-          </template>
-        </article>
-        <article
-          id="persona"
-          class="chapter wide"
-          data-nav="페르소나"
-          data-section="페르소나와 여정"
-          data-caption="빠진 날이 보이는 플래너 · 지수와 민서"
-          aria-label="3장 페르소나"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>누가, 어디서 멈추는가.</h2>
-            <div class="personas">
-              <section>
-                <h3>지수 <small>21세 · 대학생</small></h3>
-                <p>혼자 준비하는 자격증. 범위는 넓고 하루를 비우면 플래너를 덮는다.</p>
-                <p class="answer">오늘 분량과 복귀 안내, 노력한 만큼 달라지는 방.</p>
-              </section>
-              <section>
-                <h3>민서 <small>17세 · 고등학생</small></h3>
-                <p>“공부·운동·용돈 앱이 세 개야.” 학원에 다녀오면 사흘을 넘기기 어렵다.</p>
-                <p class="answer">목표별 펫을 한곳에, 바쁜 날엔 작은 분량과 사진 한 장.</p>
-              </section>
-            </div>
-            <figure class="journey">
-              <div class="j-key">
-                <span>지수 ━</span><span>민서 ┄</span><small>팀이 그린 감정 변화</small>
-              </div>
-              <svg
-                viewBox="0 12 688 99"
-                role="img"
-                aria-label="8단계 감정 여정 가설. 지수는 하루를 놓쳤을 때, 민서는 사흘째에 가장 힘들어한다."
-              >
-                <path class="guide" d="M38 35H647 M38 61H647 M38 87H647" />
-                <g class="j0">
-                  <polyline points="38,39 125,65 212,36 299,49 386,55 473,62 560,86 647,69" />
-                  <circle cx="38" cy="39" r="3.6" />
-                  <circle cx="125" cy="65" r="3.6" />
-                  <circle cx="212" cy="36" r="3.6" />
-                  <circle cx="299" cy="49" r="3.6" />
-                  <circle cx="386" cy="55" r="3.6" />
-                  <circle cx="473" cy="62" r="3.6" />
-                  <circle cx="560" cy="86" r="3.6" />
-                  <circle cx="647" cy="69" r="3.6" />
-                </g>
-                <g class="j1">
-                  <polyline points="38,32 125,43 212,35 299,63 386,76 473,72 560,65 647,54" />
-                  <circle cx="38" cy="32" r="3.6" />
-                  <circle cx="125" cy="43" r="3.6" />
-                  <circle cx="212" cy="35" r="3.6" />
-                  <circle cx="299" cy="63" r="3.6" />
-                  <circle cx="386" cy="76" r="3.6" />
-                  <circle cx="473" cy="72" r="3.6" />
-                  <circle cx="560" cy="65" r="3.6" />
-                  <circle cx="647" cy="54" r="3.6" />
-                </g>
-                <text x="38" y="107" text-anchor="middle">목표 정하기</text>
-                <text x="125" y="107" text-anchor="middle">계획 짜기</text>
-                <text x="212" y="107" text-anchor="middle">첫날 공부</text>
-                <text x="299" y="107" text-anchor="middle">공부 인증</text>
-                <text x="386" y="107" text-anchor="middle">3일째</text>
-                <text x="473" y="107" text-anchor="middle">운동·용돈</text>
-                <text x="560" y="107" text-anchor="middle">하루 놓침</text>
-                <text x="647" y="107" text-anchor="middle">주말 돌아보기</text>
-              </svg>
-              <figcaption>
-                3일째 민서 “학원 갔다 오니 또 못 했네.”　·　하루 놓친 지수 “빈칸 보니까 다시 열기 싫다.”
-              </figcaption>
-            </figure>
-            <p class="fine target">
-              <b>타깃</b>
-              <span>만 14세 이상 고등학생·대학생. 14세 미만은 출생연도로 입장을 막고<small class="tag">구현</small><br />
-              보호자 연동 모드로 따로 연다<small class="tag">예정</small></span>
-            </p>
-          </div>
-          <template class="notes">
-            대상은 만 14세 이상 고등학생과 대학생입니다. 14세 미만은 보호자 동의가 필요해 출생연도로 막았습니다. 지수는 하루를 놓친 뒤 빈칸 때문에 돌아오지 못하고, 민서는 앱 세 개를 오가다 사흘째에 멈춥니다.
-          </template>
-        </article>
-        <article
-          id="service-flow"
-          class="chapter diagram-page"
-          data-nav="성실함 루프"
-          data-section="Service flow · 성실함 UX"
-          data-caption="입양이 시작되는 마인드 허브"
-          aria-label="4장 성실함 루프"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <header class="diagram-heading">
-              <h2>작게 시작하고, 빠진 날엔 돌아온다.</h2>
-              <p>벌금 대신 작은 분량, 빈칸 대신 복귀 퀘스트. 입양부터 성장까지 다섯 단계.</p>
-            </header>
-            <figure class="service-diagram" aria-label="단계별 서비스 개요">
-              <div class="diagram-scroll" tabindex="0" role="region" aria-label="다섯 단계 서비스 흐름">
-                <table class="service-lanes">
-                  <thead>
-                    <tr>
-                      <th scope="col">입양</th><th scope="col">첫날</th><th scope="col">매일</th>
-                      <th scope="col">주말</th><th scope="col">쌓이는 성장</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr><td></td><td colspan="4" class="lane-in">펫과 대화 · 대화 기록 · 시간대 선톡</td></tr>
-                    <tr>
-                      <td class="lane-key">허브에서 펫 입양</td>
-                      <td colspan="4" class="lane-key">목표 플랜 · 표준 목차를 하루 분량으로 <small class="planned">일부 예정</small></td>
-                    </tr>
-                    <tr>
-                      <td></td><td>인터뷰 → 플랜 확정</td><td>오늘의 퀘스트</td>
-                      <td>뿌듯한 순간 고르기 <small class="planned">예정</small></td><td>진화도감 Form I→III</td>
-                    </tr>
-                    <tr>
-                      <td></td><td>30초 설문으로 단축 <small class="planned">예정</small></td><td>사진·한 줄 인증 +50%</td>
-                      <td>기억 구슬에 보관 <small class="planned">예정</small></td><td>꾸미기 · 친구 방 방문</td>
-                    </tr>
-                    <tr><td colspan="2"></td><td colspan="3" class="lane-mac">Mac 바탕화면 펫 · 완료하면 함께 축하</td></tr>
-                    <tr>
-                      <td></td>
-                      <td colspan="4" class="lane-guard">하루 퀘스트 3개 이하 · 2일 빈칸이면 10분 복귀 퀘스트 <small class="planned">예정</small></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <figcaption class="flow-legend">
-                <span>앱 안에서 펫과 함께</span><span>앱 밖에서도 곁에</span><span>덜 하게 만드는 규칙</span><span>표시 없음은 프로토타입에 있음 · ‘예정’은 아직 만들지 않음</span>
-              </figcaption>
-            </figure>
-          </div>
-          <template class="notes">
-            그래서 성실함을 벌금이 아니라 작은 분량으로 만듭니다. 입양한 날 펫과 대화해 플랜을 정하고, 매일 퀘스트를 사진이나 한 줄로 인증하면 보상이 1.5배입니다. 맨 아래 줄은 덜 하게 만드는 규칙입니다. 하루 세 개까지만 보여 주고, 이틀 비면 10분짜리 복귀 퀘스트를 냅니다.
-          </template>
-        </article>
-        <article
-          id="app-flow"
-          class="chapter diagram-page"
-          data-nav="앱 구조 · 펫"
-          data-section="IA &amp; App flow"
-          data-caption="마인드 허브에서 이어지는 펫 방"
-          aria-label="5장 앱 구조와 펫 라인업"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <header class="diagram-heading">
-              <h2>한 마을에 목표마다 펫 한 마리.</h2>
-              <p>입장은 세 단계, 펫마다 맡은 목표와 인증이 다르다.</p>
-              <div class="proof-links">
-                <button
-                  type="button"
-                  class="capture textlink"
-                  data-shot="../../ui-shots/v2/16-hub-1440.png"
-                  data-caption="웹 허브 보기"
-                  aria-label="웹 허브 보기 확대"
-                >
-                  <span>웹 허브 보기 <i aria-hidden="true">↗</i></span></button
-                ><button
-                  type="button"
-                  class="capture textlink"
-                  data-shot="../../ui-shots/v2/02-hub-390.png"
-                  data-caption="모바일 허브 보기"
-                  aria-label="모바일 허브 보기 확대"
-                >
-                  <span>모바일 허브 보기 <i aria-hidden="true">↗</i></span></button
-                ><button
-                  type="button"
-                  class="capture textlink"
-                  data-shot="../../ui-shots/v2/12-friends-room-390.png"
-                  data-caption="친구 방 방문 보기"
-                  aria-label="친구 방 방문 보기 확대"
-                >
-                  <span>친구 방 방문 보기 <i aria-hidden="true">↗</i></span>
-                </button>
-              </div>
-            </header>
-            <div class="ia-diagram">
-              <ol class="entry-spine" aria-label="입장 순서">
-                <li>테라리움 입장</li><li>닉네임 · 출생연도</li><li>만 14세 게이트</li>
-              </ol>
-              <div class="ia-hierarchy">
-                <section class="lineup" aria-labelledby="lineup-title">
-                  <header><h3 id="lineup-title">마인드 허브 · 최대 8마리</h3><span>Core 3 · 목표 펫</span><span>Sub · 라이프 펫</span></header>
-                  <article class="pet-card">
-                    <h4>공부·자격증 펫 <small>여우·부엉이</small></h4><span class="status part">일부 구현</span>
-                    <ul><li class="done">인터뷰로 플랜 확정</li><li class="plan">표준 목차 · 뽀모도로</li><li class="plan">폴더 mtime 인증</li></ul>
-                  </article>
-                  <article class="pet-card">
-                    <h4>건강·루틴 펫 <small>시바·고양이</small></h4><span class="status part">일부 구현</span>
-                    <ul><li class="done">극단적 다이어트 차단</li><li class="done">시간대별 선톡</li><li class="plan">만보기 · iOS 단축어</li></ul>
-                  </article>
-                  <article class="pet-card">
-                    <h4>경제·일정 펫 <small>드래곤</small></h4><span class="status plan">예정</span>
-                    <ul><li class="plan">1일 1개념 목차</li><li class="plan">무지출 · 영수증 체크</li><li class="plan">.ics 마감 가져오기</li></ul>
-                  </article>
-                  <article class="pet-card sub">
-                    <h4>힐링·사주 펫 <small>별정령</small></h4><span class="status done">구현</span>
-                    <ul><li class="done">KASI 만세력 사주·궁합</li><li class="done">하루 보상 2회 상한</li><li class="done">친구 방 방명록</li></ul>
-                    <p class="role">매일 들를 이유 · 공부보다 앞서지 않게</p>
-                  </article>
-                </section>
-                <section class="room-strip" aria-labelledby="room-title">
-                  <h3 id="room-title">↓ 펫을 누르면 그 펫의 방</h3>
-                  <div class="main"><b>오늘</b><span>할 일 · 인증</span></div>
-                  <div class="main"><b>대화</b><span>선톡 · 기억</span></div>
-                  <div><b>진화도감</b><span>Form I→III</span></div>
-                  <div><b>8×8 꾸미기</b><span>가구 · 옷장</span></div>
-                  <div><b>친구</b><span>방문 · 방명록</span></div>
-                  <div class="mac-node"><b>Mac 바탕화면</b><span>투명 펫 · 완료 SSE 반응</span></div>
-                </section>
-              </div>
-            </div>
-            <p class="flow-legend ia-legend"><span>● 프로토타입에 있음</span><span>○ 예정</span></p>
-          </div>
-          <template class="notes">
-            만 14세 게이트를 지나면 마인드 허브입니다. 핵심은 공부, 건강, 경제 펫이고, 사주 펫은 하루 보상을 두 번으로 묶어 공부보다 앞서지 않게 했습니다. 검은 점이 지금 동작하는 기능입니다. 그럼 이 펫들은 어떻게 움직일까요.
+            한 마을에 최대 여덟 마리가 삽니다. 공부, 건강, 경제 펫이 핵심이고, 사주 펫은 매일 들를 이유를 줍니다. 마을에서 펫을 누르면 그 펫의 방으로 들어가고, Mac 바탕화면에도 따라 나옵니다.
           </template>
         </article>
         <article
           id="pet-life"
-          class="chapter wide dense"
+          class="chapter wide"
           data-nav="펫은 어떻게 움직이나"
           data-section="펫 동작 · 만드는 법"
           data-caption="공부 펫의 방 · 가구를 피해 걷는 펫"
-          aria-label="6장 펫은 어떻게 움직이나"
+          aria-label="5장 펫은 어떻게 움직이나"
           inert
           aria-hidden="true"
         >
           <div class="copy">
-            <h2>펫 한 마리는 세 겹으로 움직인다.</h2>
-            <table class="lines anatomy">
-              <thead>
-                <tr><th scope="col">겹</th><th scope="col">펫이 하는 일</th><th scope="col">만드는 방법</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row">몸<small>Body</small></th>
-                  <td>여섯 종 · 진화 3형태 · 4방향 · 동작 5가지, 옷장 장비까지 입는다.</td>
-                  <td>64×64 파츠를 겹쳐 그리는 공용 엔진 <code>@respec/pixel-engine</code> · 웹과 Mac이 같이 쓴다.</td>
-                </tr>
-                <tr>
-                  <th scope="row">움직임<small>Behavior</small></th>
-                  <td>방에선 가구를 피해 산책하고 밤엔 주로 쉰다. Mac에선 마우스를 올리면 멈춘다.</td>
-                  <td>상태 머신 <code>idle · walk · talk · happy · rest</code> + 8×8 타일 충돌 판정.</td>
-                </tr>
-                <tr>
-                  <th scope="row">마음<small>Mind</small></th>
-                  <td>시간대마다 먼저 말을 걸고 시험일·생활 리듬을 기억한다. “다 했어”는 완료로 처리.</td>
-                  <td>Local LLM이 최근 10턴과 기억 노트를 읽고 의도를 JSON으로 내면, 서버가 확인 후 실행.</td>
-                </tr>
-              </tbody>
-            </table>
-            <div class="pipeline pathway">
-              <p>완료 한 번이 지나가는 길</p>
-              <ol>
-                <li><small>사용자가 펫에게</small><b>“수학 20분 끝!”</b></li>
-                <li><small>안전 필터 → Local LLM</small><b>완료 의도 판별</b></li>
-                <li><small>서버 원장</small><b>XP · 포인트 확정</b><span>사진·회고 인증 시 ×1.5</span></li>
-                <li><small>SSE 이벤트</small><b>방에서 축하</b><span>Mac 바탕화면 펫 점프</span></li>
-              </ol>
-            </div>
-            <p class="fine">
-              위 세 겹과 완료 경로는 프로토타입에 있음 · 다음은 목표별 행동: 공부 펫은 집중 타이머 곁에서, 건강 펫은 걸음 수에 반응 <em>예정</em>
-            </p>
+            <h2>펫은 몸·움직임·마음,<br />세 겹으로 만든다.</h2>
+            <ol class="layers3">
+              <li><b>몸</b><small>64픽셀 도트 엔진</small><span>6종 · 4방향 · 진화 3단계</span></li>
+              <li><b>움직임</b><small>상태 머신</small><span>방을 산책하고, 밤엔 쉰다</span></li>
+              <li><b>마음</b><small>Local LLM</small><span>대화하고, 기억하고, 먼저 말을 건다</span></li>
+            </ol>
+            <ol class="ladder" aria-label="완료 한 번의 흐름"><li>“다 했어!”</li><li>AI가 완료 판단</li><li>서버가 경험치 확정</li><li>펫이 축하</li></ol>
           </div>
           <template class="notes">
-            펫 한 마리는 세 겹으로 만듭니다. 몸은 64픽셀 파츠를 겹쳐 그리는 공용 엔진이라, 여섯 종이 네 방향과 다섯 동작을
-            웹과 Mac에서 똑같이 씁니다. 움직임은 상태 머신입니다. 방에서는 가구를 피해 걷고, 밤에는 주로 쉽니다. 마음은
-            Local LLM입니다. 최근 대화와 기억 노트를 보고 답하고, “다 했어”라는 말은 완료 요청으로 바꿔 서버가 처리합니다.
-            그러면 경험치가 확정되고, 방과 Mac의 펫이 함께 축하합니다.
+            펫은 세 겹으로 만듭니다. 몸은 64픽셀 도트 엔진, 움직임은 상태 머신, 마음은 Local LLM입니다. 그래서 펫에게 다 했다고 말하면, AI가 완료를 알아듣고 서버가 경험치를 확정한 뒤, 방과 바탕화면의 펫이 함께 축하합니다.
           </template>
         </article>
         <article
           id="evolution"
-          class="chapter"
-          data-nav="진화와 옷장"
-          data-section="구현한 프로토타입"
+          class="chapter "
+          data-nav="진화"
+          data-section="성장"
           data-caption="진화 전시대 · 공용 픽셀 엔진의 실제 스프라이트"
-          aria-label="7장 진화와 옷장"
+          aria-label="6장 진화"
           inert
           aria-hidden="true"
         >
           <div class="copy">
-            <h2>해낸 일은 각 펫의<br />성장으로 남는다.</h2>
-            <ol class="rules" aria-label="진화 조건">
-              <li><b>형태 I → II</b><span>레벨 5 또는 7일 연속</span></li>
-              <li><b>형태 II → III</b><span>레벨 10</span></li>
-              <li><b>진화할 때</b><span>밤 완료 · 연속 일수 · 인증 횟수가<br />희귀도와 성향을 정한다</span></li>
-            </ol>
+            <h2>레벨과 연속 일수로<br />펫이 진화한다.</h2>
+            <p class="lead">레벨 5 또는 7일 연속 → 형태 II<br />레벨 10 → 형태 III</p>
             <div class="field">
               <h3>분야별 펫</h3>
               <div class="choices" role="group" aria-label="분야별 펫 종">
@@ -430,420 +168,72 @@
                 ><button data-form="3" aria-pressed="false">형태 III</button>
               </div>
             </div>
-            <div class="proof-links">
-              <button
-                type="button"
-                class="capture textlink"
-                data-shot="../../ui-shots/v2/09-evolution-dex-390.png"
-                data-caption="진화도감 보기"
-                aria-label="진화도감 보기 확대"
-              >
-                <span>진화도감 보기 <i aria-hidden="true">↗</i></span></button
-              ><button
-                type="button"
-                class="capture textlink"
-                data-shot="../../ui-shots/v2/10-shop-wardrobe-390.png"
-                data-caption="상점·옷장 보기"
-                aria-label="상점·옷장 보기 확대"
-              >
-                <span>상점·옷장 보기 <i aria-hidden="true">↗</i></span>
-              </button>
-            </div>
           </div>
           <template class="notes">
-            완료가 쌓이면 진화합니다. 레벨 5나 7일 연속이면 두 번째 형태, 레벨 10이면 세 번째 형태입니다. 이때 밤에 한 일, 연속 일수, 인증 횟수가 희귀도와 성향을 정해서, 같은 여우라도 사는 방식대로 자랍니다.
+            완료가 쌓이면 진화합니다. 레벨 5나 7일 연속이면 두 번째, 레벨 10이면 세 번째 모습이 됩니다. 밤에 했는지, 며칠 연속했는지에 따라 같은 여우라도 희귀도와 성향이 달라집니다.
           </template>
         </article>
         <article
-          id="local-llm"
-          class="chapter wide dense"
-          data-nav="시스템 · Local LLM"
+          id="system"
+          class="chapter diagram-page"
+          data-nav="시스템 구성"
           data-section="시스템 아키텍처"
-          data-caption="1차 GPU 서버 · 2차 노트북 · 공부 펫 부엉이"
-          aria-label="8장 시스템과 Local LLM"
+          data-caption="LLM 계층 · 자체 GPU 서버와 노트북"
+          aria-label="7장 시스템 구성"
           inert
           aria-hidden="true"
         >
           <div class="copy">
-            <h2>어디에서 Local LLM을 쓰는가.</h2>
-            <div class="stack">
-              <p>프로토타입 구조 <em>구현</em></p>
-              <ol>
-                <li><b>웹</b><span>Next.js 15 · React 19</span><span>Three.js HD-2D 방</span></li>
-                <li><b>픽셀 엔진</b><code>@respec/pixel-engine</code><span>64×64 · 4방향 공용</span></li>
-                <li><b>원장</b><span>Prisma · SQLite 단일 DB</span><span><code>safety.ts</code> 사전 필터</span></li>
-                <li><b>Mac</b><span>Electron 투명 창</span><span>SSE 실시간 동기화</span></li>
-              </ol>
-            </div>
-            <ol class="touchpoints" aria-label="Local LLM을 쓰는 네 곳">
-              <li><b>온보딩</b><span>성향을 묻고 목차를 하루 분량으로 <em>일부 예정</em></span></li>
-              <li><b>펫 대화</b><span>분야별 대화 · 선톡 · 지난 기억</span></li>
-              <li><b>인증 맥락</b><span>문서 본문은 기기 밖으로 보내지 않음 <em>로컬 처리안</em></span></li>
-              <li><b>주간 자랑</b><span>고른 순간을 요약하고 기억 <em>예정</em></span></li>
-            </ol>
-            <div class="pipeline">
-              <p>구현된 3단 폴백 · 응답이 끊기지 않게</p>
-              <ol>
-                <li><small>1차 · 자체 GPU 서버</small><b>DGX Spark</b><code>qwen3.8-27b</code></li>
-                <li><small>2차 · 호출 기기의 Ollama</small><b>Ollama</b><code>gemma4:e4b</code></li>
-                <li>
-                  <small>3차 · 오프라인 안전망</small><b>결정론적 템플릿</b><span>대화 이어가기</span>
-                </li>
-              </ol>
-            </div>
-            <p class="boundary">
-              <b>프라이버시</b>　문서 본문과 민감 기록은 외부 클라우드로 보내지 않는다.<br />
-              <b>보상 확정</b>　AI가 약속해도 포인트·경험치·진화는 서버 원장 트랜잭션이 정한다.
-            </p>
-          </div>
-          <template class="notes">
-            이 모든 걸 서버 원장 하나가 묶습니다. 사용자 말은 안전 필터를 먼저 거치고, 대화는 자체 GPU 서버, 기기의 Ollama, 템플릿 순으로 넘어가 끊기지 않습니다. 펫이 보상을 말로 약속해도 실제 포인트는 서버 원장만 정합니다.
-          </template>
-        </article>
-        <article
-          id="weekly-proof"
-          class="chapter wide"
-          data-nav="인증과 주간 자랑"
-          data-section="인증 설계"
-          data-caption="주말의 기록판 · 남겨 두고 싶은 순간"
-          aria-label="9장 인증과 주간 자랑"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>가볍게 증명하고, 주말엔 자랑한다.</h2>
-            <table class="lines verdict">
-              <thead><tr><th scope="col">수단</th><th scope="col">쓰는 곳</th><th scope="col">상태</th></tr></thead>
-              <tbody class="adopt">
-                <tr class="group"><th scope="rowgroup" colspan="3">채택</th></tr>
-                <tr><th scope="row">사진 + 한 줄 회고</th><td>모든 펫 · 보상 +50%</td><td>구현</td></tr>
-                <tr><th scope="row">집중 타이머</th><td>공부 펫 · 바탕화면 동반</td><td><em>예정</em></td></tr>
-                <tr><th scope="row">지정 폴더 수정 시각</th><td>Electron이 mtime만 확인</td><td><em>예정</em></td></tr>
-                <tr><th scope="row">.ics · iOS 단축어</th><td>마감 일정 · 걸음 수</td><td><em>예정</em></td></tr>
-              </tbody>
-              <tbody class="drop">
-                <tr class="group"><th scope="rowgroup" colspan="3">과감히 제외</th></tr>
-                <tr><th scope="row">상시 화면 녹화</th><td>OS 권한 · 감시 부담</td><td>→ 타이머 + 폴더 시각</td></tr>
-                <tr><th scope="row">AI 시험 문제 출제</th><td>오답 환각 위험</td><td>→ 검증된 표준 목차</td></tr>
-              </tbody>
-            </table>
-            <p class="fine">폴더 본문은 기기에 둔다 · 직접 올린 사진과 회고는 지금 서비스 서버에 저장한다.</p>
-            <blockquote>
-              “이번 주엔 뭐가 제일 뿌듯했어?”
-              <footer>주간 자랑 · 예정　/　고른 순간은 즐겨찾기 펫의 기억 구슬로 남는다.</footer>
-            </blockquote>
-          </div>
-          <template class="notes">
-            인증은 가볍게 합니다. 사진과 한 줄 회고는 동작하고, 타이머와 폴더 수정 시각은 다음 단계입니다. 화면 녹화는 감시 부담 때문에, AI 문제 출제는 틀린 문제를 낼 위험 때문에 뺐습니다.
-          </template>
-        </article>
-        <article
-          id="demo"
-          class="chapter wide"
-          data-nav="시연"
-          data-section="45초 라이브 데모"
-          data-caption="데스크톱 시연 · 완료 이벤트 수신"
-          aria-label="10장 시연"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>내 펫 마을에서 보내는 45초.</h2>
-            <ol class="runbook">
-              <li>
-                <time>0:00</time>
-                <div>
-                  <b>마인드 허브에서 펫의 방으로</b>
-                  <p>내 펫 마을에서 공부 펫을 고르고 방에 들어간다.</p>
-                </div>
-              </li>
-              <li>
-                <time>0:15</time>
-                <div>
-                  <b>오늘 퀘스트 인증</b>
-                  <p>회고 한 줄을 남기고 펫의 반응을 본다.</p>
-                </div>
-              </li>
-              <li>
-                <time>0:30</time>
-                <div>
-                  <b>Mac 바탕화면에서 축하받기</b>
-                  <p>같은 완료가 Mac 바탕화면 펫에게 닿는다.</p>
-                </div>
-              </li>
-            </ol>
-            <button
-              type="button"
-              class="capture thumbnail"
-              data-shot="../../ui-shots/v2/17-desktop-shop-1440.png"
-              data-caption="웹 프로토타입 · 상점 화면"
-              aria-label="웹 프로토타입 · 상점 화면 확대"
-            >
-              <img src="../../ui-shots/v2/17-desktop-shop-1440.png" alt="" draggable="false" /><span
-                >웹 프로토타입 · 상점 화면 <i aria-hidden="true">↗</i></span
-              >
-            </button>
-          </div>
-          <template class="notes">
-            이제 실제 프로토타입으로 45초 동안 보여드리겠습니다. (허브에서 공부 펫 방으로 → 퀘스트에 한 줄 회고 → Mac 펫 축하 확인. 앱이 응답하지 않으면 이 장의 캡처로 대신합니다.)
-          </template>
-        </article>
-        <article
-          id="decisions"
-          class="chapter wide"
-          data-nav="다음 회의"
-          data-section="수요일 팀 스프린트"
-          data-caption="마인드 허브 · 다음 주에도 돌아올 마을"
-          aria-label="11장 다음 회의"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>수요일엔 첫 일주일을 정한다.</h2>
-            <div class="agenda">
-              <section>
-                <h3>회의에서 정할 일</h3>
+            <header class="diagram-heading">
+              <h2>클라이언트 · API 서버 · LLM 계층.</h2>
+              <p>LLM은 답변과 의도(JSON)만 만든다. 포인트·경험치는 서버가 DB 트랜잭션으로 확정한다.</p>
+            </header>
+            <figure class="arch" aria-label="시스템 아키텍처">
+              <section class="zone screen">
+                <h3><i>1</i>클라이언트</h3>
+                <ul>
+                  <li><b>웹 · 모바일 브라우저</b><span>Next.js 15 · React 19<br />마을과 방은 Three.js로 렌더링</span></li>
+                  <li><b>Mac 데스크톱 앱</b><span>Electron 투명 창<br />상태 머신으로 걷기·쉬기·축하</span></li>
+                  <li><b>공용 픽셀 엔진</b><span><code>@respec/pixel-engine</code><br />64×64 파츠 합성, 웹·Mac 공유</span></li>
+                </ul>
+              </section>
+              <div class="wire" aria-hidden="true">
+                <span>POST /api/…/chat <b>→</b></span>
+                <span><b>←</b> SSE 이벤트</span>
+              </div>
+              <section class="zone server">
+                <h3><i>2</i>API 서버 <em>Next.js Route Handler</em></h3>
+                <ul>
+                  <li><b>안전 필터</b><span><code>safety.ts</code> 위기·섭식 키워드 2단계 검사<br />답변 속 지어낸 포인트 표기도 제거</span></li>
+                  <li><b>대화 에이전트</b><span><code>agent.ts</code> 기억 노트 + 최근 10턴을 프롬프트에<br />응답은 JSON 스키마로 검증</span></li>
+                  <li class="ledger"><b>원장 (Prisma · SQLite)</b><span>완료·XP·포인트를 한 트랜잭션으로<br /><code>PointLog.taskId</code> UNIQUE로 중복 보상 차단</span></li>
+                </ul>
+              </section>
+              <div class="wire" aria-hidden="true">
+                <span>JSON Schema 요청 <b>→</b></span>
+                <span><b>←</b> reply · intent · memoryNote</span>
+              </div>
+              <section class="zone brain">
+                <h3><i>3</i>LLM 계층 <em>유료 API 없음</em></h3>
                 <ol>
-                  <li>
-                    <b>01</b><span>Local LLM 온보딩에서<br />어느 목차까지 나눌까?</span>
-                  </li>
-                  <li>
-                    <b>02</b><span>공부·건강·경제 펫의<br />첫 인증 범위는 어디까지일까?</span>
-                  </li>
-                  <li>
-                    <b>03</b><span>즐겨찾기 펫 고정과 주간 자랑,<br />어느 쪽을 먼저 만들까?</span>
-                  </li>
+                  <li><b>1차 · DGX Spark</b><span><code>qwen3.8-27b</code> · 동시 2건 세마포어</span></li>
+                  <li><b>2차 · 호출 기기 Ollama</b><span><code>gemma4:e4b</code> · 로컬 실행</span></li>
+                  <li><b>3차 · 결정론 템플릿</b><span>오류 · 타임아웃 10초 · 429일 때</span></li>
                 </ol>
               </section>
-              <section>
-                <h3>다음 4주 제안</h3>
-                <ol>
-                  <li><b>1주</b><span>온보딩·표준 목차·대표 펫 선택</span></li>
-                  <li><b>2주</b><span>타이머·폴더 수정 시각·캘린더</span></li>
-                  <li><b>3주</b><span>주간 자랑·기억·옷장 다듬기</span></li>
-                  <li>
-                    <b>4주</b><span>고등학생·대학생 파일럿과<br />첫 주 복귀 경험 검증</span>
-                  </li>
-                </ol>
-              </section>
-            </div>
+            </figure>
+            <ol class="journey-steps" aria-label="“수학 20분 끝!” 요청의 처리 순서">
+              <li><small>요청</small><b>“수학 20분 끝!”</b></li>
+              <li><small>safety.ts</small><b>위험 키워드 통과</b></li>
+              <li><small>LLM</small><b>intent: complete_task</b></li>
+              <li><small>서버</small><b>키워드로 재확인 · 할 일 매칭</b></li>
+              <li><small>트랜잭션</small><b>XP · 포인트 기록</b></li>
+              <li><small>SSE</small><b>웹 VFX · Mac 축하 점프</b></li>
+            </ol>
           </div>
           <template class="notes">
-            수요일에는 범위를 확정합니다. 4주 동안 온보딩과 표준 목차, 인증 도구, 주간 자랑을 만들고, 마지막 주에는 하루를 놓친 학생이 다시 돌아오는지 파일럿으로 확인하겠습니다. 감사합니다.
+            구조는 클라이언트, API 서버, LLM 계층 세 층입니다. 웹과 Mac 앱은 같은 픽셀 엔진을 씁니다. 펫에게 “수학 20분 끝”이라고 보내면 서버가 먼저 위험 키워드를 검사하고, 기억 노트와 최근 대화 열 턴을 붙여 LLM에 JSON 형식으로 묻습니다. LLM은 자체 GPU 서버의 Qwen, 실패하면 호출한 기기의 Ollama, 그것도 실패하면 템플릿 순으로 답합니다. LLM이 완료 의도를 돌려주면 서버가 키워드로 한 번 더 확인하고, 경험치와 포인트를 한 트랜잭션으로 기록합니다. 같은 할 일로 두 번 보상받을 수 없고, 기록이 끝나면 SSE로 웹과 Mac 펫에 축하 이벤트를 보냅니다.
           </template>
-        </article>
-        <article
-          id="room"
-          class="chapter"
-          data-nav="펫의 방과 비주얼"
-          data-section="부록 · 비주얼"
-          data-caption="공부 펫의 방 · 창가와 책상 조명"
-          aria-label="12장 펫의 방과 비주얼"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>각 펫의 방에도,<br />하루의 빛이 흐른다.</h2>
-            <div class="choices" role="group" aria-label="모형 조명">
-              <button data-light="day" aria-pressed="true">낮</button
-              ><button data-light="night" aria-pressed="false">밤</button>
-            </div>
-            <div class="filmstrip">
-              <button
-                type="button"
-                class="capture thumbnail"
-                data-shot="../../ui-shots/v2/03-room-morning-390.png"
-                data-caption="아침"
-                aria-label="아침 확대"
-              >
-                <img src="../../ui-shots/v2/03-room-morning-390.png" alt="" draggable="false" /><span
-                  >아침 <i aria-hidden="true">↗</i></span
-                ></button
-              ><button
-                type="button"
-                class="capture thumbnail"
-                data-shot="../../ui-shots/v2/04-room-day-390.png"
-                data-caption="낮"
-                aria-label="낮 확대"
-              >
-                <img src="../../ui-shots/v2/04-room-day-390.png" alt="" draggable="false" /><span
-                  >낮 <i aria-hidden="true">↗</i></span
-                ></button
-              ><button
-                type="button"
-                class="capture thumbnail"
-                data-shot="../../ui-shots/v2/05-room-sunset-390.png"
-                data-caption="노을"
-                aria-label="노을 확대"
-              >
-                <img src="../../ui-shots/v2/05-room-sunset-390.png" alt="" draggable="false" /><span
-                  >노을 <i aria-hidden="true">↗</i></span
-                ></button
-              ><button
-                type="button"
-                class="capture thumbnail"
-                data-shot="../../ui-shots/v2/06-room-night-390.png"
-                data-caption="밤·무드등"
-                aria-label="밤·무드등 확대"
-              >
-                <img src="../../ui-shots/v2/06-room-night-390.png" alt="" draggable="false" /><span
-                  >밤·무드등 <i aria-hidden="true">↗</i></span
-                >
-              </button>
-            </div>
-            <p class="spec">64×64 · 4방향 · 6종　 /　 Pretendard + Galmuri11</p>
-            <div class="swatches">
-              <span><i style="--sw: #0d111a"></i>Navy #0D111A</span
-              ><span><i style="--sw: #62d2c8"></i>Mint #62D2C8</span
-              ><span><i style="--sw: #f3c15a"></i>Amber #F3C15A</span>
-            </div>
-            <div class="proof-links">
-              <button
-                type="button"
-                class="capture textlink"
-                data-shot="../../ui-shots/v2/07-proactive-bubble-390.png"
-                data-caption="펫 대화 보기"
-                aria-label="펫 대화 보기 확대"
-              >
-                <span>펫 대화 보기 <i aria-hidden="true">↗</i></span></button
-              ><button
-                type="button"
-                class="capture textlink"
-                data-shot="../../ui-shots/v2/11-room-editor-390.png"
-                data-caption="가구 배치 보기"
-                aria-label="가구 배치 보기 확대"
-              >
-                <span>가구 배치 보기 <i aria-hidden="true">↗</i></span>
-              </button>
-            </div>
-          </div>
-          <template class="notes"
-            >프로토타입의 방은 아침, 낮, 노을, 밤으로 바뀝니다. 낮과 밤을 눌러 오른쪽 모형에서 창과
-            무드등이 함께 변하는 모습을 보세요. 왼쪽 작은 사진은 실제 화면입니다. 모바일 앱은 어두운
-            네이비에 민트와 앰버를 쓰고 픽셀 라벨과 본문 글꼴을 나눴습니다. 여섯 종은 같은 64픽셀
-            엔진에서 네 방향으로 그려집니다.</template
-          >
-        </article>
-        <article
-          id="desktop"
-          class="chapter"
-          data-nav="바탕화면 동반"
-          data-section="부록 · 바탕화면"
-          data-caption="Mac 데스크톱 · 키보드 곁의 대표 펫"
-          aria-label="13장 바탕화면 동반"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>방을 닫아도,<br />내 펫은 곁에 있다.</h2>
-            <p class="lead">
-              마을에서 고른 대표 펫이 macOS 바탕화면의<br />투명 창에서 오늘의 완료 소식을 기다린다.
-            </p>
-            <ol class="ladder">
-              <li>웹·모바일에서 완료</li>
-              <li>서버 이벤트</li>
-              <li>바탕화면 반응</li>
-            </ol>
-            <p class="fine">
-              선택한 펫의 축하 반응은 구현됨. 즐겨찾기(대표) 펫을 우선 고정하는 UX는 제안 단계.
-            </p>
-          </div>
-          <template class="notes"
-            >웹에서 완료를 누르면 서버가 이벤트를 내보내고 연결된 Mac의 투명 창에서 펫이 반응합니다.
-            모바일 브라우저로 눌러도 같은 흐름입니다. 데스크톱 펫 기능 위에 즐겨찾기 한 마리를 먼저 꺼내는 기능은 수요일에 순서를 정합니다.</template
-          >
-        </article>
-        <article
-          id="first-quest"
-          class="chapter wide"
-          data-nav="첫 퀘스트"
-          data-section="부록 · 온보딩 가설"
-          data-caption="첫 단원을 펼친 노트 · 시간별 분량 예시"
-          aria-label="14장 첫 퀘스트"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>첫날엔 어디까지 할 수 있을까?</h2>
-            <p class="lead">교재와 진도는 같아도, 오늘 낼 수 있는 시간은 다르다.</p>
-            <dl class="worksheet">
-              <dt>목표 분야</dt>
-              <dd>자격증 공부</dd>
-              <dt>현재 수준</dt>
-              <dd>첫 단원 읽는 중</dd>
-              <dt>가능한 시간</dt>
-              <dd>
-                <div class="choices" role="group" aria-label="오늘 가능한 시간">
-                  <button data-minutes="10" aria-pressed="true">10분</button
-                  ><button data-minutes="20" aria-pressed="false">20분</button>
-                </div>
-              </dd>
-              <dt>담당 펫</dt>
-              <dd>공부 펫 <small>차분한 여우 예시</small></dd>
-            </dl>
-            <div class="result">
-              <small>공부 펫이 제안할 첫 퀘스트 · 예시</small>
-              <p id="quest" aria-live="polite">첫 단원 두 쪽을 읽고, 낯선 단어 하나에 밑줄 긋기.</p>
-            </div>
-            <p class="fine">
-              제안 · Local LLM이 목차와 여유 시간에 맞춰 첫 분량을 나누고, 쉬었다 온 날에는 복귀 과제를
-              줄인다.
-            </p>
-          </div>
-          <template class="notes"
-            >30초 설문을 직접 눌러 보겠습니다. 분야, 수준, 시간, 성향 네 가지를 묻습니다. 10분과 20분을 번갈아 눌러
-            보세요. 발표 화면은 고정 예시이고 실제 제품에서는 표준 목차를 바탕으로 Local LLM이 분량을
-            조절하도록 설계합니다. 하루를 놓친 다음에는 가벼운 복귀 과제로 다시 시작할 수 있는지
-            검증합니다.</template
-          >
-        </article>
-        <article
-          id="pov"
-          class="chapter wide"
-          data-nav="문제 정의"
-          data-section="부록 · POV / HMW"
-          data-caption="공부·시간·기록을 위한 책상 한켠"
-          aria-label="15장 문제 정의"
-          inert
-          aria-hidden="true"
-        >
-          <div class="copy">
-            <h2>막막함·분산·빈칸·부담을<br />어떻게 푸는가.</h2>
-            <table class="lines">
-              <thead>
-                <tr>
-                  <th scope="col">문제의 현재 상태</th>
-                  <th scope="col">문제의 해결된 상태</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row">시작이 막막한 학생</th>
-                  <td>성향을 묻고 지금 시작할 만한 목표를 제안한다.</td>
-                </tr>
-                <tr>
-                  <th scope="row">목표가 큰 학생</th>
-                  <td>캘린더의 빈 시간에 맞춰 오늘 분량을 나눈다.</td>
-                </tr>
-                <tr>
-                  <th scope="row">혼자 공부하는 학생</th>
-                  <td>해낸 일이 펫의 성장과 방 꾸미기에 쌓인다.</td>
-                </tr>
-                <tr>
-                  <th scope="row">인증이 부담스러운 학생</th>
-                  <td>사진·한 줄로 증명한다. 개인 문서 본문은 기기에 둔다.</td>
-                </tr>
-              </tbody>
-            </table>
-            <p class="fine">
-              설계 목표 · 지정 폴더 인증은 문서 내용을 서버에 저장하지 않는 방식으로 검토한다.
-            </p>
-          </div>
-          <template class="notes"
-            >문제를 네 가지 설계 질문으로 바꿨습니다. 어디서 시작할지, 오늘 얼마나 할지, 한 일이 어떻게
-            보일지, 얼마나 가볍게 증명할지입니다. 이미 있는 사진·회고 인증과 기기 안에서만 문서 수정
-            시각을 확인할 제안은 뒤에서 구분해 보여드리겠습니다.</template
-          >
         </article>
       </div>
       <div class="figure-caption">
@@ -854,7 +244,7 @@
     </main>
     <footer class="foot">
       <div class="page-label">
-        <b id="current">01</b><span>/ <span id="total">15</span></span><strong id="current-name">시작</strong>
+        <b id="current">01</b><span>/ <span id="total">7</span></span><strong id="current-name">시작</strong>
       </div>
       <nav id="rail" aria-label="장 바로가기"></nav>
       <div class="arrows">
