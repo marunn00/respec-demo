@@ -1303,3 +1303,30 @@ dialog.lightbox {
   .dense .touchpoints { grid-template-columns: 1fr; }
   .verdict td:last-child { white-space: normal; }
 }
+
+/* Chapter 06 · pet anatomy (body · behavior · mind) and the path of one completion. */
+.anatomy th[scope="row"] { color: var(--pine); font-weight: 700; vertical-align: top; padding-right: 16px; }
+.anatomy th[scope="row"] small { display: block; font: italic 13px/1.3 Georgia, serif; color: var(--muted); font-weight: 400; }
+.anatomy td { vertical-align: top; font-size: clamp(14px, 1.06vw, 18px); }
+.anatomy td:last-child { color: var(--muted); }
+.anatomy td code { font-size: .88em; color: var(--ink); white-space: nowrap; }
+.anatomy thead th:first-child { width: 5.6em; }
+.pathway { margin: clamp(12px, 2.2vh, 22px) 0 6px; }
+.pathway ol { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pathway b { font-size: clamp(15px, 1.18vw, 19px); }
+.pathway li span { color: var(--terra); }
+#pet-life .fine em, .rules em { font-style: normal; font-size: .86em; font-weight: 650; color: var(--terra); margin-left: 4px; white-space: nowrap; }
+/* Chapter 07 · evolution conditions from the server rules. */
+.rules { margin: 0 0 clamp(14px, 2.4vh, 26px); border-top: 2px solid var(--pine); }
+.rules li { display: grid; grid-template-columns: 8.2em 1fr; gap: 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: clamp(15px, 1.17vw, 20px); line-height: 1.4; }
+.rules b { color: var(--pine); }
+@media (max-height: 770px) and (min-width: 781px) {
+  .anatomy th, .anatomy td { padding-block: 6px; }
+  .rules li { padding-block: 6px; }
+}
+@media (max-width: 780px) {
+  .anatomy thead { display: none; }
+  .anatomy tr { display: grid; grid-template-columns: 1fr; border-bottom: 1px solid var(--line); }
+  .anatomy th, .anatomy td { border: 0; padding-block: 4px; }
+  .pathway ol { grid-template-columns: 1fr 1fr; }
+}

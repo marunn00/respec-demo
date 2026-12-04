@@ -703,20 +703,21 @@ function keepsakes() {
 
 // Camera X, height, depth, look-at height, screen anchor, anchor Y, model scale.
 const poses = [
-  [4.12, 5.18, 8.7, 0.83, 0.747, 0.5, 1.02],
-  [3.82, 3.88, 8.85, 0.87, 0.822, 0.5, 0.92],
-  [3.53, 4.08, 9.2, 0.95, 0.813, 0.5, 0.88],
-  [4.0, 4.58, 8.95, 0.66, 0.817, 0.51, 0.96],
-  [4.32, 5.64, 8.76, -0.06, 0.83, 0.21, 0.255],
-  [3.82, 4.65, 8.92, -0.08, 0.83, 0.21, 0.275],
-  [4.08, 4.53, 8.66, 1.02, 0.746, 0.5, 0.98],
-  [3.57, 3.87, 8.45, 1.05, 0.747, 0.5, 1.06],
-  [3.79, 4.35, 9.25, 0.91, 0.755, 0.5, 1.01],
-  [3.48, 4.15, 9.14, 0.92, 0.819, 0.5, 0.86],
-  [4.22, 5.17, 8.89, 0.54, 0.821, 0.51, 0.87],
-  [3.48, 4.0, 9.31, 1.08, 0.805, 0.5, 0.9],
-  [4.1, 4.48, 9.3, 0.96, 0.806, 0.5, 0.88],
-  [4.64, 5.34, 9.55, 0.92, 0.82, 0.54, 0.79],
+  [4.12, 5.18, 8.7, 0.83, 0.747, 0.5, 1.02], // opening
+  [3.82, 3.88, 8.85, 0.87, 0.822, 0.5, 0.92], // position
+  [3.53, 4.08, 9.2, 0.95, 0.813, 0.5, 0.88], // persona
+  [4.32, 5.64, 8.76, -0.06, 0.83, 0.21, 0.255], // service
+  [3.82, 4.65, 8.92, -0.08, 0.83, 0.21, 0.275], // app
+  [3.9, 4.45, 8.9, 0.98, 0.8, 0.5, 0.8], // petlife
+  [3.57, 3.87, 8.45, 1.05, 0.747, 0.5, 1.06], // evolution
+  [3.48, 4.15, 9.14, 0.92, 0.819, 0.5, 0.86], // llm
+  [3.48, 4.0, 9.31, 1.08, 0.805, 0.5, 0.9], // weekly
+  [4.1, 4.48, 9.3, 0.96, 0.806, 0.5, 0.88], // demo
+  [4.64, 5.34, 9.55, 0.92, 0.82, 0.54, 0.79], // decisions
+  [4.08, 4.53, 8.66, 1.02, 0.746, 0.5, 0.98], // room
+  [3.79, 4.35, 9.25, 0.91, 0.755, 0.5, 1.01], // desktop
+  [4.22, 5.17, 8.89, 0.54, 0.821, 0.51, 0.87], // first
+  [4.0, 4.58, 8.95, 0.66, 0.817, 0.51, 0.96], // pov
 ];
 type Controls = {
   night: number;
@@ -759,21 +760,28 @@ export function createStage(canvas: HTMLCanvasElement) {
     board = keepsakes(),
     demo = monitor(true);
   const models = [
-    hub,
-    signpost(),
-    planner(),
-    studyProps(),
-    hub,
-    roomSet,
-    roomSet,
-    exhibit,
-    mac,
-    localNode(),
-    notebook(),
-    board,
-    demo,
-    hub,
+    hub, // opening
+    signpost(), // position
+    planner(), // persona
+    hub, // service-flow (diagram corner)
+    roomSet, // app-flow (diagram corner)
+    roomSet, // pet-life
+    exhibit, // evolution
+    localNode(), // local-llm
+    board, // weekly-proof
+    demo, // demo
+    hub, // decisions
+    roomSet, // appendix: room (day/night)
+    mac, // appendix: desktop
+    notebook(), // appendix: first-quest
+    studyProps(), // appendix: pov
   ];
+  // Chapter roles replace hard-coded indices so the order can change safely.
+  const LIT_ROOM = 11,
+    DIAGRAM_HUB = 3,
+    FINALE_HUB = 10,
+    DIAGRAM_FIRST = 3,
+    DIAGRAM_LAST = 4;
   const unique = [...new Set(models)];
   unique.forEach((m) => {
     m.visible = false;
@@ -837,14 +845,14 @@ export function createStage(canvas: HTMLCanvasElement) {
     camera.aspect = w / h;
   }
   function dress(model: Miniature, idx: number, clock: number, settings: Controls, amount: number, scale: number) {
-    const dark = idx === 6 ? settings.night : 0;
+    const dark = idx === LIT_ROOM ? settings.night : 0;
     sun.color.copy(noon).lerp(evening, dark);
     sun.intensity = 2.10 - 1.27 * dark;
     skyLight.intensity = 1.67 - 0.82 * dark;
     model.rotation.y =
       model === hub
-        ? (idx === 4 ? 0.1 : idx === 13 ? -0.09 : 0) +
-          Math.sin(clock * 0.13) * (idx === 4 ? 0.075 : 0.028)
+        ? (idx === DIAGRAM_HUB ? 0.1 : idx === FINALE_HUB ? -0.09 : 0) +
+          Math.sin(clock * 0.13) * (idx === DIAGRAM_HUB ? 0.075 : 0.028)
         : 0;
     model.scale.setScalar(scale * (1 - 0.025 * amount));
     if (model === roomSet) {
@@ -911,8 +919,8 @@ export function createStage(canvas: HTMLCanvasElement) {
       frac = t - lo,
       s = smooth(frac);
     // Clear the diagram before its copy appears, and leave the header only after it fades.
-    const intoDiagram = lo === 3;
-    const outOfDiagram = lo === 5;
+    const intoDiagram = lo === DIAGRAM_FIRST - 1;
+    const outOfDiagram = lo === DIAGRAM_LAST;
     const framing = intoDiagram ? smooth(frac / 0.33) : outOfDiagram ? smooth((frac - 0.33) / 0.67) : s;
     const at = (col: number) => lerp(poses[lo][col], poses[hi][col], framing);
     const pump = 1 + 0.02 * Math.sin(Math.PI * frac) ** 2;
