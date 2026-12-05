@@ -588,7 +588,7 @@ function room() {
   for (const z of [0.28, 1.15]) m.box(cream, 0.03, 0.121, z, 1.92, 0.015, 0.055);
   planter(m, -1.52, 0.09, -0.76, 1.14);
   planter(m, 1.65, 0.09, -0.78, 0.85);
-  m.pet("fox", 0.1, 0.13, 0.77, 0.98);
+  m.pet("panda", 0.1, 0.13, 0.77, 0.98);
   shadow(m, 0, -0.26, 0.06, 5.8, 4.65, 0.52);
   m.userData = { sky, stars, lamp, bulb };
   return m.finish();
@@ -600,7 +600,7 @@ function evolution() {
   disc(m, "#a8bb99", 0, 0.4, 0, 2.32, 0.15, 1.77);
   disc(m, "#dce0bf", 0, 0.5, 0, 2.14, 0.06, 1.63);
   m.part("arch", brass, 0, 1.04, -0.27, 2.47, 2.61, 1);
-  const hero = m.pet("fox", 0, 0.55, 0.13, 1.55);
+  const hero = m.pet("spirit", 0, 0.55, 0.13, 1.55);
   const previous = hero.clone();
   previous.material = hero.material.clone();
   previous.material.alphaTest = 0.01;
@@ -813,7 +813,7 @@ export function createStage(canvas: HTMLCanvasElement) {
     t: 0,
     night: 0,
     orbit: 0,
-    species: "fox",
+    species: "spirit",
     form: 2,
   };
   function resize() {

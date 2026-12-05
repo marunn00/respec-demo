@@ -12,11 +12,11 @@
     rail = $("#rail");
   const world = $("#world"),
     orbitButton = $("#orbit");
-  const prefs = { species: "fox", form: 2, light: "day", minutes: 10, turned: false };
+  const prefs = { species: "spirit", form: 2, light: "day", minutes: 10, turned: false };
   const pose = {
-    species: "fox",
+    species: "spirit",
     form: 2,
-    previousSpecies: "fox",
+    previousSpecies: "spirit",
     previousForm: 2,
     morph: 1,
     night: 0,
@@ -73,7 +73,7 @@
       // Each form sheet has one full scene per species in control order.
       world.style.backgroundSize = "300% 100%";
       world.style.backgroundPosition =
-        { fox: "0%", shiba: "50%", dragon: "100%" }[prefs.species] + " center";
+        { spirit: "0%", panda: "50%", dragon: "100%" }[prefs.species] + " center";
     }
     world.dataset.still = id;
     world.style.backgroundImage = 'url("fallback/' + id + '.webp")';

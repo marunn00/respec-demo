@@ -1417,3 +1417,6 @@ dialog.lightbox {
 #lineup .pets4 span { font-size: clamp(14px, 1.08vw, 18px); }
 .evo-rule { font-size: clamp(15px, 1.2vw, 20px); margin-bottom: 4px; }
 .evo-rule b { color: var(--pine); margin-right: 6px; }
+/* v3 deck: Raon (talk/judgment) and gemma4 (photos) are separate jobs, not a fallback chain. */
+#system .zone.brain ol li:nth-child(2)::before { display: none; }
+#system .zone.brain ol li:nth-child(3)::before { content: "↓ AI가 멈추면"; }
