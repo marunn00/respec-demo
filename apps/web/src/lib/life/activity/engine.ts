@@ -12,6 +12,7 @@ import { prisma } from "../../db";
 import { publishUserEvent } from "../../events";
 import { kstDateKey, now } from "../clock";
 import { ACTIVITIES, familyOf, INTERRUPTIBLE, type Needs } from "./catalog";
+import { cellOf, readCachedWeather } from "../../weather/service";
 import { decorateRoom } from "./decorate";
 import { activityDiaryText, subj } from "./diary";
 import { addNeeds, applyActivityEffects, decayNeeds, DEFAULT_NEEDS } from "./needs";
@@ -24,7 +25,7 @@ interface PetRow {
   userId: number;
   name: string;
   category: string;
-  user: { nickname: string };
+  user: { nickname: string; locationLat?: number; locationLon?: number };
   activity: PetActivity | null;
 }
 
@@ -200,6 +201,12 @@ function canJoin(w: Working, at: Date): boolean {
 
 async function tickUser(group: PetRow[], at: Date): Promise<number> {
   const date = kstDateKey(at);
+  // Real weather at the owner's cell (cache only — the ticker never waits on the network).
+  const owner = group[0]?.user;
+  const weather =
+    owner && typeof owner.locationLat === "number" && typeof owner.locationLon === "number"
+      ? ((await readCachedWeather(cellOf(owner.locationLat, owner.locationLon)))?.bundle.current.condition ?? null)
+      : null;
   const working: Working[] = [];
   for (const pet of group) working.push(await loadWorking(pet, at));
   const plans = new Map<number, Plan>();
@@ -221,6 +228,7 @@ async function tickUser(group: PetRow[], at: Date): Promise<number> {
       agendaIntents: await agendaIntents(w.pet.id, date),
       friendAvailable: partners.length > 0,
       canDecorate: w.row.lastDecorateDate !== date,
+      weather,
     });
     const plan: Plan = { kind: sel.kind, spot: sel.spot, durationMs: sel.durationMs, thought: sel.thought, withPetId: null, isHost: false };
 
@@ -303,7 +311,14 @@ export async function runActivityTick(at: Date = now(), opts: { userId?: number 
   const run = async () => {
     const pets = await prisma.pet.findMany({
       where: opts.userId ? { userId: opts.userId } : {},
-      select: { id: true, userId: true, name: true, category: true, user: { select: { nickname: true } }, activity: true },
+      select: {
+        id: true,
+        userId: true,
+        name: true,
+        category: true,
+        user: { select: { nickname: true, locationLat: true, locationLon: true } },
+        activity: true,
+      },
       orderBy: { id: "asc" },
     });
     const groups = new Map<number, PetRow[]>();
