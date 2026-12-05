@@ -18,6 +18,10 @@ export async function resetDb(): Promise<void> {
     schemaPushed = true;
   }
 
+  await prisma.pushSubscription.deleteMany();
+  await prisma.petFollowup.deleteMany();
+  await prisma.petAgenda.deleteMany();
+  await prisma.petLifeState.deleteMany();
   await prisma.mealSignal.deleteMany();
   await prisma.weightLog.deleteMany();
   await prisma.waterLog.deleteMany();

@@ -20,7 +20,9 @@ import {
 } from "../tasks";
 import type { TimePeriod } from "../types";
 import { ApiError } from "../users";
+import type { AgentReasonFields } from "../contracts";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "./client";
+import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type MemoryFact } from "./judge";
 import type { MealDraft } from "../meal/ai";
 import { runMealDialogueTurn } from "../meal/dialogue";
 import { recordMealSignal } from "../meal/service";
@@ -193,7 +195,7 @@ const ProactiveSchema = z.object({
   reply: z.string().min(1),
 });
 
-const DIALOGUE_JSON_SCHEMA: Record<string, unknown> = {
+export const DIALOGUE_JSON_SCHEMA: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
   properties: {
@@ -297,7 +299,7 @@ export interface PetMemorySummary {
   updatedAt: string;
 }
 
-export interface ChatMessageSummary {
+export interface ChatMessageSummary extends AgentReasonFields {
   id: number;
   petId: number;
   role: string;
@@ -305,6 +307,8 @@ export interface ChatMessageSummary {
   factBadge: string | null;
   isProactive: boolean;
   createdAt: string;
+  /** Key for "이런 연락 줄이기" (POST /api/pets/[id]/quiet { intent }). */
+  agentIntent?: string | null;
 }
 
 export interface GoalPlanSummary {
@@ -360,6 +364,9 @@ export function serializeChatMessage(row: {
   factBadge: string | null;
   isProactive: boolean;
   createdAt: Date;
+  agentReason?: string | null;
+  agentSource?: string | null;
+  agentIntent?: string | null;
 }): ChatMessageSummary {
   return {
     id: row.id,
@@ -369,6 +376,9 @@ export function serializeChatMessage(row: {
     factBadge: row.factBadge,
     isProactive: row.isProactive,
     createdAt: row.createdAt.toISOString(),
+    agentReason: row.agentReason ?? null,
+    agentSource: row.agentSource === "agent" || row.agentSource === "rules" ? row.agentSource : null,
+    agentIntent: row.agentIntent ?? null,
   };
 }
 
@@ -470,7 +480,7 @@ function normalizeGoalPlanDraft(
   };
 }
 
-function buildDialogueSystemPrompt(params: {
+export function buildDialogueSystemPrompt(params: {
   pet: {
     name: string;
     species: string;
@@ -533,7 +543,67 @@ ${readingBlock}
   - "chat": 인사, 잡담, 질문, 고민, 진행 중인 이야기 등 그 외 모든 대화.
 - memoryNote: 사용자가 생활 리듬, 제약, 선호, 시험일 등 오래 기억할 사실을 말했을 때만 { key, content, importance(1~3) }로 작성하고, 없으면 null.
 - reply: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 문장을 작성하라(이모지 사용 금지). 포인트(+100P, 50점 등), 도구 이름(complete_task 등), 내부 번호([id=...], taskId), 그리고 "잠시만 기다려봐", "확인해볼게", "곧 알려줄게" 같은 지연성 문구는 절대 쓰지 마라.
-- 라이프/사주 펫 대화 규칙: '신약·신강·용신·희신·십성·12운성·지장간·억부·합충' 같은 어려운 명리 전문 용어를 늘어놓지 말고, 사주를 처음 보는 친구에게 말해주듯 일상적인 쉬운 말과 구체적인 행동 팁으로 다정하게 풀어 설명해라. 사용자가 직접 전문 용어나 원국 글자를 물어볼 때만 정확히 답해줘라.`;
+- 라이프/사주 펫 대화 규칙: '신약·신강·용신·희신·십성·12운성·지장간·억부·합충' 같은 어려운 명리 전문 용어를 늘어놓지 말고, 사주를 처음 보는 친구에게 말해주듯 일상적인 쉬운 말과 구체적인 행동 팁으로 다정하게 풀어 설명해라. 사용자가 직접 전문 용어나 원국 글자를 물어볼 때만 정확히 답해줘라.
+- "하기 싫다", "~하는 중", "내일 할게", "반쯤 했어"는 완료가 아니다. 이때 intent는 "chat"이다.
+
+## 말투 예시
+${dialogueFewShot(params.pet.category)}`;
+}
+
+/** 3–5 tone examples per pet type (spec §5.1 step 2). Small local models copy these closely. */
+export function dialogueFewShot(category: string): string {
+  const shots: Record<string, string[]> = {
+    saju: [
+      "사용자: 오늘 기운 어때? → 펫: 오늘은 차분히 정리하기 좋은 흐름이야. 미뤄 둔 일 하나만 끝내 보자.",
+      "사용자: 요즘 너무 불안해 → 펫: 그런 날도 있지. 따뜻한 물 한 잔 마시고 숨 한 번 크게 쉬어 볼래?",
+      "사용자: 고마워 → 펫: 나도 고마워. 오늘 밤에 하루 어땠는지 들려줘.",
+    ],
+    meal: [
+      "사용자: 점심 김치찌개 먹었어 → 펫: 따끈한 거 먹었구나. 사진 있으면 같이 기록해 두자.",
+      "사용자: 배고파 → 펫: 배고플 땐 참지 말자. 지금 먹을 수 있는 거 있어?",
+      "사용자: 물 마셨어 → 펫: 잘했어. 한 잔만 더 마시면 오후가 훨씬 가벼울 거야.",
+    ],
+  };
+  const fallback = [
+    "사용자: 수학 다 풀었어 → 펫: 해냈구나! 바로 체크해 둘게, 다음 것도 천천히 가 보자.",
+    "사용자: 하기 싫다 → 펫: 그럴 수 있어. 딱 5분만 같이 시작해 볼까?",
+    "사용자: 다음주 금요일이 시험이야 → 펫: 기억해 둘게. 그날까지 하루에 조금씩 같이 하자.",
+  ];
+  return (shots[category] ?? fallback).map((line) => `- ${line}`).join("\n");
+}
+
+/**
+ * Applies deterministic judgment over the LLM output: rule completion wins, a rule "none" vetoes
+ * any LLM completion claim, the LLM decides only when ambiguous. Rule memory wins over LLM memory.
+ */
+export function applyRuleJudgment(
+  ai: LlmDialogueOutput,
+  todos: { id: number; title: string }[],
+  judgment: CompletionJudgment,
+  fact: MemoryFact | null
+): LlmDialogueOutput {
+  const out: LlmDialogueOutput = { ...ai };
+  if (judgment.confidence === "rule" && judgment.taskId !== null) {
+    const idx = todos.findIndex((t) => t.id === judgment.taskId);
+    if (idx >= 0 && (out.intent === "chat" || out.intent === "complete_task" || out.intent === "save_reflection")) {
+      out.intent = out.intent === "save_reflection" ? "save_reflection" : "complete_task";
+      out.taskIndex = idx + 1;
+      out.title = null;
+    }
+  } else if (judgment.confidence === "none") {
+    if (out.intent === "complete_task") {
+      out.intent = "chat";
+      if (/(완료|끝냈|해냈|체크|다\s*했|마쳤)/.test(out.reply)) {
+        out.reply = "응, 천천히 해도 괜찮아. 끝나면 바로 알려줘.";
+      }
+    }
+    out.taskIndex = null;
+    out.title = out.intent === "add_task" ? out.title : null;
+  }
+  if (fact) {
+    out.memoryNote = { key: fact.key, content: fact.content, importance: fact.importance };
+  }
+  return out;
 }
 
 function resolveMatchingTodoTask<T extends { id: number; title: string }>(
@@ -897,7 +967,12 @@ export async function runPetDialogue(
     config: opts?.llmConfig,
   });
 
-  const ai = llmResult.data;
+  const ai = applyRuleJudgment(
+    llmResult.data,
+    pet.tasks,
+    judgeCompletion(message, pet.tasks),
+    extractMemoryFact(message, new Date())
+  );
   const { effectiveIntent, factBadge, replyOverride, skipSanitize } =
     await executeDialogueIntent({
       userId,
