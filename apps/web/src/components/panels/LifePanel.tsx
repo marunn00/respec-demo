@@ -31,6 +31,7 @@ import type { UserSummary } from "@/lib/users";
 import type { VfxKind } from "@/scene/petBillboard";
 import { PixelIcon } from "../hud/PixelIcon";
 import { shouldApplyAsyncResult } from "./EvolutionPanel";
+import { SajuProPanel } from "@/components/saju/SajuProPanel";
 
 export function createInitialLifePanelState(): {
   readings: LifeReadingSummary[];
@@ -1002,6 +1003,9 @@ export function LifePanel({
           </span>
         </div>
       </div>
+
+      {/* v3 사주 (원국·오늘의 운세·대운·궁합) */}
+      {pet ? <SajuProPanel nickname={nickname} petId={pet.id} petName={pet.name} /> : null}
 
       {/* Mode Tabs */}
       <div className="panel-tabs" role="tablist">

@@ -120,7 +120,7 @@ export function estimateYongsin(profile: FullSajuProfile): YongsinEstimate {
   let confidence: number;
   if (method === "조후") confidence = 0.6;
   else if (!groupPick) confidence = 0.35;
-  else confidence = Math.min(0.9, 0.45 + Math.abs(score - 50) / 40);
+  else confidence = Math.min(0.9, 0.4 + Math.abs(score - 50) / 50);
   if (profile.hourPillar === null) {
     confidence -= 0.1;
     reasons.push("태어난 시간을 몰라 3주(년·월·일)만으로 판단해 신뢰도를 낮췄다");
