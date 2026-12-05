@@ -77,6 +77,9 @@ export function checkAction(action: AgentAction, obs: Observation): PolicyResult
   }
 
   if (CONTACT_TOOLS.has(action.tool)) {
+    if (obs.meal?.riskAlert && trigger?.rule !== "safety_checkin") {
+      return { ok: false, reason: "risk_requires_safety_copy" };
+    }
     if (!trigger || trigger.kind === "activity") return { ok: false, reason: "contact_without_trigger" };
     if (obs.fired[trigger.dedupeKey]) return { ok: false, reason: "duplicate_same_day" };
     if (obs.contactsToday >= obs.caps.pet) return { ok: false, reason: "pet_daily_cap" };
@@ -84,7 +87,6 @@ export function checkAction(action: AgentAction, obs: Observation): PolicyResult
 
     // Risk signal: only the fixed safety copy may go out.
     if (obs.meal?.riskAlert) {
-      if (trigger.rule !== "safety_checkin") return { ok: false, reason: "risk_requires_safety_copy" };
       return {
         ok: true,
         action: { ...base, tool: "send_message", text: SAFETY_CHECKIN_COPY, reason: "안전 신호가 있어서 안부 확인" },
