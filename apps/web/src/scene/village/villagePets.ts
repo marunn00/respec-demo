@@ -51,6 +51,10 @@ export const VILLAGE_BOUNDS: WanderBounds = {
  * 16 RT px per unit one sprite pixel is exactly one render-target pixel (same as a tile texel).
  */
 export const PET_SCALE = 4 / 1.66;
+/** Group scale that makes the 64-px sprite exactly 64 RT px at a render density (px per tile). */
+export function petScaleFor(density: number): number {
+  return 64 / density / 1.66;
+}
 /** world units per icon pixel for 16-px UI sprites (badge, zzz): 1 icon px = 1 RT px */
 const ICON_UNIT = 1 / 16;
 const WALK_SPEED = 1.7;
@@ -116,11 +120,18 @@ export class VillagePets {
   readonly group = new THREE.Group();
   private pets = new Map<number, VillagePet>();
   private layout: VillageLayout | null = null;
-  private badgeTex = pixelTexture(paintIcon("bang"));
-  private zzzTex = pixelTexture(paintIcon("zzz"));
+  // 16-px icons drawn 1 world unit wide; at 32 px/tile they are Scale2x'd to stay 1:1
+  private badgeTex = pixelTexture(paintIcon("bang"), false, { village: true });
+  private zzzTex = pixelTexture(paintIcon("zzz"), false, { village: true });
+  private petScale: number;
   private time = 0;
 
-  constructor(private readonly textures: TextureRegistry, private readonly homes: PetHomeResolver) {
+  constructor(
+    private readonly textures: TextureRegistry,
+    private readonly homes: PetHomeResolver,
+    private readonly density = 32
+  ) {
+    this.petScale = petScaleFor(density);
     this.group.name = "village-pets";
   }
 
@@ -146,10 +157,11 @@ export class VillagePets {
     const door = this.homes.doorOf(pet.id);
     const loc: VillageLocation = pet.location;
     // stand one tile in front of the doorstep (when walkable) so the pet doesn't hide its house
-    // 1:1 pixel pets are ~2.6 tiles tall: two tiles out keeps the house front visible
+    // stand in front of the doorstep (two tiles out for tall pets at low density)
+    const out = this.density < 24 ? 2 : 1;
     const yard = !door
       ? null
-      : isWalkable(L, door.x, door.z + 2) && isWalkable(L, door.x, door.z + 1)
+      : out === 2 && isWalkable(L, door.x, door.z + 2) && isWalkable(L, door.x, door.z + 1)
         ? { x: door.x, z: door.z + 2 }
         : isWalkable(L, door.x, door.z + 1)
           ? { x: door.x, z: door.z + 1 }
@@ -163,10 +175,10 @@ export class VillagePets {
   private slotOffset(index: number): { x: number; z: number } {
     const ring = [
       { x: 0, z: 0.15 },
-      { x: 1.5, z: 0.35 },
-      { x: -1.5, z: 0.35 },
-      { x: 0.8, z: -0.8 },
-      { x: -0.8, z: -0.8 },
+      { x: 1.0, z: 0.3 },
+      { x: -1.0, z: 0.3 },
+      { x: 0.55, z: -0.6 },
+      { x: -0.55, z: -0.6 },
     ];
     return ring[index % ring.length];
   }
@@ -195,7 +207,7 @@ export class VillagePets {
       if (!pet) {
         const actor = new PetActor(scenePet, this.textures, 0, 1, VILLAGE_BOUNDS);
         actor.wander = false;
-        actor.group.scale.setScalar(PET_SCALE);
+        actor.group.scale.setScalar(this.petScale);
         actor.hitMesh.userData.petId = input.id;
         const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.badgeTex, alphaTest: 0.5 }));
         badge.scale.set(16 * ICON_UNIT, 16 * ICON_UNIT, 1);
@@ -241,7 +253,8 @@ export class VillagePets {
     const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 });
     const s = new THREE.Sprite(m);
     // 20 px tall label ≈ 0.42 world units; keep the canvas aspect
-    s.scale.set(cv.width * ICON_UNIT, 20 * ICON_UNIT, 1);
+    // text stays unscaled so it is crisp: 1 canvas px = 1 RT px
+    s.scale.set(cv.width / this.density, 20 / this.density, 1);
     s.renderOrder = 20;
     s.visible = false;
     return s;
@@ -258,6 +271,12 @@ export class VillagePets {
     if (p) p.tagTimer = Math.max(p.tagTimer, sec);
   }
 
+  /** Focused pet: the app draws its own label, so the engine hides this pet's tag. */
+  private focused: number | null = null;
+  setFocus(petId: number | null): void {
+    this.focused = petId;
+  }
+
   /** Hover: keep exactly this pet's tag alive (null = none). */
   hoverTag(petId: number | null): void {
     this.hovered = petId;
@@ -270,7 +289,7 @@ export class VillagePets {
     for (const p of this.pets.values()) {
       const feet = p.actor.group.position.clone();
       const top = p.actor.getTopWorldPosition();
-      const head = new THREE.Vector3(feet.x, feet.y + (top.y - feet.y) * PET_SCALE * this.stretch, feet.z);
+      const head = new THREE.Vector3(feet.x, feet.y + (top.y - feet.y) * this.petScale * this.stretch, feet.z);
       out.push({ id: p.input.id, feet, head });
     }
     return out;
@@ -329,12 +348,12 @@ export class VillagePets {
       const p = pet.actor.group.position;
       p.y = surfaceY(this.layout, p.x, p.z);
       const top = pet.actor.getTopWorldPosition();
-      const headY = p.y + (top.y - p.y) * PET_SCALE * this.stretch;
+      const headY = p.y + (top.y - p.y) * this.petScale * this.stretch;
       const bob = reducedMotion ? 0 : Math.sin(this.time * 4 + pet.input.id) * 0.06;
       pet.badge.position.set(p.x, headY + 0.6 + bob, p.z);
       // name tag: fade in while focused/hovered
       if (pet.tagTimer > 0) pet.tagTimer = Math.max(0, pet.tagTimer - dt);
-      const want = pet.tagTimer > 0 || this.hovered === pet.input.id ? 1 : 0;
+      const want = this.focused !== pet.input.id && (pet.tagTimer > 0 || this.hovered === pet.input.id) ? 1 : 0;
       pet.tagAlpha += (want - pet.tagAlpha) * Math.min(1, reducedMotion ? 1 : dt * 10);
       pet.tag.visible = pet.tagAlpha > 0.02;
       pet.tag.material.opacity = pet.tagAlpha;

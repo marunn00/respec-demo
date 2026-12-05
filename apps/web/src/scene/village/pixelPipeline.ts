@@ -62,6 +62,32 @@ export function snapToTexelGrid(
   };
 }
 
+/**
+ * Orthographic pan: new ground target (x,z) so world point `p` lands at the horizontal centre
+ * and at `ratio` of the screen height (0 = top). `viewH` = visible height in world units.
+ * Moving the target along the ground shifts every point linearly: right ↔ screen-x,
+ * forward ↔ screen-y × sin(pitch); height above the target adds y × cos(pitch).
+ */
+export function panTargetFor(
+  cam: { x: number; y: number; z: number; yaw: number },
+  p: { x: number; y: number; z: number },
+  ratio: number,
+  pitch: number,
+  viewH: number
+): { x: number; z: number } {
+  const cy = Math.cos(cam.yaw);
+  const sy = Math.sin(cam.yaw);
+  const dx = p.x - cam.x;
+  const dz = p.z - cam.z;
+  const dy = p.y - cam.y;
+  const right = dx * cy - dz * sy;
+  const fwd = -(dx * sy + dz * cy);
+  const up = fwd * Math.sin(pitch) + dy * Math.cos(pitch);
+  const wantUp = (0.5 - ratio) * viewH;
+  const mf = (up - wantUp) / Math.sin(pitch);
+  return { x: cam.x + right * cy - mf * sy, z: cam.z - right * sy - mf * cy };
+}
+
 /* ───────────────────────── pipeline ───────────────────────── */
 
 export interface PixelPostParams {
@@ -107,6 +133,9 @@ export class PixelPipeline {
         uHighlight: { value: 0.16 },
         uThreshold: { value: 0.45 },
         uInk: { value: new THREE.Color("#1c1626") },
+        // focus spotlight: device-px centre + radius; uDim 0 = off
+        uFocus: { value: new THREE.Vector3(0, 0, 1) },
+        uDim: { value: 0 },
       },
       vertexShader: /* glsl */ `void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `
@@ -117,6 +146,8 @@ export class PixelPipeline {
         uniform vec2 uOff;
         uniform float uNear, uFar, uOutline, uHighlight, uThreshold;
         uniform vec3 uInk;
+        uniform vec3 uFocus;
+        uniform float uDim;
         float viewZ(vec2 cell) {
           float d = texture2D(tDepth, cell / uRt).r;
           return uNear + d * (uFar - uNear); // orthographic: linear depth
@@ -142,6 +173,13 @@ export class PixelPipeline {
           col = mix(col, col * 0.45 + uInk * 0.25, edge * uOutline);
           // crease highlight = one step lighter, nudged warm and kept away from pure white
           col += crease * uHighlight * (vec3(1.0, 0.93, 0.78) - col);
+          if (uDim > 0.0) {
+            // everything outside the focused pet dims and desaturates a little (soft-edged, stepped)
+            float dist = length(gl_FragCoord.xy - uFocus.xy) / max(uFocus.z, 1.0);
+            float outside = smoothstep(1.0, 2.2, dist);
+            float lum = dot(col, vec3(0.299, 0.587, 0.114));
+            col = mix(col, mix(col, vec3(lum), 0.15) * (1.0 - uDim), outside);
+          }
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
         }
@@ -226,6 +264,16 @@ export class PixelPipeline {
     const cxShift = (this.rtW - 2 - this.innerW) / 2;
     const cyShift = (this.rtH - 2 - this.innerH) / 2;
     this.mat.uniforms.uOff.value.set(this.offset[0] + cxShift, this.offset[1] + cyShift);
+  }
+
+  /** Dim strength (≤0.15) outside a circle around the focused pet; 0 disables. */
+  setFocusDim(amount: number): void {
+    this.mat.uniforms.uDim.value = Math.max(0, Math.min(0.15, amount));
+  }
+
+  /** Focus circle in canvas CSS px (converted to device px for gl_FragCoord). */
+  setFocusCircle(cssX: number, cssY: number, cssR: number, dpr: number): void {
+    this.mat.uniforms.uFocus.value.set(cssX * dpr, this.deviceH - cssY * dpr, cssR * dpr);
   }
 
   setPost(p: Partial<PixelPostParams>): void {

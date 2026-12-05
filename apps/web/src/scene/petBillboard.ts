@@ -102,6 +102,14 @@ interface CachedFrame {
   topRatio: number;
   /** opaque width / GRID_SIZE (for the ground shadow) */
   widthRatio: number;
+  /** lowest opaque row, as a fraction of the sprite from the bottom */
+  bottomRatio: number;
+}
+
+function computeBottomRatio(rgba: Uint8ClampedArray): number {
+  for (let y = GRID_SIZE - 1; y >= 0; y--)
+    for (let x = 0; x < GRID_SIZE; x++) if (rgba[(y * GRID_SIZE + x) * 4 + 3] > 128) return Math.max(0, 1 - (y + 1) / GRID_SIZE);
+  return 0;
 }
 
 function computeWidthRatio(rgba: Uint8ClampedArray): number {
@@ -407,6 +415,7 @@ export class PetActor {
   private blinkLeft = 0;
   private breathT = Math.random() * 2.4;
   private widthRatio = 0.45;
+  private bottomRatio = 0.08;
   /** 8-way facing prototype (only for species with 3/4 art) */
   facings8 = false;
   /** vertical stretch (1/cos(pitch)) so sprite pixels stay square under a tilted ortho camera */
@@ -605,6 +614,26 @@ export class PetActor {
     return target.copy(this.group.position);
   }
 
+  /**
+   * World-space top / centre / bottom of the visible (opaque) sprite body, including group
+   * scale, vertical stretch and hop. Used for UI anchors (action ring) and camera framing.
+   */
+  getBodyWorld(): { top: THREE.Vector3; center: THREE.Vector3; bottom: THREE.Vector3 } {
+    const g = this.group;
+    const s = g.scale.y;
+    const sy = this.hitMesh.scale.y;
+    const base = g.position.y + this.hitMesh.position.y * s;
+    const topY = base + SPRITE_WORLD_SIZE * this.topRatio * sy * s;
+    const botY = base + SPRITE_WORLD_SIZE * this.bottomRatio * sy * s;
+    const x = g.position.x;
+    const z = g.position.z;
+    return {
+      top: new THREE.Vector3(x, topY, z),
+      center: new THREE.Vector3(x, (topY + botY) / 2, z),
+      bottom: new THREE.Vector3(x, botY, z),
+    };
+  }
+
   getTopWorldPosition(target = new THREE.Vector3()): THREE.Vector3 {
     return target.set(
       this.group.position.x,
@@ -638,6 +667,7 @@ export class PetActor {
       rgba,
       topRatio: computeTopRatio(rgba),
       widthRatio: computeWidthRatio(rgba),
+      bottomRatio: computeBottomRatio(rgba),
     };
     this.frameCache.set(key, frame);
     return frame;
@@ -656,6 +686,7 @@ export class PetActor {
     const cached = this.getOrComposeFrame(state, idx, facing, blink);
     this.topRatio = cached.topRatio;
     this.widthRatio = cached.widthRatio;
+    this.bottomRatio = cached.bottomRatio;
     if (this.ctx && this.frameImageData) {
       this.frameImageData.data.set(cached.rgba);
       this.ctx.putImageData(this.frameImageData, 0, 0);

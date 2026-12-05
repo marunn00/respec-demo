@@ -13,7 +13,9 @@ import { VillageWorld } from "./VillageScene";
 import { VillagePets } from "./villagePets";
 import { RoomWorld, type DecorDraft, type DecorGhost } from "./rooms";
 import { Bursts, type BurstKind } from "./effects";
-import { PixelPipeline, quantizeZoom } from "./pixelPipeline";
+import { panTargetFor, PixelPipeline, quantizeZoom } from "./pixelPipeline";
+import { setVillageTexScale } from "./pixelArt";
+import { ROOM_DENSITY, VILLAGE_DENSITY } from "./density";
 
 export interface VillageEngineOptions {
   reducedMotion: boolean;
@@ -26,6 +28,8 @@ export interface VillageEngineOptions {
   builtInWipe?: boolean;
   /** 8-facing prototype (panda, spirit only). Default false. */
   facings8?: boolean;
+  /** village render density in RT px per tile (32 default; 24/16 kept for comparison) */
+  villageDensity?: 16 | 24 | 32;
 }
 
 const FOV = 28;
@@ -34,8 +38,8 @@ const PITCH_WIDE = (48 * Math.PI) / 180;
 const PITCH_TALL = (54 * Math.PI) / 180;
 const PET_TAP_RADIUS_PX = 34;
 /** RT px per world unit: village texels are 16 px/tile; rooms are drawn at 32 px/unit */
-const DENSITY_VILLAGE = 16;
-const DENSITY_ROOM = 32;
+const DEFAULT_DENSITY_VILLAGE = VILLAGE_DENSITY;
+const DENSITY_ROOM = ROOM_DENSITY;
 const MAX_YAW = (25 * Math.PI) / 180;
 const TAP_SLOP = 7;
 const CAMERA_MS = 600;
@@ -78,7 +82,8 @@ class VillageEngine implements VillageEngineApi {
   private pipe = new PixelPipeline();
   private camera = this.pipe.camera;
   private textures = new TextureRegistry();
-  private world = new VillageWorld();
+  private world: VillageWorld;
+  private densityVillage: number;
   private pets: VillagePets;
   private layout: VillageLayout | null = null;
   private lotsSig = "";
@@ -138,6 +143,9 @@ class VillageEngine implements VillageEngineApi {
   private transitionToken = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly opts: VillageEngineOptions) {
+    this.densityVillage = opts.villageDensity ?? DEFAULT_DENSITY_VILLAGE;
+    setVillageTexScale(this.densityVillage === 32 ? 2 : 1);
+    this.world = new VillageWorld();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
     this.dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
     this.renderer.setPixelRatio(this.dpr);
@@ -148,10 +156,14 @@ class VillageEngine implements VillageEngineApi {
     this.renderer.autoClear = false;
     canvas.style.touchAction = "none";
 
-    this.pets = new VillagePets(this.textures, {
+    this.pets = new VillagePets(
+      this.textures,
+      {
       doorOf: (petId) => this.layout?.lots.find((l) => l.petId === petId)?.door ?? null,
       kindOf: (petId) => this.layout?.lots.find((l) => l.petId === petId)?.houseKind ?? null,
-    });
+    },
+      this.densityVillage
+    );
     this.world.scene.add(this.pets.group, this.villageVfx.root);
     this.villageBursts = new Bursts(this.world.scene);
 
@@ -325,33 +337,54 @@ class VillageEngine implements VillageEngineApi {
   /* ───────── anchors, pan, house build ───────── */
 
   /** Pet foot position in canvas CSS pixels (cheap; call every rAF). */
-  getPetScreenAnchor(petId: number): { x: number; y: number; visible: boolean } | null {
-    let pos: THREE.Vector3 | null = null;
-    if (this.mode === "room") {
-      if (this.room?.petId === petId && this.room.actor) pos = this.room.actor.group.position;
-    } else {
-      pos = this.pets.get(petId)?.group.position ?? null;
-    }
-    if (!pos) return null;
-    const v = this.anchorV.copy(pos).project(this.camera);
-    const { x, y } = this.pipe.ndcToCss(v.x, v.y, this.dpr);
-    const visible = v.z < 1 && x >= 0 && y >= 0 && x <= this.width && y <= this.height;
-    return { x, y, visible };
+  getPetScreenAnchor(petId: number): { x: number; y: number; visible: boolean; radius: number } | null {
+    const actor = this.mode === "room" ? (this.room?.petId === petId ? this.room.actor : null) : this.pets.get(petId);
+    if (!actor) return null;
+    const body = actor.getBodyWorld();
+    const c = this.anchorV.copy(body.center).project(this.camera);
+    const { x, y } = this.pipe.ndcToCss(c.x, c.y, this.dpr);
+    const t = body.top.project(this.camera);
+    const b = body.bottom.project(this.camera);
+    const ty = this.pipe.ndcToCss(t.x, t.y, this.dpr).y;
+    const by = this.pipe.ndcToCss(b.x, b.y, this.dpr).y;
+    const radius = Math.abs(by - ty) / 2;
+    const visible = c.z < 1 && x >= 0 && y >= 0 && x <= this.width && y <= this.height;
+    return { x, y, visible, radius };
   }
 
-  panToPet(petId: number, screenYRatio = 0.55): Promise<void> {
+  /** Pan so the pet's body centre sits at (centre, screenYRatio × height). Ortho → exact linear solve. */
+  panToPet(petId: number, screenYRatio = 0.45): Promise<void> {
     if (this.mode !== "village") return Promise.resolve();
-    const p = this.pets.get(petId)?.group.position;
-    if (!p) return Promise.resolve();
-    const t = Math.tan((FOV * Math.PI) / 360);
-    const unitsPerPx = (2 * this.cam.dist * t) / Math.max(1, this.height);
-    const dz = ((screenYRatio - 0.5) * this.height * unitsPerPx) / Math.sin(this.pitch);
-    // the camera target sits "up-screen" (away from the camera) from the pet by dz
-    const fx = -Math.sin(this.cam.yaw);
-    const fz = -Math.cos(this.cam.yaw);
-    const to = this.clampCam({ ...this.cam, x: p.x + fx * dz, y: 0, z: p.z + fz * dz });
+    const actor = this.pets.get(petId);
+    if (!actor) return Promise.resolve();
+    const to = this.clampCam(this.camForBodyAt(actor.getBodyWorld().center, screenYRatio), true);
     this.pets.showTag(petId);
     return this.animateCam(to, 300);
+  }
+
+  /**
+   * Camera state (same dist/yaw) that puts world point `p` at screen (W/2, ratio·H).
+   * In an orthographic view a ground move of the target shifts every point linearly:
+   * Δscreen-x = Δright/unitsPerPx, Δscreen-y = Δforward·sin(pitch)/unitsPerPx.
+   */
+  private camForBodyAt(p: THREE.Vector3, ratio: number): CamState {
+    const t = Math.tan((FOV * Math.PI) / 360);
+    const upp = (2 * this.cam.dist * t) / Math.max(1, this.height); // world units per CSS px
+    const tgt = panTargetFor(this.cam, p, ratio, this.pitch, this.height * upp);
+    return { ...this.cam, x: tgt.x, z: tgt.z };
+  }
+
+  private focusPetId: number | null = null;
+
+  /** Current pixel density (RT px per world unit) of the active scene, for voxel pets. */
+  get pixelDensity(): number {
+    return this.mode === "room" ? DENSITY_ROOM : this.densityVillage;
+  }
+
+  setPetFocus(petId: number | null): void {
+    this.focusPetId = petId;
+    this.pets.setFocus(petId);
+    this.pipe.setFocusDim(petId !== null ? 0.12 : 0);
   }
 
   /** Adoption: the pet's house pops up floor → walls → roof (1.6 s, tap to skip). */
@@ -498,16 +531,23 @@ class VillageEngine implements VillageEngineApi {
   }
 
   /** Snap a camera distance so the visible half height is an exact integer upscale of the RT. */
-  private quantDist(d: number, density = this.mode === "room" ? DENSITY_ROOM : DENSITY_VILLAGE, prefer: "nearest" | "out" = "nearest"): number {
+  private quantDist(d: number, density = this.mode === "room" ? DENSITY_ROOM : this.densityVillage, prefer: "nearest" | "out" = "nearest"): number {
     const t = Math.tan((FOV * Math.PI) / 360);
     return quantizeZoom(d * t, this.deviceH, density, prefer).halfH / t;
   }
 
   private farDist(): number {
-    return this.quantDist(this.rawFarDist(), DENSITY_VILLAGE, "out");
+    // nearest integer scale: at 32 px/tile k is small (≈2 on phones), so "out" would halve the zoom
+    return this.quantDist(this.rawFarDist(), this.densityVillage, "nearest");
   }
   private nearDist(): number {
-    return this.quantDist(this.rawNearDist(), DENSITY_VILLAGE);
+    const far = this.farDist();
+    const near = this.quantDist(this.rawNearDist(), this.densityVillage);
+    if (near < far - 1e-6) return near;
+    // same integer scale as far → step one scale closer so the two zoom stops differ
+    const t = Math.tan((FOV * Math.PI) / 360);
+    const kFar = Math.round(this.deviceH / (2 * far * t * this.densityVillage));
+    return this.deviceH / (kFar + 1) / this.densityVillage / 2 / t;
   }
 
   private rawFarDist(): number {
@@ -531,7 +571,11 @@ class VillageEngine implements VillageEngineApi {
     return { x: 0.2, y: 0.7, z: -0.75, dist: this.quantDist(dist, DENSITY_ROOM, "out"), yaw: decor ? 0 : 0.32 };
   }
 
-  private clampCam(c: CamState): CamState {
+  private clampCam(c: CamState, loose = false): CamState {
+    if (loose && this.mode === "village") {
+      // panToPet: the pet's body must reach the requested screen point even at the island edge
+      return { ...c, x: Math.max(-11, Math.min(11, c.x)), z: Math.max(-11, Math.min(11, c.z)), yaw: Math.max(-MAX_YAW, Math.min(MAX_YAW, c.yaw)) };
+    }
     if (this.mode === "room") return { ...c, x: Math.max(-1.5, Math.min(1.5, c.x)), z: Math.max(-1.5, Math.min(1.5, c.z)), yaw: Math.max(-MAX_YAW, Math.min(MAX_YAW, c.yaw)) };
     const t = Math.tan((FOV * Math.PI) / 360);
     const halfW = c.dist * t * this.aspect;
@@ -580,11 +624,13 @@ class VillageEngine implements VillageEngineApi {
   private applyCamera(): void {
     const c = this.cam;
     const t = Math.tan((FOV * Math.PI) / 360);
-    const density = this.mode === "room" ? DENSITY_ROOM : DENSITY_VILLAGE;
+    const density = this.mode === "room" ? DENSITY_ROOM : this.densityVillage;
     const k = this.deviceH / (2 * c.dist * t * density);
     this.pipe.configure(Math.max(1, Math.round(this.width * this.dpr)), this.deviceH, k);
     this.pipe.placeCamera(this.camTarget.set(c.x, c.y, c.z), c.yaw, this.pitch, c.dist, c.dist * t);
     this.world.uniforms.uYaw.value = c.yaw;
+    const wm = this.world.terrain?.waterMaterial;
+    if (wm) wm.uniforms.uDensity.value = this.densityVillage;
     // vertical billboards are foreshortened by cos(pitch): stretch them so sprite texels stay square
     this.world.uniforms.uStretch.value = 1 / Math.cos(this.pitch);
     const fog = this.world.scene.fog as THREE.Fog;
@@ -834,6 +880,10 @@ class VillageEngine implements VillageEngineApi {
       this.villageVfx.update(dt);
       this.villageBursts.update(dt);
       scene = this.world.scene;
+    }
+    if (this.focusPetId !== null) {
+      const a = this.getPetScreenAnchor(this.focusPetId);
+      if (a) this.pipe.setFocusCircle(a.x, a.y, a.radius * 1.5 + 8, this.dpr);
     }
     this.pipe.render(this.renderer, scene);
     const r = this.wipe.mat.uniforms.uR.value as number;

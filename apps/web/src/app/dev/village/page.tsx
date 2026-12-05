@@ -37,6 +37,7 @@ export default function VillageDevPage() {
   ]);
   const decorTapRef = useRef<((x: number, y: number) => void) | null>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
+  const [ringParam, setRingParam] = useState(false);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -45,6 +46,7 @@ export default function VillageDevPage() {
     const t = q.get("time");
     if (t === "morning" || t === "day" || t === "sunset" || t === "night") setPeriod(t);
     if (q.get("ui") === "0") setHideUi(true);
+    if (q.get("ring") === "1") setRingParam(true);
     // ?sp=12:koala,11:spirit overrides mock species (designer v4 ids)
     const sp = q.get("sp");
     if (sp)
@@ -63,8 +65,11 @@ export default function VillageDevPage() {
       const mod = await import("@/scene/village");
       if (disposed || !canvasRef.current) return;
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const f8 = new URLSearchParams(window.location.search).get("f8") === "1";
-      api = mod.createVillageEngine(canvasRef.current, { reducedMotion, builtInWipe: true, facings8: f8, onFps: (f) => setFps(Math.round(f)) });
+      const qp = new URLSearchParams(window.location.search);
+      const f8 = qp.get("f8") === "1";
+      const vdRaw = Number(qp.get("vd"));
+      const villageDensity = vdRaw === 16 || vdRaw === 24 || vdRaw === 32 ? vdRaw : undefined;
+      api = mod.createVillageEngine(canvasRef.current, { reducedMotion, builtInWipe: true, facings8: f8, villageDensity, onFps: (f) => setFps(Math.round(f)) });
       apiRef.current = api;
       api.onPetTap((id) => setLog(`pet tap ${id}`));
       api.onHouseTap((id) => {
@@ -105,6 +110,8 @@ export default function VillageDevPage() {
     const q = new URLSearchParams(window.location.search);
     const room = q.get("room");
     const focus = q.get("focus");
+    if (ready && q.get("pf") === "1") setTimeout(() => apiRef.current?.setPetFocus?.(pets[0]?.id ?? null), 600);
+    if (ready && q.get("pan") === "1") setTimeout(() => void apiRef.current?.panToPet(pets[0]?.id ?? 0), 500);
     if (ready && focus) setTimeout(() => void apiRef.current?.focusHouse(Number(focus)), 300);
     if (ready && q.get("decor") === "1" && room)
       setTimeout(() => {
@@ -154,7 +161,13 @@ export default function VillageDevPage() {
       const a = id != null ? apiRef.current?.getPetScreenAnchor(id) : null;
       if (el) {
         el.style.display = a && a.visible ? "block" : "none";
-        if (a) el.style.transform = `translate(${a.x - 6}px, ${a.y - 6}px)`;
+        // mock of the app's action ring: a circle around the body centre, anchor.radius + 12 px out
+        if (a) {
+          const r = (a.radius ?? 16) + 12;
+          el.style.width = el.style.height = `${r * 2}px`;
+          el.style.borderRadius = `${r}px`;
+          el.style.transform = `translate(${a.x - r}px, ${a.y - r}px)`;
+        }
       }
     };
     loop();
@@ -168,7 +181,11 @@ export default function VillageDevPage() {
   return (
     <div style={{ position: "fixed", inset: 0, background: "#0d111a" }}>
       <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block" }} />
-      {!hideUi && <div ref={anchorRef} style={{ position: "absolute", left: 0, top: 0, width: 12, height: 12, borderRadius: 6, border: "2px solid #fff", background: "#e8a33d", pointerEvents: "none" }} />}
+      {(!hideUi || ringParam) && (
+        <div ref={anchorRef} style={{ position: "absolute", left: 0, top: 0, width: 12, height: 12, borderRadius: 6, border: "3px solid rgba(255,255,255,0.9)", boxShadow: "0 0 0 2px rgba(31,42,36,0.35)", pointerEvents: "none" }}>
+          <div style={{ position: "absolute", left: "50%", top: "50%", width: 6, height: 6, margin: -3, borderRadius: 3, background: "#e8a33d" }} />
+        </div>
+      )}
       {!hideUi && (
         <div style={{ position: "absolute", left: 8, top: 8, right: 8, display: "flex", flexWrap: "wrap", gap: 6, fontFamily: "system-ui, sans-serif" }}>
           <span style={{ ...btn, background: "#1f2a24", color: "#fff" }}>{fps} fps</span>
