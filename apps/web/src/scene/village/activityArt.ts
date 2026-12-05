@@ -207,6 +207,27 @@ export function paintProp(id: PropId): HTMLCanvasElement {
   return p.toCanvas();
 }
 
+/** Tiny pixel umbrella (18×14) held over a pet in the rain; colour varies per pet. */
+export function paintUmbrella(hue: "red" | "yellow" | "teal"): HTMLCanvasElement {
+  const pal = { red: ["#e2674f", "#b9473a", "#f59a7f"], yellow: ["#f2c94c", "#c99a2a", "#ffe08a"], teal: ["#4fa8a8", "#2f7f80", "#86d0c8"] }[hue];
+  const p = new Painter(18, 14);
+  // canopy: a scalloped dome
+  for (let y = 0; y < 6; y++) {
+    const half = Math.round(Math.sqrt(Math.max(0, 36 - (6 - y) * (6 - y))) * 1.4);
+    p.rect(9 - half, 1 + y, half * 2, 1, y < 2 ? pal[2] : pal[0]);
+  }
+  for (let x = 1; x < 17; x += 4) p.rect(x, 7, 3, 1, pal[1]);
+  // panel seams
+  p.rect(5, 2, 1, 5, pal[1]);
+  p.rect(12, 2, 1, 5, pal[1]);
+  p.px(9, 0, INK);
+  // handle
+  p.rect(9, 8, 1, 5, "#5a3a24");
+  p.px(8, 13, "#5a3a24");
+  p.outline(INK);
+  return p.toCanvas();
+}
+
 /** Cloud-shaped thought bubble with a one-line Korean thought (crisp, binarised text). */
 export function paintThought(text: string): HTMLCanvasElement {
   const cv = document.createElement("canvas");

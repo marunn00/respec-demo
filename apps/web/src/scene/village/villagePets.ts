@@ -10,6 +10,7 @@ import { PetActor, type WanderBounds } from "../petBillboard";
 import type { TextureRegistry } from "../textures";
 import { findPath, isRoomSpot, isWalkable, resolveVillageSpot, type TilePoint, type VillageLayout } from "./layout";
 import { getBuildTexture } from "./pixelArt";
+import { nearestTexture, paintUmbrella } from "./activityArt";
 import { ActivityPlayer, DEFAULT_EMOTE, EmoteBubble, toEmoteId } from "./activities";
 import type { Bursts } from "./effects";
 import { WATER_Y } from "./terrain";
@@ -119,6 +120,7 @@ interface VillagePet {
   /** true while a room:* activity keeps the pet inside its house */
   inside: boolean;
   glow: THREE.Sprite;
+  umbrella: THREE.Sprite | null;
 }
 
 export interface PetHomeResolver {
@@ -271,6 +273,7 @@ export class VillagePets {
           bubble: new EmoteBubble(this.group, 1 / this.density),
           inside: false,
           glow: this.makeGlow(),
+          umbrella: null,
         };
         this.group.add(pet.glow);
         this.pets.set(input.id, pet);
@@ -471,6 +474,9 @@ export class VillagePets {
   motion = true;
   /** lit sprites on/off */
   lit = true;
+  /** rain/snow amount 0..1: outdoor pets carry a little umbrella above 0.25 */
+  rain = 0;
+  private umbrellaTex = (["red", "yellow", "teal"] as const).map((c) => nearestTexture(paintUmbrella(c)));
   /** world direction toward the key light (sun/moon) */
   lightDir = new THREE.Vector3(-0.35, 0.8, 0.5).normalize();
   /** warm light sources and how strongly they count now (0 by day) */
@@ -525,6 +531,23 @@ export class VillagePets {
       pet.tag.material.opacity = pet.tagAlpha;
       pet.tag.position.set(p.x, headY + (pet.badge.visible ? 1.5 : 0.6), p.z);
       pet.player?.update(dt);
+      // rain: a tiny umbrella over pets that are outdoors (inside pets stay dry)
+      const wantUmbrella = this.rain > 0.25 && !pet.inside;
+      if (wantUmbrella && !pet.umbrella) {
+        const tex = this.umbrellaTex[pet.input.id % this.umbrellaTex.length];
+        const img = tex.image as HTMLCanvasElement;
+        pet.umbrella = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, alphaTest: 0.5 }));
+        pet.umbrella.scale.set(img.width / this.density, img.height / this.density, 1);
+        pet.umbrella.center.set(0.5, 0);
+        this.group.add(pet.umbrella);
+      }
+      if (pet.umbrella) {
+        pet.umbrella.visible = wantUmbrella;
+        if (wantUmbrella) {
+          const top = pet.actor.getBodyWorld().top;
+          pet.umbrella.position.set(top.x + 3 / this.density, top.y - 4 / this.density, top.z + 0.05);
+        }
+      }
       const roof = pet.inside ? this.homes.roofOf?.(pet.input.id) ?? null : null;
       // with an unread "!" on top of the head, the emote floats beside it instead of over it
       pet.bubble.update(dt, roof ?? pet.actor.getBodyWorld().top, reducedMotion, 0, pet.badge.visible ? 22 : 0);
@@ -545,6 +568,10 @@ export class VillagePets {
     pet.player?.dispose();
     pet.bubble.dispose();
     pet.glow.material.dispose();
+    if (pet.umbrella) {
+      this.group.remove(pet.umbrella);
+      pet.umbrella.material.dispose();
+    }
     this.group.remove(pet.actor.group, pet.badge, pet.zzz, pet.tag, pet.glow);
     this.disposeTag(pet.tag);
     pet.actor.dispose();

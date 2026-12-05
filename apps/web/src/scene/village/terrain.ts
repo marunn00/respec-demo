@@ -409,6 +409,8 @@ function buildWaterMaterial(layout: VillageLayout, uniforms: WorldUniforms): THR
         uGlint: { value: new THREE.Color("#ffffff") },
         uSpan: { value: SHORE_SPAN },
         uDensity: { value: 16 },
+        uRain: { value: 0 },
+        uMist: { value: 0 },
       },
     ]),
     vertexShader: /* glsl */ `
@@ -429,6 +431,8 @@ function buildWaterMaterial(layout: VillageLayout, uniforms: WorldUniforms): THR
       uniform float uSpan;
       uniform float uTime;
       uniform float uDensity;
+      uniform float uRain;
+      uniform float uMist;
       varying vec3 vWorld;
       float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main() {
@@ -452,6 +456,23 @@ function buildWaterMaterial(layout: VillageLayout, uniforms: WorldUniforms): THR
         float g = h21(cell + floor(uTime * 1.3) * 7.13);
         float tw = step(0.996, g) * (1.0 - edge);
         col = mix(col, uGlint, tw * 0.9);
+        // rain: tiny pixel ripple rings popping up across the surface
+        if (uRain > 0.01) {
+          vec2 rc = floor(p * 3.0);
+          float rh = h21(rc);
+          float ph = fract(uTime * 1.3 + rh * 7.0);
+          float live = step(1.0 - uRain * 0.28, h21(rc + floor(uTime * 1.3 + rh * 7.0)));
+          vec2 lp = fract(p * 3.0) - 0.5;
+          float r = length(lp);
+          float ring = step(abs(r - ph * 0.45), 0.06) * (1.0 - ph);
+          col = mix(col, uFoam, ring * live * 0.5);
+          col *= 1.0 - uRain * 0.12;
+        }
+        // fog: a low, banded mist lying on the water
+        if (uMist > 0.01) {
+          float band = 0.55 + 0.45 * step(0.5, fract(p.y * 0.35 + sin(p.x * 0.3 + uTime * 0.15) * 0.6));
+          col = mix(col, vec3(0.80, 0.84, 0.88), uMist * 0.55 * band);
+        }
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
         #include <fog_fragment>

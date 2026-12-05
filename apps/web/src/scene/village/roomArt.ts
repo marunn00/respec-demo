@@ -84,6 +84,52 @@ export function paintPlanksTinted(base: string[]): HTMLCanvasElement {
   return p.toCanvas();
 }
 
+/** Weather room wallpaper (32 px): pale sky with little pixel clouds and raindrops. */
+export function paintSkyWall(): HTMLCanvasElement {
+  const p = new Painter(32, 32);
+  const r = rng(31);
+  p.rect(0, 0, 32, 32, "#cfe6f5");
+  for (let i = 0; i < 30; i++) p.px(Math.floor(r() * 32), Math.floor(r() * 32), r() < 0.5 ? "#c3ddef" : "#dbeefa");
+  const cloud = (x: number, y: number) => {
+    p.rect(x + 1, y, 4, 1, "#ffffff");
+    p.rect(x, y + 1, 7, 2, "#ffffff");
+    p.rect(x, y + 3, 7, 1, "#e3eef7");
+  };
+  cloud(3, 4);
+  cloud(19, 17);
+  for (const [x, y] of [
+    [24, 5],
+    [7, 20],
+    [14, 27],
+  ]) {
+    p.px(x, y, "#7fb6e0");
+    p.px(x, y + 1, "#5d9bd0");
+  }
+  return p.toCanvas();
+}
+
+/** Rain on glass: a tileable 16×32 pattern of short streaks and beads. */
+export function paintRainGlass(): HTMLCanvasElement {
+  const p = new Painter(16, 32);
+  const r = rng(77);
+  for (let i = 0; i < 9; i++) {
+    const x = Math.floor(r() * 16);
+    const y = Math.floor(r() * 32);
+    const len = 2 + Math.floor(r() * 4);
+    for (let k = 0; k < len; k++) p.px(x, (y + k) % 32, "#e6f3ff", 170);
+    p.px(x, (y + len) % 32, "#ffffff", 220);
+  }
+  return p.toCanvas();
+}
+
+/** Snow outside the window: a tileable 16×16 flake pattern. */
+export function paintSnowGlass(): HTMLCanvasElement {
+  const p = new Painter(16, 16);
+  const r = rng(91);
+  for (let i = 0; i < 10; i++) p.px(Math.floor(r() * 16), Math.floor(r() * 16), "#ffffff", 230);
+  return p.toCanvas();
+}
+
 export function paintDrawers(): HTMLCanvasElement {
   const p = new Painter(16, 16);
   p.rect(0, 0, 16, 16, "#8fbfa8");

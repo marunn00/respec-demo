@@ -15,6 +15,11 @@ export interface WorldUniforms {
   uSunLum: { value: number };
   /** 0 = smooth lambert, 1 = fully banded */
   uBands: { value: number };
+  /** weather: ground wetness, snow cover on upward faces, sky colour for puddle sheen, snow light */
+  uWet: { value: number };
+  uSnowCover: { value: number };
+  uSkyCol: { value: THREE.Color };
+  uSnowLight: { value: number };
 }
 
 export function createWorldUniforms(): WorldUniforms {
@@ -26,6 +31,10 @@ export function createWorldUniforms(): WorldUniforms {
     uStretch: { value: 1 },
     uSunLum: { value: 2.5 },
     uBands: { value: 1 },
+    uWet: { value: 0 },
+    uSnowCover: { value: 0 },
+    uSkyCol: { value: new THREE.Color("#bfe0f2") },
+    uSnowLight: { value: 1 },
   };
 }
 
@@ -70,6 +79,10 @@ export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: W
     shader.uniforms.uStretch = uniforms.uStretch;
     shader.uniforms.uSunLum = uniforms.uSunLum;
     shader.uniforms.uBands = uniforms.uBands;
+    shader.uniforms.uWet = uniforms.uWet;
+    shader.uniforms.uSnowCover = uniforms.uSnowCover;
+    shader.uniforms.uSkyCol = uniforms.uSkyCol;
+    shader.uniforms.uSnowLight = uniforms.uSnowLight;
     const sway = opts.sway ?? 0;
     shader.vertexShader =
       `uniform float uTime;\nuniform float uYaw;\nuniform float uWind;\nuniform float uStretch;\nvarying vec3 vVgWorld;\n` +
@@ -121,7 +134,32 @@ export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: W
     );
     if (opts.cloud && shader.fragmentShader.includes("#include <lights_fragment_end>")) {
       shader.fragmentShader =
-        `uniform float uTime;\nuniform float uCloud;\nuniform float uSunLum;\nuniform float uBands;\nvarying vec3 vVgWorld;\n${CLOUD_GLSL}\n` + shader.fragmentShader;
+        `uniform float uTime;\nuniform float uCloud;\nuniform float uSunLum;\nuniform float uBands;\nuniform float uWet;\nuniform float uSnowCover;\nuniform vec3 uSkyCol;\nuniform float uSnowLight;\nvarying vec3 vVgWorld;\n${CLOUD_GLSL}\n` + shader.fragmentShader;
+      // weather on the final colour: wet darkening + puddle sheen, snow on upward faces, frost
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `{
+           vec3 wn = normalize(cross(dFdx(vVgWorld), dFdy(vVgWorld)));
+           float up = abs(wn.y);
+           vec2 cell = floor(vVgWorld.xz * 8.0);
+           float n1 = vgHash(cell);
+           if (uWet > 0.001) {
+             outgoingLight *= 1.0 - 0.22 * uWet;
+             // puddles: pixel patches on flat ground catch the sky
+             // only on paths / paving (low-saturation albedo), never on grass or roofs-as-grass
+             float sat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+             float pud = step(0.9, up) * step(sat, 0.22) * step(0.82, vgHash(floor(vVgWorld.xz * 2.0))) * step(0.45, vgHash(floor(vVgWorld.xz * 4.0) + 3.1));
+             outgoingLight = mix(outgoingLight, uSkyCol * 0.85, pud * 0.3 * uWet);
+           }
+           if (uSnowCover > 0.001) {
+             float onTop = ${opts.billboard ? "0.55" : "smoothstep(0.5, 0.75, up)"};
+             float cover = step(n1, uSnowCover * 1.15) * onTop;
+             vec3 snowCol = vec3(0.93, 0.96, 1.0) * uSnowLight;
+             outgoingLight = mix(outgoingLight, snowCol, cover * ${opts.billboard ? "0.45" : "0.92"});
+           }
+         }
+         #include <opaque_fragment>`
+      );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
