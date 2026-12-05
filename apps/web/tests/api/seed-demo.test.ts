@@ -15,7 +15,10 @@ describe("v3 demo seed", () => {
     expect(demo.birthYear).toBe(2004);
     expect(demo.birthDate).toBe("2004-03-15");
     expect(demo.birthHour).toBe(9);
-    expect(demo.pets).toHaveLength(2);
+    expect(demo.pets).toHaveLength(3);
+    expect(demo.pets.find((p) => p.name === "구름이")).toMatchObject({ category: "weather", species: "penguin" });
+    const loc = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+    expect(loc).toMatchObject({ locationName: "서울", locationLat: 37.6, locationLon: 127.0, outingTime: "08:30" });
     const byeol = demo.pets.find((p) => p.name === "별이")!;
     const kong = demo.pets.find((p) => p.name === "콩이")!;
     expect(byeol).toMatchObject({ category: "saju", species: "spirit", formStage: 2, track: "life" });

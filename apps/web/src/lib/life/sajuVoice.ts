@@ -5,10 +5,12 @@
 import type { DailyFortuneSummary, SajuReadingReport } from "../sajuMeta";
 import { ELEMENT_ACTION_TIPS, ELEMENT_EASY_LABELS } from "../sajuMeta";
 import type { SajuProfile } from "../sajuMeta";
+import type { WeatherCard } from "../weather/petCopy";
 
 export type ChatCard =
   | { kind: "saju"; headline: string; summary: string; fortune: DailyFortuneSummary | null }
-  | { kind: "meal_saved"; slot: string; items: { name: string; portion: number }[]; kcal?: number };
+  | { kind: "meal_saved"; slot: string; items: { name: string; portion: number }[]; kcal?: number }
+  | WeatherCard;
 
 function hasBatchim(word: string): boolean {
   const code = word.trim().slice(-1).charCodeAt(0);
@@ -87,7 +89,7 @@ export function parseCard(raw: string | null | undefined): ChatCard | null {
   if (!raw) return null;
   try {
     const v = JSON.parse(raw) as ChatCard;
-    return v && (v.kind === "saju" || v.kind === "meal_saved") ? v : null;
+    return v && (v.kind === "saju" || v.kind === "meal_saved" || v.kind === "weather") ? v : null;
   } catch {
     return null;
   }

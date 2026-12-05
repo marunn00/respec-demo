@@ -31,6 +31,7 @@ const LIFE_CATEGORIES: readonly LifeCategory[] = [
   "saju",
   "compat",
   "love",
+  "weather",
   "custom_life",
 ];
 

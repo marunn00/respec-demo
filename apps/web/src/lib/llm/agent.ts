@@ -25,6 +25,8 @@ import type { AgentReasonFields } from "../contracts";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "./client";
 import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type MemoryFact } from "./judge";
 import { toBanmal } from "./voice";
+import { cellOf, readCachedWeather } from "../weather/service";
+import { isWeatherQuestion, weatherAnswer, weatherCard } from "../weather/petCopy";
 import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../life/sajuVoice";
 import type { MealDraft } from "../meal/ai";
 import { runMealDialogueTurn } from "../meal/dialogue";
@@ -784,7 +786,7 @@ async function executeDialogueIntent(params: {
     }
 
     case "generate_reading": {
-      if (pet.track !== "life") {
+      if (pet.track !== "life" || pet.category === "weather") {
         return { effectiveIntent: "chat", factBadge: null, replyOverride: null };
       }
       const safeKind = resolveDialogueReadingKind(ai.readingKind, pet.category);
@@ -892,6 +894,10 @@ export async function runPetDialogue(
           birthHour: true,
           birthMinute: true,
           birthCalendar: true,
+          locationName: true,
+          locationLat: true,
+          locationLon: true,
+          outingTime: true,
         },
       },
       room: { include: { furniture: { orderBy: { id: "asc" } } } },
@@ -938,6 +944,39 @@ export async function runPetDialogue(
       intent: "safety_block",
       source: "safety",
       pet: serializePet(pet),
+    };
+  }
+
+  // Weather pet: weather questions are answered from cached data only — no invented numbers.
+  if (pet.category === "weather" && isWeatherQuestion(message)) {
+    const cached = await readCachedWeather(cellOf(pet.user.locationLat, pet.user.locationLon));
+    const facts = cached
+      ? { locationName: pet.user.locationName, outingTime: pet.user.outingTime, bundle: cached.bundle, stale: cached.stale }
+      : null;
+    const at = clockNow();
+    const answer = weatherAnswer(message, facts, at);
+    const card = facts ? weatherCard(facts, at) : null;
+    await runSqliteTx(async (tx) => {
+      await tx.chatMessage.create({ data: { petId, role: "user", content: message, isProactive: false } });
+      await tx.chatMessage.create({
+        data: {
+          petId,
+          role: "assistant",
+          content: answer,
+          factBadge: card ? "오늘 날씨" : null,
+          isProactive: false,
+          cardJson: card ? JSON.stringify(card) : null,
+        },
+      });
+    });
+    return {
+      ok: true,
+      reply: answer,
+      replyParts: splitReplyParts(answer),
+      factBadge: card ? "오늘 날씨" : null,
+      intent: "weather_answer",
+      source: "template",
+      pet: await getUserPet(userId, petId),
     };
   }
 

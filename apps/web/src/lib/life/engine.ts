@@ -24,6 +24,7 @@ import {
 } from "./state";
 import { act, recordDecision } from "./agent/act";
 import { getActivityView, runActivityTick } from "./activity/engine";
+import { cachedNowForUser, refreshAllUserCells } from "../weather/service";
 import { observe, parseAgendaItems, reflectDateFor, type Observation } from "./agent/observe";
 import { dropPastItems, mergeAgenda, planAction, planAgenda } from "./agent/plan";
 import { checkAction } from "./agent/policy";
@@ -273,6 +274,8 @@ export function startLifeTicker(intervalMs = 60_000): void {
     g.__respecLifeTickRunning = true;
     try {
       await runLifeTick(now());
+      // Keep every user cell's real weather fresh (30 min cache; announces weather_updated).
+      await refreshAllUserCells().catch(() => 0);
     } catch (err) {
       console.warn("[life] tick failed:", err instanceof Error ? err.message : String(err));
     } finally {
@@ -292,7 +295,10 @@ export function stopLifeTicker(): void {
 /* ───────── DTO ───────── */
 
 export async function getLifeStateDto(userId: number, petId: number, at: Date = now()): Promise<PetLifeStateDto> {
-  const pet = await prisma.pet.findFirst({ where: { id: petId, userId }, select: { id: true, category: true } });
+  const pet = await prisma.pet.findFirst({
+    where: { id: petId, userId },
+    select: { id: true, category: true, user: { select: { locationName: true, locationLat: true, locationLon: true } } },
+  });
   if (!pet) throw new ApiError(404, "pet_not_found");
   const state = await ensureLifeState(petId);
   const slot = routineSlotAt(pet.category, at);
@@ -327,6 +333,8 @@ export async function getLifeStateDto(userId: number, petId: number, at: Date = 
   const view = await getActivityView(petId, at);
   dto.activity = view.activity;
   dto.needs = view.needs;
+  // Real weather for the owner's cell so every client can sync the village (cache only).
+  dto.weather = await cachedNowForUser(pet.user);
   return dto;
 }
 

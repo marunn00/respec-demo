@@ -26,6 +26,8 @@ export interface PetLifeStateDto {
   /** Current life-sim activity and needs (optional until the activity system lands). */
   activity?: PetActivityDto | null;
   needs?: PetNeedsDto;
+  /** Real weather at the owner's location (cached; null until first fetch). */
+  weather?: WeatherNowDto | null;
 }
 
 /** GET /api/inbox?nickname= → { ok: true, threads: InboxThreadDto[], unreadTotal: number } */

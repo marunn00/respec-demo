@@ -18,6 +18,7 @@ export async function resetDb(): Promise<void> {
     schemaPushed = true;
   }
 
+  await prisma.weatherCache.deleteMany();
   await prisma.pushSubscription.deleteMany();
   await prisma.petFollowup.deleteMany();
   await prisma.petAgenda.deleteMany();

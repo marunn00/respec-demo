@@ -22,7 +22,7 @@ export interface ActivityDef {
   /** [startHour, endHour) windows in KST; fractional hours allowed. Empty = any waking hour. */
   windows: [number, number][];
   /** Personality weight per pet family. */
-  weight: { saju: number; meal: number; other: number };
+  weight: { saju: number; meal: number; other: number; weather?: number };
   /** Needs another pet of the same user. */
   social?: boolean;
   /** Diary sentence object part, e.g. "텃밭을 가꿨어" (subject is added by the diary). */
@@ -143,7 +143,25 @@ export const INTERRUPTIBLE: ReadonlySet<PetActivityKind> = new Set([
   "daydream", "stroll", "read", "tidy_home", "exercise", "water_plants", "fish", "garden",
 ]);
 
-export function familyOf(category: string): "saju" | "meal" | "other" {
+export type PetFamily = "saju" | "meal" | "weather" | "other";
+
+/** Weather pets: sky watchers who love a walk, a book and clouds. Others fall back to `other`. */
+export const WEATHER_WEIGHTS: Partial<Record<PetActivityKind, number>> = {
+  daydream: 3, stroll: 2.5, stargaze: 2.2, read: 1.8, water_plants: 1.2, garden: 0.8, fish: 1, exercise: 1,
+};
+
+export function weightFor(def: ActivityDef, fam: PetFamily): number {
+  if (fam === "weather") return WEATHER_WEIGHTS[def.kind] ?? def.weight.weather ?? def.weight.other;
+  return def.weight[fam];
+}
+
+/** Spots that keep a pet dry. */
+export function isIndoorSpot(spot: ActivitySpot): boolean {
+  return spot.startsWith("room:") || spot === "home_door" || spot === "friend_door";
+}
+
+export function familyOf(category: string): PetFamily {
+  if (category === "weather") return "weather";
   if (category === "saju" || category === "compat" || category === "love") return "saju";
   if (category === "meal" || category === "diet") return "meal";
   return "other";
