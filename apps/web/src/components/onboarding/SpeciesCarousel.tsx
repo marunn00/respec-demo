@@ -1,19 +1,21 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import type { FacingDirection } from "@respec/pixel-engine";
-import { SPECIES_CATALOG, speciesForCategory } from "@/lib/catalog";
+import type { AnimState, FacingDirection } from "@respec/pixel-engine";
+import { speciesForCategory } from "@/lib/catalog";
 import { RECOMMENDED_SPECIES } from "@/lib/contracts";
 import type { SpeciesId } from "@/lib/types";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { Icon } from "@/components/shell/Icon";
 import { haptic } from "@/components/shell/haptics";
 import { StepFrame } from "./StepFrame";
+import { speciesCopy } from "./speciesCopy";
 import type { AdoptType } from "./onboardingMachine";
 
 const TURN: FacingDirection[] = ["front", "right", "back", "left"];
-const ITEM_W = 184;
+const ITEM_W = 136;
 
+/** UX §7.2: recommended 4 first, center pet turns front→right→back→left (600 ms each), tap = happy hop. */
 export function SpeciesCarousel({
   type,
   onPick,
@@ -21,20 +23,20 @@ export function SpeciesCarousel({
   progressIndex,
 }: {
   type: AdoptType;
-  onPick: (s: SpeciesId) => void;
+  onPick: (s: SpeciesId, defaultName: string) => void;
   onBack: () => void;
   progressIndex?: number;
 }) {
   const list = speciesForCategory(type);
   const recommended = new Set(RECOMMENDED_SPECIES[type] ?? []);
-  const label = (id: string) => SPECIES_CATALOG.find((s) => s.id === id)?.label ?? id;
   const scroller = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(0);
   const [turn, setTurn] = useState(0);
+  const [hop, setHop] = useState(0);
 
   useEffect(() => {
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const id = window.setInterval(() => setTurn((t) => (t + 1) % TURN.length), 760);
+    const id = window.setInterval(() => setTurn((t) => (t + 1) % TURN.length), 600);
     return () => window.clearInterval(id);
   }, []);
 
@@ -51,30 +53,23 @@ export function SpeciesCarousel({
   };
 
   const go = (i: number) => {
-    const el = scroller.current;
-    if (!el) return;
     const next = Math.max(0, Math.min(list.length - 1, i));
-    el.scrollTo({ left: next * ITEM_W, behavior: "smooth" });
+    scroller.current?.scrollTo({ left: next * ITEM_W, behavior: "smooth" });
   };
 
   const current = list[index];
+  const copy = speciesCopy(current);
+  const anim: AnimState = hop ? "happy" : turn % 2 === 1 ? "talk" : "idle";
 
   return (
     <StepFrame
-      title={
-        <>
-          함께할 친구를
-          <br />
-          골라 줘
-        </>
-      }
-      subtitle={type === "saju" ? "밤하늘을 좋아하는 친구들이 앞에 있어요." : "밥 먹는 걸 좋아하는 친구들이 앞에 있어요."}
+      title="어떤 친구랑 살까요?"
       onBack={onBack}
       progress={progressIndex !== undefined ? { index: progressIndex, total: 4 } : undefined}
       wide
       cta={
-        <button type="button" className="rs-btn rs-btn--primary rs-btn--block" onClick={() => onPick(current)}>
-          {label(current)}(으)로 할래
+        <button type="button" className="rs-btn rs-btn--primary rs-btn--block" onClick={() => onPick(current, copy.name)}>
+          이 친구로 할게요
         </button>
       }
     >
@@ -96,39 +91,51 @@ export function SpeciesCarousel({
               type="button"
               role="option"
               aria-selected={i === index}
+              aria-label={speciesCopy(id).label}
               className={`rs-carousel__item ${i === index ? "is-current" : ""}`}
-              onClick={() => (i === index ? onPick(id) : go(i))}
+              onClick={() => {
+                if (i !== index) {
+                  go(i);
+                  return;
+                }
+                setHop((h) => h + 1);
+                haptic("tap");
+                window.setTimeout(() => setHop(0), 700);
+              }}
             >
-              <span className="rs-carousel__stage">
+              <span className={`rs-carousel__stage ${i === index && hop ? "is-hop" : ""}`}>
                 <PetAvatar
                   species={id}
                   category={type}
-                  size={i === index ? 168 : 120}
+                  size={i === index ? 160 : 96}
                   facing={i === index ? TURN[turn] : "front"}
-                  state={i === index ? "idle" : "idle"}
+                  state={i === index ? anim : "idle"}
                   animate={i === index}
                   tile={false}
                 />
                 <span className="rs-carousel__shadow" aria-hidden />
               </span>
-              <span className="rs-carousel__name rs-pixel">{label(id)}</span>
-              {recommended.has(id) ? <span className="rs-carousel__tag">추천</span> : <span className="rs-carousel__tag is-empty" />}
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="rs-carousel__nav is-next"
-          aria-label="다음 친구"
-          onClick={() => go(index + 1)}
-          disabled={index === list.length - 1}
-        >
+        <button type="button" className="rs-carousel__nav is-next" aria-label="다음 친구" onClick={() => go(index + 1)} disabled={index === list.length - 1}>
           <Icon name="chevron" size={20} />
         </button>
       </div>
+      <div className="rs-carousel__info" aria-live="polite">
+        {recommended.has(current) ? (
+          <span className="rs-carousel__tag">
+            <Icon name="sparkle" size={12} stroke={2.4} /> 추천
+          </span>
+        ) : (
+          <span className="rs-carousel__tag is-empty" />
+        )}
+        <strong className="rs-pixel">{copy.label}</strong>
+        <span>“{copy.line}”</span>
+      </div>
       <div className="rs-carousel__dots" aria-hidden>
         {list.map((id, i) => (
-          <i key={id} className={i === index ? "is-on" : ""} />
+          <i key={id} className={`${i === index ? "is-on" : ""} ${recommended.has(id) ? "is-rec" : ""}`} />
         ))}
       </div>
     </StepFrame>

@@ -1,34 +1,38 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { OnboardingFlow } from "@/components/onboarding/OnboardingFlow";
-import { PetAvatar } from "@/components/shell/PetAvatar";
+import { getVillageEngine } from "@/components/home/getVillageEngine";
+import { isStandalone } from "@/lib/pwa/installPrompt";
 
 const NICKNAME_KEY = "respec.nickname";
 
-/** Soft, blurred island behind onboarding (no WebGL on the very first screen: fast and battery friendly). */
-function IslandBackdrop() {
+/** The real island (empty lots only), blurred 8px behind the welcome card (UX §3 0s). */
+function VillageBackdrop() {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    let api: ReturnType<typeof getVillageEngine> | null = null;
+    try {
+      const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      api = getVillageEngine(canvas, { reducedMotion });
+      api.setVillagePets([]);
+    } catch {
+      return;
+    }
+    const t = window.setTimeout(() => setShown(true), 200);
+    return () => {
+      window.clearTimeout(t);
+      api?.dispose();
+    };
+  }, []);
   return (
-    <div className="rs-backdrop" aria-hidden>
+    <div className={`rs-backdrop ${shown ? "is-shown" : ""}`} aria-hidden>
       <div className="rs-backdrop__sky" />
-      <div className="rs-backdrop__sea" />
-      <div className="rs-backdrop__island">
-        <span className="rs-backdrop__hill" />
-        <span className="rs-backdrop__tree t1" />
-        <span className="rs-backdrop__tree t2" />
-        <span className="rs-backdrop__tree t3" />
-        <span className="rs-backdrop__house h1" />
-        <span className="rs-backdrop__house h2" />
-      </div>
-      <div className="rs-backdrop__pets">
-        <span className="p1">
-          <PetAvatar species="spirit" size={56} tile={false} animate />
-        </span>
-        <span className="p2">
-          <PetAvatar species="panda" size={52} tile={false} animate />
-        </span>
-      </div>
+      <canvas ref={ref} className="rs-backdrop__canvas" />
       <div className="rs-backdrop__veil" />
     </div>
   );
@@ -36,8 +40,9 @@ function IslandBackdrop() {
 
 export default function EntryPage() {
   const router = useRouter();
-  const [saved, setSaved] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [resume, setResume] = useState(false);
+  const [demo, setDemo] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -51,13 +56,15 @@ export default function EntryPage() {
       router.replace("/home");
       return;
     }
-    setSaved(stored);
+    // iOS keeps the home-screen app's storage apart from Safari: ask only for the name to continue.
+    setResume(isStandalone());
+    setDemo(params.get("demo") === "1");
     setReady(true);
   }, [router]);
 
   return (
     <main className="rs-root rs-entry" data-time="day">
-      <IslandBackdrop />
+      <VillageBackdrop />
       <div className="rs-entry__column">
         <div className="rs-entry__brand">
           <span className="rs-entry__logo">re:spec</span>
@@ -65,8 +72,25 @@ export default function EntryPage() {
         {ready ? (
           <OnboardingFlow
             mode="first"
-            savedNickname={saved}
-            onContinueSaved={() => router.replace("/home")}
+            resume={resume}
+            demoLink={
+              demo ? (
+                <button
+                  type="button"
+                  className="rs-btn rs-btn--ghost rs-btn--block"
+                  onClick={() => {
+                    try {
+                      window.localStorage.setItem(NICKNAME_KEY, "demo");
+                    } catch {
+                      // ignore
+                    }
+                    router.replace("/home");
+                  }}
+                >
+                  데모 계정으로 둘러보기
+                </button>
+              ) : null
+            }
             onFinish={(nick, petId) => {
               try {
                 window.localStorage.setItem(NICKNAME_KEY, nick);

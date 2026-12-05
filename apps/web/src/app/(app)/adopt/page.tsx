@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { OnboardingFlow } from "@/components/onboarding/OnboardingFlow";
 import { useSession } from "@/components/shell/AppSession";
 import { Skeleton } from "@/components/shell/Skeleton";
+import { isMealCategory, isSajuCategory } from "@/components/home/homeModel";
 
 export default function AdoptPage() {
   const router = useRouter();
-  const { nickname, user, refresh, refreshLife, refreshInbox } = useSession();
+  const { nickname, user, pets, refresh, refreshLife, refreshInbox } = useSession();
 
   if (!nickname || !user) {
     return (
@@ -20,13 +21,17 @@ export default function AdoptPage() {
     );
   }
 
+  const saju = pets.find((p) => isSajuCategory(p.category));
+  const meal = pets.find((p) => isMealCategory(p.category));
+
   return (
     <div className="rs-adopt">
       <OnboardingFlow
         mode="adopt"
         nickname={nickname}
         user={{ birthYear: user.birthYear, birthDate: user.birthDate }}
-        onExit={() => router.back()}
+        existing={{ saju: saju?.name, meal: meal?.name }}
+        onExit={() => router.replace("/home")}
         onFinish={async (_nick, petId) => {
           await refresh();
           void refreshLife();

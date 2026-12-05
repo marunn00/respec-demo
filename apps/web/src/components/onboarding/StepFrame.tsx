@@ -41,11 +41,13 @@ export function StepFrame({
         <span className="rs-step__spacer" />
       </div>
       <div className="rs-step__body">
-        <header className="rs-step__head">
-          <h1>{title}</h1>
-          {subtitle ? <p>{subtitle}</p> : null}
-        </header>
-        {children}
+        <div className="rs-step__card">
+          <header className="rs-step__head">
+            <h1>{title}</h1>
+            {subtitle ? <p>{subtitle}</p> : null}
+          </header>
+          {children}
+        </div>
       </div>
       {cta ? <div className="rs-step__cta">{cta}</div> : null}
     </section>

@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
-  ageOn,
   allowedMealModes,
   initialOnboarding,
   isMealMinorOnboarding,
-  mealProfilePayload,
+  needsBirthday,
   onboardingReducer,
   type OnboardingAction,
   type OnboardingState,
 } from "@/components/onboarding/onboardingMachine";
+import { SPECIES_COPY, speciesCopy } from "@/components/onboarding/speciesCopy";
+import { SPECIES_IDS } from "@/lib/catalog";
 
 const NOW = new Date("2026-12-05T03:00:00.000Z"); // 12:00 KST
 
@@ -17,21 +18,22 @@ function run(state: OnboardingState, ...actions: OnboardingAction[]) {
 }
 
 describe("onboardingReducer", () => {
-  it("name → birth, rejecting an empty name", () => {
-    let s = run(initialOnboarding(), { type: "submitName" });
+  it("existing nickname → returning, no birth year asked", () => {
+    const s = run(initialOnboarding(), { type: "set", field: "nickname", value: "demo" }, { type: "submitName" }, { type: "nameChecked", exists: true });
+    expect(s.step).toBe("returning");
+  });
+
+  it("new nickname needs 2–12 characters, then birth year", () => {
+    let s = run(initialOnboarding(), { type: "set", field: "nickname", value: "별" }, { type: "submitName" }, { type: "nameChecked", exists: false });
     expect(s.step).toBe("name");
-    expect(s.error).toBeTruthy();
-    s = run(s, { type: "set", field: "nickname", value: "  별님  " }, { type: "submitName" });
+    expect(s.error).toBe("2자 이상 적어 주세요");
+    s = run(s, { type: "set", field: "nickname", value: "  별님  " }, { type: "submitName" }, { type: "nameChecked", exists: false });
     expect(s.step).toBe("birth");
     expect(s.nickname).toBe("별님");
   });
 
-  it("under-14 → age_blocked step", () => {
-    const s = run(
-      { ...initialOnboarding(), step: "birth" },
-      { type: "set", field: "birthYear", value: "2014" },
-      { type: "submitBirth", now: NOW }
-    );
+  it("under-14 → age_blocked step (no account)", () => {
+    const s = run({ ...initialOnboarding(), step: "birth" }, { type: "set", field: "birthYear", value: "2013" }, { type: "submitBirth", now: NOW });
     expect(s.step).toBe("age_blocked");
   });
 
@@ -40,79 +42,73 @@ describe("onboardingReducer", () => {
     expect(s.step).toBe("age_blocked");
   });
 
-  it("14+ stays on birth with no error so the page can call the server", () => {
-    const s = run(
-      { ...initialOnboarding(), step: "birth" },
-      { type: "set", field: "birthYear", value: "2010" },
-      { type: "submitBirth", now: NOW }
-    );
-    expect(s.step).toBe("birth");
-    expect(s.error).toBeNull();
+  it("birth year range error uses the spec copy", () => {
+    const s = run({ ...initialOnboarding(), step: "birth" }, { type: "set", field: "birthYear", value: "1800" }, { type: "submitBirth", now: NOW });
+    expect(s.error).toBe("1900~2026 사이로 적어 주세요");
   });
 
-  it("existing user with pets skips adoption", () => {
-    const s = run(initialOnboarding(), { type: "entered", birthYear: 2000, birthDate: null, hasPets: true });
-    expect(s.step).toBe("done");
-  });
-
-  it("saju adoption skips the meal profile", () => {
-    const s = run(
-      initialOnboarding("type", { birthYear: 2000, birthDate: null }),
-      { type: "pickType", adopt: "saju" },
-      { type: "pickSpecies", species: "spirit" },
-      { type: "set", field: "petName", value: "별이" },
-      { type: "submitPetName" },
-      { type: "petCreated", petId: 3 }
-    );
-    expect(s.step).toBe("build");
-    expect(s.createdPetId).toBe(3);
-  });
-
-  it("meal adoption goes through the profile step", () => {
+  it("meal pet never asks the birthday", () => {
     const s = run(
       initialOnboarding("type", { birthYear: 2000, birthDate: null }),
       { type: "pickType", adopt: "meal" },
-      { type: "pickSpecies", species: "panda" },
-      { type: "petCreated", petId: 4 }
+      { type: "pickSpecies", species: "panda", defaultName: "콩이" },
+      { type: "submitPetName" }
     );
-    expect(s.step).toBe("mealProfile");
-    expect(run(s, { type: "mealSaved" }).step).toBe("build");
+    expect(s.petName).toBe("콩이");
+    expect(s.step).toBe("petName");
+    expect(needsBirthday(s)).toBe(false);
   });
 
-  it("back walks species → type", () => {
-    const s = run(initialOnboarding("type"), { type: "pickType", adopt: "meal" }, { type: "back" });
-    expect(s.step).toBe("type");
+  it("saju pet without a birth date asks for it after naming", () => {
+    const s = run(
+      initialOnboarding("type", { birthYear: 2000, birthDate: null }),
+      { type: "pickType", adopt: "saju" },
+      { type: "pickSpecies", species: "spirit", defaultName: "별이" },
+      { type: "submitPetName" }
+    );
+    expect(s.step).toBe("birthday");
+    expect(run(s, { type: "petCreated", petId: 3 }).step).toBe("done");
+  });
+
+  it("saju pet with a known birth date skips the birthday step", () => {
+    const s = run(
+      initialOnboarding("type", { birthYear: 2000, birthDate: "2000-03-15" }),
+      { type: "pickType", adopt: "saju" },
+      { type: "pickSpecies", species: "owl", defaultName: "부엉" },
+      { type: "submitPetName" }
+    );
+    expect(s.step).toBe("petName");
+  });
+
+  it("back keeps typed values", () => {
+    const s = run(
+      initialOnboarding("type"),
+      { type: "pickType", adopt: "meal" },
+      { type: "pickSpecies", species: "panda", defaultName: "콩이" },
+      { type: "set", field: "petName", value: "보리" },
+      { type: "back" }
+    );
+    expect(s.step).toBe("species");
+    expect(run(s, { type: "pickSpecies", species: "panda", defaultName: "콩이" }).petName).toBe("보리");
   });
 });
 
 describe("meal minor rules", () => {
   it("meal + minor → modes exclude lose|gain", () => {
-    const minor = isMealMinorOnboarding({ userBirthYear: 2008, userBirthDate: null }, NOW);
+    const minor = isMealMinorOnboarding({ userBirthYear: 2008 }, NOW);
     expect(minor).toBe(true);
-    const modes = allowedMealModes(minor);
-    expect(modes).not.toContain("lose");
-    expect(modes).not.toContain("gain");
+    expect(allowedMealModes(minor)).toEqual(["balance"]);
     expect(allowedMealModes(false)).toEqual(expect.arrayContaining(["lose", "gain"]));
+    expect(isMealMinorOnboarding({ userBirthYear: 2007 }, NOW)).toBe(false);
   });
+});
 
-  it("a minor's payload can never carry lose/gain even if the state was tampered", () => {
-    const state: OnboardingState = {
-      ...initialOnboarding("type", { birthYear: 2010, birthDate: null }),
-      type: "meal",
-      meal: { sex: "M", heightCm: "170", activity: 3, mode: "lose" },
-    };
-    const payload = mealProfilePayload(state, NOW);
-    expect(payload).toMatchObject({ mode: "balance", heightCm: 170, showKcal: false });
-  });
-
-  it("age uses the birth date when known, otherwise the conservative year", () => {
-    expect(ageOn(2007, "2007-12-01", NOW)).toBe(19);
-    expect(ageOn(2007, "2007-12-25", NOW)).toBe(18);
-    expect(ageOn(2007, null, NOW)).toBe(18);
-  });
-
-  it("rejects implausible height", () => {
-    const s = { ...initialOnboarding("type", { birthYear: 1995, birthDate: null }), meal: { sex: "F" as const, heightCm: "17", activity: 2 as const, mode: "balance" as const } };
-    expect(mealProfilePayload(s, NOW)).toHaveProperty("error");
+describe("species copy (Appendix A)", () => {
+  it("covers all 14 species with a line and a default name", () => {
+    for (const id of SPECIES_IDS) {
+      expect(SPECIES_COPY[id]?.line).toBeTruthy();
+      expect(SPECIES_COPY[id]?.name).toBeTruthy();
+    }
+    expect(speciesCopy("spirit")).toEqual({ label: "정령", line: "조용히 별을 읽는 친구", name: "별이" });
   });
 });
