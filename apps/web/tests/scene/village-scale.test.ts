@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
-import { panTargetFor } from "@/scene/village/pixelPipeline";
+import { insetShift, panTargetFor } from "@/scene/village/pixelPipeline";
 import { petScaleFor } from "@/scene/village/villagePets";
 import { ROOM_DENSITY, VILLAGE_DENSITY, worldUnitsPerPixel } from "@/scene/village/density";
 import { scale2x } from "@/scene/village/pixelArt";
@@ -34,6 +34,33 @@ describe("village pixel density", () => {
     expect(out[2 * 6 + 3]).toBe(W);
     // bottom-right corner stays W
     expect(out[5 * 6 + 5]).toBe(W);
+  });
+});
+
+describe("viewport insets (full-bleed canvas under floating panels)", () => {
+  it("shifts the view so the target lands at the centre of the visible area", () => {
+    const pitch = (54 * Math.PI) / 180;
+    const W = 1440;
+    const H = 900;
+    const insets = { top: 60, right: 400, bottom: 90, left: 72 };
+    const upp = 0.03; // world units per CSS px
+    const s = insetShift(insets, upp);
+    const viewH = H * upp;
+    const c = new THREE.OrthographicCamera((-viewH * (W / H)) / 2, (viewH * (W / H)) / 2, viewH / 2, -viewH / 2, 0.1, 200);
+    const target = new THREE.Vector3(2, 0, -1);
+    c.position.set(target.x, Math.sin(pitch) * 40, target.z + Math.cos(pitch) * 40);
+    c.lookAt(target);
+    c.updateMatrixWorld();
+    const e = c.matrixWorld.elements;
+    c.position.x -= e[0] * s.right + e[4] * s.up;
+    c.position.y -= e[1] * s.right + e[5] * s.up;
+    c.position.z -= e[2] * s.right + e[6] * s.up;
+    c.updateMatrixWorld();
+    const ndc = target.clone().project(c);
+    const px = ((ndc.x + 1) / 2) * W;
+    const py = ((1 - ndc.y) / 2) * H;
+    expect(px).toBeCloseTo(insets.left + (W - insets.left - insets.right) / 2, 4);
+    expect(py).toBeCloseTo(insets.top + (H - insets.top - insets.bottom) / 2, 4);
   });
 });
 

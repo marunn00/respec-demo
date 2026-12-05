@@ -3,7 +3,7 @@
  * 24×24 tiles, x grows east, z grows south (toward the camera).
  * Spec §7.1; plan W3 Task 3.1.
  */
-import type { VillageLocation, VillagePetInput } from "../../lib/contracts";
+import type { ActivitySpot, VillageLocation, VillagePetInput } from "../../lib/contracts";
 import type { PetCategory } from "../../lib/types";
 
 export type TileKind = "grass" | "sand" | "path" | "water" | "bridge" | "flower" | "cliff";
@@ -45,7 +45,9 @@ export type DecorKind =
   | "stone"
   | "reeds"
   | "shell"
-  | "flowers";
+  | "flowers"
+  | "well"
+  | "gardenbed";
 
 export interface DecorItem {
   kind: DecorKind;
@@ -218,6 +220,9 @@ function buildBase(): BaseMap {
   add("hearth", 21.5, 12.5, true);
   add("crate", 18.5, 13.5, true);
   add("barrel", 20.5, 13.2, true);
+  // life-sim spots: community well and a raised garden bed in the flower meadow
+  add("well", 14.5, 15.5, true);
+  add("gardenbed", 3.5, 12.5, true);
   // Lanterns along the main road and lanes.
   for (const [x, z] of [
     [3.5, 10.5],
@@ -307,6 +312,10 @@ export function buildVillageLayout(pets: readonly VillagePetInput[]): VillageLay
       for (let x = lot.x - 1; x <= lot.x + HOUSE_W; x++) reserved.add(keyOf(x, z));
   }
   for (const s of Object.values(SPOTS)) reserved.add(keyOf(s.x, s.z));
+  // keep the doorstep view clear: no trees in the three rows in front of any lot's door
+  for (const lot of LOT_SLOTS)
+    for (let z = lot.z + HOUSE_D + 1; z <= lot.z + HOUSE_D + 3; z++)
+      for (let x = lot.x; x <= lot.x + 2; x++) reserved.add(keyOf(x, z));
 
   // Solid hand-placed decor.
   for (const d of decor) if (d.solid) blocked[Math.floor(d.z)][Math.floor(d.x)] = true;
@@ -443,6 +452,77 @@ export function findPath(layout: VillageLayout, from: TilePoint, to: TilePoint):
     }
   }
   return [];
+}
+
+/* ───────────────────────── life-sim activity spots ───────────────────────── */
+
+
+/** Village spots: where the pet stands and what it faces (tile space, centre = +0.5). */
+const VILLAGE_SPOTS: Partial<Record<ActivitySpot, { stand: TilePoint; face: { x: number; z: number } }>> = {
+  kitchen_stove: { stand: { x: 20, z: 12 }, face: { x: 21.5, z: 12.5 } }, // beside the outdoor hearth (pan stays visible)
+  garden_bed: { stand: { x: 3, z: 13 }, face: { x: 3.5, z: 12.5 } },
+  well: { stand: { x: 14, z: 16 }, face: { x: 14.5, z: 15.5 } },
+  pier: { stand: { x: 11, z: 22 }, face: { x: 11.5, z: 24 } }, // end of the pier, looking out to sea
+  bench: { stand: { x: 13, z: 10 }, face: { x: 13.5, z: 12 } },
+  plaza_fountain: { stand: { x: 11, z: 13 }, face: { x: 12, z: 12 } },
+  observatory_scope: { stand: { x: 8, z: 2 }, face: { x: 8.5, z: 0.5 } },
+  beach: { stand: { x: 8, z: 20 }, face: { x: 8.5, z: 23 } },
+  flower_field: { stand: { x: 5, z: 13 }, face: { x: 5.5, z: 14.5 } },
+};
+
+/** Village spots with a fixed place (room:* and door spots are resolved per pet). */
+export const FIXED_VILLAGE_SPOTS = Object.keys(VILLAGE_SPOTS) as ActivitySpot[];
+
+export function isRoomSpot(spot: string): boolean {
+  return spot.startsWith("room:");
+}
+
+/** Nearest walkable tile to `t` (breadth-first), or null. */
+export function nearestWalkable(layout: VillageLayout, t: TilePoint): TilePoint | null {
+  if (isWalkable(layout, t.x, t.z)) return t;
+  const seen = new Set<string>([`${t.x},${t.z}`]);
+  const q: TilePoint[] = [t];
+  while (q.length) {
+    const c = q.shift()!;
+    for (const [dx, dz] of [
+      [0, 1],
+      [1, 0],
+      [-1, 0],
+      [0, -1],
+    ]) {
+      const n = { x: c.x + dx, z: c.z + dz };
+      const k = `${n.x},${n.z}`;
+      if (seen.has(k) || n.x < 0 || n.z < 0 || n.x >= layout.size || n.z >= layout.size) continue;
+      seen.add(k);
+      if (isWalkable(layout, n.x, n.z)) return n;
+      q.push(n);
+    }
+  }
+  return null;
+}
+
+/**
+ * Where a pet goes for an activity spot. Door spots use the given home/friend doorsteps
+ * (standing one tile out, facing the door); room:* spots map to the pet's own doorstep
+ * (the pet is "inside"); unknown spots fall back to the plaza.
+ */
+export function resolveVillageSpot(
+  layout: VillageLayout,
+  spot: ActivitySpot | string,
+  ctx: { ownDoor?: TilePoint | null; friendDoor?: TilePoint | null } = {}
+): { stand: TilePoint; face: { x: number; z: number } } {
+  const door = spot === "friend_door" ? ctx.friendDoor : spot === "home_door" || isRoomSpot(spot) ? ctx.ownDoor : null;
+  if (door) {
+    const out = nearestWalkable(layout, { x: door.x, z: door.z + 1 }) ?? door;
+    return { stand: out, face: { x: door.x + 0.5, z: door.z - 0.5 } };
+  }
+  const s = VILLAGE_SPOTS[spot as ActivitySpot];
+  if (s) {
+    const stand = nearestWalkable(layout, s.stand) ?? layout.spots.plaza;
+    return { stand, face: s.face };
+  }
+  const p = layout.spots.plaza;
+  return { stand: p, face: { x: p.x + 0.5, z: p.z + 2 } };
 }
 
 /** ASCII dump for debugging/tuning the map. */
