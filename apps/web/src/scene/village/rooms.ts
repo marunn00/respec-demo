@@ -199,7 +199,7 @@ export class RoomWorld {
     for (let i = -4; i <= 4; i++) gv.push(i, 0.02, -4, i, 0.02, 4, -4, 0.02, i, 4, 0.02, i);
     const gg = new THREE.BufferGeometry();
     gg.setAttribute("position", new THREE.Float32BufferAttribute(gv, 3));
-    const gm = new THREE.LineBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.24, depthWrite: false });
+    const gm = new THREE.LineBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.55, depthWrite: false });
     this.grid = new THREE.LineSegments(gg, gm);
     this.grid.visible = false;
     this.decorGroup.add(this.grid);
