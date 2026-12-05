@@ -93,7 +93,10 @@ export function SajuProPanel({
   const [compat, setCompat] = useState<SajuV2Payload | null>(null);
   const [target, setTarget] = useState({ name: "", date: "", hour: "" });
 
-  useEffect(() => setGender(readGender()), []);
+  // Legacy /hub panel remembers the choice per browser; the v3 sheet uses the profile (User.gender).
+  useEffect(() => {
+    if (!shell) setGender(readGender());
+  }, [shell]);
 
   const load = useCallback(
     async (kind: SajuViewKind, params: Record<string, string | number | undefined> = {}) => {
