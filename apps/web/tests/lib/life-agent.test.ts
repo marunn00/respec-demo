@@ -209,7 +209,7 @@ describe("agent loop", () => {
     const d = await evaluatePet(pet.id, at("13:40"), llm());
     expect(d).toMatchObject({ tool: "request_photo", source: "agent" });
     const msg = await prisma.chatMessage.findFirstOrThrow({ where: { petId: pet.id, isProactive: true } });
-    expect(msg.agentReason).toBe("점심 기록이 아직 없어서");
+    expect(msg.agentReason).toBe("점심은 잘 챙겼는지 궁금해서"); // blaming reason replaced (QA P1-12)
     expect(msg.content).toContain("점심");
     const state = await prisma.petLifeState.findUniqueOrThrow({ where: { petId: pet.id } });
     expect(JSON.parse(state.lastActionJson!)).toMatchObject({ tool: "request_photo", source: "agent" });

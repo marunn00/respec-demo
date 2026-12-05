@@ -1,4 +1,5 @@
 import { prisma, runSqliteTx } from "./db";
+import { now as clockNow } from "./life/clock";
 import { publishUserEvent } from "./events";
 import {
   computeLevelFromXp,
@@ -79,7 +80,7 @@ export interface LifeReadingOutcome {
   pet: PetSummary;
 }
 
-function getLocalDayBounds(now = new Date()): {
+function getLocalDayBounds(now = clockNow()): {
   startOfToday: Date;
   startOfTomorrow: Date;
 } {
@@ -96,7 +97,7 @@ function getLocalDayBounds(now = new Date()): {
   return { startOfToday, startOfTomorrow };
 }
 
-function formatLocalDate(now = new Date()): string {
+function formatLocalDate(now = clockNow()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
@@ -482,6 +483,7 @@ async function persistLifeReadingWithCap(params: {
     birthCalendar: CalendarType;
     birthIsLeapMonth: boolean;
   } | null;
+  skipReward?: boolean;
 }): Promise<LifeReadingOutcome> {
   const { startOfToday, startOfTomorrow } = getLocalDayBounds();
 
@@ -516,7 +518,7 @@ async function persistLifeReadingWithCap(params: {
       },
     });
 
-    const rewarded = todayRewardCount < DAILY_LIFE_REWARD_LIMIT;
+    const rewarded = !params.skipReward && todayRewardCount < DAILY_LIFE_REWARD_LIMIT;
     const rewardPoints = rewarded ? LIFE_REWARD_POINTS : 0;
     const rewardXp = rewarded ? LIFE_REWARD_XP : 0;
 
@@ -634,6 +636,8 @@ export async function createLifeReading(
     targetBirthCalendar?: unknown;
     targetBirthIsLeapMonth?: unknown;
     topic?: unknown;
+    /** Pet-initiated (morning card): store the reading but grant no reward. */
+    skipReward?: boolean;
   }
 ): Promise<LifeReadingOutcome> {
   if (
@@ -789,6 +793,7 @@ export async function createLifeReading(
     report,
     summaryText,
     userBirthPatch,
+    skipReward: input.skipReward === true,
   });
 }
 

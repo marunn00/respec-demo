@@ -157,19 +157,23 @@ export async function seedLivingDemo(): Promise<void> {
   });
 
   // Life-sim: both pets are mid-activity, with a few things already done today.
-  const nowMs = Date.now();
-  const ago = (min: number) => new Date(nowMs - min * 60_000);
-  const later = (min: number) => new Date(nowMs + min * 60_000);
+  // One clock (QA P0-3): everything seeded sits at or before 07:00 KST today, so whatever time
+  // the demo clock is set to (08:00, 13:30 …) nothing appears "in the future".
+  const morning = new Date(`${today}T07:00:00+09:00`).getTime();
+  const evening = new Date(`${today}T07:00:00+09:00`).getTime() - 9 * 3600_000; // yesterday 22:00
+  const ago = (min: number) => new Date(evening - min * 60_000);
+  const at0655 = new Date(morning - 5 * 60_000);
+  const until = (hhmm: string) => new Date(`${today}T${hhmm}:00+09:00`);
   await prisma.petActivity.createMany({
     data: [
       {
         petId: kong.id, kind: "garden", spot: "garden_bed", emote: "leaf", thought: "상추가 쑥쑥 컸네",
-        startedAt: ago(2), endsAt: later(8), needsAt: ago(0), eventsCheckedAt: ago(0),
+        startedAt: at0655, endsAt: until("08:12"), needsAt: at0655, eventsCheckedAt: at0655,
         hunger: 58, energy: 74, fun: 62, social: 45, historyJson: JSON.stringify(["garden", "cook", "water_plants"]),
       },
       {
         petId: byeol.id, kind: "read", spot: "bench", emote: "book", thought: "별자리 이야기 재밌어",
-        startedAt: ago(3), endsAt: later(9), needsAt: ago(0), eventsCheckedAt: ago(0),
+        startedAt: at0655, endsAt: until("08:14"), needsAt: at0655, eventsCheckedAt: at0655,
         hunger: 66, energy: 70, fun: 55, social: 40, historyJson: JSON.stringify(["read", "stroll", "daydream"]),
       },
     ],

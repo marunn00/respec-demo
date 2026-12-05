@@ -1,4 +1,5 @@
 import type { PetCategory, TimePeriod } from "../types";
+import { now as clockNow } from "../life/clock";
 
 export interface PlanTaskDraft {
   title: string;
@@ -43,7 +44,7 @@ export interface LlmDialogueOutput {
   reply: string;
 }
 
-export function resolveTimePeriod(now = new Date()): TimePeriod {
+export function resolveTimePeriod(now = clockNow()): TimePeriod {
   const hour = now.getHours();
   if (hour >= 6 && hour < 11) return "morning";
   if (hour >= 11 && hour < 17) return "day";

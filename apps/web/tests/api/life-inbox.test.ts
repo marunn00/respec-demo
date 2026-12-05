@@ -4,6 +4,7 @@ import { GET as lifeStateGet } from "@/app/api/pets/[id]/life-state/route";
 import { GET as inboxGet } from "@/app/api/inbox/route";
 import { POST as inboxReadPost } from "@/app/api/inbox/read/route";
 import { GET as clockGet, POST as clockPost } from "@/app/api/dev/clock/route";
+import { lastDevClockEvaluation } from "@/lib/life/devClockState";
 import { setDevClock } from "@/lib/life/clock";
 
 const GENOME = JSON.stringify({ species: "spirit", formStage: 1 });
@@ -135,10 +136,12 @@ describe("dev clock API", () => {
       const body = await res.json();
       expect(body).toMatchObject({ ok: true, overridden: true, enabled: true });
       expect(Math.abs(Date.parse(body.at) - Date.parse("2026-12-05T13:40:00+09:00"))).toBeLessThan(5000);
-      expect(body.contacts).toBe(1);
+      expect(body.evaluating).toBe(true);
+      expect(await lastDevClockEvaluation()).toBe(1);
 
       const cleared = await (await clockPost(createJsonRequest("http://localhost/api/dev/clock", { at: null }))).json();
       expect(cleared.overridden).toBe(false);
+      await lastDevClockEvaluation();
       expect((await clockPost(createJsonRequest("http://localhost/api/dev/clock", { at: "nope" }))).status).toBe(400);
     } finally {
       delete process.env.LLM_SKIP_OLLAMA;

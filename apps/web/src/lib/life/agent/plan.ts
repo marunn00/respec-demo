@@ -7,6 +7,8 @@ import { callLlmJson, type LlmCallConfig } from "../../llm/client";
 import { checkRisk } from "../../safety";
 import type { RuleId } from "../rules";
 import { cleanPetText } from "./policy";
+import { stillFormal } from "../../llm/voice";
+import { SPECIES_CATALOG } from "../../catalog";
 import type { AgendaItem, Observation } from "./observe";
 import { AGENT_ACTION_SCHEMA, normalizeAction, TOOL_MENU_KO, type AgentAction } from "./tools";
 
@@ -27,9 +29,9 @@ function fewShot(category: string): string {
   if (isSaju(category)) {
     return `예시
 트리거: rule:saju_morning_reading (추천: send_saju_card)
-→ {"tool":"send_saju_card","trigger":"rule:saju_morning_reading","reason":"아침이라 오늘 기운 전하기","text":"좋은 아침이야. 오늘은 차분히 정리하기 좋은 흐름이래. 미뤄 둔 일 하나만 끝내 보자."}
+→ {"tool":"send_saju_card","trigger":"rule:saju_morning_reading","reason":"아침에 오늘 기운을 전해 주고 싶어서","text":"좋은 아침이야. 오늘은 차분히 정리하기 좋은 흐름이래. 미뤄 둔 일 하나만 끝내 보자."}
 트리거: rule:saju_evening_review (추천: send_message)
-→ {"tool":"send_message","trigger":"rule:saju_evening_review","reason":"밤이라 하루 돌아보기","text":"오늘 하루 어땠어? 제일 기억에 남는 순간 하나만 들려줘."}
+→ {"tool":"send_message","trigger":"rule:saju_evening_review","reason":"오늘 하루가 어땠는지 듣고 싶어서","text":"오늘 하루 어땠어? 제일 기억에 남는 순간 하나만 들려줘."}
 트리거: activity:7 사용자가 방금 한 말: "오늘 저녁 8시에 발표 연습할 거야"
 → {"tool":"schedule_followup","trigger":"activity:7","reason":"발표 연습 끝나면 물어보기","at":"21:00","content":"발표 연습"}
 트리거: 없음
@@ -37,9 +39,9 @@ function fewShot(category: string): string {
   }
   return `예시
 트리거: rule:meal_lunch_nudge (추천: request_photo)
-→ {"tool":"request_photo","trigger":"rule:meal_lunch_nudge","reason":"13:30까지 점심 기록이 없어서","mealSlot":"lunch","text":"점심 뭐 먹었어? 사진 한 장 찍어 주면 같이 기록해 둘게."}
+→ {"tool":"request_photo","trigger":"rule:meal_lunch_nudge","reason":"점심은 잘 챙겼는지 궁금해서","mealSlot":"lunch","text":"점심 뭐 먹었어? 사진 한 장 찍어 주면 같이 기록해 둘게."}
 트리거: rule:water_nudge (추천: send_message)
-→ {"tool":"send_message","trigger":"rule:water_nudge","reason":"오후인데 물을 거의 안 마셔서","text":"물 한 잔 같이 마시자. 지금 한 잔이면 오후가 가벼워질 거야."}
+→ {"tool":"send_message","trigger":"rule:water_nudge","reason":"오후에 물 한 잔 챙겨 주고 싶어서","text":"물 한 잔 같이 마시자. 지금 한 잔이면 오후가 가벼워질 거야."}
 트리거: activity:9 사용자가 방금 한 말: "나 땅콩 알레르기 있어"
 → {"tool":"save_memory","trigger":"activity:9","reason":"알레르기는 꼭 기억하기","key":"food_note","content":"땅콩 알레르기"}
 트리거: activity:10 사용자가 방금 한 말: "이번 주에 매일 30분씩 걷기 해볼래"
@@ -57,7 +59,8 @@ ${TOOL_MENU_KO}
 - 트리거가 없거나, 오늘 연락 한도에 도달했거나, 잠자는 시간이면 do_nothing.
 - 사용자가 방금 한 말(activity)에는 먼저 말 걸지 말고, 기억할 사실이면 save_memory, 하겠다는 일이면 create_task, 나중에 물어볼 일이면 schedule_followup, 아니면 do_nothing.
 - reason은 왜 이렇게 하는지 40자 이내 한국어.
-- text는 다정한 반말 1~2문장. 이모지, 점수, 포인트, 칼로리 숫자 금지. 죄책감 주는 말 금지.
+- text는 다정한 반말 한 문장(길어도 두 문장). 숫자·이모지·점수·칼로리 금지. 죄책감 주는 말 금지. 먼저 말 거는 거니까 "응"/"그래"로 시작하지 말고 같은 말을 두 번 쓰지 마.
+- reason은 따뜻한 1인칭 이유(예: "점심은 잘 챙겼는지 궁금해서"). "기록이 없어서", "목표 미달", 시각·퍼센트 같은 내부 표현 금지.
 - 쓰지 않는 칸은 null.
 ${fewShot(obs.category)}`;
 }
@@ -162,14 +165,41 @@ export function normalizeAgenda(raw: unknown, obs: Observation): AgendaItem[] {
     if (!m || Number(m[2]) > 59) continue;
     const minutes = Number(m[1]) * 60 + Number(m[2]);
     if (minutes < 7 * 60 || minutes > 22 * 60 + 30) continue; // awake hours only
-    const intent = cleanPetText(typeof r.intent === "string" ? r.intent : "").slice(0, 30);
-    const why = cleanPetText(typeof r.why === "string" ? r.why : "").slice(0, 40);
-    if (intent.length < 2 || checkRisk(`${intent} ${why}`).risk) continue;
+    const intent = cleanPetText(typeof r.intent === "string" ? r.intent : "").replace(/[.!~]+$/, "");
+    const why = cleanPetText(typeof r.why === "string" ? r.why : "").replace(/[.!~]+$/, "");
+    if (!agendaTextOk(intent, why, obs.species)) continue;
+    if (minutes < obs.minutes - 30) continue; // already past: never planned after the fact
     const rule = RULE_KEYWORDS.find(([re, id]) => re.test(intent) && ruleFitsCategory(id, obs))?.[1] ?? null;
     out.push({ at: `${m[1].padStart(2, "0")}:${m[2]}`, intent, why, rule, done: false });
   }
   if (out.length === 0) throw new Error("agenda_empty");
   return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Body parts / actions a species doesn't have (QA P1-6: no "꼬리 흔들기" for a panda). */
+const NO_TAIL = new Set(["panda", "koala", "penguin", "axolotl", "owl", "deer", "spirit"]);
+const NO_WINGS = new Set(["panda", "koala", "axolotl", "deer", "fox", "cat", "redpanda", "tiger", "puppy", "shiba"]);
+
+/** Short, first-person 반말 copy: no 해요체, no "사용자(님)", species-appropriate, no numbers. */
+export function agendaTextOk(intent: string, why: string, species: string): boolean {
+  const both = `${intent} ${why}`;
+  if (intent.length < 2 || intent.length > 16 || why.length > 30) return false;
+  if (stillFormal(both) || /(사용자|님|드리|드릴|\d)/.test(both)) return false;
+  if (NO_TAIL.has(species) && /꼬리/.test(both)) return false;
+  if (NO_WINGS.has(species) && /(날개|날아)/.test(both)) return false;
+  return !checkRisk(both).risk;
+}
+
+/** Drops items whose time has already passed (keeps 30 min of grace). */
+export function dropPastItems(items: AgendaItem[], nowMinutes: number): AgendaItem[] {
+  return items.filter((i) => {
+    const [h, m] = i.at.split(":").map(Number);
+    return h * 60 + m >= nowMinutes - 30;
+  });
+}
+
+function speciesLabel(species: string): string {
+  return SPECIES_CATALOG.find((s) => s.id === species)?.label ?? species;
 }
 
 function ruleFitsCategory(rule: RuleId, obs: Observation): boolean {
@@ -202,8 +232,11 @@ export async function planAgenda(obs: Observation, config?: LlmCallConfig): Prom
   const FAILED = Symbol("failed");
   const res = await callLlmJson<AgendaItem[] | typeof FAILED>({
     kind: "chat",
-    system: `너는 펫 "${obs.petName}"이야. 오늘 하루 네가 사용자를 위해 할 일을 최대 4개 계획해.
-각 항목: at("HH:MM", 07:00~22:30 사이), intent(30자 이내, 무엇을 할지), why(40자 이내, 왜).
+    system: `너는 ${speciesLabel(obs.species)} "${obs.petName}"이야. ${obs.nickname}의 친구로서 오늘 남은 하루 동안 할 일을 최대 4개 계획해.
+지금은 ${obs.hhmm}. at은 지금 이후 시각만("HH:MM", 22:30까지).
+intent: 14자 이내, 1인칭 반말 짧은 말. 예) "점심 챙겨 주기", "별 보러 가기", "같이 산책하기"
+why: 25자 이내 반말. 예) "점심을 자주 잊으니까", "오늘 하늘이 맑대"
+금지: '사용자', '님', 존댓말(~요, ~니다), 숫자, ${speciesLabel(obs.species)}에게 없는 몸짓(예: 꼬리 없는 동물의 꼬리 흔들기).
 ${isSaju(obs.category) ? "사주 펫: 아침에 오늘의 기운 전하기, 밤에 하루 돌아보기를 꼭 넣어." : obs.category === "meal" ? "식단 펫: 점심 기록 챙기기(13:30), 물 권하기(15:00)를 꼭 넣어." : ""}
 기억에 오늘 날짜 일정이 있으면 응원을 넣어. 하나는 네가 오늘 하고 싶은 취미("오늘은 ~하고 싶어": 산책, 책, 텃밭, 낚시, 별 보기, 요리, 방 꾸미기, 친구 집 놀러 가기 중)로 넣어. 이모지·숫자 점수·칼로리 금지.`,
     messages: [

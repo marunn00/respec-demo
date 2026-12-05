@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { now as clockNow } from "./life/clock";
 import { publishUserEvent } from "./events";
 import { computeLevelFromXp, serializePet, type PetSummary } from "./pets";
 import { ApiError } from "./users";
@@ -364,7 +365,7 @@ export async function completeTaskWithProof(
           },
         });
 
-        const now = new Date();
+        const now = clockNow();
         const startOfToday = new Date(
           now.getFullYear(),
           now.getMonth(),

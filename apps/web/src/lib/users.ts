@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "./db";
+import { now as clockNow } from "./life/clock";
 import { listUserPets, type PetSummary } from "./pets";
 import { computeFourPillars } from "./saju";
 import type { CalendarType } from "./sajuMeta";
@@ -374,7 +375,7 @@ export async function getUserMe(rawNickname: unknown): Promise<{
   const user = await requireUserByNickname(rawNickname);
   const pets = await listUserPets(user.id);
 
-  const now = new Date();
+  const now = clockNow();
   const startOfToday = new Date(
     now.getFullYear(),
     now.getMonth(),
