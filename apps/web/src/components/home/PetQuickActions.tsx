@@ -131,7 +131,11 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
         <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel("evolution", pet.id)}>
           성장 기록 <Icon name="chevron" size={14} />
         </button>
-        <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel(recordPanelFor(pet), pet.id)}>
+        <button
+          type="button"
+          className="rs-text-btn"
+          onClick={() => (saju ? sheets.openSaju(pet.id, "today") : sheets.openPanel(recordPanelFor(pet), pet.id))}
+        >
           {meal ? "식단 자세히" : saju ? "사주 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
         </button>
       </div>

@@ -280,7 +280,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               else if (key === "decor") village.setDecorOn(true);
               else if (key === "record") {
                 if (isMealCategory(ringPet.category)) sheets.openChat(ringPet.id, { action: "camera" });
-                else if (isSajuCategory(ringPet.category)) sheets.openChat(ringPet.id, { action: "saju" });
+                else if (isSajuCategory(ringPet.category)) sheets.openSaju(ringPet.id, "today");
                 else sheets.openPanel("goal", ringPet.id);
               }
             }}

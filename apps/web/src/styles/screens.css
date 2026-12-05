@@ -1840,6 +1840,26 @@
   font-weight: 650;
   color: #ffe6a8;
 }
+.rs-saju-card__more {
+  position: relative;
+  margin-top: 10px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--r-full);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: var(--fs-13);
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.rs-saju-card__more:focus-visible {
+  outline: 2px solid #ffe6a8;
+  outline-offset: 2px;
+}
 
 /* meal draft card */
 .rs-draft {

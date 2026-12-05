@@ -7,6 +7,7 @@ import { BottomSheet } from "@/components/shell/BottomSheet";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { useToast } from "@/components/shell/Toast";
 import { Icon } from "@/components/shell/Icon";
+import { GenderSeg } from "@/components/onboarding/BirthStep";
 
 /** "2004년생 · 생일 3월 15일 9시" (UX §7.9). */
 function birthLabel(year: number, date: string | null, hour: number | null): string {
@@ -42,10 +43,11 @@ function BirthEditSheet({ open, onClose }: { open: boolean; onClose: () => void 
   const toast = useToast();
   const [date, setDate] = useState(user?.birthDate ?? "");
   const [hour, setHour] = useState(user?.birthHour === null || user?.birthHour === undefined ? "" : String(user.birthHour));
+  const [gender, setGender] = useState<"female" | "male" | null>(user?.gender ?? null);
   const [busy, setBusy] = useState(false);
   if (!user) return null;
   return (
-    <BottomSheet open={open} onClose={onClose} snaps={[0.6]} title="생일 · 태어난 시간">
+    <BottomSheet open={open} onClose={onClose} snaps={[0.6, 0.92]} title="생일 · 태어난 시간">
       <div className="rs-stack">
         <p className="rs-help">사주 펫이 오늘의 기운과 궁합을 계산할 때 써요. 태어난 해({user.birthYear})는 바꿀 수 없어요.</p>
         <div className="rs-field">
@@ -75,6 +77,7 @@ function BirthEditSheet({ open, onClose }: { open: boolean; onClose: () => void 
             ))}
           </select>
         </div>
+        <GenderSeg value={gender} onChange={setGender} />
         <button
           type="button"
           className="rs-btn rs-btn--primary rs-btn--block"
@@ -88,6 +91,7 @@ function BirthEditSheet({ open, onClose }: { open: boolean; onClose: () => void 
                 birthHour: hour === "" ? null : Number(hour),
                 birthMinute: hour === "" ? null : 0,
                 birthCalendar: "solar",
+                gender,
               });
               await refresh();
               toast.show("생일을 저장했어요", "success");

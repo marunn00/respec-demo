@@ -26,6 +26,7 @@ import { DateStrip, type DayCell } from "@/components/records/DateStrip";
 import { MealRing } from "@/components/records/MealRing";
 import { MealCards } from "@/components/records/MealCards";
 import { SajuTimeline } from "@/components/records/SajuTimeline";
+import { SajuTodaySummary } from "@/components/saju/SajuTodaySummary";
 
 type MealReady = Extract<MealTodayDto, { needsSetup: false }>;
 
@@ -254,8 +255,8 @@ export default function RecordsPage() {
             <div className="rs-section__head">
               <h2>{sajuPet ? `${josa(sajuPet.name, "와/과")} 사주` : "사주"}</h2>
               {sajuPet ? (
-                <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel("life", sajuPet.id)}>
-                  궁합 · 명식 <Icon name="chevron" size={14} />
+                <button type="button" className="rs-text-btn" onClick={() => sheets.openSaju(sajuPet.id, "chart")}>
+                  원국 · 궁합 <Icon name="chevron" size={14} />
                 </button>
               ) : null}
             </div>
@@ -272,6 +273,9 @@ export default function RecordsPage() {
               </div>
             ) : (
               <>
+                {nickname && isToday ? (
+                  <SajuTodaySummary nickname={nickname} petId={sajuPet.id} onDetail={() => sheets.openSaju(sajuPet.id, "today")} />
+                ) : null}
                 {!sajuToday && isToday ? (
                   <button type="button" className="rs-cta-card" onClick={() => void readToday()} disabled={busy === "saju"}>
                     <Icon name="sparkle" size={22} />

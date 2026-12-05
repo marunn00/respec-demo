@@ -205,6 +205,16 @@ function validateBirthYear(raw: unknown): number {
   return year;
 }
 
+export type UserGender = "female" | "male";
+
+/** undefined = not provided, null = clear. */
+export function validateGender(raw: unknown): UserGender | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  if (raw === "female" || raw === "male") return raw;
+  throw new ApiError(400, "invalid_gender");
+}
+
 export interface UserSummary {
   id: number;
   nickname: string;
@@ -214,6 +224,8 @@ export interface UserSummary {
   birthMinute: number | null;
   birthCalendar: CalendarType;
   birthIsLeapMonth: boolean;
+  /** Optional; only used for 사주 대운 direction. */
+  gender: UserGender | null;
   points: number;
   activePetId: number | null;
   createdAt: string;
@@ -229,6 +241,7 @@ export function serializeUser(user: {
   birthMinute: number | null;
   birthCalendar: string;
   birthIsLeapMonth: boolean;
+  gender?: string | null;
   points: number;
   activePetId: number | null;
   createdAt: Date;
@@ -243,6 +256,7 @@ export function serializeUser(user: {
     birthMinute: user.birthMinute,
     birthCalendar: user.birthCalendar === "lunar" ? "lunar" : "solar",
     birthIsLeapMonth: user.birthIsLeapMonth,
+    gender: user.gender === "female" || user.gender === "male" ? user.gender : null,
     points: user.points,
     activePetId: user.activePetId,
     createdAt: user.createdAt.toISOString(),
@@ -267,12 +281,14 @@ export async function enterUser(input: {
   birthMinute?: number | null;
   birthCalendar?: CalendarType;
   birthIsLeapMonth?: boolean;
+  gender?: unknown;
 }): Promise<{ user: UserSummary; pets: PetSummary[] }> {
   const nickname = normalizeNickname(input.nickname);
   const birthCalendar = validateBirthCalendar(input.birthCalendar);
   const birthIsLeapMonth = validateBirthIsLeapMonth(input.birthIsLeapMonth);
   const birthHour = validateBirthHour(input.birthHour);
   const birthMinute = validateBirthMinute(input.birthMinute);
+  const gender = validateGender(input.gender);
 
   const existing = await prisma.user.findUnique({ where: { nickname } });
   if (existing) {
@@ -300,7 +316,8 @@ export async function enterUser(input: {
       birthHour !== undefined ||
       birthMinute !== undefined ||
       birthCalendar !== undefined ||
-      birthIsLeapMonth !== undefined
+      birthIsLeapMonth !== undefined ||
+      gender !== undefined
     ) {
       user = await prisma.user.update({
         where: { id: existing.id },
@@ -309,6 +326,7 @@ export async function enterUser(input: {
           ...(birthHour !== undefined ? { birthHour } : {}),
           ...(birthMinute !== undefined ? { birthMinute } : {}),
           ...(birthCalendar !== undefined ? { birthCalendar } : {}),
+          ...(gender !== undefined ? { gender } : {}),
           ...(birthIsLeapMonth !== undefined || birthCalendar === "solar"
             ? { birthIsLeapMonth: effectiveLeap }
             : {}),
@@ -339,6 +357,7 @@ export async function enterUser(input: {
         birthMinute: birthMinute ?? null,
         birthCalendar: effectiveCalendar,
         birthIsLeapMonth: effectiveLeap,
+        gender: gender ?? null,
       },
     });
     return { user: serializeUser(created), pets: [] };
@@ -423,4 +442,16 @@ export async function getUserMe(rawNickname: unknown): Promise<{
       petCount: pets.length,
     },
   };
+}
+
+/** PATCH /api/users/me — small profile fields that are not part of entering (currently gender). */
+export async function updateUserProfile(
+  rawNickname: unknown,
+  input: { gender?: unknown }
+): Promise<UserSummary> {
+  const user = await requireUserByNickname(rawNickname);
+  const gender = validateGender(input.gender);
+  if (gender === undefined) return serializeUser(user);
+  const updated = await prisma.user.update({ where: { id: user.id }, data: { gender } });
+  return serializeUser(updated);
 }

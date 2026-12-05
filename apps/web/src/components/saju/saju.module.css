@@ -1,16 +1,20 @@
 /* 사주 카드 — design tokens from the app theme with safe fallbacks (works on old + v3 shells). */
 .root {
+  /* v3 sea-glass tokens (styles/tokens.css, day/night via data-time) with legacy /hub fallbacks */
   --sj-surface: var(--surface, var(--bg-surface, #141b29));
   --sj-surface-2: var(--surface-2, var(--bg-surface-2, #1c2538));
   --sj-ink: var(--ink, var(--text-main, #eef3fb));
   --sj-muted: var(--muted, var(--text-muted, #98a8c6));
-  --sj-line: var(--line, var(--border-pixel, #2e3e5c));
+  --sj-line: var(--line-2, var(--border-pixel, #2e3e5c));
   --sj-accent: var(--saju, #8b8cf0);
-  --sj-accent-soft: color-mix(in srgb, var(--sj-accent) 18%, transparent);
+  --sj-accent-soft: var(--saju-soft, rgba(139, 140, 240, 0.18));
+  --sj-on-accent: var(--surface, #ffffff);
   --sj-good: var(--brand, #62d2c8);
-  --sj-care: var(--accent, #f3c15a);
-  --sj-radius: 20px;
-  font-family: var(--font-sans-ko, "Pretendard", system-ui, sans-serif);
+  --sj-care: var(--accent-ink, var(--accent-amber, #f3c15a));
+  --sj-shadow: var(--shadow-1, none);
+  --sj-radius: var(--r-sm, 20px);
+  --sj-radius-chip: var(--r-xs, 999px);
+  font-family: var(--font-ui, var(--font-sans-ko, "Pretendard", system-ui, sans-serif));
   color: var(--sj-ink);
   display: grid;
   gap: 12px;
@@ -21,6 +25,7 @@
   background: var(--sj-surface);
   border: 1px solid var(--sj-line);
   border-radius: var(--sj-radius);
+  box-shadow: var(--sj-shadow);
   padding: 16px;
   display: grid;
   gap: 12px;
@@ -80,7 +85,7 @@
 .tab[aria-selected="true"] {
   background: var(--sj-accent);
   border-color: var(--sj-accent);
-  color: #fff;
+  color: var(--sj-on-accent);
 }
 .tab:focus-visible,
 .btn:focus-visible,
@@ -214,7 +219,7 @@
   gap: 4px;
   min-height: 28px;
   padding: 2px 10px;
-  border-radius: 999px;
+  border-radius: var(--sj-radius-chip);
   font-size: 12px;
   font-weight: 600;
   border: 1px solid var(--sj-line);
@@ -346,7 +351,7 @@
 .nowTag {
   font-size: 11px;
   font-weight: 700;
-  color: #fff;
+  color: var(--sj-on-accent);
   background: var(--sj-accent);
   border-radius: 999px;
   padding: 1px 8px;
@@ -403,7 +408,7 @@
   border-radius: 12px;
   border: 0;
   background: var(--sj-accent);
-  color: #fff;
+  color: var(--sj-on-accent);
   font-weight: 700;
   font-size: 15px;
   padding: 0 16px;
@@ -436,7 +441,7 @@
 }
 .segment button[aria-pressed="true"] {
   background: var(--sj-accent);
-  color: #fff;
+  color: var(--sj-on-accent);
 }
 .grid2 {
   display: grid;
@@ -459,4 +464,74 @@
   .skeleton {
     animation: none;
   }
+}
+
+/* inside the v3 shell sheet the cards sit on --surface, so lift inner tiles one step */
+.shell .card {
+  background: var(--sj-surface);
+}
+.shell .glyph,
+.shell .luckyItem,
+.shell .dwItem {
+  background: var(--sj-surface-2);
+}
+.shell .tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sj-surface);
+  padding: 4px 0 8px;
+}
+.shell .tab {
+  font-size: var(--fs-13, 13px);
+}
+.summary {
+  display: grid;
+  gap: 10px;
+}
+.summaryRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.miniAreas {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.miniAreas li {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  font-size: 12px;
+  color: var(--sj-muted);
+}
+.miniAreas b {
+  font-size: 15px;
+  color: var(--sj-ink);
+  font-variant-numeric: tabular-nums;
+}
+.ringSm {
+  width: 64px;
+  height: 64px;
+}
+.ringSm span {
+  width: 50px;
+  height: 50px;
+  font-size: 19px;
+}
+.linkBtn {
+  border: 0;
+  background: transparent;
+  color: var(--sj-accent);
+  font-weight: 700;
+  font-size: 14px;
+  min-height: 44px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }

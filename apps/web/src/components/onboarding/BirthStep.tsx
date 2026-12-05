@@ -84,7 +84,13 @@ export function BirthdayStep({
   birthYear: number;
   busy: boolean;
   error: string | null;
-  onSave: (date: string, hour: number | null, minute: number | null, calendar: "solar" | "lunar") => void;
+  onSave: (
+    date: string,
+    hour: number | null,
+    minute: number | null,
+    calendar: "solar" | "lunar",
+    gender: "female" | "male" | null
+  ) => void;
   onSkip: () => void;
   onBack: () => void;
 }) {
@@ -93,6 +99,7 @@ export function BirthdayStep({
   const [calendar, setCalendar] = useState<"solar" | "lunar">("solar");
   const [hour, setHour] = useState("");
   const [minute, setMinute] = useState("");
+  const [gender, setGender] = useState<"female" | "male" | null>(null);
   return (
     <StepFrame
       title="생일을 알려 주면 오늘 기운을 봐 줄게요"
@@ -105,7 +112,7 @@ export function BirthdayStep({
             className="rs-btn rs-btn--primary rs-btn--block"
             disabled={busy || !date}
             onClick={() =>
-              onSave(date, hour === "" ? null : Number(hour), hour === "" ? null : minute === "" ? 0 : Number(minute), calendar)
+              onSave(date, hour === "" ? null : Number(hour), hour === "" ? null : minute === "" ? 0 : Number(minute), calendar, gender)
             }
           >
             {busy ? <span className="rs-btn-spinner" aria-label="저장하는 중…" /> : "다음"}
@@ -158,8 +165,45 @@ export function BirthdayStep({
             태어난 시간도 알아요
           </button>
         )}
+        <GenderSeg value={gender} onChange={setGender} />
         {error ? <p className="rs-error">{error}</p> : null}
       </div>
     </StepFrame>
+  );
+}
+
+/** Optional gender for 사주 대운 direction only (UX: skippable, never required). */
+export function GenderSeg({
+  value,
+  onChange,
+}: {
+  value: "female" | "male" | null;
+  onChange: (v: "female" | "male" | null) => void;
+}) {
+  const opts: Array<["female" | "male" | null, string]> = [
+    ["female", "여"],
+    ["male", "남"],
+    [null, "선택 안 함"],
+  ];
+  return (
+    <div className="rs-field">
+      <span className="rs-field__label" id="gender-label">
+        성별 (선택 · 대운 방향에만 써요)
+      </span>
+      <div className="rs-seg rs-seg--block" role="radiogroup" aria-labelledby="gender-label">
+        {opts.map(([v, label]) => (
+          <button
+            key={label}
+            type="button"
+            role="radio"
+            aria-checked={value === v}
+            className={value === v ? "is-on" : ""}
+            onClick={() => onChange(v)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

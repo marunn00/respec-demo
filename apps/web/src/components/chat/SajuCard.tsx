@@ -11,12 +11,15 @@ export function SajuCard({
   fortune,
   rewardPoints,
   compact = false,
+  onDetail,
 }: {
   headline: string;
   summary: string;
   fortune: DailyFortuneSummary | null;
   rewardPoints?: number | null;
   compact?: boolean;
+  /** "자세히 보기" → 사주 시트 (오늘 탭). */
+  onDetail?: () => void;
 }) {
   const date = fortune?.date ? new Date(`${fortune.date}T00:00:00+09:00`) : null;
   return (
@@ -49,6 +52,11 @@ export function SajuCard({
         </div>
       ) : null}
       {rewardPoints ? <footer className="rs-saju-card__reward">+{rewardPoints} 포인트를 받았어요</footer> : null}
+      {onDetail ? (
+        <button type="button" className="rs-saju-card__more" onClick={onDetail}>
+          자세히 보기 <Icon name="chevron" size={14} />
+        </button>
+      ) : null}
     </article>
   );
 }

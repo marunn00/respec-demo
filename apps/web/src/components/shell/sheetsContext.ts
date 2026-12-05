@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from "react";
 import type { MealDraftDto } from "@/lib/apiClient";
+import type { SajuTab } from "./sheetUrl";
 
 export type LegacyPanelKind = "meal" | "life" | "goal" | "evolution" | "shop";
 export type ChatAutoAction = "camera" | "saju" | null;
@@ -24,6 +25,8 @@ export interface SheetsApi {
   openToday: () => void;
   openPanel: (kind: LegacyPanelKind, petId: number | null, opts?: { draft?: MealDraftDto | null }) => void;
   openInstall: () => void;
+  /** 사주 시트 (오늘·원국·대운·기간·궁합). Tab changes replace the URL entry. */
+  openSaju: (petId: number, tab?: SajuTab) => void;
   confirm: (opts: ConfirmOptions) => Promise<"confirm" | "alt" | "cancel">;
   closeAll: () => void;
 }
@@ -34,6 +37,7 @@ export const SheetsContext = createContext<SheetsApi>({
   openToday: () => {},
   openPanel: () => {},
   openInstall: () => {},
+  openSaju: () => {},
   confirm: async () => "cancel",
   closeAll: () => {},
 });
