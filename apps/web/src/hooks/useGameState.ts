@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiClientError,
+  type MealDraftDto,
   type RespecDesktopBridge,
   createPet,
   formatApiError,
@@ -23,7 +24,7 @@ import type { TodaySummary, UserSummary } from "@/lib/users";
 import type { VfxKind } from "@/scene/petBillboard";
 import { useSseSync } from "./useSseSync";
 
-export type PanelKey = "goal" | "life" | "evolution" | "shop" | "friends" | "chat";
+export type PanelKey = "goal" | "life" | "meal" | "evolution" | "shop" | "friends" | "chat";
 
 export interface SpeechBubbleActionTarget {
   panel: PanelKey;
@@ -46,6 +47,12 @@ export function resolveDialogueResultAction(
   intent: string,
   track: PetTrack
 ): { panel: PanelKey; label: string; autoOpen: boolean } | null {
+  if (intent === "meal_draft") {
+    return { panel: "meal", label: "확인하고 저장", autoOpen: true };
+  }
+  if (intent.startsWith("meal_") && intent !== "meal_gentle") {
+    return { panel: "meal", label: "식단 보기", autoOpen: false };
+  }
   if (intent === "generate_reading" && track === "life") {
     return { panel: "life", label: "사주 리포트 보기", autoOpen: true };
   }
@@ -135,6 +142,8 @@ export function useGameState(nickname: string | null) {
   const [vfxEvent, setVfxEvent] = useState<VfxTriggerEvent | null>(null);
   const [hasDesktopBridge, setHasDesktopBridge] = useState(false);
   const [panelRefreshSeq, setPanelRefreshSeq] = useState(0);
+  /** 식단 펫: 대화에서 인식한 저장 전 초안 (식단 패널의 확인 시트가 사용) */
+  const [mealDraft, setMealDraft] = useState<MealDraftDto | null>(null);
 
   const seqRef = useRef(1);
   const initialEmptyHandledRef = useRef(false);
@@ -257,6 +266,12 @@ export function useGameState(nickname: string | null) {
         triggerVfx(event.petId, "evolve");
       } else if (event.type === "task_completed" && event.petId) {
         triggerVfx(event.petId, "celebrate");
+      } else if (
+        (event.type === "meal_logged" || event.type === "water_logged") &&
+        event.petId
+      ) {
+        triggerVfx(event.petId, "celebrate");
+        setPanelRefreshSeq((n) => n + 1);
       }
 
       if (
@@ -330,6 +345,9 @@ export function useGameState(nickname: string | null) {
           res.intent,
           activePet.track
         );
+        if (res.mealDraft) {
+          setMealDraft(res.mealDraft as MealDraftDto);
+        }
 
         showBubble({
           petId: activePet.id,
@@ -516,6 +534,8 @@ export function useGameState(nickname: string | null) {
     desktopActivePetId,
     sseConnected,
     panelRefreshSeq,
+    mealDraft,
+    setMealDraft,
     refresh,
     enterHub,
     enterPetRoom,

@@ -41,6 +41,7 @@ const GOAL_CATS: { id: GoalCategory; label: string; hint: string }[] = [
   { id: "study", label: "공부·학습", hint: "예: 정보처리기사 필기 합격" },
   { id: "cert", label: "자격증·시험", hint: "예: 토익 850점 달성" },
   { id: "diet", label: "건강·습관", hint: "예: 주 4회 러닝 30분" },
+  { id: "meal", label: "식단 관리", hint: "예: 세 끼 챙겨 먹고 물 4잔 마시기" },
   { id: "travel", label: "여행·탐험", hint: "예: 교토 3박 4일 준비" },
   { id: "bucket", label: "버킷리스트", hint: "예: 나만의 그림책 1권 완성" },
   { id: "custom", label: "자유 목표", hint: "예: 매일 20분 독서하기" },

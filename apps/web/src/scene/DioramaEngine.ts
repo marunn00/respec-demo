@@ -14,6 +14,7 @@ import {
   type WanderBounds,
 } from "./petBillboard";
 import { resolveThemeSpec, TextureRegistry, type WindowStyle } from "./textures";
+import { MealSceneController, type WaterGaugeInfo } from "./mealScene";
 
 export interface ScenePet extends ScenePetInput {
   species?: SpeciesId;
@@ -42,6 +43,8 @@ export interface DioramaSceneData {
 export interface DioramaCallbacks {
   onPetClick?: (petId: number) => void;
   onTileClick?: (x: number, y: number) => void;
+  /** Non-edit-mode tap on a placed furniture item (e.g. water_station → 물 기록). */
+  onFurnitureClick?: (itemId: string, placementId: number | null) => void;
   onBubbleAnchorChange?: (
     anchor: PetScreenAnchor | null,
     viewport: { width: number; height: number }
@@ -138,6 +141,8 @@ function categoryOrbColor(category?: string, track?: string): string {
       return "#6eb5ff";
     case "diet":
       return "#5ee0a4";
+    case "meal":
+      return "#ffb36b";
     case "travel":
       return "#52e0e8";
     case "saju":
@@ -284,6 +289,7 @@ export class DioramaEngine {
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
+  private mealScene: MealSceneController | null = null;
   private camera: THREE.PerspectiveCamera;
   private textures: TextureRegistry;
   private vfxPool: VfxPool;
@@ -1083,6 +1089,7 @@ export class DioramaEngine {
     this.blockedTiles.clear();
     disposeObjectSubtree(this.furnitureGroup);
     this.furnitureGroup.clear();
+    this.mealScene?.onFurnitureRebuilt();
   }
 
   private rebuildFurniture(furniture: readonly SceneFurniture[]): void {
@@ -1092,6 +1099,8 @@ export class DioramaEngine {
       const gy = clampGridCoord(item.y);
       const built = buildFurnitureMesh(item.itemId, item.rotation, this.textures);
       built.group.position.set(gx - 3.5, 0, gy - 3.5);
+      built.group.userData.furnitureItemId = item.itemId;
+      built.group.userData.furniturePlacementId = item.id ?? null;
       this.furnitureGroup.add(built.group);
 
       if (!built.isWalkableSurface) {
@@ -1101,6 +1110,7 @@ export class DioramaEngine {
       this.furnitureAnimTargets.push(...built.animateTargets);
     }
     applyFurnitureLighting(this.furnitureLamps, this.lastLighting);
+    this.mealScene?.onFurnitureRebuilt();
   }
 
   private syncSkyWindow(lighting: LightingState): void {
@@ -1273,6 +1283,37 @@ export class DioramaEngine {
     this.timeOverride = override;
     this.lastLighting = resolveLightingState(new Date(), this.timeOverride);
     this.updateLightingTargets(this.lastLighting, false);
+  }
+
+  private getMealScene(): MealSceneController {
+    if (!this.mealScene) {
+      this.mealScene = new MealSceneController(this.scene, this.furnitureGroup, this.blockedTiles);
+    }
+    return this.mealScene;
+  }
+
+  /** 식단 펫 방: 워터 디스펜서 위 오늘 물 게이지. null이면 숨김. */
+  setWaterGauge(info: WaterGaugeInfo | null): void {
+    if (this.disposed) return;
+    this.getMealScene().setWaterGauge(info);
+  }
+
+  /**
+   * 식단 펫 연출: "drink" = 디스펜서로 걸어가 마시기, "eat" = 밥상에 도트 음식 차리고 먹기.
+   * 방 모드가 아니거나 가구가 없으면 축하 효과로 대신한다.
+   */
+  playMealAction(petId: number, action: { kind: "drink" } | { kind: "eat"; foods: string[] }): void {
+    if (this.disposed) return;
+    const actor = this.petActors.get(petId);
+    if (!actor) return;
+    const ms = this.getMealScene();
+    const celebrate = () => this.vfxPool.spawn(actor.getWorldPosition(), "celebrate");
+    const ok =
+      this.mode === "room" &&
+      (action.kind === "drink"
+        ? ms.playDrink(actor, celebrate)
+        : ms.playEat(actor, action.foods, celebrate, { x: this.camera.position.x, z: this.camera.position.z }));
+    if (!ok) this.triggerVfx(petId, "celebrate");
   }
 
   /**
@@ -1686,14 +1727,30 @@ export class DioramaEngine {
     }
 
     const petHitMeshes = Array.from(this.petActors.values()).map((a) => a.hitMesh);
-    if (petHitMeshes.length === 0) return;
+    if (petHitMeshes.length > 0) {
+      const petHits = this.raycaster.intersectObjects(petHitMeshes, false);
+      if (petHits.length > 0) {
+        const petId = petHits[0].object.userData.petId;
+        if (typeof petId === "number") {
+          this.petActors.get(petId)?.faceCamera(this.yaw);
+          this.callbacks.onPetClick?.(petId);
+          return;
+        }
+      }
+    }
 
-    const petHits = this.raycaster.intersectObjects(petHitMeshes, false);
-    if (petHits.length > 0) {
-      const petId = petHits[0].object.userData.petId;
-      if (typeof petId === "number") {
-        this.petActors.get(petId)?.faceCamera(this.yaw);
-        this.callbacks.onPetClick?.(petId);
+    if (!this.editMode && this.callbacks.onFurnitureClick && this.furnitureGroup.children.length > 0) {
+      const hits = this.raycaster.intersectObjects(this.furnitureGroup.children, true);
+      for (const hit of hits) {
+        let obj: THREE.Object3D | null = hit.object;
+        while (obj && obj.userData.furnitureItemId === undefined) obj = obj.parent;
+        if (obj) {
+          this.callbacks.onFurnitureClick(
+            String(obj.userData.furnitureItemId),
+            typeof obj.userData.furniturePlacementId === "number" ? obj.userData.furniturePlacementId : null
+          );
+          return;
+        }
       }
     }
   }
@@ -1806,6 +1863,7 @@ export class DioramaEngine {
 
     // Update 3D particle bursts
     this.vfxPool.update(dt);
+    this.mealScene?.update(dt);
 
     // Emit bubble anchor updates cleanly from within single rAF loop
     this.syncBubbleAnchorCallback();
@@ -1820,6 +1878,8 @@ export class DioramaEngine {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.mealScene?.dispose();
+    this.mealScene = null;
 
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);

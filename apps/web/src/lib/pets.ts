@@ -21,6 +21,7 @@ const GOAL_CATEGORIES: readonly GoalCategory[] = [
   "study",
   "cert",
   "diet",
+  "meal",
   "travel",
   "bucket",
   "custom",

@@ -291,6 +291,19 @@ export function createPetBillboardMaterial(
   });
 }
 
+export interface PetScript {
+  kind: "eat" | "drink";
+  waypoints: THREE.Vector3[];
+  faceTo: THREE.Vector3;
+  actSec: number;
+  phase: "walk" | "act";
+  t: number;
+  wp: number;
+  onArrive?: () => void;
+  onProgress?: (ratio: number) => void;
+  onDone?: () => void;
+}
+
 export class PetActor {
   readonly id: number;
   readonly group: THREE.Group;
@@ -320,6 +333,8 @@ export class PetActor {
   private targetPos = new THREE.Vector3();
   private hasTarget = false;
   private lastUploadedKey = "";
+  /** 스크립트 동작 (식단 펫: 디스펜서/밥상으로 걸어가 마시기·먹기) */
+  private script: PetScript | null = null;
 
   constructor(
     pet: ScenePetInput,
@@ -416,6 +431,72 @@ export class PetActor {
     this.facingYaw = cameraYaw;
     this.currentFacing = "front";
     this.uploadFrame(this.currentState, this.frameIndex, "front");
+  }
+
+  /**
+   * 경로(타일 중심 웨이포인트)를 따라 걸어가서, 대상을 바라보고 actSec 동안 먹기/마시기 동작을 한다.
+   * 진행 중인 자율 행동보다 우선하며, 새 스크립트가 오면 이전 것은 onDone 없이 취소된다.
+   */
+  runScript(script: Omit<PetScript, "phase" | "t" | "wp">): void {
+    this.script = { ...script, phase: script.waypoints.length ? "walk" : "act", t: 0, wp: 0 };
+    this.hasTarget = false;
+    if (!script.waypoints.length) script.onArrive?.();
+  }
+
+  get isScripted(): boolean {
+    return this.script !== null;
+  }
+
+  /** true면 이번 프레임은 스크립트가 상태·위치를 정했다. */
+  private stepScript(dt: number): boolean {
+    const sc = this.script;
+    if (!sc) return false;
+    if (sc.phase === "walk") {
+      const target = sc.waypoints[sc.wp];
+      const dx = target.x - this.group.position.x;
+      const dz = target.z - this.group.position.z;
+      const dist = Math.hypot(dx, dz);
+      const step = 1.35 * dt;
+      this.currentState = "walk";
+      if (dist > 0.001) this.facingYaw = Math.atan2(dx, dz);
+      if (dist <= step) {
+        this.group.position.x = target.x;
+        this.group.position.z = target.z;
+        sc.wp += 1;
+        if (sc.wp >= sc.waypoints.length) {
+          sc.phase = "act";
+          sc.t = 0;
+          sc.onArrive?.();
+        }
+      } else {
+        this.group.position.x += (dx / dist) * step;
+        this.group.position.z += (dz / dist) * step;
+      }
+      return true;
+    }
+    // act: 대상을 보며 오물오물
+    const fx = sc.faceTo.x - this.group.position.x;
+    const fz = sc.faceTo.z - this.group.position.z;
+    if (Math.hypot(fx, fz) > 0.001) this.facingYaw = Math.atan2(fx, fz);
+    this.currentState = "talk";
+    sc.t += dt;
+    sc.onProgress?.(Math.min(1, sc.t / sc.actSec));
+    if (sc.t >= sc.actSec) {
+      const done = sc.onDone;
+      this.script = null;
+      this.currentState = "idle";
+      this.stateTimer = 1.5;
+      this.triggerHappy(1.3);
+      done?.();
+    }
+    return true;
+  }
+
+  /** 먹기/마시기 중 살짝 숙였다 드는 동작 (0~1). */
+  private scriptNod(): number {
+    const sc = this.script;
+    if (!sc || sc.phase !== "act") return 0;
+    return Math.abs(Math.sin(sc.t * (sc.kind === "drink" ? 5 : 7))) * 0.06;
   }
 
   triggerHappy(durationSec = 1.8): void {
@@ -548,8 +629,11 @@ export class PetActor {
     peers: readonly PetActor[]
   ): void {
     const clampedDt = Math.min(dt, 0.1);
+    const scripted = this.stepScript(clampedDt);
 
-    if (this.vfxHappyTimer > 0) {
+    if (scripted) {
+      // 스크립트가 상태를 정함
+    } else if (this.vfxHappyTimer > 0) {
       this.vfxHappyTimer = Math.max(0, this.vfxHappyTimer - clampedDt);
       this.currentState = "happy";
       this.hasTarget = false;
@@ -576,7 +660,7 @@ export class PetActor {
     }
 
     // Move gently when walking
-    if (this.currentState === "walk" && this.hasTarget) {
+    if (!scripted && this.currentState === "walk" && this.hasTarget) {
       const dx = this.targetPos.x - this.group.position.x;
       const dz = this.targetPos.z - this.group.position.z;
       const dist = Math.hypot(dx, dz);
@@ -666,9 +750,10 @@ export class PetActor {
     }
 
     if (
-      this.currentState === "talk" ||
-      this.currentState === "happy" ||
-      this.vfxHappyTimer > 0
+      !scripted &&
+      (this.currentState === "talk" ||
+        this.currentState === "happy" ||
+        this.vfxHappyTimer > 0)
     ) {
       this.facingYaw = cameraYaw;
     }
@@ -695,6 +780,12 @@ export class PetActor {
         sx = 0.97;
         sy = 1.03;
       }
+    }
+    if (scripted) {
+      const nod = this.scriptNod();
+      hop = 0;
+      sy = 1 - nod * 0.8;
+      sx = 1 + nod * 0.4;
     }
     this.hitMesh.position.y = hop;
 

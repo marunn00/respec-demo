@@ -68,6 +68,11 @@ model Pet {
   evolutionLogs    EvolutionLog[]
   chatMessages     ChatMessage[]
   guestbookEntries GuestbookEntry[]
+  mealProfile      MealProfile?
+  mealLogs         MealLog[]
+  waterLogs        WaterLog[]
+  weightLogs       WeightLog[]
+  mealSignals      MealSignal[]
 }
 
 model PetMemory {
@@ -209,4 +214,115 @@ model GuestbookEntry {
   authorNickname String
   content        String
   createdAt      DateTime @default(now())
+}
+
+// ───────────── 식단 펫 (category = "meal") ─────────────
+// 날짜는 모두 서울 기준 "YYYY-MM-DD" 문자열.
+
+model MealProfile {
+  id         Int      @id @default(autoincrement())
+  petId      Int      @unique
+  pet        Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  sex        String
+  heightCm   Float
+  weightKg   Float?
+  activity   Int      @default(2)
+  mode       String   @default("balance")
+  showKcal   Boolean  @default(true)
+  allergies  String   @default("")
+  adjustKcal Int      @default(0)
+  cupMl      Int      @default(250)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model MealLog {
+  id        Int        @id @default(autoincrement())
+  petId     Int
+  pet       Pet        @relation(fields: [petId], references: [id], onDelete: Cascade)
+  date      String
+  slot      String
+  mode      String     @default("text")
+  note      String     @default("")
+  photoPath String?
+  taskId    Int?
+  createdAt DateTime   @default(now())
+  items     MealItem[]
+
+  @@index([petId, date])
+}
+
+model MealItem {
+  id       Int     @id @default(autoincrement())
+  mealId   Int
+  meal     MealLog @relation(fields: [mealId], references: [id], onDelete: Cascade)
+  foodCode String
+  name     String
+  portion  Float
+  grams    Float
+  kcal     Float
+  carbG    Float
+  proteinG Float
+  fatG     Float
+  sugarG   Float   @default(0)
+  sodiumMg Float   @default(0)
+  sure     Boolean @default(true)
+}
+
+model WaterLog {
+  id        Int      @id @default(autoincrement())
+  petId     Int
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  date      String
+  ml        Int
+  source    String
+  foodCode  String?
+  createdAt DateTime @default(now())
+
+  @@index([petId, date])
+}
+
+model WeightLog {
+  id        Int      @id @default(autoincrement())
+  petId     Int
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  date      String
+  kg        Float
+  createdAt DateTime @default(now())
+
+  @@unique([petId, date])
+}
+
+model MealSignal {
+  id        Int      @id @default(autoincrement())
+  petId     Int
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  date      String
+  level     String
+  createdAt DateTime @default(now())
+
+  @@index([petId, date])
+}
+
+/// 사용자가 직접 등록한 음식 (기본 목록에 없을 때). code = "U{id}".
+/// 등록 후에는 이 사용자의 글/사진 인식 후보에 항상 들어간다.
+model CustomFood {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  name      String
+  aliases   String   @default("")
+  servingG  Int      @default(100)
+  kcal      Int
+  carbG     Float    @default(0)
+  proteinG  Float    @default(0)
+  fatG      Float    @default(0)
+  sugarG    Float    @default(0)
+  sodiumMg  Int      @default(0)
+  isDrink   Boolean  @default(false)
+  useCount  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, name])
+  @@index([userId])
 }

@@ -398,6 +398,13 @@ export const STARTER_ROOM_BY_CATEGORY: Record<PetCategory, StarterRoomConfig> = 
       { itemId: "dumbbell_rack", x: 1, y: 1, rotation: 0 },
     ],
   },
+  meal: {
+    themeId: "theme_cozy_loft",
+    furniture: [
+      { itemId: "tea_table", x: 3, y: 3, rotation: 0 },
+      { itemId: "water_station", x: 6, y: 1, rotation: 0 },
+    ],
+  },
   travel: {
     themeId: "theme_rooftop",
     furniture: [

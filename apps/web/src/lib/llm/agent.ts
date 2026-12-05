@@ -21,6 +21,9 @@ import {
 import type { TimePeriod } from "../types";
 import { ApiError } from "../users";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "./client";
+import type { MealDraft } from "../meal/ai";
+import { runMealDialogueTurn } from "../meal/dialogue";
+import { recordMealSignal } from "../meal/service";
 import {
   adjustTemplateGoalPlan,
   buildTemplateDialogueReply,
@@ -325,6 +328,8 @@ export interface PetDialogueResult {
   intent: string;
   source: "safety" | LlmSource;
   pet: PetSummary;
+  /** 식단 펫: 저장 전 음식 인식 초안 (사용자가 패널에서 확인 후 저장) */
+  mealDraft?: MealDraft | null;
 }
 
 export function serializePetMemory(row: {
@@ -803,6 +808,9 @@ export async function runPetDialogue(
 
   const risk = checkRisk(message);
   if (risk.risk) {
+    if (pet.category === "meal") {
+      await recordMealSignal(petId, "alert");
+    }
     const safetyText = fixedSafetyMessage(risk.kind);
     return {
       ok: true,
@@ -815,6 +823,42 @@ export async function runPetDialogue(
       source: "safety",
       pet: serializePet(pet),
     };
+  }
+
+  if (pet.category === "meal") {
+    const mealTurn = await runMealDialogueTurn({
+      userId,
+      petId,
+      message,
+      config: opts?.llmConfig,
+    });
+    if (mealTurn) {
+      const mealReply = sanitizePetBubbleReply(mealTurn.reply) || mealTurn.reply;
+      await runSqliteTx(async (tx) => {
+        await tx.chatMessage.create({
+          data: { petId, role: "user", content: message, isProactive: false },
+        });
+        await tx.chatMessage.create({
+          data: {
+            petId,
+            role: "assistant",
+            content: mealReply,
+            factBadge: mealTurn.factBadge,
+            isProactive: false,
+          },
+        });
+      });
+      return {
+        ok: true,
+        reply: mealReply,
+        replyParts: splitReplyParts(mealReply),
+        factBadge: mealTurn.factBadge,
+        intent: mealTurn.intent,
+        source: mealTurn.source,
+        pet: await getUserPet(userId, petId),
+        mealDraft: mealTurn.draft ?? null,
+      };
+    }
   }
 
   const activePlan =
