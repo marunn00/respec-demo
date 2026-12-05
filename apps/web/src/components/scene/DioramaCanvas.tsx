@@ -11,7 +11,12 @@ import {
   type SceneFurniture,
   type ScenePet,
 } from "@/scene/DioramaEngine";
+import type { WaterGaugeInfo } from "@/scene/mealScene";
 import { PixelIcon } from "../hud/PixelIcon";
+
+export type MealActionEvent =
+  | { seq: number; petId: number; kind: "drink" }
+  | { seq: number; petId: number; kind: "eat"; foods: string[] };
 
 export interface DioramaCanvasProps {
   mode: "hub" | "room";
@@ -23,6 +28,11 @@ export interface DioramaCanvasProps {
   bubblePetId: number | null;
   onPetClick: (petId: number) => void;
   onTileClick?: (x: number, y: number) => void;
+  onFurnitureClick?: (itemId: string, placementId: number | null) => void;
+  /** 식단 펫 연출 이벤트 (seq가 바뀔 때마다 한 번 재생) */
+  mealAction?: MealActionEvent | null;
+  /** 식단 펫 방 워터 디스펜서 게이지 */
+  waterGauge?: WaterGaugeInfo | null;
   onAnchorChange?: (
     anchor: PetScreenAnchor | null,
     viewport: { width: number; height: number }
@@ -39,6 +49,9 @@ export function DioramaCanvas({
   bubblePetId,
   onPetClick,
   onTileClick,
+  onFurnitureClick,
+  mealAction = null,
+  waterGauge = null,
   onAnchorChange,
 }: DioramaCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -47,6 +60,10 @@ export function DioramaCanvas({
 
   const onPetClickRef = useRef(onPetClick);
   const onTileClickRef = useRef(onTileClick);
+  const onFurnitureClickRef = useRef(onFurnitureClick);
+  useEffect(() => {
+    onFurnitureClickRef.current = onFurnitureClick;
+  }, [onFurnitureClick]);
   const onAnchorChangeRef = useRef(onAnchorChange);
 
   useEffect(() => {
@@ -70,6 +87,7 @@ export function DioramaCanvas({
       engine = new DioramaEngine(el, {
         onPetClick: (petId) => onPetClickRef.current(petId),
         onTileClick: (x, y) => onTileClickRef.current?.(x, y),
+        onFurnitureClick: (itemId, placementId) => onFurnitureClickRef.current?.(itemId, placementId),
         onBubbleAnchorChange: (anchor, viewport) =>
           onAnchorChangeRef.current?.(anchor, viewport),
       });
@@ -145,6 +163,19 @@ export function DioramaCanvas({
     if (!vfxEvent) return;
     engineRef.current?.triggerVfx(vfxEvent.petId, vfxEvent.kind);
   }, [vfxEvent]);
+
+  useEffect(() => {
+    if (!mealAction) return;
+    engineRef.current?.playMealAction(
+      mealAction.petId,
+      mealAction.kind === "eat" ? { kind: "eat", foods: mealAction.foods } : { kind: "drink" }
+    );
+  }, [mealAction]);
+
+  // 방이 다시 그려질 때(모드/가구 변경)도 게이지를 다시 붙이도록 sceneData 이후에 실행
+  useEffect(() => {
+    engineRef.current?.setWaterGauge(waterGauge);
+  }, [waterGauge, mode, pets, activePetId, editMode]);
 
   return (
     <div className="diorama-stage">

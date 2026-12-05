@@ -113,6 +113,20 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   cannot_add_self: "자기 자신은 친구로 추가할 수 없어요.",
   birthdate_required_for_saju: "사주/궁합 풀이를 위해 생년월일을 먼저 등록해 주세요.",
   network_error: "서버와 연결할 수 없어요. 네트워크 상태를 확인해 주세요.",
+  minor_mode: "만 19세 미만은 감량·증량 모드 대신 균형 모드를 쓸 수 있어요.",
+  minor_weight: "체중 기록은 만 19세부터 쓸 수 있어요.",
+  invalid_meal_profile: "키·활동량을 다시 확인해 주세요.",
+  meal_profile_required: "먼저 식단 설정을 마쳐 주세요.",
+  invalid_custom_food: "음식 이름과 숫자를 다시 확인해 주세요.",
+  custom_food_needs_numbers: "칼로리나 탄수화물·단백질·지방 중 하나는 입력해 주세요.",
+  custom_food_exists: "이미 기본 목록에 있는 음식이에요. 검색해서 추가해 주세요.",
+  custom_food_limit: "직접 등록한 음식이 너무 많아요. 안 쓰는 음식을 지워 주세요.",
+  unknown_food: "목록에 없는 음식이에요. 다시 골라 주세요.",
+  invalid_water_ml: "물은 50~2000mL 사이로 기록할 수 있어요.",
+  invalid_weight: "체중은 30~250kg 사이로 입력해 주세요.",
+  weekly_check_not_ready: "점검에 필요한 기록이 아직 부족해요.",
+  weekly_check_changed: "기록이 바뀌어 제안이 달라졌어요. 다시 확인해 주세요.",
+  not_meal_pet: "식단 펫에서만 쓸 수 있는 기능이에요.",
 };
 
 export function formatApiError(err: unknown): string {
@@ -655,4 +669,290 @@ export async function postGuestbook(
       body: JSON.stringify(input),
     }
   );
+}
+
+/* ───────── 식단 펫 (category = "meal") ───────── */
+
+export type MealSlotKey = "breakfast" | "lunch" | "dinner" | "snack";
+
+export interface MealProfileDto {
+  sex: "F" | "M";
+  heightCm: number;
+  weightKg: number | null;
+  activity: 1 | 2 | 3 | 4;
+  mode: "balance" | "maintain" | "lose" | "gain";
+  showKcal: boolean;
+  allergies: string;
+  adjustKcal: number;
+  cupMl: number;
+}
+
+export interface MealItemDto {
+  id: number;
+  code: string;
+  name: string;
+  portion: number;
+  grams: number;
+  kcal: number | null;
+  carbG: number;
+  proteinG: number;
+  fatG: number;
+  sugarG: number;
+  sodiumMg: number;
+  sure: boolean;
+}
+
+export interface MealLogDto {
+  id: number;
+  date: string;
+  slot: MealSlotKey;
+  mode: string;
+  note: string;
+  hasPhoto: boolean;
+  createdAt: string;
+  items: MealItemDto[];
+}
+
+export interface FoodNutritionDto {
+  code: string;
+  name: string;
+  portion: number;
+  grams: number;
+  kcal: number;
+  carbG: number;
+  proteinG: number;
+  fatG: number;
+  sugarG: number;
+  sodiumMg: number;
+}
+
+export interface MealFoodDto {
+  code: string;
+  name: string;
+  servingG: number;
+  role: string;
+  custom: boolean;
+  per1: FoodNutritionDto;
+}
+
+export interface CustomFoodFormDto {
+  name: string;
+  servingG?: number;
+  kcal?: number | null;
+  carbG?: number;
+  proteinG?: number;
+  fatG?: number;
+  sugarG?: number;
+  sodiumMg?: number;
+  isDrink?: boolean;
+}
+
+export type TasteKey =
+  | "sweet" | "spicy" | "salty" | "savory" | "light" | "hearty" | "warm"
+  | "cold" | "crispy" | "noodle" | "rice" | "meat" | "soup" | "fresh";
+
+export interface RadarAxisDto {
+  key: "carb" | "protein" | "fat" | "sugar" | "sodium" | "water";
+  label: string;
+  value: number;
+  unit: "g" | "mg" | "mL";
+  ref: number;
+  kind: "range" | "limit" | "goal";
+  pct: number;
+  band: [number, number] | null;
+}
+
+export type VisionErrorKey = "ollama_unreachable" | "model_missing" | "no_vision" | "timeout" | "bad_output";
+
+export interface VisionCheckDto {
+  ok: boolean;
+  ollamaUrl: string;
+  model: string;
+  reachable: boolean;
+  version: string | null;
+  installed: boolean;
+  vision: boolean | null;
+  error: VisionErrorKey | null;
+}
+
+/** 사진 인식 점검 (Ollama 연결·모델·이미지 지원) */
+export function checkMealVision(nickname: string, petId: number) {
+  return requestJson<{ ok: true; check: VisionCheckDto }>(`/api/pets/${petId}/meal/vision-check?nickname=${encodeURIComponent(nickname)}`);
+}
+
+export interface MealDraftDto {
+  slot: MealSlotKey | null;
+  items: { code: string; name: string; portion: number; sure: boolean; per1?: FoodNutritionDto; custom?: boolean }[];
+  unmatched: string[];
+  source: string;
+  visionSource?: "spark-vision" | "ollama-vision" | "none";
+  visionError?: VisionErrorKey | null;
+}
+
+export type MealTodayDto =
+  | { needsSetup: true; minor: boolean; date: string }
+  | {
+      needsSetup: false;
+      minor: boolean;
+      date: string;
+      profile: MealProfileDto;
+      targets: {
+        eer: number | null;
+        min: number | null;
+        max: number | null;
+        floor: number | null;
+        adjust: number;
+        waterGoalMl: number;
+        minor: boolean;
+        macros: { carbPct: [number, number]; proteinPct: [number, number]; fatPct: [number, number] };
+      };
+      totals: { kcal: number | null; carbG: number; proteinG: number; fatG: number; sugarG: number; sodiumMg: number; count: number };
+      status: "none" | "under" | "in" | "over";
+      logs: MealLogDto[];
+      water: { ml: number; plainMl: number; drinkMl: number; goalMl: number; logs: { id: number; ml: number; source: string; foodCode: string | null; createdAt: string }[] };
+      tasks: { id: number; title: string; status: string }[];
+      week: { date: string; status: "none" | "under" | "in" | "over"; waterDone: boolean }[];
+      concern: boolean;
+      radar: RadarAxisDto[];
+    };
+
+const q = (nickname: string) => `nickname=${encodeURIComponent(nickname)}`;
+const jsonPost = (body: unknown, method = "POST"): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export function getMealToday(nickname: string, petId: number) {
+  return requestJson<{ ok: true; today: MealTodayDto }>(`/api/pets/${petId}/meal?${q(nickname)}`);
+}
+
+export function saveMealProfile(nickname: string, petId: number, profile: Partial<MealProfileDto>) {
+  return requestJson<{ ok: true; profile: MealProfileDto; today: MealTodayDto }>(
+    `/api/pets/${petId}/meal`,
+    jsonPost({ nickname, profile }, "PUT")
+  );
+}
+
+export function recognizeMeal(nickname: string, petId: number, text: string, photo?: File | null) {
+  type Res = { ok: true; draft?: MealDraftDto; fromPhoto?: boolean; safetyBlocked?: boolean; safetyKind?: "crisis" | "eating_disorder"; message?: string };
+  if (photo) {
+    const form = new FormData();
+    form.append("nickname", nickname);
+    if (text) form.append("text", text);
+    form.append("photo", photo);
+    return requestJson<Res>(`/api/pets/${petId}/meal/recognize`, { method: "POST", body: form });
+  }
+  return requestJson<Res>(`/api/pets/${petId}/meal/recognize`, jsonPost({ nickname, text }));
+}
+
+export interface SaveMealResultDto {
+  log: MealLogDto;
+  reward: { rewardPoints: number; rewardXp: number; bonusApplied: boolean } | null;
+  waterAddedMl: number;
+  waterReward: { rewardPoints: number; rewardXp: number } | null;
+}
+
+export async function saveMealLog(
+  nickname: string,
+  petId: number,
+  meal: { slot: MealSlotKey; items: { code: string; portion: number; sure?: boolean }[]; note?: string; mode?: string },
+  photo?: File | null
+) {
+  if (photo) {
+    const form = new FormData();
+    form.set("payload", JSON.stringify({ nickname, meal }));
+    form.set("photo", photo);
+    return requestJson<{ ok: true; result: SaveMealResultDto }>(`/api/pets/${petId}/meal/logs`, { method: "POST", body: form });
+  }
+  return requestJson<{ ok: true; result: SaveMealResultDto }>(`/api/pets/${petId}/meal/logs`, jsonPost({ nickname, meal }));
+}
+
+export function deleteMealLog(nickname: string, petId: number, logId: number) {
+  return requestJson<{ ok: true }>(`/api/pets/${petId}/meal/logs/${logId}?${q(nickname)}`, { method: "DELETE" });
+}
+
+export function searchMealFoods(nickname: string, petId: number, query: string) {
+  return requestJson<{ ok: true; foods: MealFoodDto[] }>(
+    `/api/pets/${petId}/meal/foods?${q(nickname)}&q=${encodeURIComponent(query)}`
+  );
+}
+
+/** 못 찾은 음식 직접 등록 (서버에 저장, 다음부터 인식 후보에 들어감). */
+export function addMealFood(nickname: string, petId: number, food: CustomFoodFormDto) {
+  return requestJson<{ ok: true; food: MealFoodDto }>(`/api/pets/${petId}/meal/foods`, jsonPost({ nickname, food }));
+}
+
+export function deleteMealFood(nickname: string, petId: number, code: string) {
+  return requestJson<{ ok: true }>(`/api/pets/${petId}/meal/foods?${q(nickname)}&code=${encodeURIComponent(code)}`, { method: "DELETE" });
+}
+
+export function addMealWater(nickname: string, petId: number, ml?: number) {
+  return requestJson<{ logId: number; totalMl: number; reward: { rewardPoints: number } | null }>(
+    `/api/pets/${petId}/meal/water`,
+    jsonPost({ nickname, ml })
+  );
+}
+
+export function removeMealWater(nickname: string, petId: number, logId: number) {
+  return requestJson<{ ok: true }>(`/api/pets/${petId}/meal/water?${q(nickname)}&logId=${logId}`, { method: "DELETE" });
+}
+
+export interface WeightSummaryDto {
+  series: { date: string; kg: number | null; trend: number | null }[];
+  check:
+    | { ready: false; weighIns: number; foodDays: number; need: { weighIns: number; foodDays: number } }
+    | {
+        ready: true;
+        weighIns: number;
+        foodDays: number;
+        slopeKgPerWeek: number;
+        avgIntake: number;
+        estimatedTdee: number;
+        currentAdjust: number;
+        nextAdjust: number;
+        now: { min: number; max: number; floor: number };
+        preview: { min: number; max: number };
+        reason: string | null;
+      }
+    | null;
+}
+
+export function getMealWeight(nickname: string, petId: number) {
+  return requestJson<{ ok: true } & WeightSummaryDto>(`/api/pets/${petId}/meal/weight?${q(nickname)}`);
+}
+
+export function addMealWeight(nickname: string, petId: number, kg: number) {
+  return requestJson<{ ok: true } & WeightSummaryDto>(`/api/pets/${petId}/meal/weight`, jsonPost({ nickname, kg }));
+}
+
+export function applyMealWeeklyAdjust(nickname: string, petId: number, adjustKcal: number) {
+  return requestJson<{ ok: true; adjustKcal: number }>(`/api/pets/${petId}/meal/weight`, jsonPost({ nickname, adjustKcal }, "PUT"));
+}
+
+export function getMealWeekly(nickname: string, petId: number) {
+  return requestJson<{
+    ok: true;
+    weekly: {
+      days: { date: string; count: number; waterMl: number }[];
+      loggedDays: number;
+      finding: { id: string; finding: string; goal: string };
+      message: string;
+      source: string;
+    };
+  }>(`/api/pets/${petId}/meal/weekly?${q(nickname)}`);
+}
+
+export function suggestMeal(nickname: string, petId: number, context: "store" | "restaurant" | "home" | "any") {
+  return requestJson<{
+    ok: true;
+    suggestion: {
+      context: string;
+      source: string;
+      mode: "balance" | "maintain" | "lose" | "gain";
+      nutritionLed: boolean;
+      tastes: TasteKey[];
+      picks: { codes: string[]; names: string[]; tastes: TasteKey[]; angle: "taste" | "nutrition"; reason: string }[];
+    };
+  }>(`/api/pets/${petId}/meal/suggest`, jsonPost({ nickname, context }));
 }

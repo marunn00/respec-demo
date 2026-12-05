@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BottomNav } from "@/components/hud/BottomNav";
 import { computeHubSafeInsets, PetBubble } from "@/components/hud/PetBubble";
@@ -16,13 +16,14 @@ import {
 } from "@/components/panels/FriendsPanel";
 import { GoalPanel } from "@/components/panels/GoalPanel";
 import { LifePanel } from "@/components/panels/LifePanel";
+import { MealPanel } from "@/components/panels/MealPanel";
 import {
   nextRoomRotation,
   RoomEditorBar,
 } from "@/components/panels/RoomEditorBar";
 import { ShopPanel } from "@/components/panels/ShopPanel";
 import { SideDrawer } from "@/components/panels/SideDrawer";
-import { DioramaCanvas } from "@/components/scene/DioramaCanvas";
+import { DioramaCanvas, type MealActionEvent } from "@/components/scene/DioramaCanvas";
 import { useClock } from "@/hooks/useClock";
 import {
   type PanelKey,
@@ -31,7 +32,9 @@ import {
   useGameState,
 } from "@/hooks/useGameState";
 import {
+  addMealWater,
   formatApiError,
+  getMealToday,
   getFriendDetail,
   getInventory,
   mutatePetRoom,
@@ -41,6 +44,7 @@ import type { InventoryItemSummary } from "@/lib/inventory";
 import type { PlacedFurnitureItem } from "@/lib/pets";
 import type { TaskSummary } from "@/lib/tasks";
 import type { PetScreenAnchor } from "@/scene/DioramaEngine";
+import type { WaterGaugeInfo } from "@/scene/mealScene";
 
 const STORAGE_NICKNAME_KEY = "respec.nickname";
 
@@ -72,6 +76,11 @@ const PANEL_META: Record<
     title: "친구 마당 & 방명록",
     icon: "friends",
     subtitle: "친구 방 방문, 사주 궁합 비교 및 방명록 소통",
+  },
+  meal: {
+    title: "식단 · 물 · 체중",
+    icon: "goal",
+    subtitle: "한 줄 식단 기록, 물 잔 채우기, 체중 추세와 주간 분석 (로컬 LLM)",
   },
   chat: {
     title: "대화 기록 & 분석 노트",
@@ -224,6 +233,74 @@ export default function HubPage() {
   const handlePanelRefresh = useCallback(async () => {
     await refreshGameState(true);
   }, [refreshGameState]);
+
+  const { setMealDraft } = game;
+  const handleMealDraftConsumed = useCallback(() => setMealDraft(null), [setMealDraft]);
+
+  // 식단 펫 방 연출: 디스펜서 게이지 + 마시기/먹기 동작
+  const [mealAction, setMealAction] = useState<MealActionEvent | null>(null);
+  const [waterGauge, setWaterGauge] = useState<WaterGaugeInfo | null>(null);
+  const mealSeqRef = useRef(0);
+  const mealPetId = game.activePet?.category === "meal" && !visitingFriend ? game.activePet.id : null;
+  const playMealDrink = useCallback(() => {
+    if (mealPetId === null) return;
+    mealSeqRef.current += 1;
+    setMealAction({ seq: mealSeqRef.current, petId: mealPetId, kind: "drink" });
+  }, [mealPetId]);
+  const playMealEat = useCallback(
+    (foods: { code: string; name: string }[]) => {
+      if (mealPetId === null) return;
+      mealSeqRef.current += 1;
+      setMealAction({ seq: mealSeqRef.current, petId: mealPetId, kind: "eat", foods: foods.map((f) => f.name) });
+    },
+    [mealPetId]
+  );
+  useEffect(() => {
+    if (mealPetId === null || !nickname) {
+      setWaterGauge(null);
+      return;
+    }
+    let alive = true;
+    getMealToday(nickname, mealPetId)
+      .then((res) => {
+        if (!alive) return;
+        setWaterGauge(
+          res.today.needsSetup ? null : { ml: res.today.water.ml, goalMl: res.today.water.goalMl, cupMl: res.today.profile.cupMl }
+        );
+      })
+      .catch(() => {
+        if (alive) setWaterGauge(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [mealPetId, nickname, game.panelRefreshSeq]);
+
+  // 식단 펫 방의 워터 디스펜서를 누르면 한 컵 기록
+  const handleFurnitureClick = useCallback(
+    async (itemId: string) => {
+      const pet = game.activePet;
+      if (visitingFriend || !nickname || !pet || pet.category !== "meal") return;
+      if (itemId !== "water_station") return;
+      try {
+        const res = await addMealWater(nickname, pet.id);
+        playMealDrink();
+        setWaterGauge((g) => (g ? { ...g, ml: res.totalMl } : g));
+        game.showBubble({
+          petId: pet.id,
+          petName: pet.name,
+          text: res.reward ? "오늘 마실 만큼 다 마셨어! 고마워." : "꿀꺽! 시원하다.",
+          factBadge: res.reward ? `물 목표 달성 · +${res.reward.rewardPoints}P` : `물 한 잔 · 오늘 ${res.totalMl}mL`,
+          isThinking: false,
+          isProactive: false,
+        });
+        if (res.reward) await refreshGameState(true);
+      } catch (err) {
+        setErrorBanner(formatApiError(err));
+      }
+    },
+    [game, visitingFriend, nickname, refreshGameState, setErrorBanner, playMealDrink]
+  );
 
   const handleShopRefresh = useCallback(async () => {
     await Promise.all([refreshGameState(true), loadEditorInventory()]);
@@ -539,6 +616,9 @@ export default function HubPage() {
         bubblePetId={game.bubble?.petId ?? null}
         onPetClick={handlePetCanvasClick}
         onTileClick={(x, y) => void handleTileClick(x, y)}
+        onFurnitureClick={(itemId) => void handleFurnitureClick(itemId)}
+        mealAction={mealAction}
+        waterGauge={waterGauge}
         onAnchorChange={handleAnchorChange}
       />
 
@@ -786,6 +866,25 @@ export default function HubPage() {
             onTriggerVfx={game.triggerVfx}
             onShowBubble={game.showBubble}
             onError={setErrorBanner}
+          />
+        ) : null}
+
+        {game.activePanel === "meal" && nickname ? (
+          <MealPanel
+            key={game.activePet?.id ?? "none"}
+            nickname={nickname}
+            pet={game.activePet}
+            draft={game.mealDraft}
+            refreshKey={game.panelRefreshSeq}
+            onDraftConsumed={handleMealDraftConsumed}
+            onRefresh={handlePanelRefresh}
+            onTriggerVfx={game.triggerVfx}
+            onShowBubble={game.showBubble}
+            onTriggerSafety={setPanelSafetyModal}
+            onError={setErrorBanner}
+            onMealServed={playMealEat}
+            onWaterDrunk={playMealDrink}
+            onWaterStatus={setWaterGauge}
           />
         ) : null}
 

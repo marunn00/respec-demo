@@ -48,10 +48,11 @@ export function BottomNav({
     onChatOpenChange?.(resolveChatComposerOpen(chatOpen, hasActivePet));
   }, [chatOpen, hasActivePet, onChatOpenChange]);
 
+  const isMealPet = activePet?.category === "meal";
   const primaryTrackPanel: PanelKey =
-    activePet?.track === "life" ? "life" : "goal";
+    activePet?.track === "life" ? "life" : isMealPet ? "meal" : "goal";
   const primaryTrackLabel =
-    activePet?.track === "life" ? "라이프" : "오늘";
+    activePet?.track === "life" ? "라이프" : isMealPet ? "식단" : "오늘";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

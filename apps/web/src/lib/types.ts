@@ -9,7 +9,7 @@ export type {
 } from "@respec/pixel-engine";
 
 export type PetTrack = "goal" | "life";
-export type GoalCategory = "study" | "cert" | "diet" | "travel" | "bucket" | "custom";
+export type GoalCategory = "study" | "cert" | "diet" | "meal" | "travel" | "bucket" | "custom";
 export type LifeCategory = "saju" | "compat" | "love" | "custom_life";
 export type PetCategory = GoalCategory | LifeCategory;
 export type TimePeriod = "morning" | "day" | "sunset" | "night";
@@ -20,7 +20,9 @@ export type UserEventType =
   | "pet_updated"
   | "room_updated"
   | "desktop_toggled"
-  | "proactive_message";
+  | "proactive_message"
+  | "meal_logged"
+  | "water_logged";
 
 export interface UserEvent {
   type: UserEventType;
