@@ -874,9 +874,10 @@ export class RoomWorld {
         if (dx < -0.05) tHit = Math.min(tHit, (-3.98 - o.x) / dx);
         const y = o.y + s.e * tHit;
         const visible = Number.isFinite(tHit) && y > 1.15 && y < 3.2;
-        pos[i * 3] = o.x + dx * tHit;
+        // hidden stars park below the floor (never write Infinity/NaN into the buffer)
+        pos[i * 3] = visible ? o.x + dx * tHit : o.x;
         pos[i * 3 + 1] = visible ? y : -10;
-        pos[i * 3 + 2] = o.z + dz * tHit;
+        pos[i * 3 + 2] = visible ? o.z + dz * tHit : o.z;
         const tw = rm ? 1 : 0.65 + 0.35 * Math.sin(this.time * 3 * s.sp + i);
         const k = visible ? strength * tw : 0;
         col[i * 3] = 0.85 * k;

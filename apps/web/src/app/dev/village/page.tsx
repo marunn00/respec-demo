@@ -10,7 +10,7 @@ import type { TimePeriod } from "@/lib/types";
 
 const MOCK: VillagePetInput[] = [
   { id: 11, name: "별이", species: "spirit", formStage: 2, category: "saju", location: "observatory", routineSlot: "evening", hasUnread: true },
-  { id: 12, name: "콩이", species: "shiba", formStage: 1, category: "meal", location: "kitchen", routineSlot: "meal", hasUnread: false },
+  { id: 12, name: "콩이", species: "panda", formStage: 1, category: "meal", location: "kitchen", routineSlot: "meal", hasUnread: false },
 ];
 
 const LOCATIONS: VillageLocation[] = ["home", "plaza", "garden", "observatory", "kitchen"];

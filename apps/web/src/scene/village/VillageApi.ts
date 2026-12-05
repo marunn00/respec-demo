@@ -26,7 +26,10 @@ export interface VillageEngineOptions {
 }
 
 const FOV = 28;
-const PITCH = (48 * Math.PI) / 180;
+const PITCH_WIDE = (48 * Math.PI) / 180;
+/** portrait looks a bit more top-down so the island fills the tall screen */
+const PITCH_TALL = (54 * Math.PI) / 180;
+const PET_TAP_RADIUS_PX = 34;
 const MAX_YAW = (25 * Math.PI) / 180;
 const TAP_SLOP = 7;
 const CAMERA_MS = 600;
@@ -100,6 +103,10 @@ class VillageEngine implements VillageEngineApi {
   private draft: { owner: number | "next"; value: DecorDraft } | null = null;
   private decorMode = false;
   private anchorV = new THREE.Vector3();
+  /** where a tall (phone) screen first looks: centroid of the pets' houses, else the plaza */
+  private homeFocus = { x: 0, z: 1 };
+  private userMovedCamera = false;
+  private hoverPetId: number | null = null;
 
   private pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number; shift: boolean }>();
   private gesture: { dist: number; angle: number; zoomed: boolean } | null = null;
@@ -202,10 +209,20 @@ class VillageEngine implements VillageEngineApi {
       this.pets.relayout();
     }
     this.pets.setPets(this.petInputs, !first);
+    this.updateHomeFocus();
     if (this.room) {
       const me = this.petInputs.find((p) => p.id === this.room!.petId);
       if (me) this.room.setRoutine(me.routineSlot, true);
     }
+  }
+
+  private updateHomeFocus(): void {
+    const houses = this.layout?.lots.filter((l) => l.petId !== null).map((l) => this.world.props?.houses.get(l.lotId)?.center) ?? [];
+    const pts = houses.filter((h): h is THREE.Vector3 => !!h);
+    const next = pts.length ? { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, z: pts.reduce((a, p) => a + p.z, 0) / pts.length + 4.2 } : { x: 0, z: 1 };
+    const changed = Math.abs(next.x - this.homeFocus.x) + Math.abs(next.z - this.homeFocus.z) > 0.01;
+    this.homeFocus = next;
+    if (changed && !this.userMovedCamera && this.mode === "village" && !this.camAnim) this.cam = this.homeCam();
   }
 
   focusHouse(petId: number): Promise<void> {
@@ -215,6 +232,7 @@ class VillageEngine implements VillageEngineApi {
     const target = house ? house.center : this.pets.get(petId)?.group.position;
     if (!target) return Promise.resolve();
     this.zoomStop = 1;
+    this.pets.showTag(petId);
     return this.animateCam({ x: target.x, y: target.y, z: target.z + 0.9, dist: this.nearDist() * 0.92, yaw: 0 }, CAMERA_MS);
   }
 
@@ -320,11 +338,12 @@ class VillageEngine implements VillageEngineApi {
     if (!p) return Promise.resolve();
     const t = Math.tan((FOV * Math.PI) / 360);
     const unitsPerPx = (2 * this.cam.dist * t) / Math.max(1, this.height);
-    const dz = ((screenYRatio - 0.5) * this.height * unitsPerPx) / Math.sin(PITCH);
+    const dz = ((screenYRatio - 0.5) * this.height * unitsPerPx) / Math.sin(this.pitch);
     // the camera target sits "up-screen" (away from the camera) from the pet by dz
     const fx = -Math.sin(this.cam.yaw);
     const fz = -Math.cos(this.cam.yaw);
     const to = this.clampCam({ ...this.cam, x: p.x + fx * dz, y: 0, z: p.z + fz * dz });
+    this.pets.showTag(petId);
     return this.animateCam(to, 300);
   }
 
@@ -453,6 +472,10 @@ class VillageEngine implements VillageEngineApi {
 
   /* ───────────────────────── camera ───────────────────────── */
 
+  private get pitch(): number {
+    return this.aspect >= 1 ? PITCH_WIDE : PITCH_TALL;
+  }
+
   private get aspect(): number {
     return this.width / Math.max(1, this.height);
   }
@@ -463,14 +486,16 @@ class VillageEngine implements VillageEngineApi {
   }
 
   private farDist(): number {
-    return this.aspect >= 1 ? this.distForWidth(24, 19) : this.distForWidth(19, 0);
+    return this.aspect >= 1 ? this.distForWidth(24, 19) : this.distForWidth(13.5, 0);
   }
   private nearDist(): number {
-    return this.aspect >= 1 ? this.distForWidth(14, 8.5) : this.distForWidth(9.5, 0);
+    return this.aspect >= 1 ? this.distForWidth(14, 8.5) : this.distForWidth(9, 0);
   }
 
   private homeCam(): CamState {
-    return { x: 0, y: 0, z: this.aspect >= 1 ? -0.6 : 0.2, dist: this.zoomStop ? this.nearDist() : this.farDist(), yaw: 0 };
+    // wide screens show the whole island; tall screens start between the user's pet houses
+    const f = this.aspect >= 1 ? { x: 0, z: -0.6 } : this.homeFocus;
+    return this.clampCam({ x: f.x, y: 0, z: f.z, dist: this.zoomStop ? this.nearDist() : this.farDist(), yaw: 0 });
   }
 
   private roomCam(decor = this.decorMode): CamState {
@@ -485,7 +510,8 @@ class VillageEngine implements VillageEngineApi {
     const t = Math.tan((FOV * Math.PI) / 360);
     const halfW = c.dist * t * this.aspect;
     const limX = Math.max(0, 11 - halfW * 0.75);
-    const limZ = Math.max(1.5, 9 - c.dist * t * 0.6);
+    // tall screens see far more ground depth than width: let the target roam the whole island
+    const limZ = this.aspect >= 1 ? Math.max(1.5, 9 - c.dist * t * 0.6) : 8;
     return {
       ...c,
       x: Math.max(-limX, Math.min(limX, c.x)),
@@ -525,8 +551,8 @@ class VillageEngine implements VillageEngineApi {
 
   private applyCamera(): void {
     const c = this.cam;
-    const cp = Math.cos(PITCH);
-    this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, c.y + Math.sin(PITCH) * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
+    const cp = Math.cos(this.pitch);
+    this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, c.y + Math.sin(this.pitch) * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
     this.camera.lookAt(c.x, c.y, c.z);
     this.camera.near = Math.max(0.5, c.dist * 0.3);
     this.camera.far = c.dist * 4 + 200;
@@ -555,7 +581,10 @@ class VillageEngine implements VillageEngineApi {
 
   private onMove = (e: PointerEvent) => {
     const p = this.pointers.get(e.pointerId);
-    if (!p) return;
+    if (!p) {
+      if (e.pointerType === "mouse" && this.mode === "village") this.updateHover(e.clientX, e.clientY);
+      return;
+    }
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     p.x = e.clientX;
@@ -563,6 +592,7 @@ class VillageEngine implements VillageEngineApi {
     if (Math.hypot(p.x - p.sx, p.y - p.sy) > TAP_SLOP) this.moved = true;
     if (!this.moved) return;
     this.camAnim = null;
+    this.userMovedCamera = true;
     if (this.pointers.size >= 2 && this.gesture) {
       const [a, b] = [...this.pointers.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -592,7 +622,7 @@ class VillageEngine implements VillageEngineApi {
     const cy = Math.cos(this.cam.yaw);
     const sy = Math.sin(this.cam.yaw);
     const mx = -dx * unitsPerPx;
-    const mz = (-dy * unitsPerPx) / Math.sin(PITCH);
+    const mz = (-dy * unitsPerPx) / Math.sin(this.pitch);
     this.cam = this.clampCam({ ...this.cam, x: this.cam.x + mx * cy + mz * sy, z: this.cam.z - mx * sy + mz * cy });
   };
 
@@ -615,6 +645,7 @@ class VillageEngine implements VillageEngineApi {
 
   private setZoom(stop: 0 | 1): void {
     if (this.mode !== "village") return;
+    this.userMovedCamera = true;
     if (stop === this.zoomStop) return;
     this.zoomStop = stop;
     void this.animateCam(this.clampCam({ ...this.cam, dist: stop ? this.nearDist() : this.farDist() }), 380);
@@ -648,20 +679,55 @@ class VillageEngine implements VillageEngineApi {
       this.props()?.skipBuild();
       return;
     }
-    const petMeshes = this.pets.actors.map((a) => a.hitMesh);
-    const petHit = this.raycaster.intersectObjects(petMeshes, false)[0];
-    const houseHit = this.raycaster.intersectObjects(this.world.props?.hitTargets ?? [], false)[0];
-    if (petHit && (!houseHit || petHit.distance <= houseHit.distance + 1.5)) {
-      const id = petHit.object.userData.petId as number;
-      this.pets.get(id)?.triggerHappy(1.0);
-      this.petTapCbs.forEach((cb) => cb(id));
+    // Pets win over houses: generous screen-space target around the whole sprite.
+    const petId = this.pickPet(clientX - rect.left, clientY - rect.top);
+    if (petId !== null) {
+      this.pets.get(petId)?.triggerHappy(1.0);
+      this.pets.showTag(petId);
+      this.petTapCbs.forEach((cb) => cb(petId));
       return;
     }
+    const houseHit = this.raycaster.intersectObjects(this.world.props?.hitTargets ?? [], false)[0];
     if (houseHit) {
       const { petId } = houseHit.object.userData as { petId: number | null };
       if (petId == null) this.emptyTapCbs.forEach((cb) => cb());
       else this.houseTapCbs.forEach((cb) => cb(petId));
     }
+  }
+
+  /** Nearest pet whose feet→head segment lies within the tap radius (CSS px, canvas-relative). */
+  private pickPet(px: number, py: number): number | null {
+    let best: number | null = null;
+    let bestD = Infinity;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    for (const h of this.pets.hitPoints()) {
+      a.copy(h.feet).project(this.camera);
+      b.copy(h.head).project(this.camera);
+      if (a.z > 1 || b.z > 1) continue;
+      const ax = ((a.x + 1) / 2) * this.width;
+      const ay = ((1 - a.y) / 2) * this.height;
+      const bx = ((b.x + 1) / 2) * this.width;
+      const by = ((1 - b.y) / 2) * this.height;
+      const len = Math.hypot(bx - ax, by - ay);
+      const t = len > 0 ? Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / (len * len))) : 0;
+      const d = Math.hypot(px - (ax + (bx - ax) * t), py - (ay + (by - ay) * t));
+      const radius = Math.max(PET_TAP_RADIUS_PX, len * 0.42);
+      if (d <= radius && d < bestD) {
+        bestD = d;
+        best = h.id;
+      }
+    }
+    return best;
+  }
+
+  private updateHover(clientX: number, clientY: number): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const id = this.pickPet(clientX - rect.left, clientY - rect.top);
+    if (id === this.hoverPetId) return;
+    this.hoverPetId = id;
+    this.pets.hoverTag(id);
+    this.canvas.style.cursor = id !== null ? "pointer" : "";
   }
 
   /* ───────────────────────── frame ───────────────────────── */
