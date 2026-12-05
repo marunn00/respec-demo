@@ -12,6 +12,7 @@ import { RoomView } from "@/components/home/RoomView";
 import { TodayCard } from "@/components/home/TodayCard";
 import { buildTodayCard } from "@/components/home/homeModel";
 import { useVillage } from "@/components/home/VillageProvider";
+import { PushSoftAsk } from "@/components/home/PushSoftAsk";
 import { categoryColor } from "@/components/home/petColors";
 import { isIos, isStandalone } from "@/lib/pwa/installPrompt";
 
@@ -106,6 +107,7 @@ export default function HomePage() {
     <div className="rs-home">
       <HomeHeader now={now} devClock={devClock.overridden} canAdopt={!loading && pets.length > 0 && pets.length < MAX_LOTS} />
       <div className="rs-home__spacer" />
+      <PushSoftAsk />
       <div className="rs-home__dock">
         {loading ? (
           <div className="rs-todaycard is-skeleton" data-interactive>

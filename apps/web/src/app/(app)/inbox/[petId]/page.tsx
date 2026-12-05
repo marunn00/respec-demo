@@ -17,10 +17,8 @@ export default function ThreadPage() {
   const petId = Number(params?.petId);
   const pet = pets.find((p) => p.id === petId) ?? null;
 
-  const back = () => {
-    if (window.history.length > 1) router.back();
-    else router.replace("/inbox");
-  };
+  // UX §5.1: `<` always lands on /inbox, also after a push cold start (never exits the app).
+  const back = () => router.replace("/inbox");
 
   if (!pet) {
     return (

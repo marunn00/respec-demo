@@ -499,6 +499,40 @@
   margin-left: auto;
 }
 
+/* inbox rows (§7.7): 80pt, avatar 48, unread dot + count, reason line */
+.rs-dm {
+  min-height: 80px;
+}
+.rs-dm__top {
+  justify-content: space-between;
+}
+.rs-dm__preview {
+  justify-content: space-between;
+  gap: 8px;
+}
+.rs-dm__time {
+  font-size: var(--fs-12);
+}
+.rs-badge--amber {
+  background: var(--accent);
+  flex: none;
+}
+.rs-dm.is-unread .rs-dm__ring {
+  border-color: var(--accent);
+}
+
+.rs-softask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rs-softask__msg {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
 /* tabbar badge: amber per §6.4 */
 .rs-tab__badge {
   background: var(--accent);
