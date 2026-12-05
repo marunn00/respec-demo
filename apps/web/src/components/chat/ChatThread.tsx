@@ -41,6 +41,9 @@ import { SajuCard } from "./SajuCard";
 import { guessSlot, MealDraftCard, type MealDraftSubmit } from "./MealDraftCard";
 import { BirthdayCard, MealProfileCard } from "./InlineCards";
 import { QuickChips, type QuickChip } from "./QuickChips";
+import { ReasonSheet } from "./ReasonSheet";
+
+const SLOT_NAMES: Record<string, string> = { breakfast: "아침", lunch: "점심", dinner: "저녁", snack: "간식" };
 
 const drafts = new Map<number, string>(); // per-pet input draft kept for the session (UX §5.2)
 const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
@@ -90,6 +93,7 @@ export function ChatThread({
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
   const [mealPrefs, setMealPrefs] = useState<{ showKcal: boolean; needsSetup: boolean; minor: boolean } | null>(null);
   const [online, setOnline] = useState(true);
+  const [reasonItem, setReasonItem] = useState<ChatItem | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const photos = useRef<Record<string, File>>({});
@@ -448,6 +452,7 @@ export function ChatThread({
                 pet={pet}
                 groupEnd={isGroupEnd(shown, i) || Boolean(item.attachment)}
                 onRetry={() => void send(item.text, item.key)}
+                onReason={setReasonItem}
               >
                 {item.attachment?.kind === "meal_draft" ? (
                   <MealDraftCard
@@ -474,6 +479,20 @@ export function ChatThread({
                 {item.attachment?.kind === "birthday" && user ? (
                   <BirthdayCard birthYear={user.birthYear} onSave={saveBirthday} />
                 ) : null}
+                {item.attachment?.kind === "meal_saved" ? (
+                  <div className="rs-draft is-saved">
+                    <span className="rs-draft__saved-icon" aria-hidden>
+                      <Icon name="check" size={16} stroke={2.4} />
+                    </span>
+                    <div>
+                      <strong>{item.attachment.slot ? `${SLOT_NAMES[item.attachment.slot] ?? "끼니"} 기록 완료` : "기록 완료"}</strong>
+                      <span>{item.attachment.names.join(", ")}</span>
+                    </div>
+                    <button type="button" className="rs-text-btn" onClick={() => router.push(`/records?pet=${petId}`)}>
+                      기록에서 보기 <Icon name="chevron" size={14} />
+                    </button>
+                  </div>
+                ) : null}
               </MessageBubble>
             </React.Fragment>
           ))
@@ -490,6 +509,8 @@ export function ChatThread({
           </div>
         ) : null}
       </div>
+
+      {pet ? <ReasonSheet pet={pet} item={reasonItem} onClose={() => setReasonItem(null)} /> : null}
 
       <div className="rs-composer-wrap">
         <QuickChips chips={chips} />

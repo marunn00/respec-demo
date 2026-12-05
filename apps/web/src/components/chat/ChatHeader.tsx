@@ -7,6 +7,10 @@ import { Icon } from "@/components/shell/Icon";
 import { statusLine } from "@/components/home/homeModel";
 import { useDesktopToggle } from "@/components/home/PetQuickActions";
 import { useLifeState } from "@/hooks/useLifeState";
+import { formatApiError, quietPetIntent } from "@/lib/apiClient";
+import { useSession } from "@/components/shell/AppSession";
+import { useToast } from "@/components/shell/Toast";
+import { josa } from "@/components/shell/josa";
 
 /** DM header: back or close, avatar + name + live status, ⋯ menu (방 가기 · PC로 꺼내기). */
 export function ChatHeader({
@@ -24,6 +28,8 @@ export function ChatHeader({
   onRoom?: () => void;
 }) {
   const life = useLifeState(pet.id);
+  const { nickname } = useSession();
+  const toast = useToast();
   const { toggle } = useDesktopToggle();
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -88,6 +94,25 @@ export function ChatHeader({
               }}
             >
               <Icon name="desktop" size={18} /> {pet.isOnDesktop ? "PC에서 들여보내기" : "PC로 꺼내기"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={async () => {
+                setMenu(false);
+                if (!nickname) return;
+                try {
+                  const ok = await quietPetIntent(nickname, pet.id, "all", 1);
+                  toast.show(
+                    ok ? `오늘은 ${josa(pet.name, "이/가")} 먼저 연락하지 않아요` : "지금은 알림을 끌 수 없어요. 잠시 뒤 다시 시도해 주세요",
+                    ok ? "success" : "error"
+                  );
+                } catch (err) {
+                  toast.show(formatApiError(err), "error");
+                }
+              }}
+            >
+              <Icon name="bell" size={18} /> 알림 끄기(이 펫)
             </button>
           </div>
         ) : null}

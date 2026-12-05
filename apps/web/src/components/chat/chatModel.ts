@@ -15,7 +15,8 @@ export type ChatAttachment =
       rewarded?: boolean;
     }
   | { kind: "meal_profile" }
-  | { kind: "birthday" };
+  | { kind: "birthday" }
+  | { kind: "meal_saved"; slot: string | null; names: string[] };
 
 export interface ChatItem {
   key: string;
@@ -28,6 +29,8 @@ export interface ChatItem {
   /** "왜?" line for proactive messages (agent reason). */
   reason?: string | null;
   reasonSource?: "agent" | "rules" | null;
+  /** Server intent key for "이런 연락 줄이기" (POST /api/pets/[id]/quiet). */
+  intent?: string | null;
   /** Local object URL for a photo the user just sent. */
   photoUrl?: string;
   attachment?: ChatAttachment;
@@ -35,7 +38,38 @@ export interface ChatItem {
   failed?: boolean;
 }
 
-export function itemsFromHistory(messages: (ChatMessageSummary & AgentReasonFields)[]): ChatItem[] {
+type Loose = Record<string, unknown>;
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/**
+ * Cards the server persisted on a chat message (W4: `card` on ChatMessage, kinds "saju-today" and
+ * "meal_saved"). Parsed defensively so older/newer shapes render or are ignored, never crash.
+ */
+export function cardFromServer(raw: unknown): ChatAttachment | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const c = raw as Loose;
+  const kind = str(c.kind).replace(/-/g, "_");
+  const data = (c.data && typeof c.data === "object" ? c.data : c) as Loose;
+  if (kind === "saju_today" || kind === "saju") {
+    const fortune = (data.fortune ?? data.dailyFortune ?? null) as DailyFortuneSummary | null;
+    return {
+      kind: "saju",
+      headline: str(data.headline) || str((data.report as Loose | undefined)?.headline),
+      summary: str(data.summary) || str(data.summaryText),
+      fortune: fortune && typeof fortune === "object" ? fortune : null,
+    };
+  }
+  if (kind === "meal_saved") {
+    const items = Array.isArray(data.items) ? (data.items as Loose[]) : [];
+    const names = Array.isArray(data.names)
+      ? (data.names as unknown[]).map(str).filter(Boolean)
+      : items.map((i) => str(i.name)).filter(Boolean);
+    return { kind: "meal_saved", slot: str(data.slot) || null, names };
+  }
+  return undefined;
+}
+
+export function itemsFromHistory(messages: (ChatMessageSummary & AgentReasonFields & { card?: unknown })[]): ChatItem[] {
   return messages.flatMap((m) => {
     const base = {
       role: (m.role === "user" ? "user" : "pet") as ChatItem["role"],
@@ -56,6 +90,8 @@ export function itemsFromHistory(messages: (ChatMessageSummary & AgentReasonFiel
       factBadge: i === last ? m.factBadge : null,
       reason: i === last && m.isProactive && m.agentReason ? m.agentReason : undefined,
       reasonSource: i === last && m.isProactive ? (m.agentSource ?? null) : null,
+      intent: i === last && m.isProactive ? (m.agentIntent ?? null) : null,
+      ...(i === last && cardFromServer(m.card) ? { attachment: cardFromServer(m.card) } : {}),
     }));
   });
 }
@@ -72,7 +108,7 @@ export function mergeLocalItems(server: ChatItem[], local: ChatItem[]): ChatItem
     if (l.id) {
       // a card already re-attached on an earlier reload keeps riding on its server message
       const byId = l.attachment ? merged.findIndex((m) => m.id === l.id) : -1;
-      if (byId >= 0) merged[byId] = { ...merged[byId], attachment: l.attachment };
+      if (byId >= 0 && !merged[byId].attachment) merged[byId] = { ...merged[byId], attachment: l.attachment };
       continue;
     }
     const matchIdx = l.role === "pet" && l.text
@@ -80,7 +116,7 @@ export function mergeLocalItems(server: ChatItem[], local: ChatItem[]): ChatItem
       : -1;
     if (matchIdx >= 0) {
       used.add(matchIdx);
-      if (l.attachment) merged[matchIdx] = { ...merged[matchIdx], attachment: l.attachment, factBadge: merged[matchIdx].factBadge ?? l.factBadge };
+      if (l.attachment && !merged[matchIdx].attachment) merged[matchIdx] = { ...merged[matchIdx], attachment: l.attachment, factBadge: merged[matchIdx].factBadge ?? l.factBadge };
       continue;
     }
     if (l.role === "user" && !l.photoUrl) continue; // the server stored the user's text

@@ -65,6 +65,12 @@ export function RoomView({ pet }: { pet: PetSummary }) {
         </span>
       </header>
 
+      {village.speech && village.speech.petId === pet.id ? (
+        <div className="rs-room__say" key={village.speech.seq} role="status" aria-live="polite">
+          <span className="rs-pixel">{village.speech.text}</span>
+        </div>
+      ) : null}
+
       <div className="rs-room__bottom" data-interactive>
         <div className={`rs-room__plan ${planOpen ? "is-open" : ""}`}>
           <button type="button" className="rs-room__plan-toggle" onClick={() => setPlanOpen((o) => !o)} aria-expanded={planOpen}>

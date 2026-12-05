@@ -12,12 +12,15 @@ export function MessageBubble({
   pet,
   groupEnd,
   onRetry,
+  onReason,
   children,
 }: {
   item: ChatItem;
   pet: PetSummary | null;
   groupEnd: boolean;
   onRetry?: () => void;
+  /** Opens the reason sheet (UX §4.3) for this proactive message. */
+  onReason?: (item: ChatItem) => void;
   children?: React.ReactNode;
 }) {
   if (item.role === "user") {
@@ -54,14 +57,20 @@ export function MessageBubble({
         {item.factBadge ? <span className="rs-msg__fact">{item.factBadge}</span> : null}
         {children}
         {item.reason ? (
-          <span className="rs-msg__why">
+          <button
+            type="button"
+            className="rs-msg__why"
+            onClick={() => onReason?.(item)}
+            aria-label={`연락한 이유: ${item.reason}`}
+          >
             <i
               className="rs-msg__why-dot"
               style={{ background: item.reasonSource === "agent" && pet ? categoryColor(pet.category) : undefined }}
               aria-hidden
             />
             왜? · {item.reason}
-          </span>
+            <span aria-hidden className="rs-msg__why-chev">›</span>
+          </button>
         ) : null}
         {groupEnd ? <span className="rs-msg__time">{formatKstTime(item.createdAt)}</span> : null}
       </div>

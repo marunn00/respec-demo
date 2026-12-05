@@ -56,6 +56,12 @@ export function buildFallbackThreads(
 export function relativeTimeKo(iso: string, now: Date): string {
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return "";
+  if (t > now.getTime() + 60_000) {
+    // dev clock moved back: a "future" message shows its clock time instead of 방금 (QA P2-10)
+    const k = new Date(t + 9 * 3600_000);
+    const h = k.getUTCHours();
+    return `${h < 12 ? "오전" : "오후"} ${h % 12 === 0 ? 12 : h % 12}:${String(k.getUTCMinutes()).padStart(2, "0")}`;
+  }
   const diff = Math.max(0, now.getTime() - t);
   const min = Math.floor(diff / 60_000);
   if (min < 1) return "방금";

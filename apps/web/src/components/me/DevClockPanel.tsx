@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { formatApiError } from "@/lib/apiClient";
 import { useToast } from "@/components/shell/Toast";
 import { Icon } from "@/components/shell/Icon";
+import { josa } from "@/components/shell/josa";
 import { DEV_CLOCK_PRESETS, kstTodayAt, useDevClock } from "@/hooks/useDevClock";
 import { formatKstClock } from "@/components/home/HomeHeader";
 
@@ -13,12 +14,22 @@ export function DevClockPanel() {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   if (!enabled) return null;
+  // which preset is in effect (within 2 h after it, since the dev clock keeps ticking)
+  const nowMin = ((now.getUTCHours() + 9) % 24) * 60 + now.getUTCMinutes();
+  const activePreset =
+    DEV_CLOCK_PRESETS.map((p) => p.hhmm)
+      .filter((hhmm) => {
+        const [h, m] = hhmm.split(":").map(Number);
+        const d = nowMin - (h * 60 + m);
+        return d >= 0 && d < 120;
+      })
+      .pop() ?? null;
 
   const run = async (at: string | null, label: string) => {
     setBusy(true);
     try {
       await setClock(at);
-      toast.show(at ? `${label}로 시간을 옮겼어요` : "실제 시간으로 돌아왔어요", "success");
+      toast.show(at ? `${josa(label, "으로/로")} 시간을 옮겼어요` : "실제 시간으로 돌아왔어요", "success");
     } catch (err) {
       toast.show(formatApiError(err), "error");
     } finally {
@@ -37,7 +48,14 @@ export function DevClockPanel() {
       </p>
       <div className="rs-chips rs-chips--wrap">
         {DEV_CLOCK_PRESETS.map((p) => (
-          <button key={p.hhmm} type="button" className="rs-chip" disabled={busy} onClick={() => void run(kstTodayAt(p.hhmm, new Date()), p.label)}>
+          <button
+            key={p.hhmm}
+            type="button"
+            className={`rs-chip ${clock.overridden && activePreset === p.hhmm ? "is-on" : ""}`}
+            aria-pressed={clock.overridden && activePreset === p.hhmm}
+            disabled={busy}
+            onClick={() => void run(kstTodayAt(p.hhmm, new Date()), p.label)}
+          >
             {p.label}
           </button>
         ))}

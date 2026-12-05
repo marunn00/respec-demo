@@ -54,7 +54,7 @@ export function DesktopSection() {
       </button>
       {guide ? (
         <p className="rs-help rs-group__note">
-          Mac에서 re:spec PC 앱을 켜고 같은 이름으로 연결하면, 스위치를 켠 펫이 바탕화면에 나타나요. PC 앱이 켜져 있으면 바로 나타나요.
+          Mac에서 re:spec PC 앱을 켜고 같은 이름으로 연결하면, 스위치를 켠 펫이 바로 바탕화면에 나타나요.
         </p>
       ) : null}
     </div>

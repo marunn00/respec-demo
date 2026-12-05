@@ -19,6 +19,9 @@ interface VillageValue {
   /** Room decorating mode for the current room. */
   decorOn: boolean;
   setDecorOn: (on: boolean) => void;
+  /** A one-line pet speech bubble shown over the room/world HUD for a few seconds. */
+  speech: { petId: number; text: string; seq: number } | null;
+  say: (petId: number, text: string) => void;
 }
 
 const VillageContext = createContext<VillageValue | null>(null);
@@ -30,6 +33,15 @@ export function useVillage(): VillageValue {
 }
 
 const WIPE_OUT_MS = 300;
+
+/** Keep `?room=` in the URL while a room is open (UX §5.1 T1r) without adding history entries. */
+function setRoomQuery(petId: number | null) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (petId) url.searchParams.set("room", String(petId));
+  else url.searchParams.delete("room");
+  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+}
 
 function reducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -43,6 +55,13 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
   const [wipe, setWipe] = useState<VillageValue["wipe"]>({ phase: "idle", color: "#4f8a6b", seq: 0 });
   const busy = useRef(false);
   const [decorOn, setDecorOnState] = useState(false);
+  const [speech, setSpeech] = useState<VillageValue["speech"]>(null);
+  const speechTimer = useRef<number | null>(null);
+  const say = useCallback((petId: number, text: string) => {
+    if (speechTimer.current) window.clearTimeout(speechTimer.current);
+    setSpeech((s) => ({ petId, text, seq: (s?.seq ?? 0) + 1 }));
+    speechTimer.current = window.setTimeout(() => setSpeech(null), 4200);
+  }, []);
   const setDecorOn = useCallback((on: boolean) => {
     setDecorOnState(on);
     apiRef.current?.setDecorMode(on);
@@ -86,7 +105,10 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
         await runWipe(
           color,
           () => apiRef.current?.enterRoom(petId),
-          () => setRoomPetId(petId)
+          () => {
+            setRoomPetId(petId);
+            setRoomQuery(petId);
+          }
         );
       } finally {
         busy.current = false;
@@ -104,7 +126,10 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
         await runWipe(
           color,
           () => apiRef.current?.exitRoom(),
-          () => setRoomPetId(null)
+          () => {
+            setRoomPetId(null);
+            setRoomQuery(null);
+          }
         );
       } finally {
         busy.current = false;
@@ -130,8 +155,10 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
       wipe,
       decorOn,
       setDecorOn,
+      speech,
+      say,
     }),
-    [api, setApi, roomPetId, selectedPetId, enterRoom, exitRoom, playReaction, wipe, decorOn, setDecorOn]
+    [api, setApi, roomPetId, selectedPetId, enterRoom, exitRoom, playReaction, wipe, decorOn, setDecorOn, speech, say]
   );
 
   return <VillageContext.Provider value={value}>{children}</VillageContext.Provider>;

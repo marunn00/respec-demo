@@ -182,7 +182,7 @@ export function OnboardingFlow({
       );
       break;
     case "age_blocked":
-      content = <AgeBlocked onBack={() => dispatch({ type: "back" })} />;
+      content = <AgeBlocked onBack={() => dispatch({ type: "restart" })} />;
       break;
     case "type":
       content = (

@@ -37,6 +37,24 @@ describe("onboardingReducer", () => {
     expect(s.step).toBe("age_blocked");
   });
 
+  it("처음으로 after age_blocked returns to the welcome step with nickname and year cleared", () => {
+    const blocked = run(
+      initialOnboarding(),
+      { type: "set", field: "nickname", value: "어린이" },
+      { type: "submitName" },
+      { type: "nameChecked", exists: false },
+      { type: "set", field: "birthYear", value: "2015" },
+      { type: "submitBirth", now: NOW }
+    );
+    expect(blocked.step).toBe("age_blocked");
+    const s = run(blocked, { type: "restart" });
+    expect(s.step).toBe("name");
+    expect(s.nickname).toBe("");
+    expect(s.birthYear).toBe("");
+    // back does nothing on the blocked screen (no shortcut around it)
+    expect(run(blocked, { type: "back" }).step).toBe("age_blocked");
+  });
+
   it("server under_age (403) also lands on age_blocked", () => {
     const s = run({ ...initialOnboarding(), step: "birth" }, { type: "serverError", code: "under_age", message: "x" });
     expect(s.step).toBe("age_blocked");

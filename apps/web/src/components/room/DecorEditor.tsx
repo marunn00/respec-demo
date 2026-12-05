@@ -58,7 +58,7 @@ function swatch(itemId: string): string {
  */
 export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => void }) {
   const { nickname, user, refresh } = useSession();
-  const { api, playReaction } = useVillage();
+  const { api, playReaction, say } = useVillage();
   const sheets = useSheets();
   const toast = useToast();
   const original = useMemo(() => draftFromRoom(pet.room), [pet.room]);
@@ -146,7 +146,13 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
       setMoving(false);
     });
     const offItem = api.onDecorItemTap((key) => {
-      if (stateRef.current.ghost) return;
+      const s = stateRef.current;
+      if (s.ghost) {
+        // tapping a placed item while placing moves the preview onto it → shows "여기엔 놓을 수 없어요" (QA P2-26)
+        const hit = s.draft.items.find((it) => it.key === key);
+        if (hit) setGhost({ ...s.ghost, x: hit.x, y: hit.y });
+        return;
+      }
       setSelected(key);
       setMoving(false);
       haptic("tap");
@@ -193,7 +199,8 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
       haptic("success");
       await refresh();
       toast.show("방을 저장했어요", "success");
-      window.setTimeout(() => toast.show(`${pet.name}: ${decorReaction(lastPlaced.current)}`), 500);
+      // UX §8.1: the pet says one line in a speech bubble (not a chat-log style toast)
+      say(pet.id, decorReaction(lastPlaced.current));
       playReaction(pet.id, "happy");
       onExit();
     } catch (err) {
@@ -285,7 +292,7 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
               <Icon name="rotate" size={18} /> 회전
             </button>
             <button type="button" className="rs-btn rs-btn--ghost rs-btn--sm" onClick={() => setGhost(null)}>
-              취소
+              안 놓기
             </button>
             <button type="button" className="rs-btn rs-btn--primary rs-btn--sm" disabled={Boolean(ghostProblem)} onClick={confirmGhost}>
               여기에 놓기

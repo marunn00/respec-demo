@@ -10,6 +10,7 @@ import "../styles/onboarding.css";
 import "../styles/ring.css";
 import "../styles/life.css";
 import "../styles/bento.css";
+import "../styles/qa.css";
 import "../styles/layout.css";
 
 export const metadata: Metadata = {
