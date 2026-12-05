@@ -354,15 +354,14 @@ export function drawBackWearable(
         );
       } else {
         grid.drawStamp(
-          sx - 15,
-          sy + 1,
+          sx - 13,
+          sy - 1,
           [
-            "....LLLL...............LLLL....",
-            "...LMMMMS.............SMMMMS...",
-            "..LMGMSSS.............SSSMGMS..",
-            ".LMMMMMSS.............SSMMMMMS.",
-            "LMMMMMMSS.............SSMMMMMMS",
-            "SSSSSSSS...............SSSSSSSS",
+            "..LLLL..........LLLL..",
+            ".LMMMMS........SMMMMS.",
+            ".LMGMSSS......SSSMGMS.",
+            "LMMMMMSS......SSMMMMMS",
+            "SSSSSSSS......SSSSSSSS",
           ],
           capeMap
         );
@@ -417,8 +416,6 @@ export function drawBackWearable(
             "KM........MK",
             "KS........SK",
             "KM........MK",
-            "KG........GK",
-            ".S........S.",
           ],
           packMap
         );
@@ -426,8 +423,8 @@ export function drawBackWearable(
       break;
     }
     case "back_book": {
-      const bookX = view === "side" ? bx - 12 : sx + 12;
-      const bookY = sy - 6;
+      const bookX = view === "side" ? bx - 12 : sx + 10;
+      const bookY = sy - 11;
       grid.drawStamp(
         bookX,
         bookY,
@@ -450,7 +447,7 @@ export function drawBackWearable(
       break;
     }
     case "back_charm": {
-      const charmX = view === "side" ? bx - 2 : view === "back" ? bx + 2 : sx + 6;
+      const charmX = view === "side" ? bx - 2 : view === "back" ? bx + 2 : sx + 9;
       const charmY = view === "back" ? by - 2 : sy;
       grid.drawStamp(
         charmX,
@@ -479,7 +476,7 @@ export function drawBackWearable(
   }
 }
 
-/** Eye anchors mark the upper left of the button eye, including its catchlight. */
+/** Draws expressive 3x3 (front) or 2x3 (side) pet eyes & mouth. Skipped on back view. */
 export function drawFaceExpression(
   grid: PixelGrid,
   anchors: DirectionalAnchors,
@@ -489,48 +486,98 @@ export function drawFaceExpression(
   view: FacingView = "front",
   isAvian = false
 ): void {
-  if (view === "back") return;
-  const side = view === "side";
-  const eyes = side ? [anchors.sideEyeX] : [anchors.leftEyeX, anchors.rightEyeX];
-  const y = Math.round(side ? anchors.sideEyeY : anchors.eyeY);
-  const colors = {
-    K: palette.outline, I: palette.eyeMain, W: palette.eyeWhite,
-    G: palette.eyeGlow, P: palette.blush, N: palette.nose,
-    L: FIXED_SWATCHES.goldLight, Y: FIXED_SWATCHES.goldMain,
-  };
-  for (const [index, eye] of eyes.entries()) {
-    const x = Math.round(eye);
+  if (view === "back" || anchors.customFace) return;
+
+  // Chibi sticker face (v2): small dark oval eyes set wide and low,
+  // a white glint, always-on pink cheeks and a tiny "w" mouth.
+  const ink = palette.outline;
+  const isSharp = eyeTrait === "sharp";
+  const glint =
+    eyeTrait === "mystic" || eyeTrait === "radiant"
+      ? palette.eyeGlow
+      : palette.eyeWhite;
+
+  const drawEye = (ex: number, ey: number, caretShift: number) => {
     if (motion.eyeMode === "rest" || motion.eyeMode === "blink") {
-      grid.drawStamp(x, y + 1, ["K..K", ".KK."], colors);
-    } else if (motion.eyeMode === "happy") {
-      grid.drawStamp(x, y, [".KK.", "K..K"], colors);
-    } else {
-      const button = isAvian
-        ? [".KKKK.", "KWWIIK", "KWIIIK", "KIIIIK", "KIIIIK", ".KKKK."]
-        : [".KK.", "KWIK", "KIIK", ".KK."];
-      grid.drawStamp(x, y, button, colors);
-      if (eyeTrait === "bright" || eyeTrait === "radiant")
-        grid.setPixel(x + 2, y + 2, palette.eyeGlow);
-      if (eyeTrait === "mystic") grid.setPixel(x + 2, y + 3, palette.auraShadow);
-      if (eyeTrait === "sharp") grid.setPixel(x + (index === 0 ? 0 : 3), y, palette.eyeMain);
+      grid.fillRect(ex, ey + 2, 2, 1, ink);
+      return;
     }
-    if (motion.eyeMode !== "rest") {
-      const cheek = side || index === 0 ? x - 3 : x + (isAvian ? 5 : 4);
-      grid.drawStamp(cheek, anchors.cheekY, ["PPP", ".PP"], colors);
+    if (motion.eyeMode === "happy") {
+      const cx = ex + caretShift;
+      grid.setPixel(cx, ey + 2, ink);
+      grid.setPixel(cx + 1, ey + 1, ink);
+      grid.setPixel(cx + 2, ey + 2, ink);
+      return;
     }
+    grid.fillRect(ex, ey, 2, 3, palette.eyeMain);
+    grid.setPixel(ex, ey, glint);
+    if (eyeTrait === "bright" || eyeTrait === "radiant") {
+      grid.setPixel(ex + 1, ey + 2, palette.eyeGlow);
+    }
+    if (eyeTrait === "mystic") {
+      grid.setPixel(ex + 1, ey - 1, palette.auraMain);
+    }
+    if (isSharp) {
+      grid.setPixel(ex - 1, ey - 1, ink);
+      grid.setPixel(ex, ey - 1, ink);
+    }
+  };
+
+  if (view === "side") {
+    const sx = Math.round(anchors.sideEyeX);
+    const sy = Math.round(anchors.sideEyeY);
+    drawEye(sx, sy, 0);
+    grid.fillRect(sx - 1, sy + 4, 3, 2, palette.blush);
+    if (!isAvian) {
+      const mx = Math.round(anchors.mouthX);
+      const my = Math.round(anchors.mouthY);
+      if (motion.mouthMode === "open") {
+        grid.setPixel(mx, my, ink);
+        grid.setPixel(mx, my + 1, palette.blush);
+      } else {
+        grid.setPixel(mx, my, ink);
+        grid.setPixel(mx - 1, my + 1, ink);
+      }
+    }
+    return;
   }
-  const x = Math.round(anchors.mouthX), my = Math.round(anchors.mouthY);
+
+  const lx = Math.round(anchors.leftEyeX);
+  const rx = Math.round(anchors.rightEyeX);
+  const ey = Math.round(anchors.eyeY);
+  const mx = Math.round(anchors.mouthX);
+  const my = Math.round(anchors.mouthY);
+
+  drawEye(lx, ey, -1);
+  drawEye(rx, ey, 0);
+
+  // cheeks: always on, a little wider when happy
+  const wide = motion.eyeMode === "happy" ? 1 : 0;
+  grid.fillRect(lx - 2 - wide, ey + 4, 3 + wide, 2, palette.blush);
+  grid.fillRect(rx + 1, ey + 4, 3 + wide, 2, palette.blush);
+
   if (isAvian) {
-    grid.drawStamp(x - 2, my - 2, [".LL..", "LYYY.", ".YY..", ".Y..."], colors);
-    if (motion.mouthMode === "open") grid.fillRect(x - 1, my, 2, 1, palette.outline);
+    if (motion.mouthMode === "open") {
+      grid.setPixel(mx, my + 1, palette.blush);
+    }
+    return;
+  }
+
+  if (motion.mouthMode === "open") {
+    grid.setPixel(mx - 1, my, ink);
+    grid.setPixel(mx + 1, my, ink);
+    grid.setPixel(mx, my, palette.blush);
+    grid.setPixel(mx, my + 1, palette.blush);
+    grid.setPixel(mx - 1, my + 1, ink);
+    grid.setPixel(mx + 1, my + 1, ink);
+    grid.setPixel(mx, my + 2, ink);
   } else {
-    grid.drawStamp(x - 1, my - 2, ["NNN", ".N."], colors);
-    if (motion.mouthMode === "open")
-      grid.drawStamp(x - 1, my, ["KKK", "KPK", ".P."], colors);
-    else if (side)
-      grid.drawStamp(x - 3, my, ["K..K", ".KK."], colors);
-    else
-      grid.drawStamp(x - 3, my, ["K..K..K", ".KK.KK."], colors);
+    // tiny "w"
+    grid.setPixel(mx - 2, my, ink);
+    grid.setPixel(mx - 1, my + 1, ink);
+    grid.setPixel(mx, my, ink);
+    grid.setPixel(mx + 1, my + 1, ink);
+    grid.setPixel(mx + 2, my, ink);
   }
 }
 
@@ -586,7 +633,9 @@ export function drawFaceWearable(
         break;
       }
       case "face_blush": {
-        grid.drawStamp(sx - 3, cy, ["LL.L", "MMMM", ".MM."], { L: sw.blushLight, M: sw.blushMain });
+        grid.setPixel(sx - 1, cy + 1, sw.blushLight);
+        grid.setPixel(sx, cy + 1, sw.blushMain);
+        grid.setPixel(sx + 1, cy + 1, sw.blushMain);
         break;
       }
       case "face_monocle": {
@@ -623,21 +672,37 @@ export function drawFaceWearable(
         S: sw.silverShadow,
         G: sw.glassesGlint,
       };
-      const ring = [".FFFF.", "FG...M", "M....M", "M....S", ".SSSS."];
-      for (const x of [lx, rx]) grid.drawStamp(x - 1, ey - 1, ring, map);
-      grid.drawLine(lx + 4, ey + 1, rx - 1, ey + 1, sw.silverMain);
+      const ring = [
+        ".FFF.",
+        "FG..M",
+        "M...S",
+        ".SSS.",
+      ];
+      grid.drawStamp(lx - 1, ey - 1, ring, map);
+      grid.drawStamp(rx - 1, ey - 1, ring, map);
+      grid.fillRect(lx + 4, ey + 1, Math.max(1, rx - lx - 5), 1, sw.silverMain);
       break;
     }
     case "glasses_sunglasses": {
       const map = { D: sw.sunglassDark, G: sw.sunglassGlint };
-      for (const x of [lx, rx])
-        grid.drawStamp(x - 1, ey - 1, ["DDDDDD", "DGDDGD", "DDDDDD", "DDDDDD", ".DDDD."], map);
-      grid.drawLine(lx + 4, ey, rx - 1, ey, sw.sunglassDark);
+      grid.drawStamp(
+        lx - 1,
+        ey - 1,
+        [
+          "DDDDDDDDDDDDD",
+          "DGDDGDDDGDDGD",
+          "DDDDD.D.DDDDD",
+          ".DDD.....DDD.",
+        ],
+        map
+      );
       break;
     }
     case "face_blush": {
-      for (const x of [lx - 3, rx + 3])
-        grid.drawStamp(x, cy, ["L.L", "MMM", ".M."], { L: sw.blushLight, M: sw.blushMain });
+      grid.fillRect(lx - 1, cy + 1, 2, 1, sw.blushMain);
+      grid.setPixel(lx, cy + 1, sw.blushLight);
+      grid.fillRect(rx + 2, cy + 1, 2, 1, sw.blushMain);
+      grid.setPixel(rx + 2, cy + 1, sw.blushLight);
       break;
     }
     case "face_monocle": {
@@ -1038,11 +1103,11 @@ export function drawForegroundEffects(
   // Happy state celebration clusters (always >=2px clusters)
   if (motion.extraSparkle > 0) {
     const sy = motion.extraSparkle % 2 === 0 ? 10 : 12;
-    grid.drawStamp(8, sy, [".L.", "LML", ".L."], {
+    grid.drawStamp(12, sy, [".L.", "LML", ".L."], {
       L: sw.goldLight,
       M: sw.goldMain,
     });
-    grid.drawStamp(53, sy + 2, [".L.", "LML", ".L."], {
+    grid.drawStamp(49, sy + 2, [".L.", "LML", ".L."], {
       L: palette.auraLight,
       M: palette.auraMain,
     });
@@ -1051,7 +1116,7 @@ export function drawForegroundEffects(
   // Rest state floating Zzz clusters
   if (motion.sleepZPhase > 0) {
     const zy = motion.sleepZPhase === 1 ? 12 : 10;
-    const zx = motion.sleepZPhase === 1 ? 53 : 55;
+    const zx = motion.sleepZPhase === 1 ? 45 : 47;
     grid.drawStamp(zx, zy, ["LLL", ".S.", "LLL"], {
       L: sw.sleepZ,
       S: sw.sleepZShadow,

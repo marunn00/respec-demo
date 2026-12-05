@@ -233,8 +233,8 @@ test("desktop main.js localizes tray menu to Korean, uses dark window background
   );
   for (const label of [
     "메인 창 열기",
-    "바탕화면에서 내리기",
-    "바탕화면으로 꺼내기",
+    "펫 부르기",
+    "모두 내리기",
     "서버 연결 설정",
     "종료",
   ]) {

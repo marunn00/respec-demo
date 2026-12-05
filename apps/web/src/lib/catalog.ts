@@ -1,4 +1,5 @@
-import type { CatalogItem, PetCategory, StarterRoomConfig } from "./types";
+import type { CatalogItem, PetCategory, SpeciesId, StarterRoomConfig } from "./types";
+import { RECOMMENDED_SPECIES } from "./contracts";
 
 export const CATALOG_ITEMS: readonly CatalogItem[] = [
   // Room Themes (6)
@@ -462,4 +463,38 @@ const CATALOG_MAP = new Map<string, CatalogItem>(
 
 export function getCatalogItem(itemId: string): CatalogItem | undefined {
   return CATALOG_MAP.get(itemId);
+}
+
+// ---------------------------------------------------------------------------
+// Species (designer pets v4)
+// ---------------------------------------------------------------------------
+
+export const SPECIES_CATALOG: { id: SpeciesId; label: string }[] = [
+  { id: "panda", label: "판다" },
+  { id: "deer", label: "사슴" },
+  { id: "penguin", label: "펭귄" },
+  { id: "koala", label: "코알라" },
+  { id: "axolotl", label: "우파루파" },
+  { id: "fox", label: "여우" },
+  { id: "cat", label: "고양이" },
+  { id: "redpanda", label: "레서판다" },
+  { id: "tiger", label: "호랑이" },
+  { id: "puppy", label: "강아지" },
+  { id: "spirit", label: "정령" },
+  { id: "owl", label: "부엉이" },
+  { id: "dragon", label: "드래곤" },
+  { id: "shiba", label: "시바" },
+];
+
+export const SPECIES_IDS: readonly SpeciesId[] = SPECIES_CATALOG.map((s) => s.id);
+
+export function isSpeciesId(value: unknown): value is SpeciesId {
+  return typeof value === "string" && (SPECIES_IDS as readonly string[]).includes(value);
+}
+
+/** Recommended species for the category first (from RECOMMENDED_SPECIES), then the rest in catalog order. */
+export function speciesForCategory(category: PetCategory): SpeciesId[] {
+  const recommended = (RECOMMENDED_SPECIES[category] ?? []).filter(isSpeciesId);
+  const rest = SPECIES_IDS.filter((id) => !recommended.includes(id));
+  return [...recommended, ...rest];
 }

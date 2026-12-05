@@ -19,9 +19,9 @@ export interface PetLifeStateDto {
   nextEvent: { slot: RoutineSlot; at: string } | null; // ISO
   lastContactAt: string | null;
   contactsToday: number;
-  /** The pet's own plan for today (KST), written by the agent at wake time. */
-  agenda?: { at: string; intent: string; done: boolean }[];
-  /** Last thing the pet decided to do, with a short Korean reason ("왜 연락했는지"). */
+  /** Pet's own plan for today (agent). Optional until W4 lands. */
+  agenda?: { at: string; intent: string; why?: string; done: boolean }[];
+  /** Last autonomous action and why (agent transparency). */
   lastAction?: { tool: string; reason: string; at: string; source: "agent" | "rules" };
 }
 
@@ -32,7 +32,13 @@ export interface InboxThreadDto {
   species: string;
   formStage: number;
   category: PetCategory;
-  lastMessage: { id: number; content: string; isProactive: boolean; createdAt: string } | null;
+  lastMessage: {
+    id: number;
+    content: string;
+    isProactive: boolean;
+    createdAt: string;
+    reason?: string | null;
+  } | null;
   unread: number;
 }
 
@@ -73,6 +79,33 @@ export interface VillageEngineApi {
   setTimeOverride(period: TimePeriod | null): void;
   playReaction(petId: number, kind: "happy" | "eat" | "drink" | "levelup"): void;
   dispose(): void;
+  // UX spec §12.5 — P0
+  getPetScreenAnchor(petId: number): { x: number; y: number; visible: boolean } | null;
+  panToPet(petId: number, screenYRatio?: number): Promise<void>;
+  playHouseBuild(petId: number): Promise<void>;
+  // Room decorating (P0: grid + highlight, P1: ghost mesh)
+  setDecorMode(on: boolean): void;
+  setDecorGhost(
+    g: { itemId: string; x: number; y: number; rotation: 0 | 90 | 180 | 270; valid: boolean } | null
+  ): void;
+  setDecorPreview(draft: {
+    themeId: string | null;
+    items: { key: string; itemId: string; x: number; y: number; rotation: 0 | 90 | 180 | 270 }[];
+  }): void;
+  selectDecorItem(key: string | null): void;
+  onDecorTileTap(cb: (x: number, y: number) => void): () => void;
+  onDecorItemTap(cb: (key: string) => void): () => void;
+  // P1
+  setHouseDecor?(
+    petId: number,
+    decor: { skinId: string; yard?: { itemId: string; x: number; z: number; rotation: number }[] }
+  ): void;
+}
+
+/** Chat message items (GET /api/pets/[id]/chat) gain optional agent transparency fields (UX §12.1). */
+export interface AgentReasonFields {
+  agentReason?: string | null;
+  agentSource?: "agent" | "rules" | null;
 }
 
 /** Category → recommended designer species (others remain selectable). */
