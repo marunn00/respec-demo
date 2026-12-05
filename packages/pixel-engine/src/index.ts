@@ -4,3 +4,4 @@ export * from "./primitives";
 export * from "./parts";
 export * from "./speciesSprites";
 export * from "./compositor";
+export * from "./voxel";
