@@ -45,8 +45,13 @@ export function VillageCanvas() {
         engine?.playReaction(petId, "happy");
         // a pet with news goes straight to the conversation (UX §6.5)
         const unread = threadsRef.current.find((t) => t.petId === petId)?.unread ?? 0;
-        if (unread > 0) sheetsRef.current.openChat(petId);
-        else selectPet(petId);
+        if (unread > 0) {
+          sheetsRef.current.openChat(petId);
+          return;
+        }
+        // bring the pet to 45% height first; the ring opens right away and re-tracks it while the camera eases
+        void engine?.panToPet(petId, 0.45);
+        selectPet(petId);
       }),
       engine.onHouseTap((petId) => {
         const pet = petsRef.current.find((p) => p.id === petId);
