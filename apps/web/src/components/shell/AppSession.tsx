@@ -13,6 +13,7 @@ import {
   setDevClock,
 } from "@/lib/apiClient";
 import type { DevClockDto, InboxThreadDto } from "@/lib/contracts";
+import type { ChatMessageSummary } from "@/lib/llm/agent";
 import type { PetSummary } from "@/lib/pets";
 import type { UserEvent } from "@/lib/types";
 import type { TodaySummary, UserSummary } from "@/lib/users";
@@ -175,7 +176,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
             }
           })
         );
-        const byPet = Object.fromEntries(histories);
+        const byPet: Record<number, ChatMessageSummary[]> = Object.fromEntries(histories);
         const lastRead = readLastRead(nickname);
         // First run: treat existing history as read so the badge only counts new messages.
         let changed = false;
