@@ -1193,47 +1193,6 @@
   text-decoration: none;
 }
 
-/* desktop/home column */
-@media (min-width: 1024px) {
-  .rs-home {
-    padding: 0 0 calc(var(--tabbar-h) + 16px);
-    overflow-y: auto;
-  }
-  .rs-home-head {
-    margin: 16px 16px 8px;
-    box-shadow: none;
-    background: var(--surface);
-  }
-  .rs-home__spacer {
-    display: none;
-  }
-  .rs-home__feed-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    padding: 12px 20px 4px;
-  }
-  .rs-home__feed-head h2 {
-    margin: 0;
-    font-size: var(--fs-20);
-    font-weight: 720;
-    letter-spacing: -0.03em;
-  }
-  .rs-home__cards {
-    flex-direction: column;
-    overflow: visible;
-  }
-  .rs-today {
-    width: auto;
-    max-width: none;
-    box-shadow: var(--shadow-1);
-  }
-  .rs-today--add {
-    background: transparent;
-    box-shadow: none;
-    border: 1.5px dashed var(--line-2);
-  }
-}
 
 /* ---------- pet quick sheet + agenda ---------- */
 .rs-quick {

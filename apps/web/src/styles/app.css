@@ -623,29 +623,7 @@
   }
 }
 
-/* Desktop: two panes. */
-@media (min-width: 1024px) {
-  .rs-shell {
-    --column-w: 440px;
-  }
-  .rs-stage {
-    right: var(--column-w);
-  }
-  .rs-column {
-    left: auto;
-    right: 0;
-    width: var(--column-w);
-    background: var(--bg);
-    border-left: 1px solid var(--line);
-    box-shadow: -12px 0 40px rgba(31, 42, 36, 0.06);
-  }
-  .rs-shell[data-route="home"] .rs-column {
-    pointer-events: auto;
-  }
-  .rs-shell .rs-page {
-    background: var(--bg);
-  }
-}
+/* Desktop (≥1024px) layout lives in desktop.css: left rail + world + right panel. */
 
 /* ---------- in-app notice (push-like banner) ---------- */
 .rs-notice {

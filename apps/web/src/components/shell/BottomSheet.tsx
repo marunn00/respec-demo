@@ -136,7 +136,9 @@ export function BottomSheet({
     hostHRef.current = host === document.body ? window.innerHeight : host.clientHeight || window.innerHeight;
     if (open) {
       apply(sheetH() + 24);
-      snapRef.current = initialSnap ?? sorted[0];
+      // ≥1024px the sheet is a full-height side panel (UX §6.8): always the top snap.
+      const side = window.matchMedia?.("(min-width: 1024px)").matches;
+      snapRef.current = side ? maxSnap : (initialSnap ?? sorted[0]);
       settleAt(snapRef.current);
     } else {
       animateTo(sheetH() + 24, () => {
