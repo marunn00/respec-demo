@@ -292,7 +292,10 @@ export function createPetBillboardMaterial(
 }
 
 export interface PetScript {
-  kind: "eat" | "drink";
+  /** "walk": follow waypoints then finish immediately (village routine moves). */
+  kind: "eat" | "drink" | "walk";
+  /** walking speed in world units per second (default 1.35) */
+  speed?: number;
   waypoints: THREE.Vector3[];
   faceTo: THREE.Vector3;
   actSec: number;
@@ -335,6 +338,8 @@ export class PetActor {
   private lastUploadedKey = "";
   /** 스크립트 동작 (식단 펫: 디스펜서/밥상으로 걸어가 마시기·먹기) */
   private script: PetScript | null = null;
+  /** false: never pick random wander targets (village pets move only by scripts). */
+  wander = true;
 
   constructor(
     pet: ScenePetInput,
@@ -456,13 +461,22 @@ export class PetActor {
       const dx = target.x - this.group.position.x;
       const dz = target.z - this.group.position.z;
       const dist = Math.hypot(dx, dz);
-      const step = 1.35 * dt;
+      const step = (sc.speed ?? 1.35) * dt;
       this.currentState = "walk";
       if (dist > 0.001) this.facingYaw = Math.atan2(dx, dz);
       if (dist <= step) {
         this.group.position.x = target.x;
         this.group.position.z = target.z;
         sc.wp += 1;
+        if (sc.wp >= sc.waypoints.length && sc.kind === "walk") {
+          const done = sc.onDone;
+          sc.onArrive?.();
+          this.script = null;
+          this.currentState = "idle";
+          this.stateTimer = 1.2 + Math.random() * 1.5;
+          done?.();
+          return true;
+        }
         if (sc.wp >= sc.waypoints.length) {
           sc.phase = "act";
           sc.t = 0;
@@ -596,12 +610,23 @@ export class PetActor {
         this.currentState = "idle";
         this.stateTimer = 2.0 + Math.random() * 2.0;
         this.hasTarget = false;
-      } else {
+      } else if (this.wander) {
         this.currentState = "walk";
         this.stateTimer = 2.5 + Math.random() * 1.8;
         this.targetPos.copy(this.findWalkablePoint(bounds));
         this.hasTarget = true;
+      } else {
+        this.currentState = "rest";
+        this.stateTimer = 3;
+        this.hasTarget = false;
       }
+      return;
+    }
+
+    if (!this.wander) {
+      this.currentState = roll < 0.85 ? "idle" : "happy";
+      this.stateTimer = this.currentState === "idle" ? 2.5 + Math.random() * 3 : 1.2;
+      this.hasTarget = false;
       return;
     }
 
