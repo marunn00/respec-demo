@@ -800,3 +800,13 @@
     padding-top: 0;
   }
 }
+
+.rs-composer:focus-within {
+  box-shadow: 0 0 0 1.5px var(--brand);
+}
+.rs-composer__input:focus-visible {
+  outline: none;
+}
+.rs-msg--pet .rs-msg__avatar {
+  align-self: flex-start;
+}

@@ -29,7 +29,7 @@ export function useVillage(): VillageValue {
   return v;
 }
 
-const WIPE_MS = 300;
+const WIPE_OUT_MS = 300;
 
 function reducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -53,18 +53,29 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
     setApiState(next);
   }, []);
 
-  const runWipe = useCallback(async (color: string, mid: () => Promise<void>) => {
-    if (reducedMotion()) {
-      await mid();
-      return;
-    }
-    setWipe((w) => ({ phase: "in", color, seq: w.seq + 1 }));
-    await new Promise((r) => window.setTimeout(r, WIPE_MS));
-    await mid();
-    setWipe((w) => ({ phase: "out", color, seq: w.seq + 1 }));
-    await new Promise((r) => window.setTimeout(r, WIPE_MS));
-    setWipe((w) => ({ ...w, phase: "idle" }));
-  }, []);
+  /**
+   * UX §9: the engine moves the camera for 600 ms and resolves; the pet-colour wipe starts at 240 ms and
+   * covers the screen exactly when the engine resolves (scene swap hidden), then opens again.
+   */
+  const runWipe = useCallback(
+    async (color: string, engineCall: () => Promise<void> | undefined, after: () => void) => {
+      if (reducedMotion()) {
+        await engineCall();
+        after();
+        return;
+      }
+      const startWipe = window.setTimeout(() => setWipe((w) => ({ phase: "in", color, seq: w.seq + 1 })), 240);
+      await Promise.all([engineCall(), new Promise((r) => window.setTimeout(r, 600))]);
+      window.clearTimeout(startWipe);
+      setWipe((w) => (w.phase === "in" ? w : { phase: "in", color, seq: w.seq + 1 }));
+      after();
+      await new Promise((r) => window.setTimeout(r, 60));
+      setWipe((w) => ({ phase: "out", color, seq: w.seq + 1 }));
+      await new Promise((r) => window.setTimeout(r, WIPE_OUT_MS));
+      setWipe((w) => ({ ...w, phase: "idle" }));
+    },
+    []
+  );
 
   const enterRoom = useCallback(
     async (petId: number, color: string) => {
@@ -72,11 +83,11 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
       busy.current = true;
       setSelectedPetId(null);
       try {
-        await apiRef.current?.focusHouse(petId);
-        await runWipe(color, async () => {
-          await apiRef.current?.enterRoom(petId);
-          setRoomPetId(petId);
-        });
+        await runWipe(
+          color,
+          () => apiRef.current?.enterRoom(petId),
+          () => setRoomPetId(petId)
+        );
       } finally {
         busy.current = false;
       }
@@ -89,11 +100,12 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
       if (busy.current) return;
       busy.current = true;
       try {
-        await runWipe(color, async () => {
-          await apiRef.current?.exitRoom();
-          setRoomPetId(null);
-          setDecorOnState(false);
-        });
+        setDecorOnState(false);
+        await runWipe(
+          color,
+          () => apiRef.current?.exitRoom(),
+          () => setRoomPetId(null)
+        );
       } finally {
         busy.current = false;
       }
