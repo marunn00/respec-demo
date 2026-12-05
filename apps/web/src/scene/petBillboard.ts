@@ -540,6 +540,13 @@ export class PetActor {
     if (!script.waypoints.length) script.onArrive?.();
   }
 
+  /** Stop any walk/eat/drink script without running its callbacks or the happy hop. */
+  cancelScript(): void {
+    this.script = null;
+    this.hasTarget = false;
+    if (this.currentState === "walk") this.currentState = "idle";
+  }
+
   get isScripted(): boolean {
     return this.script !== null;
   }

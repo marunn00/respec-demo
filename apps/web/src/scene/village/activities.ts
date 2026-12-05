@@ -149,12 +149,13 @@ export class EmoteBubble {
   }
 
   /** `top` = top of the pet's body; `offsetPx` lifts it above other badges ("!"). */
-  update(dt: number, top: THREE.Vector3, reducedMotion: boolean, offsetPx = 0): void {
+  /** `sidePx` moves the bubble beside the head (e.g. when the "!" badge already sits on top). */
+  update(dt: number, top: THREE.Vector3, reducedMotion: boolean, offsetPx = 0, sidePx = 0): void {
     this.t += dt;
     const bob = reducedMotion ? 0 : Math.round(Math.sin(this.t * 2.6)) * this.unit;
     const y = top.y + (4 + offsetPx) * this.unit;
-    if (this.emote) this.emote.position.set(top.x, y + bob, top.z);
-    if (this.thought) this.thought.position.set(top.x + 8 * this.unit, y + (this.emote ? 17 : 0) * this.unit, top.z);
+    if (this.emote) this.emote.position.set(top.x + sidePx * this.unit, y + bob, top.z);
+    if (this.thought) this.thought.position.set(top.x + (8 + sidePx) * this.unit, y + (this.emote ? 17 : 0) * this.unit, top.z);
   }
 
   get height(): number {
@@ -237,7 +238,8 @@ export class ActivityPlayer {
     switch (this.kind) {
       case "cook": {
         const pan = this.prop.get("pan")!;
-        pan.position.set(this.ctx.face.x, pos.y + 0.62, this.ctx.face.z);
+        // on the fire at the front of the hearth, where the pot can't hide it
+        pan.position.set(this.ctx.face.x, pos.y + 0.26, this.ctx.face.z + 0.32);
         if (!rm && beat()) bursts.spawn(pan.position.clone().add(new THREE.Vector3(0, 0.2, 0)), "dust", false);
         break;
       }
@@ -251,7 +253,7 @@ export class ActivityPlayer {
       case "decorate": {
         const broom = this.prop.get("broom")!;
         const sway = rm ? 0 : Math.round(Math.sin(this.t * 5) * 2) * unit;
-        broom.position.set(pos.x + side.x * 0.45 + sway, pos.y, pos.z + side.z * 0.45 + 0.05);
+        broom.position.set(pos.x + side.x * 0.55 + sway, pos.y, pos.z + side.z * 0.55 + 0.1);
         // shuffle side to side in whole pixels
         const off = rm ? 0 : Math.round(Math.sin(this.t * 2.2) * 3) * unit;
         actor.group.position.set(this.base.x + side.x * off, this.base.y, this.base.z + side.z * off);
@@ -263,7 +265,7 @@ export class ActivityPlayer {
       case "water_plants": {
         const can = this.prop.get("can")!;
         const tilt = rm ? 0 : Math.max(0, Math.sin(this.t * 1.6)) * 0.5;
-        can.position.set(pos.x + side.x * 0.42, body.center.y - 0.15, pos.z + side.z * 0.42 + 0.05);
+        can.position.set(pos.x + side.x * 0.55, body.center.y - 0.2, pos.z + side.z * 0.55 + 0.12);
         can.material.rotation = -tilt;
         if (!rm && tilt > 0.3 && beat()) {
           bursts.spawn(new THREE.Vector3(this.ctx.face.x, pos.y + 0.35, this.ctx.face.z), "drop", false);
@@ -275,7 +277,7 @@ export class ActivityPlayer {
       case "fish": {
         const rod = this.prop.get("rod")!;
         const bob = this.prop.get("bobber")!;
-        rod.position.set(pos.x + side.x * 0.3, body.center.y - 0.2, pos.z + side.z * 0.3 + 0.05);
+        rod.position.set(pos.x + side.x * 0.5, body.bottom.y + 0.05, pos.z + side.z * 0.5 + 0.12);
         const wy = this.ctx.waterY ?? -0.3;
         const dip = this.catchTimer > 0 && this.catchTimer < 0.5;
         const bobY = rm ? 0 : Math.round(Math.sin(this.t * 3) * 1) * unit;
@@ -341,7 +343,7 @@ export class ActivityPlayer {
       }
       case "exercise": {
         const db = this.prop.get("dumbbell")!;
-        db.position.set(pos.x + side.x * 0.4, pos.y, pos.z + side.z * 0.4 + 0.1);
+        db.position.set(pos.x + side.x * 0.55, pos.y, pos.z + side.z * 0.55 + 0.12);
         actor.setPose(Math.floor(this.t / 1.2) % 2 ? "happy" : "idle");
         break;
       }

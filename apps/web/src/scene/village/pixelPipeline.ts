@@ -88,6 +88,17 @@ export function panTargetFor(
   return { x: cam.x + right * cy - mf * sy, z: cam.z - right * sy - mf * cy };
 }
 
+/**
+ * World shift (camera right/up) that moves the view centre into the visible area left by
+ * floating UI: insets in CSS px, `upp` = world units per CSS px.
+ */
+export function insetShift(
+  insets: { top: number; right: number; bottom: number; left: number },
+  upp: number
+): { right: number; up: number } {
+  return { right: ((insets.left - insets.right) / 2) * upp, up: -((insets.top - insets.bottom) / 2) * upp };
+}
+
 /* ───────────────────────── pipeline ───────────────────────── */
 
 export interface PixelPostParams {
@@ -232,11 +243,27 @@ export class PixelPipeline {
    * Place the ortho camera: `target`, view direction from yaw/pitch, distance and visible
    * half height (world units at `innerH` RT px). Applies texel snapping.
    */
-  placeCamera(target: THREE.Vector3, yaw: number, pitch: number, dist: number, halfH: number): void {
+  placeCamera(
+    target: THREE.Vector3,
+    yaw: number,
+    pitch: number,
+    dist: number,
+    halfH: number,
+    /** world-unit shift of the view (right, up) so the target sits at the visible-area centre */
+    shift: { right: number; up: number } = { right: 0, up: 0 }
+  ): void {
     const cam = this.camera;
     const cp = Math.cos(pitch);
     cam.position.set(target.x + Math.sin(yaw) * cp * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(yaw) * cp * dist);
     cam.lookAt(target);
+    if (shift.right || shift.up) {
+      cam.updateMatrixWorld();
+      const m = cam.matrixWorld.elements;
+      // moving the camera left/down makes the target appear right/lower on screen
+      cam.position.x -= m[0] * shift.right + m[4] * shift.up;
+      cam.position.y -= m[1] * shift.right + m[5] * shift.up;
+      cam.position.z -= m[2] * shift.right + m[6] * shift.up;
+    }
     const texel = texelSize(halfH, this.innerH);
     // frustum covers the RT including its 1-px margin
     const hh = (texel * this.rtH) / 2;

@@ -117,7 +117,7 @@ export function paintEmoteBubble(id: EmoteId): HTMLCanvasElement {
 
 /** Props are painted on 12×12 (or rod 16×16) grids; bottom-centre is the anchor. */
 export function paintProp(id: PropId): HTMLCanvasElement {
-  const p = new Painter(id === "rod" ? 16 : 12, id === "rod" ? 16 : 12);
+  const p = new Painter(id === "rod" ? 22 : 12, id === "rod" ? 22 : 12);
   switch (id) {
     case "bowl":
       p.rect(3, 4, 6, 2, "#fbf6ec");
@@ -148,8 +148,12 @@ export function paintProp(id: PropId): HTMLCanvasElement {
       p.rect(2, 11, 6, 1, INK);
       break;
     case "rod":
-      for (let i = 0; i < 12; i++) p.px(2 + i, 14 - i, i < 3 ? "#7a5236" : "#c89a62");
-      p.px(14, 2, INK);
+      // long bamboo rod with a darker grip and a line dropping from the tip
+      for (let i = 0; i < 18; i++) {
+        p.px(2 + i, 20 - i, i < 4 ? "#7a5236" : i % 5 === 0 ? "#8a6a3a" : "#c89a62");
+        if (i < 4) p.px(3 + i, 20 - i, "#5a3a24");
+      }
+      for (let y = 3; y < 12; y++) p.px(20, y, "#e8eef5");
       break;
     case "bobber":
       p.rect(5, 6, 2, 2, "#e1483a");

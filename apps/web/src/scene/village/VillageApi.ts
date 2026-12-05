@@ -13,7 +13,7 @@ import { VillageWorld } from "./VillageScene";
 import { VillagePets } from "./villagePets";
 import { RoomWorld, type DecorDraft, type DecorGhost } from "./rooms";
 import { Bursts, type BurstKind } from "./effects";
-import { panTargetFor, PixelPipeline, quantizeZoom } from "./pixelPipeline";
+import { insetShift, panTargetFor, PixelPipeline, quantizeZoom } from "./pixelPipeline";
 import { setVillageTexScale } from "./pixelArt";
 import { ROOM_DENSITY, VILLAGE_DENSITY } from "./density";
 
@@ -161,11 +161,22 @@ class VillageEngine implements VillageEngineApi {
       {
       doorOf: (petId) => this.layout?.lots.find((l) => l.petId === petId)?.door ?? null,
       kindOf: (petId) => this.layout?.lots.find((l) => l.petId === petId)?.houseKind ?? null,
+      roofOf: (petId) => {
+        const lot = this.layout?.lots.find((l) => l.petId === petId);
+        const h = lot ? this.world.props?.houses.get(lot.lotId) : null;
+        return h ? new THREE.Vector3(h.center.x, h.center.y + 3.0, h.center.z) : null;
+      },
+      frontOf: (petId) => {
+        const lot = this.layout?.lots.find((l) => l.petId === petId);
+        const h = lot ? this.world.props?.houses.get(lot.lotId) : null;
+        return h ? new THREE.Vector3(h.center.x, h.center.y + 1.0, h.center.z + 1.15) : null;
+      },
     },
       this.densityVillage
     );
     this.world.scene.add(this.pets.group, this.villageVfx.root);
     this.villageBursts = new Bursts(this.world.scene);
+    this.pets.setBursts(this.villageBursts);
 
     this.lighting = resolveLightingState(new Date(), "realtime");
     this.world.setLighting(this.lighting, true);
@@ -232,7 +243,10 @@ class VillageEngine implements VillageEngineApi {
     this.updateHomeFocus();
     if (this.room) {
       const me = this.petInputs.find((p) => p.id === this.room!.petId);
-      if (me) this.room.setRoutine(me.routineSlot, true);
+      if (me) {
+        this.room.setRoutine(me.routineSlot, true);
+        this.room.setActivity(me.activity ?? null);
+      }
     }
   }
 
@@ -290,6 +304,8 @@ class VillageEngine implements VillageEngineApi {
     this.roomVfx = new VfxPool();
     this.room.scene.add(this.roomVfx.root);
     this.roomBursts = new Bursts(this.room.scene);
+    this.room.setBursts(this.roomBursts);
+    this.room.setActivity(input.activity ?? null);
     this.mode = "room";
     this.camAnim = null;
     this.cam = this.roomCam();
@@ -340,6 +356,7 @@ class VillageEngine implements VillageEngineApi {
   getPetScreenAnchor(petId: number): { x: number; y: number; visible: boolean; radius: number } | null {
     const actor = this.mode === "room" ? (this.room?.petId === petId ? this.room.actor : null) : this.pets.get(petId);
     if (!actor) return null;
+    if (this.mode === "village" && this.pets.isInside(petId)) return { x: 0, y: 0, visible: false, radius: 0 };
     const body = actor.getBodyWorld();
     const c = this.anchorV.copy(body.center).project(this.camera);
     const { x, y } = this.pipe.ndcToCss(c.x, c.y, this.dpr);
@@ -370,7 +387,8 @@ class VillageEngine implements VillageEngineApi {
   private camForBodyAt(p: THREE.Vector3, ratio: number): CamState {
     const t = Math.tan((FOV * Math.PI) / 360);
     const upp = (2 * this.cam.dist * t) / Math.max(1, this.height); // world units per CSS px
-    const tgt = panTargetFor(this.cam, p, ratio, this.pitch, this.height * upp);
+    // ratio is measured inside the visible area; the camera already centres the target there
+    const tgt = panTargetFor(this.cam, p, ratio, this.pitch, this.visH * upp);
     return { ...this.cam, x: tgt.x, z: tgt.z };
   }
 
@@ -517,13 +535,40 @@ class VillageEngine implements VillageEngineApi {
     return this.aspect >= 1 ? PITCH_WIDE : PITCH_TALL;
   }
 
-  private get aspect(): number {
-    return this.width / Math.max(1, this.height);
+  /** CSS-px insets of floating UI over a full-bleed canvas (see setViewportInsets). */
+  private insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+  setViewportInsets(insets: { top: number; right: number; bottom: number; left: number }): void {
+    const c = (v: number) => (Number.isFinite(v) ? Math.max(0, v) : 0);
+    const next = { top: c(insets.top), right: c(insets.right), bottom: c(insets.bottom), left: c(insets.left) };
+    const same = (Object.keys(next) as (keyof typeof next)[]).every((k) => next[k] === this.insets[k]);
+    if (same) return;
+    this.insets = next;
+    // re-frame the current view for the new visible area (keeps the user's zoom stop)
+    if (this.mode === "room") this.cam = this.roomCam();
+    else if (!this.userMovedCamera) this.cam = this.homeCam();
+    else this.cam = this.clampCam({ ...this.cam, dist: this.zoomStop ? this.nearDist() : this.farDist() });
   }
 
+  /** Visible (un-covered) area in CSS px. */
+  private get visW(): number {
+    return Math.max(1, this.width - this.insets.left - this.insets.right);
+  }
+  private get visH(): number {
+    return Math.max(1, this.height - this.insets.top - this.insets.bottom);
+  }
+
+  /** Aspect of the visible area (framing decisions use what the user can actually see). */
+  private get aspect(): number {
+    return this.visW / this.visH;
+  }
+
+  /** Camera dist so that `w` world units fit the visible width and `minH` its height. */
   private distForWidth(w: number, minH: number): number {
     const t = Math.tan((FOV * Math.PI) / 360);
-    return Math.max(w / (2 * t * this.aspect), minH / (2 * t));
+    const H = Math.max(1, this.height);
+    // ortho: full canvas height H css px spans 2·dist·t world units
+    return Math.max((w * H) / (2 * t * this.visW), (minH * H) / (2 * t * this.visH));
   }
 
   private get deviceH(): number {
@@ -566,7 +611,7 @@ class VillageEngine implements VillageEngineApi {
   private roomCam(decor = this.decorMode): CamState {
     const t = Math.tan((FOV * Math.PI) / 360);
     // portrait: leave room for the header and the dock (spec 6.2/6.7)
-    const dist = this.aspect >= 1 ? Math.max(11.6 / (2 * t * this.aspect), 11.2 / (2 * t)) : 10.2 / (2 * t * this.aspect);
+    const dist = this.aspect >= 1 ? this.distForWidth(11.6, 11.2) : this.distForWidth(10.2, 0);
     // ~18° yaw: the ortho camera then sees the left wall instead of meeting it edge-on
     return { x: 0.2, y: 0.7, z: -0.75, dist: this.quantDist(dist, DENSITY_ROOM, "out"), yaw: decor ? 0 : 0.32 };
   }
@@ -627,7 +672,10 @@ class VillageEngine implements VillageEngineApi {
     const density = this.mode === "room" ? DENSITY_ROOM : this.densityVillage;
     const k = this.deviceH / (2 * c.dist * t * density);
     this.pipe.configure(Math.max(1, Math.round(this.width * this.dpr)), this.deviceH, k);
-    this.pipe.placeCamera(this.camTarget.set(c.x, c.y, c.z), c.yaw, this.pitch, c.dist, c.dist * t);
+    // floating panels: put the target at the centre of the visible area, not of the canvas
+    const upp = (2 * c.dist * t) / Math.max(1, this.height);
+    const shift = insetShift(this.insets, upp);
+    this.pipe.placeCamera(this.camTarget.set(c.x, c.y, c.z), c.yaw, this.pitch, c.dist, c.dist * t, shift);
     this.world.uniforms.uYaw.value = c.yaw;
     const wm = this.world.terrain?.waterMaterial;
     if (wm) wm.uniforms.uDensity.value = this.densityVillage;

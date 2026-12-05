@@ -19,6 +19,8 @@ import type { TextureRegistry } from "../textures";
 import { getBuildTexture, paintIcon, pixelTexture, rng } from "./pixelArt";
 import { MeshBatcher, worldBox, scaleUv, type Tint } from "./batch";
 import { genomeFor } from "./villagePets";
+import { ActivityPlayer, DEFAULT_EMOTE, EmoteBubble, toEmoteId } from "./activities";
+import type { Bursts } from "./effects";
 import { paintChecker, paintConstellationWall, paintCreamWall, paintDrawers, paintPlanksTinted, paintTileWall } from "./roomArt";
 
 export type RoomTheme = "saju" | "meal" | "cozy";
@@ -74,7 +76,7 @@ export const DEFAULT_FURNITURE: Record<RoomTheme, Omit<DecorItemInput, "key">[]>
     { itemId: "lantern_paper", x: 7, y: 6, rotation: 0 },
   ],
   meal: [
-    { itemId: "tea_table", x: 3, y: 3, rotation: 0 },
+    { itemId: "tea_table", x: 2, y: 2, rotation: 0 }, // (3..4,3..4) stays free for room:center
     { itemId: "water_station", x: 6, y: 1, rotation: 0 },
     { itemId: "plant_monstera", x: 7, y: 6, rotation: 0 },
     { itemId: "rug_woven", x: 2, y: 4, rotation: 0 },
@@ -104,6 +106,22 @@ const ROUTINE_TARGET: Partial<Record<RoutineSlot, { items: string[]; fallback: [
 };
 const DECOR_WAIT_TILE: [number, number] = [7, 7];
 const ROOM_PET_SCALE = 2 / 1.66;
+
+/** room:* spot → furniture to stand next to (first found) and a fallback tile; centre stays free. */
+const ROOM_SPOTS: Record<string, { items: string[]; fallback: [number, number]; alcove?: Partial<Record<RoomTheme, [number, number]>> }> = {
+  "room:bed": { items: ["bed_cozy", "cushion_cat"], fallback: [1, 2] },
+  "room:table": { items: ["tea_table", "desk_oak"], fallback: [3, 5] },
+  "room:stove": { items: [], fallback: [1, 0], alcove: { meal: [1, 0], cozy: [2, 0], saju: [2, 0] } },
+  "room:desk": { items: ["desk_oak", "bookshelf_tall", "books_stack"], fallback: [5, 1] },
+  "room:center": { items: [], fallback: [3, 3] },
+};
+
+export type RoomActivity = {
+  kind: import("../../lib/contracts").PetActivityKind;
+  spot: string;
+  emote?: string | null;
+  thought?: string | null;
+};
 
 export interface RoomWorldOptions {
   textures: TextureRegistry;
@@ -159,6 +177,11 @@ export class RoomWorld {
   private selection: THREE.LineSegments | null = null;
   private selectedKey: string | null = null;
   private routine: RoutineSlot;
+  private activity: RoomActivity | null = null;
+  private activityKey = "";
+  private player: ActivityPlayer | null = null;
+  private bubble: EmoteBubble | null = null;
+  private bursts: Bursts | null = null;
   private accent: THREE.Color;
   private genome: ReturnType<typeof genomeFor>;
   /** set by the engine each frame */
@@ -776,12 +799,67 @@ export class RoomWorld {
     return null;
   }
 
+  /* ───────── life-sim activity ───────── */
+
+  setBursts(b: Bursts): void {
+    this.bursts = b;
+  }
+
+  /** Where a room spot is: stand tile + the world point it faces. */
+  roomSpotTile(spot: string): { stand: [number, number]; face: THREE.Vector3 } {
+    const def = ROOM_SPOTS[spot] ?? ROOM_SPOTS["room:center"];
+    for (const id of def.items)
+      for (const p of this.placed.values())
+        if (p.itemId === id) return { stand: this.nearestFree(p.gx, p.gz), face: p.group.position.clone() };
+    const alc = def.alcove?.[this.theme];
+    if (alc) return { stand: alc, face: new THREE.Vector3(g2w(alc[0]), 0, ALCOVE_Z) };
+    const [x, z] = def.fallback;
+    return { stand: [x, z], face: new THREE.Vector3(g2w(x), 0, g2w(z) + 3) };
+  }
+
+  /** Play (or clear) a life-sim activity in the room. Village spots play in place. */
+  setActivity(a: RoomActivity | null): void {
+    const key = a ? `${a.kind}|${a.spot}` : "";
+    if (!this.bubble) this.bubble = new EmoteBubble(this.scene, 1 / 32);
+    this.bubble.set(a ? toEmoteId(a.emote) ?? DEFAULT_EMOTE[a.kind] : null, a?.thought ?? null);
+    this.activity = a;
+    if (key === this.activityKey) return;
+    this.activityKey = key;
+    this.player?.dispose();
+    this.player = null;
+    const actor = this.actor;
+    if (!actor) return;
+    if (!a) {
+      actor.wander = !this.decorMode;
+      actor.setPose(null);
+      this.setRoutine(this.routine, true);
+      return;
+    }
+    actor.wander = false;
+    this.zzz.visible = false;
+    const inRoom = a.spot.startsWith("room:");
+    const spot = inRoom ? this.roomSpotTile(a.spot) : null;
+    const start = () => {
+      if (!this.bursts || this.activityKey !== key) return;
+      const face = spot ? spot.face : actor.group.position.clone().add(new THREE.Vector3(0, 0, 3));
+      this.player = new ActivityPlayer(
+        { kind: a.kind, emote: a.emote, thought: a.thought },
+        { actor, parent: this.scene, face, unit: 1 / 32, reducedMotion: this.opts.reducedMotion, bursts: this.bursts }
+      );
+    };
+    if (spot) {
+      const target = new THREE.Vector3(g2w(spot.stand[0]), 0, g2w(spot.stand[1]));
+      actor.setPose(null);
+      actor.runScript({ kind: "walk", waypoints: [target], faceTo: spot.face, actSec: 0, onDone: start });
+    } else start();
+  }
+
   /* ───────── routine & reactions ───────── */
 
   setRoutine(slot: RoutineSlot, animate = true): void {
     this.routine = slot;
     const a = this.actor;
-    if (!a || this.decorMode) return;
+    if (!a || this.decorMode || this.activity) return;
     a.updateData({
       id: this.input.id,
       name: this.input.name,
@@ -863,6 +941,8 @@ export class RoomWorld {
       (this.zzz.material as THREE.SpriteMaterial).opacity = rm ? 1 : 1 - ((this.time * 0.4) % 1);
     }
     this.meal?.update(dt);
+    this.player?.update(dt);
+    if (this.bubble && this.actor) this.bubble.update(dt, this.actor.getBodyWorld().top, rm);
 
     if (this.ghost && this.ghostShake > 0) {
       this.ghostShake = Math.max(0, this.ghostShake - dt);
@@ -908,6 +988,8 @@ export class RoomWorld {
   }
 
   dispose(): void {
+    this.player?.dispose();
+    this.bubble?.dispose();
     this.meal?.dispose();
     this.actor?.dispose();
     for (const p of this.placed.values()) this.disposeGroup(p.group);

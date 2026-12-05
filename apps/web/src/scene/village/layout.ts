@@ -312,6 +312,10 @@ export function buildVillageLayout(pets: readonly VillagePetInput[]): VillageLay
       for (let x = lot.x - 1; x <= lot.x + HOUSE_W; x++) reserved.add(keyOf(x, z));
   }
   for (const s of Object.values(SPOTS)) reserved.add(keyOf(s.x, s.z));
+  // keep the doorstep view clear: no trees in the three rows in front of any lot's door
+  for (const lot of LOT_SLOTS)
+    for (let z = lot.z + HOUSE_D + 1; z <= lot.z + HOUSE_D + 3; z++)
+      for (let x = lot.x; x <= lot.x + 2; x++) reserved.add(keyOf(x, z));
 
   // Solid hand-placed decor.
   for (const d of decor) if (d.solid) blocked[Math.floor(d.z)][Math.floor(d.x)] = true;
@@ -455,7 +459,7 @@ export function findPath(layout: VillageLayout, from: TilePoint, to: TilePoint):
 
 /** Village spots: where the pet stands and what it faces (tile space, centre = +0.5). */
 const VILLAGE_SPOTS: Partial<Record<ActivitySpot, { stand: TilePoint; face: { x: number; z: number } }>> = {
-  kitchen_stove: { stand: { x: 21, z: 13 }, face: { x: 21.5, z: 12.5 } }, // outdoor hearth
+  kitchen_stove: { stand: { x: 20, z: 12 }, face: { x: 21.5, z: 12.5 } }, // beside the outdoor hearth (pan stays visible)
   garden_bed: { stand: { x: 3, z: 13 }, face: { x: 3.5, z: 12.5 } },
   well: { stand: { x: 14, z: 16 }, face: { x: 14.5, z: 15.5 } },
   pier: { stand: { x: 11, z: 22 }, face: { x: 11.5, z: 24 } }, // end of the pier, looking out to sea

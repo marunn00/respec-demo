@@ -8,7 +8,8 @@ import type { VillageLocation, VillagePetInput } from "../../lib/contracts";
 import { composePetFrame } from "@respec/pixel-engine";
 import { PetActor, type WanderBounds } from "../petBillboard";
 import type { TextureRegistry } from "../textures";
-import { findPath, isWalkable, resolveVillageSpot, type TilePoint, type VillageLayout } from "./layout";
+import { findPath, isRoomSpot, isWalkable, resolveVillageSpot, type TilePoint, type VillageLayout } from "./layout";
+import { getBuildTexture } from "./pixelArt";
 import { ActivityPlayer, DEFAULT_EMOTE, EmoteBubble, toEmoteId } from "./activities";
 import type { Bursts } from "./effects";
 import { WATER_Y } from "./terrain";
@@ -115,12 +116,24 @@ interface VillagePet {
   activityKey: string;
   player: ActivityPlayer | null;
   bubble: EmoteBubble;
+  /** true while a room:* activity keeps the pet inside its house */
+  inside: boolean;
+  glow: THREE.Sprite;
 }
 
 export interface PetHomeResolver {
   /** door tile of this pet's own house, if it has one */
   doorOf(petId: number): TilePoint | null;
   kindOf(petId: number): string | null;
+  /** world point just above the roof of this pet's house (for "inside" emotes) */
+  roofOf?(petId: number): THREE.Vector3 | null;
+  /** world point in front of the house windows (for the lit-window glow) */
+  frontOf?(petId: number): THREE.Vector3 | null;
+}
+
+/** room:* activities happen inside: in the village the pet is hidden in its house. */
+export function isInsideActivity(activity: VillagePetInput["activity"], hasHouse: boolean): boolean {
+  return !!activity && hasHouse && isRoomSpot(activity.spot);
 }
 
 export class VillagePets {
@@ -256,7 +269,10 @@ export class VillagePets {
           activityKey: "",
           player: null,
           bubble: new EmoteBubble(this.group, 1 / this.density),
+          inside: false,
+          glow: this.makeGlow(),
         };
+        this.group.add(pet.glow);
         this.pets.set(input.id, pet);
         this.placeAt(pet, tile, slotIndex);
       } else {
@@ -292,6 +308,13 @@ export class VillagePets {
       }
       pet.badge.visible = input.hasUnread;
       if (input.activity) pet.zzz.visible = false;
+      pet.inside = isInsideActivity(input.activity, this.homes.doorOf(input.id) !== null);
+      pet.actor.group.visible = !pet.inside;
+      if (pet.inside) {
+        pet.player?.dispose();
+        pet.player = null;
+        pet.badge.visible = false; // the "!" moves to the roof via the bubble offset below
+      }
       pet.zzz.visible = input.routineSlot === "sleep";
     }
     for (const [id, pet] of this.pets) {
@@ -341,6 +364,7 @@ export class VillagePets {
   hitPoints(): { id: number; feet: THREE.Vector3; head: THREE.Vector3 }[] {
     const out: { id: number; feet: THREE.Vector3; head: THREE.Vector3 }[] = [];
     for (const p of this.pets.values()) {
+      if (p.inside) continue;
       const feet = p.actor.group.position.clone();
       const top = p.actor.getTopWorldPosition();
       const head = new THREE.Vector3(feet.x, feet.y + (top.y - feet.y) * this.petScale * this.stretch, feet.z);
@@ -361,8 +385,21 @@ export class VillagePets {
     const w = tileToWorld(tile.x, tile.z);
     const o = this.slotOffset(slot);
     pet.actor.group.position.set(w.x + o.x, surfaceY(this.layout!, w.x + o.x, w.z + o.z), w.z + o.z);
-    pet.actor.runScript({ kind: "walk", waypoints: [], faceTo: new THREE.Vector3(), actSec: 0 });
+    pet.actor.cancelScript();
     this.startActivity(pet);
+  }
+
+  private makeGlow(): THREE.Sprite {
+    const m = new THREE.SpriteMaterial({ map: getBuildTexture("lanternGlow"), color: "#ffcf7a", transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
+    const s = new THREE.Sprite(m);
+    s.scale.set(2.2, 1.6, 1);
+    s.visible = false;
+    return s;
+  }
+
+  /** Is this pet currently inside its house (hidden in the village)? */
+  isInside(petId: number): boolean {
+    return this.pets.get(petId)?.inside ?? false;
   }
 
   /** Begin (or clear) the pet's activity where it stands. */
@@ -370,7 +407,7 @@ export class VillagePets {
     pet.player?.dispose();
     pet.player = null;
     const a = pet.input.activity;
-    if (!a || !this.bursts) {
+    if (!a || !this.bursts || pet.inside) {
       pet.actor.setPose(null);
       return;
     }
@@ -453,7 +490,17 @@ export class VillagePets {
       pet.tag.material.opacity = pet.tagAlpha;
       pet.tag.position.set(p.x, headY + (pet.badge.visible ? 1.5 : 0.6), p.z);
       pet.player?.update(dt);
-      pet.bubble.update(dt, pet.actor.getBodyWorld().top, reducedMotion, pet.badge.visible ? 18 : 0);
+      const roof = pet.inside ? this.homes.roofOf?.(pet.input.id) ?? null : null;
+      // with an unread "!" on top of the head, the emote floats beside it instead of over it
+      pet.bubble.update(dt, roof ?? pet.actor.getBodyWorld().top, reducedMotion, 0, pet.badge.visible ? 22 : 0);
+      // lit window while the pet is home (stronger at night)
+      const front = pet.inside ? this.homes.frontOf?.(pet.input.id) ?? null : null;
+      pet.glow.visible = !!front;
+      if (front) {
+        pet.glow.position.copy(front);
+        const flick = reducedMotion ? 1 : 0.92 + Math.sin(this.time * 3 + pet.input.id) * 0.08;
+        pet.glow.material.opacity = (period === "night" ? 0.75 : period === "sunset" ? 0.5 : 0.28) * flick;
+      }
       pet.zzz.position.set(p.x + 0.8, headY + 0.2 + (reducedMotion ? 0 : (this.time * 0.4 + pet.input.id) % 1) * 0.5, p.z);
       (pet.zzz.material as THREE.SpriteMaterial).opacity = reducedMotion ? 1 : 1 - ((this.time * 0.4 + pet.input.id) % 1);
     }
@@ -462,7 +509,8 @@ export class VillagePets {
   removePet(pet: VillagePet): void {
     pet.player?.dispose();
     pet.bubble.dispose();
-    this.group.remove(pet.actor.group, pet.badge, pet.zzz, pet.tag);
+    pet.glow.material.dispose();
+    this.group.remove(pet.actor.group, pet.badge, pet.zzz, pet.tag, pet.glow);
     this.disposeTag(pet.tag);
     pet.actor.dispose();
     pet.badge.material.dispose();
