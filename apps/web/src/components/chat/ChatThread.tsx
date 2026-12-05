@@ -31,6 +31,7 @@ import {
   appendDialogueResult,
   isGroupEnd,
   itemsFromHistory,
+  mergeLocalItems,
   needsTimeSeparator,
   userItem,
   type ChatItem,
@@ -119,14 +120,8 @@ export function ChatThread({
     try {
       const res = await getPetChat(nickname, petId);
       setItems((prev) => {
-        const local = prev.filter((it) => !it.id && (it.attachment || it.photoUrl || it.role === "pet"));
-        const merged = itemsFromHistory(res.messages);
-        for (const l of local) {
-          const idx = merged.findIndex((m) => m.createdAt > l.createdAt);
-          if (idx < 0) merged.push(l);
-          else merged.splice(idx, 0, l);
-        }
-        return merged;
+        const local = prev.filter((it) => it.attachment || !it.id);
+        return mergeLocalItems(itemsFromHistory(res.messages), local);
       });
     } catch (err) {
       toast.show(formatApiError(err), "error");
@@ -183,7 +178,7 @@ export function ChatThread({
   };
 
   const pushPet = (text: string, extra: Partial<ChatItem> = {}) => {
-    const t = new Date(now.getTime());
+    const t = new Date();
     stickToBottom.current = true;
     setItems((prev) => [
       ...prev,
@@ -200,13 +195,13 @@ export function ChatThread({
     setItems((prev) =>
       retryKey
         ? prev.map((it) => (it.key === retryKey ? { ...it, failed: false, pending: true } : it))
-        : [...prev, userItem(text, now)]
+        : [...prev, userItem(text)]
     );
     setSending(true);
     const slowTimer = window.setTimeout(() => setSlow(true), 8000);
     try {
       const res = await sendPetChat(nickname, petId, text);
-      setItems((prev) => appendDialogueResult(prev, res, now));
+      setItems((prev) => appendDialogueResult(prev, res));
       void session.refreshInbox();
     } catch (err) {
       if (err instanceof ApiClientError && err.safetyBlocked) {
@@ -218,7 +213,7 @@ export function ChatThread({
             text:
               err.safetyMessage ??
               "혼자 고민하지 말고 믿을 수 있는 어른이나 보건실, 청소년상담 1388(24시간)에 이야기해도 돼.",
-            createdAt: now.toISOString(),
+            createdAt: new Date().toISOString(),
             isProactive: false,
           },
         ]);
@@ -295,7 +290,7 @@ export function ChatThread({
     stickToBottom.current = true;
     const file = await shrinkPhoto(picked);
     const url = URL.createObjectURL(file);
-    const t = new Date(now.getTime());
+    const t = new Date();
     setItems((prev) => [
       ...prev,
       { key: `ph${t.getTime()}`, role: "user", text: "", photoUrl: url, createdAt: t.toISOString(), isProactive: false },
@@ -324,7 +319,7 @@ export function ChatThread({
           key,
           role: "pet",
           text: `${draft.items.map((i) => i.name).join(", ")} 맞아?`,
-          createdAt: now.toISOString(),
+          createdAt: new Date().toISOString(),
           isProactive: false,
           attachment: { kind: "meal_draft", draft },
         },
@@ -440,7 +435,7 @@ export function ChatThread({
           </div>
         ) : shown.length === 0 ? (
           <MessageBubble
-            item={{ key: "hello", role: "pet", text: greeting, createdAt: now.toISOString(), isProactive: false }}
+            item={{ key: "hello", role: "pet", text: greeting, createdAt: new Date().toISOString(), isProactive: false }}
             pet={pet}
             groupEnd
           />

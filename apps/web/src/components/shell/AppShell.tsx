@@ -24,15 +24,16 @@ import {
 
 function NoticeBanner() {
   const { notice, dismissNotice, pets } = useSession();
-  const router = useRouter();
+  const sheets = useSheets();
   const [visible, setVisible] = useState(false);
 
+  // UX §9: slides in 240 ms, stays 4 s, leaves in 200 ms; [20,40,20] haptic.
   useEffect(() => {
     if (!notice) return;
     setVisible(true);
-    haptic("tap");
-    const t1 = window.setTimeout(() => setVisible(false), 5200);
-    const t2 = window.setTimeout(() => dismissNotice(), 5600);
+    haptic("warn");
+    const t1 = window.setTimeout(() => setVisible(false), 4000);
+    const t2 = window.setTimeout(() => dismissNotice(), 4300);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -47,7 +48,7 @@ function NoticeBanner() {
       className={`rs-notice ${visible ? "is-in" : ""}`}
       onClick={() => {
         dismissNotice();
-        router.push(`/inbox/${notice.petId}`);
+        sheets.openChat(notice.petId);
       }}
       aria-live="assertive"
     >

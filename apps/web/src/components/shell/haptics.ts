@@ -3,7 +3,7 @@ export function haptic(kind: "tap" | "success" | "warn" = "tap") {
   if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
   try {
     if (kind === "success") navigator.vibrate([10, 40, 14]);
-    else if (kind === "warn") navigator.vibrate([18, 30, 18]);
+    else if (kind === "warn") navigator.vibrate([20, 40, 20]);
     else navigator.vibrate(10);
   } catch {
     // ignore

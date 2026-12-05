@@ -584,11 +584,9 @@
   min-height: 32px;
 }
 
-/* result toasts sit low (thumb zone) so they never collide with the arrival banner on top */
+/* result toasts sit just under the arrival banner's slot so the two never overlap */
 .rs-toast-stack {
-  top: auto;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 150px);
-  flex-direction: column-reverse;
+  top: calc(env(safe-area-inset-top, 0px) + 84px);
 }
 
 .rs-softask {

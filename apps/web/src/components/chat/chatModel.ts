@@ -48,6 +48,37 @@ export function itemsFromHistory(messages: (ChatMessageSummary & AgentReasonFiel
   }));
 }
 
+/**
+ * Reload merge: server history wins. A local card (meal draft, saju…) whose bubble text the server also
+ * stored is re-attached to that server message; purely local bubbles (e.g. "물 한 잔 기록했어") are kept
+ * in time order. Local text-only bubbles the server already has are dropped (no duplicates).
+ */
+export function mergeLocalItems(server: ChatItem[], local: ChatItem[]): ChatItem[] {
+  const merged = server.map((s) => ({ ...s }));
+  const used = new Set<number>();
+  for (const l of local) {
+    if (l.id) {
+      // a card already re-attached on an earlier reload keeps riding on its server message
+      const byId = l.attachment ? merged.findIndex((m) => m.id === l.id) : -1;
+      if (byId >= 0) merged[byId] = { ...merged[byId], attachment: l.attachment };
+      continue;
+    }
+    const matchIdx = l.role === "pet" && l.text
+      ? merged.findIndex((m, i) => !used.has(i) && m.role === "pet" && m.text.trim() === l.text.trim())
+      : -1;
+    if (matchIdx >= 0) {
+      used.add(matchIdx);
+      if (l.attachment) merged[matchIdx] = { ...merged[matchIdx], attachment: l.attachment, factBadge: merged[matchIdx].factBadge ?? l.factBadge };
+      continue;
+    }
+    if (l.role === "user" && !l.photoUrl) continue; // the server stored the user's text
+    const idx = merged.findIndex((m) => m.createdAt > l.createdAt);
+    if (idx < 0) merged.push(l);
+    else merged.splice(idx, 0, l);
+  }
+  return merged;
+}
+
 /** Appends the pet's reply (split into bubbles). A recognised meal draft is attached to the last bubble. */
 export function appendDialogueResult(
   items: ChatItem[],

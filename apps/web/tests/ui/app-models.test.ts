@@ -14,7 +14,7 @@ import {
   sortThreads,
   unreadTotal,
 } from "@/components/inbox/inboxModel";
-import { annotateReason, appendDialogueResult, itemsFromHistory, userItem } from "@/components/chat/chatModel";
+import { annotateReason, appendDialogueResult, itemsFromHistory, mergeLocalItems, userItem } from "@/components/chat/chatModel";
 import { josa } from "@/components/shell/josa";
 import type { InboxThreadDto } from "@/lib/contracts";
 import type { PetSummary } from "@/lib/pets";
@@ -186,6 +186,33 @@ describe("chat model", () => {
     expect(out[0].reason).toBeUndefined();
     expect(out[1].reason).toBe("점심 기록이 아직 없어서");
     expect(annotateReason(items, undefined)).toBe(items);
+  });
+});
+
+describe("chat reload merge", () => {
+  const draft = { slot: "lunch" as const, items: [{ code: "x", name: "비빔밥", portion: 1, sure: true }], unmatched: [], source: "t" };
+  const server = itemsFromHistory([
+    { id: 1, petId: 1, role: "user", content: "비빔밥 먹었어", factBadge: null, isProactive: false, createdAt: "2026-12-05T04:31:00.000Z" },
+    { id: 2, petId: 1, role: "assistant", content: "맞아?", factBadge: null, isProactive: false, createdAt: "2026-12-05T04:31:05.000Z" },
+  ]);
+  it("re-attaches a local card to the server copy instead of duplicating the bubble", () => {
+    const local = [
+      { ...userItem("비빔밥 먹었어", new Date("2026-12-05T04:31:00.000Z")), pending: false },
+      { key: "r1", role: "pet" as const, text: "맞아?", createdAt: "2026-12-05T04:31:04.000Z", isProactive: false, attachment: { kind: "meal_draft" as const, draft } },
+      { key: "l1", role: "pet" as const, text: "물 한 잔 기록했어", createdAt: "2026-12-05T04:32:00.000Z", isProactive: false },
+    ];
+    const out = mergeLocalItems(server, local);
+    expect(out.map((i) => i.text)).toEqual(["비빔밥 먹었어", "맞아?", "물 한 잔 기록했어"]);
+    expect(out[1].id).toBe(2);
+    expect(out[1].attachment?.kind).toBe("meal_draft");
+    // a second reload keeps the card on the same server message
+    expect(mergeLocalItems(server, out.filter((i) => i.attachment || !i.id))[1].attachment?.kind).toBe("meal_draft");
+  });
+  it("server agentReason shows under proactive messages", () => {
+    const items = itemsFromHistory([
+      { id: 5, petId: 1, role: "assistant", content: "점심 뭐 먹었어?", factBadge: null, isProactive: true, createdAt: "x", agentReason: "점심 기록이 없어서", agentSource: "rules" },
+    ]);
+    expect(items[0]).toMatchObject({ reason: "점심 기록이 없어서", reasonSource: "rules" });
   });
 });
 
