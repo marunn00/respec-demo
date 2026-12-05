@@ -11,13 +11,18 @@ import { VfxPool } from "../petBillboard";
 import { buildVillageLayout, type VillageLayout } from "./layout";
 import { VillageWorld } from "./VillageScene";
 import { VillagePets } from "./villagePets";
-import { RoomWorld } from "./rooms";
+import { RoomWorld, type DecorDraft, type DecorGhost } from "./rooms";
 import { Bursts, type BurstKind } from "./effects";
 
 export interface VillageEngineOptions {
   reducedMotion: boolean;
   /** debug: called ~once per second with the measured fps */
   onFps?: (fps: number) => void;
+  /**
+   * Draw the engine's own pet-colour circle wipe around village<->room swaps.
+   * Default false: the app shell times its DOM wipe to enterRoom()/exitRoom() promises.
+   */
+  builtInWipe?: boolean;
 }
 
 const FOV = 28;
@@ -41,6 +46,17 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
 
 function lotsSignature(layout: VillageLayout): string {
   return layout.lots.map((l) => `${l.lotId}:${l.petId ?? "-"}:${l.houseKind}`).join("|");
+}
+
+/** Where a reaction plays: in the open room, on the village actor, or nowhere (unknown pet). */
+export function routeReaction(mode: "village" | "room", roomPetId: number | null, petId: number, villagePetIds: readonly number[]): "room" | "village" | "noop" {
+  if (mode === "room") return roomPetId === petId ? "room" : villagePetIds.includes(petId) ? "village" : "noop";
+  return villagePetIds.includes(petId) ? "village" : "noop";
+}
+
+/** Burst particle per reaction kind (no particles under reduced motion is handled by Bursts). */
+export function burstFor(kind: "happy" | "eat" | "drink" | "levelup"): BurstKind {
+  return kind === "levelup" ? "star" : kind === "happy" ? "heart" : kind === "drink" ? "drop" : "food";
 }
 
 export function createVillageEngine(canvas: HTMLCanvasElement, opts: VillageEngineOptions): VillageEngineApi {
@@ -78,6 +94,12 @@ class VillageEngine implements VillageEngineApi {
   private petTapCbs = new Set<(id: number) => void>();
   private houseTapCbs = new Set<(id: number) => void>();
   private emptyTapCbs = new Set<() => void>();
+  private decorTileCbs = new Set<(x: number, y: number) => void>();
+  private decorItemCbs = new Set<(key: string) => void>();
+  /** latest decor draft; owner = pet whose room it belongs to ("next" = the next room entered) */
+  private draft: { owner: number | "next"; value: DecorDraft } | null = null;
+  private decorMode = false;
+  private anchorV = new THREE.Vector3();
 
   private pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number; shift: boolean }>();
   private gesture: { dist: number; angle: number; zoomed: boolean } | null = null;
@@ -107,7 +129,7 @@ class VillageEngine implements VillageEngineApi {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.autoClear = false;
     canvas.style.touchAction = "none";
 
@@ -196,56 +218,166 @@ class VillageEngine implements VillageEngineApi {
     return this.animateCam({ x: target.x, y: target.y, z: target.z + 0.9, dist: this.nearDist() * 0.92, yaw: 0 }, CAMERA_MS);
   }
 
+  /**
+   * Camera glides to the pet's door (600 ms), then the room replaces the village and the
+   * promise resolves — the app shell finishes its circular wipe at that moment.
+   */
   async enterRoom(petId: number): Promise<void> {
     if (this.disposed) return;
     const input = this.petInputs.find((p) => p.id === petId);
     if (!input) return;
     if (this.mode === "room" && this.room?.petId === petId) return;
     const token = ++this.transitionToken;
+    this.props()?.skipBuild();
     if (this.mode === "village") {
       this.savedVillageCam = { ...this.cam };
       const lot = this.layout?.lots.find((l) => l.petId === petId);
       const house = lot ? this.world.props?.houses.get(lot.lotId) : null;
-      if (house && !this.opts.reducedMotion) {
-        await this.animateCam({ x: house.door.x, y: house.door.y + 0.4, z: house.door.z - 0.2, dist: this.nearDist() * 0.45, yaw: 0 }, CAMERA_MS);
+      const door = house?.door ?? this.pets.get(petId)?.group.position;
+      if (door) {
+        const to = { x: door.x, y: door.y + 0.4, z: door.z - 0.2, dist: this.nearDist() * 0.45, yaw: 0 };
+        if (this.opts.builtInWipe) {
+          await Promise.all([this.animateCam(to, CAMERA_MS), this.delay(400).then(() => this.wipeIfBuiltIn(true, input.category))]);
+        } else await this.animateCam(to, CAMERA_MS);
       }
     }
     if (token !== this.transitionToken || this.disposed) return;
-    this.wipe.mat.uniforms.uColor.value.set(CATEGORY_COLOR[input.category] ?? "#4f8a6b");
-    await this.runWipe(true);
-    if (token !== this.transitionToken || this.disposed) return;
     this.disposeRoom();
-    this.room = new RoomWorld(input, { textures: this.textures, reducedMotion: this.opts.reducedMotion });
+    this.room = new RoomWorld(input, { textures: this.textures, reducedMotion: this.opts.reducedMotion }, CATEGORY_COLOR[input.category] ?? "#4f8a6b");
+    if (this.draft && (this.draft.owner === "next" || this.draft.owner === petId)) {
+      this.draft.owner = petId;
+      this.room.setDraft(this.draft.value);
+    }
+    if (this.decorMode) this.room.setDecorMode(true);
     this.roomVfx = new VfxPool();
     this.room.scene.add(this.roomVfx.root);
     this.roomBursts = new Bursts(this.room.scene);
     this.mode = "room";
     this.camAnim = null;
     this.cam = this.roomCam();
-    await this.runWipe(false);
+    if (this.opts.builtInWipe) await this.wipeIfBuiltIn(false, input.category);
   }
 
+  /** Room → village: the door view returns instantly, then the camera glides back (600 ms). */
   async exitRoom(): Promise<void> {
     if (this.mode !== "room" || this.disposed) return;
     const token = ++this.transitionToken;
     const petId = this.room?.petId;
     const input = this.petInputs.find((p) => p.id === petId);
-    this.wipe.mat.uniforms.uColor.value.set(CATEGORY_COLOR[input?.category ?? ""] ?? "#4f8a6b");
-    await this.runWipe(true);
+    if (this.opts.builtInWipe) await this.wipeIfBuiltIn(true, input?.category ?? "");
     if (token !== this.transitionToken || this.disposed) return;
     this.disposeRoom();
+    this.decorMode = false;
     this.mode = "village";
     const lot = this.layout?.lots.find((l) => l.petId === petId);
     const house = lot ? this.world.props?.houses.get(lot.lotId) : null;
     const back = this.savedVillageCam ?? this.homeCam();
     if (house && !this.opts.reducedMotion) {
       this.cam = { x: house.door.x, y: house.door.y + 0.4, z: house.door.z - 0.2, dist: this.nearDist() * 0.45, yaw: 0 };
-      await this.runWipe(false);
+      if (this.opts.builtInWipe) void this.wipeIfBuiltIn(false, input?.category ?? "");
       await this.animateCam(back, CAMERA_MS);
     } else {
       this.cam = { ...back };
-      await this.runWipe(false);
+      if (this.opts.builtInWipe) await this.wipeIfBuiltIn(false, input?.category ?? "");
     }
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise((r) => setTimeout(r, this.opts.reducedMotion ? 0 : ms));
+  }
+
+  private async wipeIfBuiltIn(close: boolean, category: string): Promise<void> {
+    if (!this.opts.builtInWipe) return;
+    this.wipe.mat.uniforms.uColor.value.set(CATEGORY_COLOR[category] ?? "#4f8a6b");
+    await this.runWipe(close);
+  }
+
+  private props() {
+    return this.world.props;
+  }
+
+  /* ───────── anchors, pan, house build ───────── */
+
+  /** Pet foot position in canvas CSS pixels (cheap; call every rAF). */
+  getPetScreenAnchor(petId: number): { x: number; y: number; visible: boolean } | null {
+    let pos: THREE.Vector3 | null = null;
+    if (this.mode === "room") {
+      if (this.room?.petId === petId && this.room.actor) pos = this.room.actor.group.position;
+    } else {
+      pos = this.pets.get(petId)?.group.position ?? null;
+    }
+    if (!pos) return null;
+    const v = this.anchorV.copy(pos).project(this.camera);
+    const x = ((v.x + 1) / 2) * this.width;
+    const y = ((1 - v.y) / 2) * this.height;
+    const visible = v.z < 1 && x >= 0 && y >= 0 && x <= this.width && y <= this.height;
+    return { x, y, visible };
+  }
+
+  panToPet(petId: number, screenYRatio = 0.55): Promise<void> {
+    if (this.mode !== "village") return Promise.resolve();
+    const p = this.pets.get(petId)?.group.position;
+    if (!p) return Promise.resolve();
+    const t = Math.tan((FOV * Math.PI) / 360);
+    const unitsPerPx = (2 * this.cam.dist * t) / Math.max(1, this.height);
+    const dz = ((screenYRatio - 0.5) * this.height * unitsPerPx) / Math.sin(PITCH);
+    // the camera target sits "up-screen" (away from the camera) from the pet by dz
+    const fx = -Math.sin(this.cam.yaw);
+    const fz = -Math.cos(this.cam.yaw);
+    const to = this.clampCam({ ...this.cam, x: p.x + fx * dz, y: 0, z: p.z + fz * dz });
+    return this.animateCam(to, 300);
+  }
+
+  /** Adoption: the pet's house pops up floor → walls → roof (1.6 s, tap to skip). */
+  async playHouseBuild(petId: number): Promise<void> {
+    if (this.disposed || this.mode !== "village") return;
+    const lot = this.layout?.lots.find((l) => l.petId === petId);
+    const props = this.props();
+    if (!lot || !props) return;
+    const house = props.houses.get(lot.lotId);
+    const p = props.playBuild(lot.lotId, this.opts.reducedMotion);
+    if (house && !this.opts.reducedMotion) {
+      const c = house.center;
+      for (const k of [0.3, 0.8, 1.3])
+        setTimeout(() => {
+          if (!this.disposed && props.building) this.villageBursts.spawn(new THREE.Vector3(c.x, c.y + 0.3, c.z + 1.2), "dust", false);
+        }, k * 1000);
+    }
+    await p;
+  }
+
+  /* ───────── decorating ───────── */
+
+  setDecorMode(on: boolean): void {
+    this.decorMode = on;
+    if (this.room) {
+      this.room.setDecorMode(on);
+      void this.animateCam(this.roomCam(on), 250);
+    }
+  }
+
+  setDecorGhost(g: DecorGhost | null): void {
+    this.room?.setGhost(g);
+  }
+
+  setDecorPreview(draft: DecorDraft): void {
+    const value: DecorDraft = { themeId: draft.themeId, items: draft.items.map((i) => ({ ...i })) };
+    this.draft = { owner: this.room ? this.room.petId : "next", value };
+    this.room?.setDraft(value);
+  }
+
+  selectDecorItem(key: string | null): void {
+    this.room?.select(key);
+  }
+
+  onDecorTileTap(cb: (x: number, y: number) => void): () => void {
+    this.decorTileCbs.add(cb);
+    return () => this.decorTileCbs.delete(cb);
+  }
+
+  onDecorItemTap(cb: (key: string) => void): () => void {
+    this.decorItemCbs.add(cb);
+    return () => this.decorItemCbs.delete(cb);
   }
 
   onPetTap(cb: (petId: number) => void): () => void {
@@ -269,8 +401,10 @@ class VillageEngine implements VillageEngineApi {
 
   playReaction(petId: number, kind: "happy" | "eat" | "drink" | "levelup"): void {
     if (this.disposed) return;
-    const burst: BurstKind = kind === "levelup" ? "star" : kind === "happy" ? "heart" : kind === "drink" ? "drop" : "food";
-    if (this.mode === "room" && this.room?.petId === petId) {
+    const burst = burstFor(kind);
+    const route = routeReaction(this.mode, this.room?.petId ?? null, petId, this.petInputs.map((p) => p.id));
+    if (route === "noop") return;
+    if (route === "room" && this.room) {
       if (!this.room.playReaction(kind)) return;
       const top = this.room.getActorTop();
       if (top) {
@@ -313,6 +447,8 @@ class VillageEngine implements VillageEngineApi {
     this.petTapCbs.clear();
     this.houseTapCbs.clear();
     this.emptyTapCbs.clear();
+    this.decorTileCbs.clear();
+    this.decorItemCbs.clear();
   }
 
   /* ───────────────────────── camera ───────────────────────── */
@@ -327,7 +463,7 @@ class VillageEngine implements VillageEngineApi {
   }
 
   private farDist(): number {
-    return this.aspect >= 1 ? this.distForWidth(24, 19) : this.distForWidth(15.5, 0);
+    return this.aspect >= 1 ? this.distForWidth(24, 19) : this.distForWidth(19, 0);
   }
   private nearDist(): number {
     return this.aspect >= 1 ? this.distForWidth(14, 8.5) : this.distForWidth(9.5, 0);
@@ -337,10 +473,11 @@ class VillageEngine implements VillageEngineApi {
     return { x: 0, y: 0, z: this.aspect >= 1 ? -0.6 : 0.2, dist: this.zoomStop ? this.nearDist() : this.farDist(), yaw: 0 };
   }
 
-  private roomCam(): CamState {
+  private roomCam(decor = this.decorMode): CamState {
     const t = Math.tan((FOV * Math.PI) / 360);
-    const dist = Math.max(10.2 / (2 * t * this.aspect), 8.2 / (2 * t));
-    return { x: 0.15, y: 0.9, z: -0.2, dist, yaw: 0.12 };
+    // portrait: leave room for the header and the dock (spec 6.2/6.7)
+    const dist = this.aspect >= 1 ? Math.max(11.6 / (2 * t * this.aspect), 11.2 / (2 * t)) : 10.2 / (2 * t * this.aspect);
+    return { x: decor ? 0 : 0.15, y: 0.7, z: -0.75, dist, yaw: decor ? 0 : 0.12 };
   }
 
   private clampCam(c: CamState): CamState {
@@ -431,6 +568,7 @@ class VillageEngine implements VillageEngineApi {
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       const angle = Math.atan2(b.y - a.y, b.x - a.x);
       const ratio = dist / Math.max(1, this.gesture.dist);
+      if (this.mode === "room" && this.decorMode) return;
       if (!this.gesture.zoomed && (ratio > 1.22 || ratio < 0.82)) {
         this.gesture.zoomed = true;
         this.setZoom(ratio > 1 ? 1 : 0);
@@ -442,6 +580,7 @@ class VillageEngine implements VillageEngineApi {
       this.gesture.angle = angle;
       return;
     }
+    if (this.mode === "room" && this.decorMode) return; // camera locked while decorating
     const rotate = this.mode === "room" || p.button === 2 || p.shift;
     if (rotate) {
       this.cam = this.clampCam({ ...this.cam, yaw: this.cam.yaw - dx * 0.006 });
@@ -482,16 +621,31 @@ class VillageEngine implements VillageEngineApi {
   }
 
   private handleTap(clientX: number, clientY: number): void {
-    if (this.wipeAnim || this.camAnim) return;
+    if (this.wipeAnim) return;
+    if (this.camAnim && !this.props()?.building) return;
     const rect = this.canvas.getBoundingClientRect();
     this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.ndc, this.camera);
-    if (this.mode === "room") {
-      const a = this.room?.actor;
+    if (this.mode === "room" && this.room) {
+      const room = this.room;
+      if (this.decorMode) {
+        const hit = room.pick(this.raycaster);
+        if (hit && "key" in hit) this.decorItemCbs.forEach((cb) => cb(hit.key));
+        else if (hit) this.decorTileCbs.forEach((cb) => cb(hit.tile[0], hit.tile[1]));
+        return;
+      }
+      const a = room.actor;
       if (a && this.raycaster.intersectObject(a.hitMesh, false).length) {
         a.triggerHappy(1.2);
         this.petTapCbs.forEach((cb) => cb(a.id));
+        return;
       }
+      const hit = room.pick(this.raycaster);
+      if (hit && "key" in hit) room.useFurniture(hit.key);
+      return;
+    }
+    if (this.props()?.building) {
+      this.props()?.skipBuild();
       return;
     }
     const petMeshes = this.pets.actors.map((a) => a.hitMesh);

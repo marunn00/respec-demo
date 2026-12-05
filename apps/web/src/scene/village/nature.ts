@@ -197,7 +197,7 @@ export function buildNature(
   ffGeom.setAttribute("position", new THREE.BufferAttribute(ffPos, 3));
   ffGeom.setAttribute("color", new THREE.BufferAttribute(ffCol, 3));
   const ffMat = new THREE.PointsMaterial({
-    size: 5,
+    size: 7,
     sizeAttenuation: false,
     vertexColors: true,
     transparent: true,

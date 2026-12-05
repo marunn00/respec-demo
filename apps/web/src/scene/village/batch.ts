@@ -92,10 +92,11 @@ export function gableRoof(w: number, d: number, h: number, overhang = 0.18): THR
 /** Triangular gable wall (fills the roof end). Faces +x when side = 1. */
 export function gableEnd(d: number, h: number): THREE.BufferGeometry {
   const hd = d / 2;
-  const pos = [0, 0, hd, 0, 0, -hd, 0, h, 0];
+  // both windings so it reads from either side regardless of rotation
+  const pos = [0, 0, hd, 0, 0, -hd, 0, h, 0, 0, 0, -hd, 0, 0, hd, 0, h, 0];
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, d, 0, d / 2, h], 2));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, d, 0, d / 2, h, d, 0, 0, 0, d / 2, h], 2));
   g.computeVertexNormals();
   return g;
 }

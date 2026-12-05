@@ -284,7 +284,7 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
   geom.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   geom.computeBoundingSphere();
   const terrainMat = patchWorldMaterial(
-    new THREE.MeshLambertMaterial({ map: getTerrainAtlas(), vertexColors: true }),
+    new THREE.MeshLambertMaterial({ map: getTerrainAtlas(), vertexColors: true, side: THREE.DoubleSide }),
     uniforms,
     { cloud: true }
   );
@@ -438,8 +438,8 @@ function buildWaterMaterial(layout: VillageLayout, uniforms: WorldUniforms): THR
         vec3 col = mix(uDeep, uMid, step(0.06, s));
         col = mix(col, uShallow, step(0.3, s));
         // gentle wave stripes
-        float wave = sin(p.y * 3.2 + sin(p.x * 0.9 + uTime * 0.7) * 1.3 + uTime * 0.9);
-        col += step(0.93, wave) * 0.06 * (1.0 - shallow);
+        float wave = sin(p.y * 2.1 + sin(p.x * 0.45 + uTime * 0.5) * 1.6 + uTime * 0.8) * sin(p.x * 0.37 + p.y * 0.2);
+        col += step(0.9, wave) * 0.05 * (1.0 - shallow);
         // foam rings that breathe toward the shore
         float ring = fract(s * 3.0 - uTime * 0.22);
         float foam = step(0.18, s) * step(s, 0.62) * step(0.86, ring);
@@ -448,7 +448,7 @@ function buildWaterMaterial(layout: VillageLayout, uniforms: WorldUniforms): THR
         // sparkles
         vec2 cell = floor(p * 4.0);
         float g = h21(cell + floor(uTime * 1.3) * 7.13);
-        float tw = step(0.992, g) * (1.0 - edge);
+        float tw = step(0.996, g) * (1.0 - edge);
         col = mix(col, uGlint, tw * 0.9);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>

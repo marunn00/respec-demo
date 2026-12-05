@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { paintIcon, pixelTexture } from "./pixelArt";
 
-export type BurstKind = "heart" | "star" | "drop" | "food";
+export type BurstKind = "heart" | "star" | "drop" | "food" | "dust";
 
 interface Particle {
   sprite: THREE.Sprite;
@@ -22,16 +22,17 @@ export class Bursts {
       star: pixelTexture(paintIcon("star")),
       drop: pixelTexture(paintIcon("note")),
       food: pixelTexture(paintIcon("sparkle")),
+      dust: pixelTexture(paintIcon("smoke")),
     };
   }
 
   spawn(origin: THREE.Vector3, kind: BurstKind, reducedMotion: boolean): void {
-    const n = reducedMotion ? 2 : kind === "star" ? 10 : 7;
+    const n = reducedMotion ? 2 : kind === "star" ? 10 : kind === "dust" ? 9 : 7;
     for (let i = 0; i < n; i++) {
       const sprite = this.free.pop() ?? new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
       const mat = sprite.material as THREE.SpriteMaterial;
       mat.map = this.textures[kind];
-      mat.color.set(kind === "drop" ? "#9fd6ff" : kind === "food" ? "#ffe08a" : "#ffffff");
+      mat.color.set(kind === "drop" ? "#9fd6ff" : kind === "food" ? "#ffe08a" : kind === "dust" ? "#e8dcc8" : "#ffffff");
       mat.needsUpdate = true;
       mat.opacity = 1;
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.4;
@@ -42,7 +43,10 @@ export class Bursts {
       this.scene.add(sprite);
       this.live.push({
         sprite,
-        vel: new THREE.Vector3(Math.cos(a) * spread, reducedMotion ? 0.3 : 1.2 + Math.random() * 0.6, Math.sin(a) * spread * 0.5),
+        vel:
+          kind === "dust"
+            ? new THREE.Vector3(Math.cos(a) * 1.4, 0.25 + Math.random() * 0.3, Math.sin(a) * 0.9)
+            : new THREE.Vector3(Math.cos(a) * spread, reducedMotion ? 0.3 : 1.2 + Math.random() * 0.6, Math.sin(a) * spread * 0.5),
         age: 0,
         life: reducedMotion ? 0.6 : 1.1 + Math.random() * 0.4,
       });

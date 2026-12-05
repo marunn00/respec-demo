@@ -88,11 +88,11 @@ const LOOKS: Record<LightingState["period"], Omit<Palette, "glow">> = {
     skyTop: C("#0b1330"),
     skyHorizon: C("#27386a"),
     fog: C("#1c2a52"),
-    sun: C("#9fb8ff"),
-    sunIntensity: 0.95,
-    hemiSky: C("#5d74b8"),
-    hemiGround: C("#1e2238"),
-    hemiIntensity: 1.05,
+    sun: C("#a9c0ff"),
+    sunIntensity: 1.15,
+    hemiSky: C("#7088d0"),
+    hemiGround: C("#262a48"),
+    hemiIntensity: 1.3,
     waterDeep: C("#102a52"),
     waterMid: C("#1b3d6e"),
     waterShallow: C("#2f5e88"),
@@ -291,6 +291,7 @@ export class VillageWorld {
       wm.uniforms.uMid.value.copy(p.waterMid);
       wm.uniforms.uShallow.value.copy(p.waterShallow);
       wm.uniforms.uFoam.value.copy(p.foam);
+      wm.uniforms.uGlint.value.setRGB(1, 1, 1).lerp(p.foam, p.night * 0.6);
       wm.uniforms.fogColor.value.copy(p.fog);
     }
   }

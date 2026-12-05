@@ -370,14 +370,18 @@ function paintPlazaStone(p: Painter, ox: number, oy: number, seed: number): void
 }
 
 function paintSoil(p: Painter, ox: number, oy: number, seed: number): void {
+  // freshly cleared plot: warm earth with soft clods, no plank-like stripes
   const r = rng(seed);
-  const D = PAL.dirt;
+  const D = ["#8a6242", "#9c7250", "#ad835e", "#bf966f"];
   p.rect(ox, oy, CELL, CELL, D[2]);
-  for (let row = 0; row < 4; row++) {
-    p.rect(ox, oy + row * 4 + 3, CELL, 1, D[1]);
-    p.rect(ox, oy + row * 4, CELL, 1, D[3]);
+  for (let i = 0; i < 40; i++) p.px(ox + Math.floor(r() * CELL), oy + Math.floor(r() * CELL), r() < 0.5 ? D[1] : D[3]);
+  for (let i = 0; i < 5; i++) {
+    const x = ox + Math.floor(r() * 14);
+    const y = oy + Math.floor(r() * 14);
+    p.rect(x, y, 2, 1, D[3]);
+    p.rect(x, y + 1, 2, 1, D[0]);
   }
-  for (let i = 0; i < 6; i++) p.px(ox + Math.floor(r() * CELL), oy + Math.floor(r() * CELL), D[4]);
+  if (r() < 0.7) p.px(ox + Math.floor(r() * CELL), oy + Math.floor(r() * CELL), PAL.grass[3]);
 }
 
 let atlasCache: THREE.CanvasTexture | null = null;

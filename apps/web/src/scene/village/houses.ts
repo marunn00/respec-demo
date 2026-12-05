@@ -21,6 +21,9 @@ export interface HouseHit {
 
 export interface PropsBuild {
   group: THREE.Group;
+  playBuild(lotId: number, reducedMotion: boolean): Promise<void>;
+  skipBuild(): void;
+  readonly building: boolean;
   hitTargets: THREE.Object3D[];
   houses: Map<number, HouseHit>; // by lotId
   veggies: { x: number; z: number; v: number }[];
@@ -70,15 +73,28 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   const bulbMat = new THREE.MeshBasicMaterial({ color: "#5a4a3a" });
   disposables.push(windowMat, windowRoundMat, bulbMat);
 
-  const batch = new MeshBatcher((key) => {
+  const matCache = new Map<string, THREE.Material>();
+  const makeMat = (key: string): THREE.Material => {
+    const hit = matCache.get(key);
+    if (hit) return hit;
+    const m = makeMatRaw(key);
+    matCache.set(key, m);
+    return m;
+  };
+  const makeMatRaw = (key: string): THREE.Material => {
     if (key === "flat") return patchWorldMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), uniforms, { cloud: true });
     if (key === "doorTex" || key === "doorArchTex")
       return new THREE.MeshLambertMaterial({ map: getBuildTexture(key === "doorTex" ? "door" : "doorArch"), alphaTest: 0.5, vertexColors: true });
     if (key === "signAdopt") return new THREE.MeshLambertMaterial({ map: getBuildTexture("signAdopt"), vertexColors: true });
     if (TEX_KEYS.has(key))
       return patchWorldMaterial(new THREE.MeshLambertMaterial({ map: getBuildTexture(key as BuildTex), vertexColors: true }), uniforms, { cloud: true });
+    if (key === "emissive") return new THREE.MeshBasicMaterial({ vertexColors: true });
     return new THREE.MeshLambertMaterial({ vertexColors: true });
-  });
+  };
+  const sharedBatch = new MeshBatcher(makeMat);
+  let batch = sharedBatch;
+  /** parent for sprites/flags created while building (house group during a house build) */
+  let parent: THREE.Object3D = group;
 
   const box = (
     key: Key,
@@ -115,6 +131,14 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
 
   /** Plane facing +z rotated by rotY, in its own mesh list (windows/doors/signs). */
   const facade: { geom: THREE.BufferGeometry; mat: THREE.Material }[] = [];
+  const flushFacade = (target: THREE.Object3D) => {
+    for (const f of facade.splice(0)) {
+      const m = new THREE.Mesh(f.geom, f.mat);
+      m.receiveShadow = true;
+      target.add(m);
+      disposables.push(f.geom);
+    }
+  };
   const windowPlane = (round: boolean, x: number, y: number, z: number, rotY: number, size = 0.62) => {
     const g = new THREE.PlaneGeometry(size, size);
     g.rotateY(rotY);
@@ -133,7 +157,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     const sprite = new THREE.Sprite(mat);
     sprite.position.set(x, y, z);
     sprite.scale.set(size, size, 1);
-    group.add(sprite);
+    parent.add(sprite);
     disposables.push(mat);
     let poolMesh: THREE.Mesh | null = null;
     if (pool) {
@@ -143,7 +167,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       poolMesh.position.set(x, gy, z);
       poolMesh.scale.set(size * 2.2, 1, size * 2.2);
       poolMesh.renderOrder = 2;
-      group.add(poolMesh);
+      parent.add(poolMesh);
       disposables.push(pm);
     }
     glows.push({ sprite, pool: poolMesh, base: 1, ph: (x * 3.1 + z * 1.7) % 6.28 });
@@ -158,7 +182,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       const mat = new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0.0, color: "#f4f1ea" });
       const s = new THREE.Sprite(mat);
       s.scale.set(0.3, 0.3, 1);
-      group.add(s);
+      parent.add(s);
       disposables.push(mat);
       smoke.push({ sprite: s, origin: new THREE.Vector3(x, y, z), age: (i / 7) * 3.2, life: 3.2 });
     }
@@ -175,6 +199,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   const badges: { sprite: THREE.Sprite; y: number; ph: number }[] = [];
 
   const hitTargets: THREE.Object3D[] = [];
+  const houseGroups = new Map<number, THREE.Group>();
   const houses = new Map<number, HouseHit>();
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   disposables.push(hitMat);
@@ -209,7 +234,14 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       kind: lot.houseKind,
     });
 
-    const side = lot.x >= 12 ? -1 : 1; // garden goes on the side facing the island centre
+    const side = lot.x >= 12 ? -1 : 1;
+    const houseGroup = new THREE.Group();
+    houseGroup.name = `house:${lot.lotId}`;
+    houseGroup.userData = { lotId: lot.lotId, petId: lot.petId, pivot: new THREE.Vector3(c.x, base, c.z) };
+    group.add(houseGroup);
+    houseGroups.set(lot.lotId, houseGroup);
+    batch = new MeshBatcher(makeMat);
+    parent = houseGroup;
     if (lot.houseKind === "kitchen") buildKitchen(c.x, base, c.z, side);
     else if (lot.houseKind === "observatory") buildObservatory(c.x, base, c.z);
     else if (lot.houseKind === "cottage") buildCottage(c.x, base, c.z, lot);
@@ -222,6 +254,10 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       box("flat", 0.26, 0.2, 0.34, mx, base + 0.68, mz, { tint: lot.houseKind === "observatory" ? "#4b5bb0" : "#d8553f" });
       box("flat", 0.04, 0.12, 0.03, mx + 0.15, base + 0.72, mz - 0.08, { tint: "#ffd85a" });
     }
+    flushFacade(houseGroup);
+    batch.build(houseGroup, { castShadow: (k) => k !== "emissive" && k !== "signAdopt" });
+    batch = sharedBatch;
+    parent = group;
   }
 
   function windowsOn(cx: number, y: number, cz: number, w: number, d: number, round = false, skipFront = false) {
@@ -309,7 +345,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.39).translate(0.31, 0, 0), flagMat);
     flag.position.set(cx + 0.18, y + 3.5, cz + 0.05);
     flag.castShadow = true;
-    group.add(flag);
+    parent.add(flag);
     flags.push({ mesh: flag, ph: cx });
     // annex with arched door, facing the camera
     const az = cz + R + 0.12;
@@ -376,7 +412,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     const s = new THREE.Sprite(mat);
     s.scale.set(0.55, 0.55, 1);
     s.position.set(sx, y + 1.65, sz);
-    group.add(s);
+    parent.add(s);
     disposables.push(mat);
     badges.push({ sprite: s, y: y + 1.65, ph: cx });
   }
@@ -394,13 +430,12 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     switch (d.kind) {
       case "fountain": {
         cyl("stoneWall", 1.0, 1.08, 0.42, 8, x, y + 0.21, z, { tint: "#e2ddd2" });
-        cyl("stoneWall", 1.12, 1.12, 0.08, 8, x, y + 0.44, z, { tint: "#f2eee6" });
         cyl("stoneWall", 0.2, 0.26, 1.0, 8, x, y + 0.7, z, { tint: "#e2ddd2" });
         cyl("stoneWall", 0.46, 0.3, 0.16, 8, x, y + 1.15, z, { tint: "#f2eee6" });
         cyl("brass", 0.06, 0.08, 0.2, 6, x, y + 1.32, z);
         const fwMat = new THREE.MeshBasicMaterial({ color: "#7fd6e6" });
-        fountainWater = new THREE.Mesh(new THREE.CircleGeometry(0.92, 8).rotateX(-Math.PI / 2).rotateY(Math.PI / 8), fwMat);
-        fountainWater.position.set(x, y + 0.435, z);
+        fountainWater = new THREE.Mesh(new THREE.CircleGeometry(0.86, 8).rotateX(-Math.PI / 2).rotateY(Math.PI / 8), fwMat);
+        fountainWater.position.set(x, y + 0.425, z);
         group.add(fountainWater);
         disposables.push(fwMat, fountainWater.geometry);
         const n = 40;
@@ -506,47 +541,87 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     box("flat", 0.7, 0.021, 0.2, p.x + 0.55, y + 0.012, p.z + 0.1, { tint: "#ffffff" });
   }
 
-  // Bake batches.
+  // Bake shared batches (plaza + props) and remaining facade planes.
   batch.build(group, { castShadow: (k) => k !== "emissive" && k !== "signAdopt" });
-  // The emissive batch → make it unlit glowing.
-  group.traverse((o) => {
-    if (o instanceof THREE.Mesh && o.name === "batch:emissive") {
-      (o.material as THREE.Material).dispose();
-      o.material = new THREE.MeshBasicMaterial({ vertexColors: true });
-      disposables.push(o.material as THREE.Material);
-    }
-  });
-  // Facade planes (windows) → two merged meshes.
-  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  for (const f of facade) {
-    const list = byMat.get(f.mat) ?? [];
-    list.push(f.geom);
-    byMat.set(f.mat, list);
-  }
-  for (const [mat, list] of byMat) {
-    for (const g of list) {
-      const m = new THREE.Mesh(g, mat);
-      m.receiveShadow = true;
-      group.add(m);
-      disposables.push(g);
-    }
-  }
+  flushFacade(group);
   void bulbMat;
   void WATER_Y;
+
+  /* ───────── house build animation ───────── */
+  let build: { group: THREE.Group; parts: { obj: THREE.Object3D; delay: number }[]; t: number; dur: number; done: () => void; dusted: boolean } | null = null;
+  const pivotOf = (g: THREE.Group) => g.userData.pivot as THREE.Vector3;
+  const setPartScale = (obj: THREE.Object3D, pivot: THREE.Vector3, s: number) => {
+    obj.scale.setScalar(Math.max(0.0001, s));
+    obj.position.set(pivot.x * (1 - s), pivot.y * (1 - s), pivot.z * (1 - s));
+  };
+  const finishBuild = () => {
+    if (!build) return;
+    const b = build;
+    build = null;
+    const pv = pivotOf(b.group);
+    for (const p of b.parts) {
+      if (p.obj instanceof THREE.Mesh) setPartScale(p.obj, pv, 1);
+      p.obj.visible = true;
+    }
+    b.done();
+  };
 
   return {
     group,
     hitTargets,
     houses,
     veggies,
+    playBuild(lotId: number, reducedMotion: boolean): Promise<void> {
+      finishBuild();
+      const g = houseGroups.get(lotId);
+      if (!g) return Promise.resolve();
+      return new Promise((resolve) => {
+        const meshes: { obj: THREE.Object3D; y: number }[] = [];
+        for (const c of g.children) {
+          if (c instanceof THREE.Mesh && c.material !== hitMat) {
+            c.geometry.computeBoundingBox();
+            meshes.push({ obj: c, y: c.geometry.boundingBox ? (c.geometry.boundingBox.min.y + c.geometry.boundingBox.max.y) / 2 : 0 });
+          } else if (!(c instanceof THREE.Mesh)) {
+            c.visible = false;
+          }
+        }
+        meshes.sort((a, b) => a.y - b.y);
+        const dur = reducedMotion ? 0.3 : 1.6;
+        const parts = meshes.map((m, i) => ({ obj: m.obj, delay: reducedMotion ? 0 : (i / Math.max(1, meshes.length)) * 1.15 }));
+        for (const c of g.children) if (!(c instanceof THREE.Mesh) && c.type !== "Mesh") parts.push({ obj: c, delay: dur });
+        build = { group: g, parts, t: 0, dur, done: resolve, dusted: false };
+        const pv = pivotOf(g);
+        for (const p of parts) if (p.obj instanceof THREE.Mesh) setPartScale(p.obj, pv, reducedMotion ? 1 : 0);
+        if (reducedMotion) for (const p of parts) if (p.obj instanceof THREE.Mesh) (p.obj.material as THREE.Material).opacity = 1;
+      });
+    },
+    skipBuild() {
+      finishBuild();
+    },
+    get building() {
+      return build !== null;
+    },
     update(dt, t, glow, night, reducedMotion) {
+      if (build) {
+        const b = build;
+        b.t += dt;
+        const pv = pivotOf(b.group);
+        for (const p of b.parts) {
+          if (!(p.obj instanceof THREE.Mesh)) continue;
+          const k = Math.max(0, Math.min(1, (b.t - p.delay) / 0.38));
+          // back-out overshoot for a springy "pop" into place
+          const s = k === 0 ? 0 : 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
+          setPartScale(p.obj, pv, reducedMotion ? 1 : s);
+        }
+        if (b.t >= b.dur) finishBuild();
+      }
       windowMat.emissiveIntensity = glow * 1.1;
       windowRoundMat.emissiveIntensity = glow * 1.2;
       const lit = Math.max(0, Math.min(1, (glow - 0.25) / 0.6));
       for (const g of glows) {
         const flicker = reducedMotion ? 1 : 0.9 + Math.sin(t * 7 + g.ph) * 0.05 + Math.sin(t * 13.3 + g.ph) * 0.05;
         (g.sprite.material as THREE.SpriteMaterial).opacity = lit * 0.85 * flicker;
-        if (g.pool) (g.pool.material as THREE.MeshBasicMaterial).opacity = lit * 0.38 * flicker;
+        if (g.pool) (g.pool.material as THREE.MeshBasicMaterial).opacity = lit * 0.5 * flicker;
       }
       // smoke
       for (const s of smoke) {
