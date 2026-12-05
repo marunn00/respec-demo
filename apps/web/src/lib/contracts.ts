@@ -114,6 +114,10 @@ export interface VillageEngineApi {
   onDecorTileTap(cb: (x: number, y: number) => void): () => void;
   onDecorItemTap(cb: (key: string) => void): () => void;
   // P1
+  /** Real-world weather at the user's location (weather sync). Engine animates transitions (~3 s). */
+  setWeather?(w: { condition: WeatherCondition; intensity: number; windKmh?: number } | null): void;
+  /** Real sunrise/sunset (ISO) so lighting follows the actual sun continuously instead of 4 fixed periods. */
+  setSunTimes?(sunrise: string, sunset: string): void;
   setHouseDecor?(
     petId: number,
     decor: { skinId: string; yard?: { itemId: string; x: number; z: number; rotation: number }[] }
@@ -129,6 +133,7 @@ export interface AgentReasonFields {
 /** Category → recommended designer species (others remain selectable). */
 export const RECOMMENDED_SPECIES: Partial<Record<PetCategory, string[]>> = {
   saju: ["spirit", "owl", "deer", "axolotl"],
+  weather: ["penguin", "redpanda", "cat", "tiger"],
   meal: ["panda", "koala", "penguin", "puppy"],
 };
 
@@ -176,4 +181,50 @@ export interface PetDiaryEntryDto {
   at: string;
   kind: PetActivityKind | "user_event";
   text: string; // Korean, third person: "콩이가 텃밭에 물을 줬어"
+}
+
+/** Weather pet + village weather sync (2026-12-05 addendum). Source: Open-Meteo (dev/demo; swap to 기상청 for commercial). */
+export type WeatherCondition =
+  | "clear" | "partly_cloudy" | "cloudy" | "fog" | "drizzle" | "rain" | "heavy_rain" | "snow" | "thunder";
+
+export type AirGrade = "좋음" | "보통" | "나쁨" | "매우나쁨";
+
+export interface WeatherNowDto {
+  locationName: string; // e.g. "서울"
+  condition: WeatherCondition;
+  intensity: number; // 0..1 (precipitation/cloud strength for rendering)
+  temperatureC: number;
+  feelsLikeC?: number | null;
+  precipitationMm: number;
+  cloudCover: number; // 0..100
+  windKmh?: number | null;
+  isDay: boolean;
+  sunrise: string; // ISO, today
+  sunset: string; // ISO, today
+  pm10?: number | null;
+  pm25?: number | null;
+  airGrade?: AirGrade | null;
+  updatedAt: string; // ISO
+}
+
+export interface WeatherForecastDto {
+  hourly: { at: string; temperatureC: number; precipitationProbability: number; condition: WeatherCondition }[]; // next 24 h
+  daily: {
+    date: string; // YYYY-MM-DD (KST)
+    minC: number;
+    maxC: number;
+    precipitationProbabilityMax: number;
+    condition: WeatherCondition;
+    sunrise: string;
+    sunset: string;
+  }[]; // 3 days
+}
+
+/** GET /api/weather?nickname= → { ok, now: WeatherNowDto | null, forecast: WeatherForecastDto | null, location: UserLocationDto } */
+export interface UserLocationDto {
+  name: string;
+  lat: number; // rounded to 0.1°
+  lon: number;
+  source: "city" | "device";
+  outingTime: string | null; // "HH:MM" KST, for umbrella alerts
 }

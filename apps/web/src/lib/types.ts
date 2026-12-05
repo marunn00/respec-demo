@@ -10,7 +10,7 @@ export type {
 
 export type PetTrack = "goal" | "life";
 export type GoalCategory = "study" | "cert" | "diet" | "meal" | "travel" | "bucket" | "custom";
-export type LifeCategory = "saju" | "compat" | "love" | "custom_life";
+export type LifeCategory = "saju" | "compat" | "love" | "weather" | "custom_life";
 export type PetCategory = GoalCategory | LifeCategory;
 export type TimePeriod = "morning" | "day" | "sunset" | "night";
 
