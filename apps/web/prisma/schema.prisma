@@ -77,6 +77,8 @@ model Pet {
   lifeState        PetLifeState?
   agendas          PetAgenda[]
   followups        PetFollowup[]
+  activity         PetActivity?
+  diaryEntries     PetDiaryEntry[]
 }
 
 model PetMemory {
@@ -405,4 +407,47 @@ model PushSubscription {
   p256dh    String
   auth      String
   createdAt DateTime @default(now())
+}
+
+// ───────────── 펫 생활 시뮬레이션 (v3 activity, lib/life/activity) ─────────────
+
+/// 1:1 with Pet: what the pet is doing right now + its needs (0..100, decayed lazily from needsAt).
+model PetActivity {
+  id               Int       @id @default(autoincrement())
+  petId            Int       @unique
+  pet              Pet       @relation(fields: [petId], references: [id], onDelete: Cascade)
+  kind             String    @default("daydream")
+  spot             String    @default("room:center")
+  emote            String?
+  thought          String?
+  source           String    @default("rules")
+  withPetId        Int?
+  /// host side of visit_friend (diary wording)
+  isHost           Boolean   @default(false)
+  startedAt        DateTime  @default(now())
+  endsAt           DateTime  @default(now())
+  hunger           Int       @default(70)
+  energy           Int       @default(80)
+  fun              Int       @default(60)
+  social           Int       @default(60)
+  needsAt          DateTime?
+  /// last kinds, most recent first (variety)
+  historyJson      String    @default("[]")
+  lastDecorateDate String    @default("")
+  eventsCheckedAt  DateTime?
+  updatedAt        DateTime  @updatedAt
+}
+
+/// Third-person diary of what the pet did ("콩이가 텃밭을 가꿨어"). at = when it happened.
+model PetDiaryEntry {
+  id        Int      @id @default(autoincrement())
+  petId     Int
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  at        DateTime
+  kind      String
+  text      String
+  createdAt DateTime @default(now())
+
+  @@unique([petId, kind, at])
+  @@index([petId, at])
 }

@@ -28,6 +28,21 @@ describe("v3 demo seed", () => {
     expect(await prisma.user.count({ where: { nickname: { in: ["jisu", "minsu"] } } })).toBe(2);
   });
 
+  it("pets start mid-activity (콩이 gardening, 별이 reading on the bench) with 4–6 diary entries", async () => {
+    const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" }, include: { pets: true } });
+    const kong = demo.pets.find((p) => p.name === "콩이")!;
+    const byeol = demo.pets.find((p) => p.name === "별이")!;
+    const ka = await getLifeStateDto(demo.id, kong.id, new Date());
+    const ba = await getLifeStateDto(demo.id, byeol.id, new Date());
+    expect(ka.activity).toMatchObject({ kind: "garden", spot: "garden_bed" });
+    expect(ba.activity).toMatchObject({ kind: "read", spot: "bench" });
+    for (const p of [kong, byeol]) {
+      const n = await prisma.petDiaryEntry.count({ where: { petId: p.id } });
+      expect(n).toBeGreaterThanOrEqual(4);
+      expect(n).toBeLessThanOrEqual(6);
+    }
+  });
+
   it("seeds today's agenda, visible through the life-state DTO", async () => {
     const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" }, include: { pets: true } });
     for (const pet of demo.pets) {
