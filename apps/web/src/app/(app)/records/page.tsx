@@ -63,7 +63,8 @@ export default function RecordsPage() {
     try {
       const res = await getMealToday(nickname, mealPet.id);
       setToday(res.today);
-      setSelected((s) => s || res.today.date);
+      const fromUrl = new URLSearchParams(window.location.search).get("date");
+      setSelected((s) => s || (fromUrl && /^\d{4}-\d{2}-\d{2}$/.test(fromUrl) ? fromUrl : res.today.date));
     } catch (err) {
       toast.show(formatApiError(err), "error");
     }
@@ -156,7 +157,12 @@ export default function RecordsPage() {
         ) : null}
       </header>
 
-      {mealPet ? <DateStrip days={days} selected={selected || todayDate} today={todayDate} onSelect={setSelected} /> : null}
+      {mealPet ? <DateStrip days={days} selected={selected || todayDate} today={todayDate} onSelect={(d) => {
+            setSelected(d);
+            const url = new URL(window.location.href);
+            url.searchParams.set("date", d);
+            window.history.replaceState(window.history.state, "", url.pathname + url.search);
+          }} /> : null}
 
       {loading ? (
         <div className="rs-stack">
@@ -204,8 +210,9 @@ export default function RecordsPage() {
                 />
                 <div className="rs-water-row">
                   <div className="rs-water-cups" aria-label={`물 ${ready.water.ml}mL`}>
-                    {Array.from({ length: Math.max(1, Math.round(ready.water.goalMl / ready.profile.cupMl)) }, (_, i) => (
-                      <i key={i} className={i < Math.floor(ready.water.ml / ready.profile.cupMl) ? "is-full" : ""} />
+                    {/* 8 glasses toward the goal (UX §7.8) */}
+                    {Array.from({ length: 8 }, (_, i) => (
+                      <i key={i} className={i < Math.floor((ready.water.ml / Math.max(1, ready.water.goalMl)) * 8) ? "is-full" : ""} />
                     ))}
                   </div>
                   <button type="button" className="rs-btn rs-btn--soft rs-btn--sm" onClick={() => void drink()} disabled={busy === "water"}>
@@ -231,7 +238,7 @@ export default function RecordsPage() {
             </>
           ) : (
             <section className="rs-card rs-day-summary">
-              <h3>{selected.slice(5).replace("-", "월 ")}일</h3>
+              <h3>{Number(selected.slice(5, 7))}월 {Number(selected.slice(8, 10))}일</h3>
               <p>{STATUS_TEXT[selectedDay?.status ?? "none"]}</p>
               <span className={`rs-pill ${selectedDay?.waterDone ? "is-good" : ""}`}>
                 <Icon name="water" size={14} /> {selectedDay?.waterDone ? "물 목표 달성" : "물 목표 미달"}
@@ -265,7 +272,7 @@ export default function RecordsPage() {
               </div>
             ) : (
               <>
-                {!sajuToday ? (
+                {!sajuToday && isToday ? (
                   <button type="button" className="rs-cta-card" onClick={() => void readToday()} disabled={busy === "saju"}>
                     <Icon name="sparkle" size={22} />
                     <span>

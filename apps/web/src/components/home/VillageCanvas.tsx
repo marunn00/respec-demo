@@ -10,6 +10,7 @@ import { getVillageEngine } from "./getVillageEngine";
 import { useVillage } from "./VillageProvider";
 import { categoryColor } from "./petColors";
 import { useSheets } from "@/components/shell/sheetsContext";
+import { consumeFirstValue } from "./firstValue";
 
 /** Persistent village stage. Lives in the (app) layout so tab switches never re-create the WebGL scene. */
 export function VillageCanvas() {
@@ -46,7 +47,8 @@ export function VillageCanvas() {
         // a pet with news goes straight to the conversation (UX §6.5)
         const unread = threadsRef.current.find((t) => t.petId === petId)?.unread ?? 0;
         if (unread > 0) {
-          sheetsRef.current.openChat(petId);
+          const pet = petsRef.current.find((p) => p.id === petId);
+          sheetsRef.current.openChat(petId, { action: pet ? consumeFirstValue(petId, pet.category) : null });
           return;
         }
         // bring the pet to 45% height first; the ring opens right away and re-tracks it while the camera eases

@@ -15,7 +15,7 @@ export function AgendaList({ name, state, now }: { name: string; state: AgentLif
       <header className="rs-agenda__head">
         <h4>오늘 {name}의 계획</h4>
         {state?.lastAction ? (
-          <span className="rs-agenda__src">{state.lastAction.source === "agent" ? "스스로 세운 계획" : "기본 일과"}</span>
+          state.lastAction.source === "agent" ? <span className="rs-agenda__src">스스로 세운 계획</span> : null
         ) : null}
       </header>
       {agenda.length ? (

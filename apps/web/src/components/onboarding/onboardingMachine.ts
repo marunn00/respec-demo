@@ -53,7 +53,9 @@ export type OnboardingAction =
   | { type: "submitPetName" }
   | { type: "birthdaySaved"; birthDate: string }
   | { type: "petCreated"; petId: number }
-  | { type: "back" };
+  | { type: "back" }
+  /** 14세 미만 화면의 `처음으로`: back to the welcome step with every typed value cleared. */
+  | { type: "restart" };
 
 export function initialOnboarding(
   start: "name" | "type" = "name",
@@ -116,7 +118,6 @@ export function needsBirthday(state: Pick<OnboardingState, "type" | "userBirthDa
 const PREV: Partial<Record<OnboardingStep, OnboardingStep>> = {
   birth: "name",
   returning: "name",
-  age_blocked: "birth",
   species: "type",
   petName: "species",
   birthday: "petName",
@@ -178,6 +179,9 @@ export function onboardingReducer(state: OnboardingState, action: OnboardingActi
 
     case "petCreated":
       return { ...state, createdPetId: action.petId, step: "done", error: null };
+
+    case "restart":
+      return initialOnboarding("name");
 
     case "back": {
       const prev = PREV[state.step];

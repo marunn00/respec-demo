@@ -12,6 +12,7 @@ export function StepFrame({
   cta,
   children,
   wide = false,
+  backIsClose = false,
 }: {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
@@ -20,13 +21,15 @@ export function StepFrame({
   cta?: React.ReactNode;
   children?: React.ReactNode;
   wide?: boolean;
+  /** First adoption step: the top-left button closes the flow (UX §4.9) instead of going back. */
+  backIsClose?: boolean;
 }) {
   return (
     <section className={`rs-step ${wide ? "is-wide" : ""}`}>
       <div className="rs-step__top">
         {onBack ? (
-          <button type="button" className="rs-icon-btn" onClick={onBack} aria-label="이전">
-            <Icon name="back" />
+          <button type="button" className="rs-icon-btn" onClick={onBack} aria-label={backIsClose ? "닫기" : "이전"}>
+            <Icon name={backIsClose ? "close" : "back"} />
           </button>
         ) : (
           <span className="rs-step__spacer" />

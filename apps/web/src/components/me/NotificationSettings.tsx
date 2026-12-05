@@ -32,11 +32,14 @@ export function NotificationSettings() {
       .catch(() => setServerReady(false));
   }, []);
 
+  const needsInstallLike = isIos();
   const disabled = needsInstall || state === "denied" || state === "unsupported" || serverReady === false || state === "loading";
   const hint = needsInstall
     ? "홈 화면에 추가한 뒤 켤 수 있어요"
     : state === "denied"
-      ? "iPhone 설정 > 알림 > re:spec에서 켜 주세요"
+      ? needsInstallLike
+        ? "iPhone 설정 > 알림 > re:spec에서 켜 주세요"
+        : "브라우저 주소창의 사이트 설정에서 알림을 허용해 주세요"
       : state === "unsupported"
         ? "이 브라우저는 알림을 지원하지 않아요"
         : serverReady === false

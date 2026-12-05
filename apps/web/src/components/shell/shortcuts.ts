@@ -3,6 +3,7 @@
 export type ShortcutAction =
   | { kind: "tab"; href: "/home" | "/inbox" | "/records" | "/me" }
   | { kind: "focusChat" }
+  | { kind: "togglePanel" }
   | null;
 
 const TAB_KEYS: Record<string, "/home" | "/inbox" | "/records" | "/me"> = {
@@ -25,5 +26,6 @@ export function shortcutFor(e: {
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return null;
   if (TAB_KEYS[e.key]) return { kind: "tab", href: TAB_KEYS[e.key] };
   if (e.key === "/") return { kind: "focusChat" };
+  if (e.key === "\\" || e.key === "]") return { kind: "togglePanel" };
   return null;
 }

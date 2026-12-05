@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { Icon } from "@/components/shell/Icon";
+import { josa } from "@/components/shell/josa";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { Profile } from "@/components/me/Profile";
 import { NotificationSettings } from "@/components/me/NotificationSettings";
@@ -63,7 +64,7 @@ export default function MePage() {
           onClick={async () => {
             const a = await sheets.confirm({
               title: "다른 이름으로 시작할까요?",
-              body: `지금 펫들은 '${nickname ?? ""}'으로 다시 들어오면 그대로 있어요`,
+              body: `지금 펫들은 '${josa(nickname ?? "", "으로/로")}' 다시 들어오면 그대로 있어요`,
               confirmLabel: "시작하기",
               cancelLabel: "취소",
             });

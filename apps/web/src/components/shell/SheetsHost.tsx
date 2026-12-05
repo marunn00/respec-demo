@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { parseSheetQuery, withSheetQuery, type SheetState } from "./sheetUrl";
 import type { MealDraftDto } from "@/lib/apiClient";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { ChatThread } from "@/components/chat/ChatThread";
@@ -43,38 +45,128 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
 
   const chatPet = pets.find((p) => p.id === chat.petId) ?? null;
   const quickPet = pets.find((p) => p.id === quickPetId) ?? null;
-  const close = useCallback(() => setActive("none"), []);
+  const pathname = usePathname() ?? "/home";
+
+  // ----- browser history (UX §5.1): one entry per open sheet; Back closes it -----
+  const pushed = useRef(false); // we added a history entry for the open sheet
+  const openedOn = useRef<string | null>(null);
+
+  const record = useCallback((state: SheetState) => {
+    const url = withSheetQuery(window.location.pathname + window.location.search + window.location.hash, state);
+    if (pushed.current) window.history.replaceState(window.history.state, "", url);
+    else window.history.pushState(window.history.state, "", url);
+    pushed.current = true;
+    openedOn.current = window.location.pathname;
+  }, []);
+
+  const close = useCallback(() => {
+    setActive("none");
+    if (pushed.current) {
+      pushed.current = false;
+      window.history.back();
+    } else if (parseSheetQuery(window.location.search)) {
+      window.history.replaceState(window.history.state, "", withSheetQuery(window.location.href, null));
+    }
+  }, []);
+
+  const showChat = useCallback(
+    (petId: number, action: ChatAutoAction = null) => {
+      village.selectPet(null);
+      setChat({ petId, action });
+      setChatSnap(null);
+      setActive("chat");
+    },
+    [village]
+  );
+
+  /** Apply a sheet state coming from the URL (deep link, Forward). */
+  const applyUrl = useCallback(
+    (s: SheetState | null) => {
+      if (!s) {
+        setActive("none");
+        return;
+      }
+      if (s.kind === "chat" && s.petId) showChat(s.petId);
+      else if (s.kind === "pet" && s.petId) {
+        setQuickPetId(s.petId);
+        setActive("pet");
+      } else if (s.kind === "panel" && s.panel) {
+        setPanel({ kind: s.panel as LegacyPanelKind, petId: s.petId, draft: null });
+        setActive("panel");
+      } else if (s.kind === "today") setActive("today");
+      else if (s.kind === "install") setActive("install");
+    },
+    [showChat]
+  );
+
+  // Deep links on first load (e.g. push → /home?chat=12): open without adding history.
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (deepLinked.current || pets.length === 0) return;
+    deepLinked.current = true;
+    const s = parseSheetQuery(window.location.search);
+    if (s?.petId && !pets.some((p) => p.id === s.petId)) {
+      window.history.replaceState(window.history.state, "", withSheetQuery(window.location.href, null));
+      return;
+    }
+    if (s) openedOn.current = window.location.pathname;
+    applyUrl(s);
+  }, [pets, applyUrl]);
+
+  useEffect(() => {
+    const onPop = () => {
+      pushed.current = false;
+      applyUrl(parseSheetQuery(window.location.search));
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [applyUrl]);
+
+  // Navigating to another screen never leaves a sheet floating on top of it.
+  useEffect(() => {
+    if (openedOn.current && openedOn.current !== pathname) {
+      openedOn.current = null;
+      pushed.current = false;
+      setActive("none");
+    }
+  }, [pathname]);
 
   const api = useMemo<SheetsApi>(
     () => ({
       openChat: (petId, opts) => {
-        village.selectPet(null);
-        setChat({ petId, action: opts?.action ?? null });
-        setChatSnap(null);
-        setActive("chat");
+        showChat(petId, opts?.action ?? null);
+        record({ kind: "chat", petId });
       },
       openPet: (petId) => {
         village.selectPet(null);
         setQuickPetId(petId);
         setActive("pet");
+        record({ kind: "pet", petId });
       },
-      openToday: () => setActive("today"),
+      openToday: () => {
+        setActive("today");
+        record({ kind: "today", petId: null });
+      },
       openPanel: (kind, petId, opts) => {
         setPanel({ kind, petId, draft: opts?.draft ?? null });
         setActive("panel");
+        record({ kind: "panel", petId, panel: kind });
       },
-      openInstall: () => setActive("install"),
+      openInstall: () => {
+        setActive("install");
+        record({ kind: "install", petId: null });
+      },
       confirm: (opts) =>
         new Promise((resolve) => {
           confirmResolve.current = resolve;
           setConfirmOpts(opts);
         }),
       closeAll: () => {
-        setActive("none");
+        close();
         village.selectPet(null);
       },
     }),
-    [village]
+    [village, showChat, record, close]
   );
 
   return (
@@ -100,6 +192,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         snaps={[0.6, 0.92]}
         requestSnap={chatSnap}
         className="rs-sheet--chat"
+        showClose={false}
         header={
           chatPet ? (
             <ChatHeader

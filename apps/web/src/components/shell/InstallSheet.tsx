@@ -69,7 +69,9 @@ export function InstallSheet({ open, onClose }: { open: boolean; onClose: () => 
               </div>
             </li>
           </ol>
-        ) : canPrompt ? (
+        ) : canPrompt ? null : null}
+        {!installed && ios ? <p className="rs-install__note">설치 후에는 이름만 다시 입력하면 이어져요</p> : null}
+        {installed || ios ? null : canPrompt ? (
           <button
             type="button"
             className="rs-btn rs-btn--primary rs-btn--block"

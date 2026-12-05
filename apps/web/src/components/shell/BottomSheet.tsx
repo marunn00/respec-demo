@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "./Icon";
 import { resolveSnapAfterDrag, sheetOffsetPx, springStep } from "./sheetSnap";
 
 export interface BottomSheetProps {
@@ -21,6 +22,8 @@ export interface BottomSheetProps {
   onExited?: () => void;
   /** Imperative snap (e.g. 92% when the chat input gets focus). Bump `seq` to re-apply. */
   requestSnap?: { snap: number; seq: number } | null;
+  /** Visible close button (UX §11.1: every sheet has one). Off when the header brings its own. */
+  showClose?: boolean;
 }
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -51,6 +54,7 @@ export function BottomSheet({
   className,
   onExited,
   requestSnap,
+  showClose = true,
 }: BottomSheetProps) {
   const [mounted, setMounted] = useState(open);
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -279,6 +283,11 @@ export function BottomSheet({
           onPointerCancel={endDrag}
         >
           <span className="rs-sheet__handle" aria-hidden />
+          {showClose ? (
+            <button type="button" className="rs-icon-btn rs-sheet__close" aria-label="닫기" onClick={() => onCloseRef.current()}>
+              <Icon name="close" size={20} />
+            </button>
+          ) : null}
           {header ?? (title ? <div className="rs-sheet__title">{title}</div> : null)}
         </div>
         <div

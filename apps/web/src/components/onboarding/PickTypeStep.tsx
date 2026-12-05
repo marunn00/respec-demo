@@ -29,6 +29,7 @@ export function PickTypeStep({
     <StepFrame
       title="어떤 도움이 필요해요?"
       onBack={onBack}
+      backIsClose
       progress={progressIndex !== undefined ? { index: progressIndex, total: 4 } : undefined}
     >
       <div className="rs-type-list">

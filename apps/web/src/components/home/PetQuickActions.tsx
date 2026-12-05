@@ -106,6 +106,7 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
       <AgendaList name={pet.name} state={life} now={now} />
       <DiaryFeed petId={pet.id} petName={pet.name} now={now} />
       <div className="rs-quick__secondary">
+        {village.roomPetId === pet.id ? null : (
         <button
           type="button"
           className="rs-btn rs-btn--outline"
@@ -116,6 +117,7 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
         >
           <Icon name="door" size={18} /> 방 가기
         </button>
+        )}
         <button
           type="button"
           className={`rs-btn rs-btn--outline ${pet.isOnDesktop ? "is-on" : ""}`}
@@ -137,7 +139,7 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
         type="button"
         className="rs-btn rs-btn--primary rs-btn--block"
         onClick={() => {
-          onDone();
+          // swaps the sheet in place (one history entry), so no onDone() here
           sheets.openChat(pet.id);
         }}
       >

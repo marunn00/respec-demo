@@ -17,6 +17,8 @@ import type { PetDiaryEntryDto } from "@/lib/contracts";
 import { useVillage } from "@/components/home/VillageProvider";
 import { PushSoftAsk } from "@/components/home/PushSoftAsk";
 import { HomePanel } from "@/components/home/HomePanel";
+import { consumeFirstValue, markFirstValue } from "@/components/home/firstValue";
+import { triggerProactiveGreeting } from "@/lib/apiClient";
 import { categoryColor } from "@/components/home/petColors";
 import { isIos, isStandalone } from "@/lib/pwa/installPrompt";
 
@@ -51,7 +53,7 @@ function readReunion(): boolean {
 
 export default function HomePage() {
   const router = useRouter();
-  const { nickname, pets, lifeStates, threads, now, loading, devClock, lifeSeq } = useSession();
+  const { nickname, pets, lifeStates, threads, now, loading, devClock, lifeSeq, refreshInbox } = useSession();
   const sheets = useSheets();
   const toast = useToast();
   const village = useVillage();
@@ -69,9 +71,9 @@ export default function HomePage() {
     if (handledQuery.current || loading || !village.api) return;
     const q = new URLSearchParams(window.location.search);
     const welcome = Number(q.get("welcome"));
-    const chat = Number(q.get("chat"));
     const room = Number(q.get("room"));
-    if (!welcome && !chat && !room) {
+    // ?chat= / ?pet= / ?today= deep links are opened by SheetsHost (history-aware)
+    if (!welcome && !room) {
       handledQuery.current = true;
       return;
     }
@@ -84,12 +86,21 @@ export default function HomePage() {
       void (async () => {
         await village.api?.focusHouse(welcome);
         await village.api?.playHouseBuild(welcome);
+        // frame the new house *and* the pet walking out of it, clear of the HUD (QA P1-9)
+        await village.api?.panToPet(welcome, 0.5);
         toast.show(`${josa(pet.name, "이/가")} 이사 왔어요`, "success");
         village.playReaction(welcome, "happy");
+        // first value: the pet greets first, so a `!` appears above it and on the today card
+        markFirstValue(welcome);
+        if (nickname) {
+          try {
+            await triggerProactiveGreeting(nickname, welcome, { force: true });
+          } catch {
+            // the greeting is a nicety; the chat still opens with its own hello
+          }
+          await refreshInbox();
+        }
       })();
-    } else if (chat) {
-      if (find(chat)) sheets.openChat(chat);
-      else toast.show("찾을 수 없는 펫이에요", "error");
     } else if (room) {
       const pet = find(room);
       if (pet) void village.enterRoom(room, categoryColor(pet.category));
