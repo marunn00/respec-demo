@@ -21,6 +21,8 @@ export interface HouseHit {
 
 export interface PropsBuild {
   group: THREE.Group;
+  /** warm light sources (lanterns, hearth, crystal) — world positions, for lit pet sprites */
+  lights: THREE.Vector3[];
   playBuild(lotId: number, reducedMotion: boolean): Promise<void>;
   skipBuild(): void;
   readonly building: boolean;
@@ -591,6 +593,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
 
   return {
     group,
+    lights: glows.map((g) => g.sprite.position.clone()),
     hitTargets,
     houses,
     veggies,

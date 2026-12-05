@@ -28,6 +28,8 @@ export interface VillageEngineOptions {
   builtInWipe?: boolean;
   /** 8-facing prototype (panda, spirit only). Default false. */
   facings8?: boolean;
+  /** lit pet sprites (W6 normal maps + hue-shift ramps, per-pixel banded light). Default true. */
+  litSprites?: boolean;
   /** pet motion volume + presence (lean, whole-pixel squash/lean/wobble, pixel alignment). Default true. */
   petMotion?: boolean;
   /** village render density in RT px per tile (32 default; 24/16 kept for comparison) */
@@ -928,6 +930,7 @@ class VillageEngine implements VillageEngineApi {
       this.room.lean = lean;
       this.room.aligner = this.opts.petMotion === false ? null : this.alignFn;
       this.room.motion = this.opts.petMotion !== false;
+      this.room.lit = this.opts.litSprites !== false;
       this.room.facings8 = !!this.opts.facings8;
       this.room.update(dt, this.cam.yaw, this.lighting);
       this.roomVfx?.update(dt);
@@ -941,6 +944,10 @@ class VillageEngine implements VillageEngineApi {
       this.pets.lean = lean;
       this.pets.aligner = this.opts.petMotion === false ? null : this.alignFn;
       this.pets.motion = this.opts.petMotion !== false;
+      this.pets.lit = this.opts.litSprites !== false;
+      this.pets.lightDir.copy(this.world.sun.position).normalize();
+      this.pets.lamps = this.world.props?.lights ?? [];
+      this.pets.lampLevel = this.lighting.period === "night" ? 1 : this.lighting.period === "sunset" ? 0.5 : 0;
       this.pets.facings8 = !!this.opts.facings8;
       this.pets.update(dt, this.cam.yaw, this.lighting.period, rm);
       this.villageVfx.update(dt);
