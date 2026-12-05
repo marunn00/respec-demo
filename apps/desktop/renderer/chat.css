@@ -1,0 +1,278 @@
+:root {
+  --ink: #2a1f1a;
+  --paper: #fffaf0;
+  --cream: #f7eedc;
+  --accent: #e07a3d;
+  --accent-dark: #b95a22;
+  --sage: #3f7d58;
+  --muted: #6f5d52;
+  --me: #ffe2c9;
+  --proactive: #fff4d6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Apple SD Gothic Neo", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--ink);
+}
+
+body {
+  padding: 4px 8px 8px 4px;
+}
+
+.card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 4px 4px 0 var(--ink);
+  overflow: hidden;
+  animation: pop 0.16s ease-out;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 10px;
+  background: var(--cream);
+  border-bottom: 2px solid var(--ink);
+  -webkit-app-region: drag;
+}
+
+.avatar {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+  flex: 0 0 auto;
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.name {
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.level {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.mini {
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  background: #ffe8b8;
+  color: var(--ink);
+}
+
+.mini.ghost {
+  background: #ffffff;
+}
+
+.icon {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.messages {
+  flex: 1;
+  list-style: none;
+  margin: 0;
+  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.msg {
+  max-width: 84%;
+  padding: 6px 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.msg.pet {
+  align-self: flex-start;
+  background: #ffffff;
+  border-bottom-left-radius: 3px;
+}
+
+.msg.pet.proactive {
+  background: var(--proactive);
+}
+
+.msg.me {
+  align-self: flex-end;
+  background: var(--me);
+  border-bottom-right-radius: 3px;
+}
+
+.msg.typing {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.empty {
+  margin: auto;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.tasks {
+  padding: 6px 10px 4px;
+  border-top: 1.5px dashed rgba(42, 31, 26, 0.25);
+}
+
+.label {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.task {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.task span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.task button {
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+  background: var(--sage);
+  color: #ffffff;
+}
+
+.task button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.composer {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  border-top: 2px solid var(--ink);
+  background: var(--cream);
+}
+
+.composer input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  font-size: 12px;
+  font-family: inherit;
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.composer input:focus {
+  outline: none;
+  box-shadow: 2px 2px 0 var(--accent);
+}
+
+.send {
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.send:hover {
+  background: var(--accent-dark);
+}
+
+.send:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
