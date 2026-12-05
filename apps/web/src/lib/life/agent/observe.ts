@@ -20,6 +20,8 @@ import {
   type LastAction,
 } from "../state";
 import { collectTriggers, type Trigger } from "../rules";
+import { cellOf, readCachedWeather } from "../../weather/service";
+import type { WeatherFacts } from "../../weather/petCopy";
 
 export interface AgendaItem {
   at: string; // "HH:MM" KST
@@ -85,6 +87,8 @@ export interface Observation {
   /** Newest user message after the last decision (for activity triggers). */
   newUserMessage: { id: number; content: string } | null;
   triggers: Trigger[];
+  /** Weather pets only: cached weather for the owner's cell (never fetched here). */
+  weather?: WeatherFacts | null;
 }
 
 export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
@@ -160,6 +164,17 @@ function sajuFortune(user: {
   } catch {
     return null;
   }
+}
+
+async function weatherFacts(user: {
+  locationName: string;
+  locationLat: number;
+  locationLon: number;
+  outingTime: string | null;
+}): Promise<WeatherFacts | null> {
+  const cached = await readCachedWeather(cellOf(user.locationLat, user.locationLon));
+  if (!cached) return null;
+  return { locationName: user.locationName, outingTime: user.outingTime, bundle: cached.bundle, stale: cached.stale };
 }
 
 export async function observe(petId: number, at: Date): Promise<Observation | null> {
@@ -254,6 +269,7 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     saju: isSaju
       ? { readingToday: readingsToday > 0, fortune: sajuFortune(pet.user, date) }
       : null,
+    weather: pet.category === "weather" ? await weatherFacts(pet.user) : null,
     memories: memories.slice(0, 5),
     reflections,
     todayMemories,

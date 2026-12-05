@@ -26,6 +26,17 @@ function isSaju(category: string): boolean {
 }
 
 function fewShot(category: string): string {
+  if (category === "weather") {
+    return `예시
+트리거: rule:weather_morning_brief (추천: send_weather_card)
+→ {"tool":"send_weather_card","trigger":"rule:weather_morning_brief","reason":"아침에 오늘 날씨를 알려 주고 싶어서","text":"좋은 아침이야. 오늘 날씨 카드 가져왔어."}
+트리거: rule:umbrella_alert (추천: send_message)
+→ {"tool":"send_message","trigger":"rule:umbrella_alert","reason":"나갈 때 비 맞을까 봐","text":"나가기 전에 우산 꼭 챙겨."}
+트리거: rule:rain_soon (추천: send_message)
+→ {"tool":"send_message","trigger":"rule:rain_soon","reason":"곧 비가 올 것 같아서","text":"곧 비가 올 것 같아. 빨래 있으면 걷어 두자."}
+트리거: 없음
+→ {"tool":"do_nothing","trigger":null,"reason":"지금은 조용히 지켜보기"}`;
+  }
   if (isSaju(category)) {
     return `예시
 트리거: rule:saju_morning_reading (추천: send_saju_card)

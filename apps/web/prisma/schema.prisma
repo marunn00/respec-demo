@@ -18,6 +18,14 @@ model User {
   birthIsLeapMonth      Boolean          @default(false)
   /// "female" | "male" | null — optional, used only for 대운 direction
   gender                String?
+  /// Weather location (rounded to 0.1°; only the cell ever leaves the server). Default 서울.
+  locationName          String           @default("서울")
+  locationLat           Float            @default(37.6)
+  locationLon           Float            @default(127.0)
+  /// "city" | "device"
+  locationSource        String           @default("city")
+  /// "HH:MM" KST usual leaving time, for umbrella alerts
+  outingTime            String?
   points                Int              @default(0)
   activePetId           Int?
   createdAt             DateTime         @default(now())
@@ -454,4 +462,16 @@ model PetDiaryEntry {
 
   @@unique([petId, kind, at])
   @@index([petId, at])
+}
+
+/// Weather per 0.1° cell, shared across users (cell = "37.6,127.0"). Refreshed every 30 min.
+model WeatherCache {
+  id          Int      @id @default(autoincrement())
+  cellKey     String   @unique
+  lat         Float
+  lon         Float
+  /// { now: WeatherNowDto (without locationName), forecast: WeatherForecastDto }
+  payloadJson String
+  fetchedAt   DateTime
+  updatedAt   DateTime @updatedAt
 }

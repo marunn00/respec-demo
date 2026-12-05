@@ -8,6 +8,7 @@ export const AGENT_TOOLS = [
   "send_message",
   "request_photo",
   "send_saju_card",
+  "send_weather_card",
   "schedule_followup",
   "create_task",
   "save_memory",
@@ -17,7 +18,7 @@ export const AGENT_TOOLS = [
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
 /** Tools that put a message in the user's inbox (count toward caps, need a trigger). */
-export const CONTACT_TOOLS: ReadonlySet<AgentTool> = new Set(["send_message", "request_photo", "send_saju_card"]);
+export const CONTACT_TOOLS: ReadonlySet<AgentTool> = new Set(["send_message", "request_photo", "send_saju_card", "send_weather_card"]);
 
 export const VILLAGE_LOCATIONS: readonly VillageLocation[] = ["home", "plaza", "garden", "observatory", "kitchen"];
 export const MEAL_SLOTS = ["breakfast", "lunch", "dinner", "snack"] as const;
@@ -119,6 +120,7 @@ export function normalizeAction(raw: unknown): AgentAction {
 export const TOOL_MENU_KO = `- send_message{text}: 먼저 말 걸기 (트리거가 있을 때만)
 - request_photo{mealSlot,text}: 끼니 사진 기록 부탁 (식단 펫)
 - send_saju_card{text}: 오늘의 기운 카드 보내기 (사주 펫)
+- send_weather_card{text}: 오늘 날씨 카드 보내기 (날씨 펫)
 - schedule_followup{at:"HH:MM",content}: 나중에 다시 물어볼 일 예약
 - create_task{title,minutes}: 사용자가 하겠다고 한 일을 할 일로 등록
 - save_memory{key,content}: 오래 기억할 사실 저장

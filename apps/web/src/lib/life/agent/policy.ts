@@ -5,6 +5,7 @@
  */
 import { checkRisk, sanitizeReply } from "../../safety";
 import { stillFormal, toBanmal } from "../../llm/voice";
+import { numbersFromWeather } from "../../weather/petCopy";
 import { kstDateKey, kstInstant, shiftKstDate } from "../clock";
 import { GUILT_WORDS_RE, isMuted, ruleTemplateText, SAFETY_CHECKIN_COPY, warmReason, type Trigger } from "../rules";
 import type { Observation } from "./observe";
@@ -45,7 +46,10 @@ export function checkPetText(
   if (INVENTED_NUMBERS_RE.test(text)) return { ok: false, reason: "invented_numbers" };
   const cleaned = stripReplyOpener(cleanPetText(text));
   // Bubbles carry no numbers (quantities, times, scores live on cards) — QA P1-14.
-  if (/\d/.test(cleaned)) return { ok: false, reason: "numbers_in_bubble" };
+  // Weather pets may say numbers, but only ones that come from the weather data.
+  if (/\d/.test(cleaned) && !(obs.category === "weather" && obs.weather && numbersFromWeather(cleaned, obs.weather))) {
+    return { ok: false, reason: "numbers_in_bubble" };
+  }
   if (stillFormal(cleaned)) return { ok: false, reason: "formal_voice" };
   if (/(\S{2,})\s+\1/.test(cleaned) || /우선\s*우선/.test(cleaned)) return { ok: false, reason: "repeated_words" };
   if (cleaned.length < 2) return { ok: false, reason: "empty_text" };
@@ -107,8 +111,14 @@ export function checkAction(action: AgentAction, obs: Observation): PolicyResult
     }
     if (action.tool === "request_photo" && obs.category !== "meal") return { ok: false, reason: "photo_not_meal_pet" };
     if (action.tool === "send_saju_card" && !isSaju(obs.category)) return { ok: false, reason: "saju_card_not_saju_pet" };
+    if (action.tool === "send_weather_card" && (obs.category !== "weather" || !obs.weather)) {
+      return { ok: false, reason: "weather_card_needs_weather_pet" };
+    }
 
-    const text = action.text ?? (action.tool === "send_saju_card" ? ruleTemplateText(trigger, obs) : null);
+    const text =
+      action.tool === "send_weather_card"
+        ? ruleTemplateText(trigger.rule === "weather_morning_brief" ? trigger : { ...trigger, rule: "weather_morning_brief" }, obs)
+        : (action.text ?? (action.tool === "send_saju_card" ? ruleTemplateText(trigger, obs) : null));
     const checked = checkPetText(text, obs, trigger);
     if (!checked.ok) return checked;
     return {

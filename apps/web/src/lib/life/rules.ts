@@ -8,6 +8,17 @@ import { fixedSafetyMessage } from "../safety";
 import type { AgentMealSlot, AgentTool } from "./agent/tools";
 import { makeAction, type AgentAction } from "./agent/tools";
 import type { AgendaItem, Observation } from "./agent/observe";
+import {
+  eveningPreviewLine,
+  isWetNow,
+  morningBriefLine,
+  outingMinutes,
+  outingRainProbability,
+  rainSoonLine,
+  rainSoonProbability,
+  umbrellaLine,
+  type WeatherFacts,
+} from "../weather/petCopy";
 
 export type RuleId =
   | "safety_checkin"
@@ -16,16 +27,24 @@ export type RuleId =
   | "meal_lunch_nudge"
   | "water_nudge"
   | "saju_evening_review"
-  | "absence_hello";
+  | "absence_hello"
+  | "umbrella_alert"
+  | "rain_soon"
+  | "weather_morning_brief"
+  | "weather_evening_preview";
 
 /** Priority order for the fallback planner. */
 export const RULE_PRIORITY: RuleId[] = [
   "safety_checkin",
+  "umbrella_alert",
+  "rain_soon",
+  "weather_morning_brief",
   "memory_event_today",
   "saju_morning_reading",
   "meal_lunch_nudge",
   "water_nudge",
   "saju_evening_review",
+  "weather_evening_preview",
   "absence_hello",
 ];
 
@@ -65,6 +84,67 @@ export function isMuted(muted: Record<string, string>, trigger: Trigger, atIso: 
     const until = muted[k];
     return !!until && Date.parse(until) > at;
   });
+}
+
+/** Weather-pet rules (cached data only). Caps, quiet hours and dedupe still go through policy. */
+function weatherTriggers(obs: Observation, f: WeatherFacts): Trigger[] {
+  const out: Trigger[] = [];
+  const m = obs.minutes;
+  const d = obs.date;
+  const at = new Date(obs.at);
+  if (m >= 7 * 60 && m < 9 * 60) {
+    out.push({
+      id: "rule:weather_morning_brief",
+      kind: "rule",
+      rule: "weather_morning_brief",
+      dedupeKey: `weather_morning_brief:${d}`,
+      label: "아침, 오늘 날씨 브리핑",
+      suggested: "send_weather_card",
+    });
+  }
+  const o = outingMinutes(f.outingTime);
+  if (o !== null && m >= o - 60 && m <= o - 30) {
+    const pop = outingRainProbability(f, d);
+    if (pop !== null && pop >= 60) {
+      out.push({
+        id: "rule:umbrella_alert",
+        kind: "rule",
+        rule: "umbrella_alert",
+        dedupeKey: `umbrella_alert:${d}`,
+        label: `외출 시간 즈음 비 올 확률 ${pop}% — 우산`,
+        suggested: "send_message",
+        detail: String(Math.round(pop)),
+      });
+    }
+  }
+  if (!isWetNow(f)) {
+    const pop = rainSoonProbability(f, at);
+    const recent = Object.entries(obs.fired).some(
+      ([k, v]) => k.startsWith("rain_soon:") && at.getTime() - Date.parse(v) < 6 * 3600_000 && Date.parse(v) <= at.getTime()
+    );
+    if (pop >= 70 && !recent) {
+      out.push({
+        id: "rule:rain_soon",
+        kind: "rule",
+        rule: "rain_soon",
+        dedupeKey: `rain_soon:${Math.floor(m / 60)}:${d}`,
+        label: `두 시간 안에 비 올 확률 ${pop}%`,
+        suggested: "send_message",
+        detail: String(Math.round(pop)),
+      });
+    }
+  }
+  if (m >= 20 * 60 && m < 21 * 60 + 30) {
+    out.push({
+      id: "rule:weather_evening_preview",
+      kind: "rule",
+      rule: "weather_evening_preview",
+      dedupeKey: `weather_evening_preview:${d}`,
+      label: "저녁, 내일 날씨 미리 알려 주기",
+      suggested: "send_message",
+    });
+  }
+  return out;
 }
 
 export function consideredKey(dedupeKey: string): string {
@@ -183,6 +263,10 @@ export function ruleTriggers(obs: Observation): Trigger[] {
     }
   }
 
+  if (obs.category === "weather" && obs.weather) {
+    for (const t of weatherTriggers(obs, obs.weather)) add(t);
+  }
+
   if (obs.daysAway >= 3 && m >= 10 * 60 && m < 21 * 60 && !absenceFiredWithin3Days(obs)) {
     add({
       id: "rule:absence_hello",
@@ -275,6 +359,14 @@ export function ruleTemplateText(trigger: Trigger, obs: Observation): string {
       return "오늘 하루 어땠어? 제일 기억에 남는 순간 하나만 들려줘.";
     case "absence_hello":
       return "오랜만이야. 그동안 잘 지냈어? 편할 때 한마디만 남겨 줘도 좋아.";
+    case "weather_morning_brief":
+      return obs.weather ? morningBriefLine(obs.weather, new Date(obs.at)) : "좋은 아침이야. 오늘 날씨 카드 가져왔어.";
+    case "umbrella_alert":
+      return umbrellaLine(Number(trigger.detail ?? 60));
+    case "rain_soon":
+      return rainSoonLine(Number(trigger.detail ?? 70));
+    case "weather_evening_preview":
+      return (obs.weather && eveningPreviewLine(obs.weather, new Date(obs.at))) || "내일 날씨는 아침에 다시 알려 줄게.";
     default:
       if (trigger.kind === "followup") return `아까 말한 ${trigger.detail ?? "일"}, 어떻게 됐어?`;
       return "";
@@ -289,6 +381,10 @@ export const RULE_REASONS: Record<RuleId, string> = {
   water_nudge: "오후에 물 한 잔 챙겨 주고 싶어서",
   saju_evening_review: "오늘 하루가 어땠는지 듣고 싶어서",
   absence_hello: "오랜만에 안부가 궁금해서",
+  weather_morning_brief: "아침에 오늘 날씨를 알려 주고 싶어서",
+  umbrella_alert: "나갈 때 비 맞을까 봐",
+  rain_soon: "곧 비가 올 것 같아서",
+  weather_evening_preview: "내일 날씨를 미리 알려 주고 싶어서",
 };
 
 /** Reasons shown to the user must be warm, blame-free and number-free (QA P1-12). */
@@ -345,6 +441,10 @@ export function fallbackAgenda(obs: Observation): AgendaItem[] {
     items.push({ at: "08:00", intent: "오늘 기운 알려 주기", why: "하루 흐름을 알면 마음이 가벼우니까", rule: "saju_morning_reading", done: false });
     items.push({ at: "18:00", intent: "별 보러 가기", why: "저녁 하늘이 맑으면 기분이 좋아", rule: null, done: false });
     items.push({ at: "21:30", intent: "오늘 하루 물어보기", why: "잠들기 전에 같이 정리하고 싶어", rule: "saju_evening_review", done: false });
+  } else if (obs.category === "weather") {
+    items.push({ at: "07:30", intent: "오늘 날씨 알려 주기", why: "나가기 전에 알면 든든하니까", rule: "weather_morning_brief", done: false });
+    items.push({ at: "16:00", intent: "구름 구경하기", why: "하늘 보는 게 제일 좋아", rule: null, done: false });
+    items.push({ at: "20:30", intent: "내일 날씨 알려 주기", why: "내일 옷 고를 때 편하게", rule: "weather_evening_preview", done: false });
   } else if (obs.category === "meal") {
     items.push({ at: "13:30", intent: "점심 챙겨 주기", why: "점심을 거르면 오후가 힘드니까", rule: "meal_lunch_nudge", done: false });
     items.push({ at: "15:00", intent: "물 한 잔 같이 마시기", why: "오후엔 물을 자주 잊으니까", rule: "water_nudge", done: false });

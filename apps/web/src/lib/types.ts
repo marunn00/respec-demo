@@ -24,7 +24,8 @@ export type UserEventType =
   | "meal_logged"
   | "water_logged"
   | "life_state_changed"
-  | "inbox_updated";
+  | "inbox_updated"
+  | "weather_updated";
 
 export interface UserEvent {
   type: UserEventType;

@@ -67,7 +67,19 @@ export async function seedLivingDemo(): Promise<void> {
   await prisma.pet.deleteMany({ where: { userId: demo.id } });
   await prisma.user.update({
     where: { id: demo.id },
-    data: { birthYear: 2004, birthDate: "2004-03-15", birthHour: 9, birthMinute: 0, activePetId: null },
+    data: {
+      birthYear: 2004,
+      birthDate: "2004-03-15",
+      birthHour: 9,
+      birthMinute: 0,
+      activePetId: null,
+      // Weather pet: Seoul cell (rounded to 0.1°), leaves home at 08:30 (umbrella alerts).
+      locationName: "서울",
+      locationLat: 37.6,
+      locationLon: 127.0,
+      locationSource: "city",
+      outingTime: "08:30",
+    },
   });
 
   const byeol = await prisma.pet.create({
@@ -114,6 +126,38 @@ export async function seedLivingDemo(): Promise<void> {
     },
   });
 
+  const gureum = await prisma.pet.create({
+    data: {
+      userId: demo.id,
+      track: "life",
+      category: "weather",
+      name: "구름이",
+      species: "penguin",
+      formStage: 1,
+      rarity: "common",
+      archetype: "하늘을 읽는 꼬마 기상캐스터",
+      genomeJson: makeGenome({ species: "penguin" as string as PetGenome["species"], formStage: 1, archetype: "하늘을 읽는 꼬마 기상캐스터" }),
+      wearablesJson: makeWearables(),
+      xp: 20,
+      level: 1,
+      streak: 0,
+      mood: "calm",
+      room: {
+        create: {
+          themeId: "theme_rooftop",
+          furniture: {
+            create: [
+              { itemId: "camp_chair", x: 3, y: 1, rotation: 0 },
+              { itemId: "globe_antique", x: 1, y: 1, rotation: 0 },
+              { itemId: "plant_monstera", x: 6, y: 1, rotation: 0 },
+              { itemId: "rug_woven", x: 3, y: 5, rotation: 0 },
+            ],
+          },
+        },
+      },
+    },
+  });
+
   await prisma.user.update({ where: { id: demo.id }, data: { activePetId: byeol.id } });
 
   await prisma.petMemory.createMany({
@@ -153,6 +197,7 @@ export async function seedLivingDemo(): Promise<void> {
     data: [
       { petId: byeol.id, mood: 74 },
       { petId: kong.id, mood: 68 },
+      { petId: gureum.id, mood: 72 },
     ],
   });
 
@@ -178,6 +223,25 @@ export async function seedLivingDemo(): Promise<void> {
       },
     ],
   });
+  await prisma.petAgenda.create({
+    data: {
+      petId: gureum.id,
+      date: today,
+      source: "seed",
+      itemsJson: JSON.stringify([
+        { at: "07:30", intent: "오늘 날씨 알려 주기", why: "나가기 전에 알면 든든하니까", rule: "weather_morning_brief", done: false },
+        { at: "16:00", intent: "구름 구경하기", why: "하늘 보는 게 제일 좋아", rule: null, done: false },
+        { at: "20:30", intent: "내일 날씨 알려 주기", why: "내일 옷 고를 때 편하게", rule: "weather_evening_preview", done: false },
+      ]),
+    },
+  });
+  await prisma.petActivity.create({
+    data: {
+      petId: gureum.id, kind: "daydream", spot: "flower_field", emote: "sparkle", thought: "구름이 토끼 같아",
+      startedAt: at0655, endsAt: until("08:10"), needsAt: at0655, eventsCheckedAt: at0655,
+      hunger: 64, energy: 78, fun: 58, social: 50, historyJson: JSON.stringify(["daydream", "read"]),
+    },
+  });
   await prisma.petDiaryEntry.createMany({
     data: [
       { petId: kong.id, at: ago(190), kind: "water_plants", text: "콩이가 꽃과 텃밭에 물을 줬어" },
@@ -189,6 +253,10 @@ export async function seedLivingDemo(): Promise<void> {
       { petId: byeol.id, at: ago(140), kind: "tidy_home", text: "별이가 집을 깨끗이 정리했어" },
       { petId: byeol.id, at: ago(70), kind: "chat_friend", text: "별이가 광장 분수에서 콩이랑 수다를 떨었어" },
       { petId: byeol.id, at: ago(40), kind: "stroll", text: "별이가 동네를 한 바퀴 산책했어" },
+      { petId: gureum.id, at: ago(180), kind: "stroll", text: "구름이가 동네를 한 바퀴 산책했어" },
+      { petId: gureum.id, at: ago(120), kind: "read", text: "구름이가 책을 읽었어" },
+      { petId: gureum.id, at: ago(60), kind: "daydream", text: "구름이가 꽃밭에서 멍하니 쉬었어" },
+      { petId: gureum.id, at: ago(20), kind: "tidy_home", text: "구름이가 집을 깨끗이 정리했어" },
     ],
   });
 }
