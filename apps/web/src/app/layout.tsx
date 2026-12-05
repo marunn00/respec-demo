@@ -4,6 +4,7 @@ import { pretendard } from "./appFonts";
 import "./globals.css";
 import "../styles/tokens.css";
 import "../styles/app.css";
+import "../styles/screens.css";
 
 export const metadata: Metadata = {
   title: "re:spec",

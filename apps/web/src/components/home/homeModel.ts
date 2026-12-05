@@ -29,11 +29,11 @@ export type AgentLifeState = PetLifeStateDto & {
 };
 
 export const SLOT_LABEL: Record<RoutineSlot, string> = {
-  sleep: "꿈나라",
-  wake: "기지개",
+  sleep: "잠자리",
+  wake: "기상",
   morning: "아침 산책",
   meal: "밥 시간",
-  rest: "쉬는 중",
+  rest: "쉬는 시간",
   evening: "저녁 시간",
 };
 
