@@ -434,6 +434,13 @@ export const STARTER_ROOM_BY_CATEGORY: Record<PetCategory, StarterRoomConfig> = 
       { itemId: "lantern_paper", x: 1, y: 1, rotation: 0 },
     ],
   },
+  weather: {
+    themeId: "theme_observatory",
+    furniture: [
+      { itemId: "crystal_orb", x: 3, y: 1, rotation: 0 },
+      { itemId: "lantern_paper", x: 1, y: 1, rotation: 0 },
+    ],
+  },
   compat: {
     themeId: "theme_teahouse",
     furniture: [
