@@ -95,7 +95,8 @@ export function sunStateAt(now: Date, sunrise: Date, sunset: Date, maxElevation 
   // a few degrees of grace so dawn/dusk light (twilight) exists right at the horizon
   const e = elevation;
   const night = 1 - smooth(-7, 1, e);
-  const golden = e > -5 && e < 10 ? 1 - Math.abs((e - 2) / 8) : 0;
+  // golden hour: rises through dawn twilight, peaks just above the horizon, fades by ~16°
+  const golden = e < 3 ? smooth(-6, 3, e) : 1 - smooth(3, 16, e);
   const glow = 1 - smooth(-3, 9, e);
   let phase: SunPhase;
   if (e < -6) phase = "night";

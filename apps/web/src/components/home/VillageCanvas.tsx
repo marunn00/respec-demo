@@ -82,12 +82,29 @@ export function VillageCanvas() {
   useEffect(() => {
     if (!api) return;
     if (!devClock.overridden) {
+      api.setClockTime?.(null);
       api.setTimeOverride(null);
+      return;
+    }
+    if (api.setClockTime) {
+      // continuous real-sun lighting follows the dev clock
+      api.setTimeOverride(null);
+      api.setClockTime(now.toISOString());
       return;
     }
     const minutes = kstHour(now) * 60 + now.getUTCMinutes();
     api.setTimeOverride(classifyTimePeriod(minutes));
   }, [api, devClock.overridden, now]);
+
+  // real weather + real sunrise/sunset at the owner's location (any pet's life-state carries it)
+  const weather = useMemo(() => Object.values(lifeStates).find((s) => s?.weather)?.weather ?? null, [lifeStates]);
+  const weatherKey = weather ? `${weather.condition}|${weather.intensity}|${weather.windKmh ?? ""}|${weather.sunrise}|${weather.sunset}` : "";
+  useEffect(() => {
+    if (!api) return;
+    if (weather?.sunrise && weather.sunset) api.setSunTimes?.(weather.sunrise, weather.sunset);
+    api.setWeather?.(weather ? { condition: weather.condition, intensity: weather.intensity, windKmh: weather.windKmh ?? undefined } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, weatherKey]);
 
   return (
     <div className={`rs-village ${shown ? "is-shown" : ""}`} aria-label="별숲 섬 마을">

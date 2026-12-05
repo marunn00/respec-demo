@@ -114,6 +114,8 @@ class VillageEngine implements VillageEngineApi {
   private sun: SunState | null = null;
   private weather = new WeatherState();
   private weatherInstant = true;
+  /** the first real weather snaps in (no 3 s fade from "clear" on page load) */
+  private weatherSet = false;
   private flash = new ThunderFlash();
   private lastLightingEval = 0;
 
@@ -502,7 +504,8 @@ class VillageEngine implements VillageEngineApi {
   /** Real-world weather at the user's location; the scene eases into it over ~3 s. */
   setWeather(w: { condition: WeatherCondition; intensity: number; windKmh?: number } | null): void {
     this.weather.setTarget(w);
-    if (this.opts.reducedMotion) this.weatherInstant = true;
+    if (!this.weatherSet || this.opts.reducedMotion) this.weatherInstant = true;
+    this.weatherSet = true;
   }
 
   /** Today's real sunrise/sunset (ISO) — lighting follows the actual sun continuously. */
@@ -545,7 +548,8 @@ class VillageEngine implements VillageEngineApi {
     l.windowGlow = sun.glow;
     l.lightsOn = sun.glow > 0.55;
     this.lighting = l;
-    const mix = this.weather.update(dt, instant || this.weatherInstant);
+    // `instant` snaps the sun only; weather keeps its ~3 s transitions
+    const mix = this.weather.update(dt, this.weatherInstant);
     this.weatherInstant = false;
     this.world.setSun(sun, mix, instant);
     this.room?.setWeather(mix, sun.night);
@@ -1031,8 +1035,8 @@ class VillageEngine implements VillageEngineApi {
     if (this.mode === "village") {
       const fog = this.world.scene.fog as THREE.Fog;
       const f = this.world.fogAmount;
-      fog.near = this.cam.dist * (1.05 - 0.8 * f);
-      fog.far = this.cam.dist * (2.4 - 1.5 * f);
+      fog.near = this.cam.dist * (1.05 - 0.32 * f);
+      fog.far = this.cam.dist * (2.4 - 0.75 * f);
     }
     if (this.focusPetId !== null) {
       const a = this.getPetScreenAnchor(this.focusPetId);

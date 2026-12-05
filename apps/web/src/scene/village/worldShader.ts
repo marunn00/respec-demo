@@ -153,9 +153,11 @@ export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: W
            }
            if (uSnowCover > 0.001) {
              float onTop = ${opts.billboard ? "0.55" : "smoothstep(0.5, 0.75, up)"};
-             float cover = step(n1, uSnowCover * 1.15) * onTop;
+             // coherent cover: whole 0.5-unit patches fill first, then the last pixel gaps close
+             float patchN = vgHash(floor(vVgWorld.xz * 2.0) + 7.7);
+             float cover = step(patchN * 0.6 + n1 * 0.4, uSnowCover * 1.35) * onTop;
              vec3 snowCol = vec3(0.93, 0.96, 1.0) * uSnowLight;
-             outgoingLight = mix(outgoingLight, snowCol, cover * ${opts.billboard ? "0.45" : "0.92"});
+             outgoingLight = mix(outgoingLight, snowCol, cover * ${opts.billboard ? "0.45" : "0.84"});
            }
          }
          #include <opaque_fragment>`
