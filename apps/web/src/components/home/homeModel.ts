@@ -8,6 +8,7 @@ import type {
 import type { PetSummary } from "@/lib/pets";
 import type { PetCategory } from "@/lib/types";
 import { josa } from "@/components/shell/josa";
+import { activityForEngine } from "./lifeModel";
 
 /** Optional agent fields W4 adds to PetLifeStateDto (spec §10.3). Absent on older servers. */
 export interface AgendaItem {
@@ -160,6 +161,8 @@ export function nextPlanLine(state: AgentLifeState | null | undefined, now: Date
 
 export function statusLine(name: string, state: AgentLifeState | null | undefined): string {
   if (!state) return `${josa(name, "이/가")} 마을에 있어요`;
+  // a live life-sim activity is more specific than the routine slot
+  if (state.activity?.label && new Date(state.activity.endsAt).getTime() > Date.now()) return state.activity.label;
   const place = LOCATION_LABEL[state.location] ?? "마을";
   const doing: Record<RoutineSlot, string> = {
     sleep: "에서 자는 중",
@@ -217,6 +220,7 @@ export function buildHomeModel(input: {
       location: state.location,
       routineSlot: state.routineSlot,
       hasUnread: unread > 0,
+      activity: activityForEngine(state.activity, now),
     });
     const last = thread?.lastMessage ?? null;
     cards.push({
@@ -249,7 +253,7 @@ export function buildHomeModel(input: {
   };
 }
 
-export type TodayCardKind = "adopt" | "unread" | "install" | "reunion" | "next" | "rest";
+export type TodayCardKind = "adopt" | "unread" | "install" | "reunion" | "next" | "rest" | "diary";
 
 export interface TodayCardState {
   kind: TodayCardKind;

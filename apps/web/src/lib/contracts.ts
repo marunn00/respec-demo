@@ -68,6 +68,14 @@ export interface VillagePetInput {
   location: VillageLocation;
   routineSlot: RoutineSlot;
   hasUnread: boolean; // shows "!" above the pet
+  /** Current life-sim activity (from PetLifeStateDto.activity) for the engine to animate. */
+  activity?: {
+    kind: PetActivityKind;
+    spot: ActivitySpot;
+    emote?: string | null;
+    thought?: string | null;
+    withPetId?: number | null;
+  } | null;
 }
 
 /** Public API of the 3D engine used by the app shell (implemented in src/scene/village/VillageApi.ts). */

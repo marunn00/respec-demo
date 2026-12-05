@@ -22,6 +22,7 @@ import type { AgentLifeState } from "@/components/home/homeModel";
 import { buildFallbackThreads, sortThreads, unreadTotal } from "@/components/inbox/inboxModel";
 
 export const NICKNAME_KEY = "respec.nickname";
+const LIFE_DEBOUNCE_MS = 600;
 
 export interface InAppNotice {
   seq: number;
@@ -49,6 +50,8 @@ interface SessionValue {
   notice: InAppNotice | null;
   /** Bumps whenever a pet thread may have new messages (chat views reload). */
   threadSeq: Record<number, number>;
+  /** Bumps after a (debounced) life_state_changed for that pet; diary views refetch on it. */
+  lifeSeq: Record<number, number>;
   lastEvent: UserEvent | null;
   refresh: () => Promise<void>;
   refreshInbox: () => Promise<void>;
@@ -102,6 +105,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
   const [tick, setTick] = useState(() => Date.now());
   const [notice, setNotice] = useState<InAppNotice | null>(null);
   const [threadSeq, setThreadSeq] = useState<Record<number, number>>({});
+  const [lifeSeq, setLifeSeq] = useState<Record<number, number>>({});
   const [lastEvent, setLastEvent] = useState<UserEvent | null>(null);
   const petsRef = useRef<PetSummary[]>([]);
   const activeThreadRef = useRef<number | null>(null);
@@ -253,6 +257,22 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
 
   const bumpThread = (petId: number) => setThreadSeq((prev) => ({ ...prev, [petId]: (prev[petId] ?? 0) + 1 }));
 
+  const lifeTimers = useRef<Record<number, number>>({});
+  const scheduleLife = useCallback(
+    (petId: number) => {
+      window.clearTimeout(lifeTimers.current[petId]);
+      lifeTimers.current[petId] = window.setTimeout(() => {
+        void refreshLife(petId);
+        setLifeSeq((prev) => ({ ...prev, [petId]: (prev[petId] ?? 0) + 1 }));
+      }, LIFE_DEBOUNCE_MS);
+    },
+    [refreshLife]
+  );
+  useEffect(() => {
+    const timers = lifeTimers.current;
+    return () => Object.values(timers).forEach((t) => window.clearTimeout(t));
+  }, []);
+
   const onEvent = useCallback(
     (event: UserEvent) => {
       setLastEvent(event);
@@ -276,7 +296,9 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
           break;
         }
         case "life_state_changed":
-          void refreshLife(event.petId);
+          // activities change often: coalesce bursts per pet into one fetch
+          if (event.petId) scheduleLife(event.petId);
+          else void refreshLife();
           break;
         case "meal_logged":
         case "water_logged":
@@ -290,7 +312,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
           break;
       }
     },
-    [refresh, refreshInbox, refreshLife]
+    [refresh, refreshInbox, refreshLife, scheduleLife]
   );
 
   useSseSync(nickname, onEvent);
@@ -363,6 +385,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
     now,
     notice,
     threadSeq,
+    lifeSeq,
     lastEvent,
     refresh,
     refreshInbox,

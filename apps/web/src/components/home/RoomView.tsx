@@ -9,6 +9,8 @@ import { DecorEditor } from "@/components/room/DecorEditor";
 import { draftFromRoom } from "@/components/room/decorModel";
 import { useLifeState } from "@/hooks/useLifeState";
 import { AgendaList } from "./AgendaList";
+import { DiaryFeed, NeedsBars } from "./LifeWidgets";
+import { activityLine } from "./lifeModel";
 import { categoryColor, roomName } from "./petColors";
 import { isMealCategory, isSajuCategory, nextPlanLine } from "./homeModel";
 import { recordPanelFor } from "./PetQuickActions";
@@ -28,6 +30,7 @@ export function RoomView({ pet }: { pet: PetSummary }) {
   const life = useLifeState(pet.id);
   const [planOpen, setPlanOpen] = useState(false);
   const next = nextPlanLine(life, now);
+  const nowDoing = activityLine(life?.activity, now);
   const color = categoryColor(pet.category);
   const mood = moodDots(life?.mood ?? 60);
 
@@ -63,17 +66,30 @@ export function RoomView({ pet }: { pet: PetSummary }) {
       </header>
 
       <div className="rs-room__bottom" data-interactive>
-        <button type="button" className="rs-room__plan" onClick={() => setPlanOpen((o) => !o)} aria-expanded={planOpen}>
+        <div className={`rs-room__plan ${planOpen ? "is-open" : ""}`}>
+          <button type="button" className="rs-room__plan-toggle" onClick={() => setPlanOpen((o) => !o)} aria-expanded={planOpen}>
+            {nowDoing ? (
+              <span className="rs-room__plan-line">
+                <i className="rs-activity__pulse" aria-hidden />
+                {nowDoing.label}
+                {nowDoing.left ? <em> · {nowDoing.left}</em> : null}
+              </span>
+            ) : (
+              <span className="rs-room__plan-line">
+                <Icon name="clock" size={15} stroke={2} />
+                {next ? `다음 · ${next}` : `오늘 ${pet.name}의 계획`}
+              </span>
+            )}
+            <Icon name="chevron" size={14} className={`rs-room__plan-chev ${planOpen ? "is-open" : ""}`} />
+          </button>
           {planOpen ? (
-            <AgendaList name={pet.name} state={life} now={now} />
-          ) : (
-            <span className="rs-room__plan-line">
-              <Icon name="clock" size={15} stroke={2} />
-              {next ? `다음 · ${next}` : `오늘 ${pet.name}의 계획`}
-              <Icon name="chevron" size={14} className="rs-row__chev" />
-            </span>
-          )}
-        </button>
+            <div className="rs-room__plan-body">
+              {life?.needs ? <NeedsBars needs={life.needs} /> : null}
+              <DiaryFeed petId={pet.id} petName={pet.name} now={now} max={4} />
+              <AgendaList name={pet.name} state={life} now={now} />
+            </div>
+          ) : null}
+        </div>
         <div className="rs-room__dock">
           <button type="button" className="rs-btn rs-btn--soft" onClick={() => sheets.openChat(pet.id)}>
             <Icon name="chat" size={18} /> 대화
