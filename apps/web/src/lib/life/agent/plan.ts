@@ -159,21 +159,43 @@ export function normalizeAgenda(raw: unknown, obs: Observation): AgendaItem[] {
     if (!it || typeof it !== "object") continue;
     const r = it as Record<string, unknown>;
     const m = typeof r.at === "string" ? r.at.trim().match(/^(\d{1,2}):(\d{2})$/) : null;
-    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) continue;
+    if (!m || Number(m[2]) > 59) continue;
+    const minutes = Number(m[1]) * 60 + Number(m[2]);
+    if (minutes < 7 * 60 || minutes > 22 * 60 + 30) continue; // awake hours only
     const intent = cleanPetText(typeof r.intent === "string" ? r.intent : "").slice(0, 30);
     const why = cleanPetText(typeof r.why === "string" ? r.why : "").slice(0, 40);
     if (intent.length < 2 || checkRisk(`${intent} ${why}`).risk) continue;
-    const rule = RULE_KEYWORDS.find(([re, id]) => re.test(intent) && ruleFitsCategory(id, obs.category))?.[1] ?? null;
+    const rule = RULE_KEYWORDS.find(([re, id]) => re.test(intent) && ruleFitsCategory(id, obs))?.[1] ?? null;
     out.push({ at: `${m[1].padStart(2, "0")}:${m[2]}`, intent, why, rule, done: false });
   }
   if (out.length === 0) throw new Error("agenda_empty");
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 
-function ruleFitsCategory(rule: RuleId, category: string): boolean {
-  if (rule === "saju_morning_reading" || rule === "saju_evening_review") return isSaju(category);
-  if (rule === "meal_lunch_nudge" || rule === "water_nudge") return category === "meal";
+function ruleFitsCategory(rule: RuleId, obs: Observation): boolean {
+  if (rule === "saju_morning_reading" || rule === "saju_evening_review") return isSaju(obs.category);
+  if (rule === "meal_lunch_nudge" || rule === "water_nudge") return obs.category === "meal";
+  if (rule === "memory_event_today") return obs.todayMemories.length > 0;
   return true;
+}
+
+/**
+ * The pet's own items first, but the rule-backed essentials (morning reading, lunch, water,
+ * evening review, today's event) are always on the plan; max 4, sorted by time.
+ */
+export function mergeAgenda(llmItems: AgendaItem[], essentials: AgendaItem[]): AgendaItem[] {
+  const out = [...llmItems];
+  for (const e of essentials) {
+    if (!e.rule || out.some((i) => i.rule === e.rule)) continue;
+    out.push(e);
+  }
+  // Over 4: drop the pet's own (rule-less) items from the end, never essentials.
+  while (out.length > 4) {
+    const idx = out.map((i) => i.rule === null).lastIndexOf(true);
+    if (idx < 0) break;
+    out.splice(idx, 1);
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 4);
 }
 
 export async function planAgenda(obs: Observation, config?: LlmCallConfig): Promise<AgendaItem[] | null> {

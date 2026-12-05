@@ -10,6 +10,7 @@ import { makeAction } from "@/lib/life/agent/tools";
 import type { Observation } from "@/lib/life/agent/observe";
 import { collectTriggers, SAFETY_CHECKIN_COPY } from "@/lib/life/rules";
 import { reflectDay } from "@/lib/life/agent/reflect";
+import { mergeAgenda } from "@/lib/life/agent/plan";
 
 /* ───────── synthetic observations for the policy layer ───────── */
 
@@ -271,5 +272,22 @@ describe("agent loop", () => {
     const r = await reflectDay(pet.id, "2026-12-05", llm().llmConfig);
     expect(r.source).toBe("rules");
     expect(r.notes[0]).toContain("답장 1번");
+  });
+});
+
+describe("mergeAgenda", () => {
+  it("keeps rule essentials, drops the pet's extras beyond 4, sorts by time", () => {
+    const own = [
+      { at: "07:30", intent: "응원하기", why: "", rule: null, done: false },
+      { at: "12:00", intent: "산책 권하기", why: "", rule: null, done: false },
+      { at: "18:00", intent: "관측대 가기", why: "", rule: null, done: false },
+    ];
+    const essentials = [
+      { at: "08:00", intent: "오늘의 기운 전하기", why: "", rule: "saju_morning_reading", done: false },
+      { at: "21:30", intent: "하루 돌아보기", why: "", rule: "saju_evening_review", done: false },
+    ];
+    const merged = mergeAgenda(own, essentials);
+    expect(merged).toHaveLength(4);
+    expect(merged.map((i) => i.at)).toEqual(["07:30", "08:00", "12:00", "21:30"]);
   });
 });

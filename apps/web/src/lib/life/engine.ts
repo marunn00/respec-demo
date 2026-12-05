@@ -24,7 +24,7 @@ import {
 } from "./state";
 import { act, recordDecision } from "./agent/act";
 import { observe, parseAgendaItems, reflectDateFor, type Observation } from "./agent/observe";
-import { planAction, planAgenda } from "./agent/plan";
+import { mergeAgenda, planAction, planAgenda } from "./agent/plan";
 import { checkAction } from "./agent/policy";
 import { reflectDay } from "./agent/reflect";
 import { DO_NOTHING, type ActionSource, type AgentAction } from "./agent/tools";
@@ -117,7 +117,7 @@ export async function ensureAgenda(obs: Observation, at: Date, opts: LifeTickOpt
 
   if (!row) {
     const llmItems = useLlm ? await planAgenda(obs, opts.llmConfig) : null;
-    const items = llmItems ?? fallbackAgenda(obs);
+    const items = llmItems ? mergeAgenda(llmItems, fallbackAgenda(obs)) : fallbackAgenda(obs);
     await prisma.petAgenda.upsert({
       where: { petId_date: { petId: obs.petId, date: obs.date } },
       create: { petId: obs.petId, date: obs.date, itemsJson: JSON.stringify(items), source: llmItems ? "agent" : "rules" },
@@ -136,8 +136,9 @@ export async function ensureAgenda(obs: Observation, at: Date, opts: LifeTickOpt
     prisma.mealSignal.count({ where: { petId: obs.petId, level: "alert", createdAt: { gt: since, lte: at } } }),
   ]);
   if (userMsg + meal + alert === 0) return false;
-  const items = await planAgenda(obs, opts.llmConfig);
-  if (!items) return false;
+  const planned = await planAgenda(obs, opts.llmConfig);
+  if (!planned) return false;
+  const items = mergeAgenda(planned, fallbackAgenda(obs));
   const old = parseAgendaItems(row.itemsJson);
   for (const it of items) {
     if (old.some((o) => o.done && (o.intent === it.intent || (o.rule && o.rule === it.rule)))) it.done = true;
