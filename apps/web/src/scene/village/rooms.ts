@@ -103,6 +103,7 @@ const ROUTINE_TARGET: Partial<Record<RoutineSlot, { items: string[]; fallback: [
   meal: { items: ["tea_table"], fallback: [3, 5] },
 };
 const DECOR_WAIT_TILE: [number, number] = [7, 7];
+const ROOM_PET_SCALE = 2 / 1.66;
 
 export interface RoomWorldOptions {
   textures: TextureRegistry;
@@ -160,6 +161,9 @@ export class RoomWorld {
   private routine: RoutineSlot;
   private accent: THREE.Color;
   private genome: ReturnType<typeof genomeFor>;
+  /** set by the engine each frame */
+  stretch = 1;
+  facings8 = false;
 
   constructor(private readonly input: VillagePetInput, private readonly opts: RoomWorldOptions, accent: string) {
     this.petId = input.id;
@@ -214,10 +218,12 @@ export class RoomWorld {
 
     this.actor = new PetActor({ id: input.id, name: input.name, genome: this.genome, wearables: { head: null, face: null, back: null } }, opts.textures, 0, 1, this.bounds);
     this.actor.hitMesh.userData.petId = input.id;
+    // rooms render at 32 RT px per unit: a 2-unit sprite keeps 1 sprite px = 1 RT px
+    this.actor.group.scale.setScalar(ROOM_PET_SCALE);
     this.scene.add(this.actor.group);
     const zt = pixelTexture(paintIcon("zzz"));
     this.zzz = new THREE.Sprite(new THREE.SpriteMaterial({ map: zt, transparent: true }));
-    this.zzz.scale.set(0.5, 0.5, 1);
+    this.zzz.scale.set(0.625, 0.625, 1); // 20 icon px at 32 px/unit
     this.zzz.visible = false;
     this.scene.add(this.zzz);
     this.disposables.push(zt, this.zzz.material);
@@ -243,7 +249,7 @@ export class RoomWorld {
     let wallScale = 1;
     if (native) {
       const wallCanvas = t === "saju" ? paintConstellationWall() : paintCreamWall();
-      wallScale = t === "saju" ? 0.5 : 1;
+      wallScale = t === "saju" ? 1 : 2; // rooms draw at 32 RT px per unit
       const floorCanvas =
         t === "saju"
           ? paintPlanksTinted(["#3e3560", "#4f4578", "#625892", "#7a70ad"])
@@ -270,7 +276,7 @@ export class RoomWorld {
       floorTex = rep(this.opts.textures.getFloorTexture(themeId!));
       wallTex = rep(this.opts.textures.getWallTexture(themeId!));
       lowerTex = rep(this.opts.textures.getFloorTexture(themeId!));
-      wallScale = 0.5;
+      wallScale = 1;
     }
     const trimColor = t === "saju" ? "#b8934a" : t === "meal" ? "#7fb39a" : "#8d6a4a";
     const mats = {
@@ -292,18 +298,18 @@ export class RoomWorld {
     };
     const depth = 4 - BACK_Z; // floor from BACK_Z to +4
     const midZ = (4 + BACK_Z) / 2;
-    add(worldBox(8, 0.2, depth), mats.floor, 0, -0.1, midZ, false);
+    add(worldBox(8, 0.2, depth, 2), mats.floor, 0, -0.1, midZ, false);
     add(new THREE.BoxGeometry(8.6, 0.5, depth + 0.6), mats.base, 0, -0.45, midZ, false);
     // back wall
     add(worldBox(8.4, 2.3, 0.2, wallScale), mats.wall, 0, 2.15, BACK_Z - 0.1);
-    add(worldBox(8.4, 1.0, 0.24), mats.lower, 0, 0.5, BACK_Z - 0.08);
+    add(worldBox(8.4, 1.0, 0.24, 2), mats.lower, 0, 0.5, BACK_Z - 0.08);
     add(worldBox(8.4, 0.08, 0.3), mats.trim, 0, 1.02, BACK_Z - 0.04);
     // left wall
     add(worldBox(0.2, 2.3, depth + 0.4, wallScale), mats.wall, -4.1, 2.15, midZ);
-    add(worldBox(0.24, 1.0, depth + 0.4), mats.lower, -4.08, 0.5, midZ);
+    add(worldBox(0.24, 1.0, depth + 0.4, 2), mats.lower, -4.08, 0.5, midZ);
     add(worldBox(0.3, 0.08, depth + 0.4), mats.trim, -4.04, 1.02, midZ);
     // right: low ledge so the camera can look in
-    add(worldBox(0.2, 0.6, depth + 0.4), mats.lower, 4.1, 0.3, midZ);
+    add(worldBox(0.2, 0.6, depth + 0.4, 2), mats.lower, 4.1, 0.3, midZ);
     add(worldBox(0.3, 0.08, depth + 0.5), mats.trim, 4.1, 0.62, midZ);
     // crown + alcove arch posts
     add(worldBox(8.5, 0.14, 0.3), mats.trim, 0, 3.32, BACK_Z - 0.05);
@@ -846,9 +852,14 @@ export class RoomWorld {
           animState: this.restTimer > 0 || this.routine === "sleep" ? "rest" : undefined,
         });
       }
+      a.stretchY = this.stretch;
+      a.facings8 = this.facings8;
+      a.reducedMotion = rm;
+      a.rim = period === "night" ? 0.6 : period === "sunset" ? 0.25 : 0;
       a.update(dt, this.decorMode ? 0 : cameraYaw, this.bounds, period, [a]);
       const top = a.getTopWorldPosition();
-      this.zzz.position.set(top.x + 0.35, top.y + ((this.time * 0.4) % 1) * 0.35, top.z);
+      const headY = a.group.position.y + (top.y - a.group.position.y) * ROOM_PET_SCALE * this.stretch;
+      this.zzz.position.set(top.x + 0.45, headY + ((this.time * 0.4) % 1) * 0.35, top.z);
       (this.zzz.material as THREE.SpriteMaterial).opacity = rm ? 1 : 1 - ((this.time * 0.4) % 1);
     }
     this.meal?.update(dt);

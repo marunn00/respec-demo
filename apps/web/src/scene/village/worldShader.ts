@@ -9,6 +9,12 @@ export interface WorldUniforms {
   uYaw: { value: number };
   uWind: { value: number };
   uCloud: { value: number };
+  /** 1/cos(pitch): keeps vertical billboards' texels square under the tilted camera */
+  uStretch: { value: number };
+  /** luminance x intensity of the sun, for banded (toon) lighting */
+  uSunLum: { value: number };
+  /** 0 = smooth lambert, 1 = fully banded */
+  uBands: { value: number };
 }
 
 export function createWorldUniforms(): WorldUniforms {
@@ -17,6 +23,9 @@ export function createWorldUniforms(): WorldUniforms {
     uYaw: { value: 0 },
     uWind: { value: 1 },
     uCloud: { value: 0.22 },
+    uStretch: { value: 1 },
+    uSunLum: { value: 2.5 },
+    uBands: { value: 1 },
   };
 }
 
@@ -58,12 +67,16 @@ export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: W
     shader.uniforms.uYaw = uniforms.uYaw;
     shader.uniforms.uWind = uniforms.uWind;
     shader.uniforms.uCloud = uniforms.uCloud;
+    shader.uniforms.uStretch = uniforms.uStretch;
+    shader.uniforms.uSunLum = uniforms.uSunLum;
+    shader.uniforms.uBands = uniforms.uBands;
     const sway = opts.sway ?? 0;
     shader.vertexShader =
-      `uniform float uTime;\nuniform float uYaw;\nuniform float uWind;\nvarying vec3 vVgWorld;\n` +
+      `uniform float uTime;\nuniform float uYaw;\nuniform float uWind;\nuniform float uStretch;\nvarying vec3 vVgWorld;\n` +
       shader.vertexShader;
     const bb = opts.billboard
-      ? `{ float cy = cos(uYaw), sy = sin(uYaw);
+      ? `{ transformed.y *= uStretch;
+           float cy = cos(uYaw), sy = sin(uYaw);
            transformed = vec3(transformed.x * cy + transformed.z * sy, transformed.y, -transformed.x * sy + transformed.z * cy); }`
       : "";
     const swayCode =
@@ -108,11 +121,19 @@ export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: W
     );
     if (opts.cloud && shader.fragmentShader.includes("#include <lights_fragment_end>")) {
       shader.fragmentShader =
-        `uniform float uTime;\nuniform float uCloud;\nvarying vec3 vVgWorld;\n${CLOUD_GLSL}\n` + shader.fragmentShader;
+        `uniform float uTime;\nuniform float uCloud;\nuniform float uSunLum;\nuniform float uBands;\nvarying vec3 vVgWorld;\n${CLOUD_GLSL}\n` + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
-         reflectedLight.directDiffuse *= 1.0 - uCloud * vgCloudShadow(vVgWorld);`
+         reflectedLight.directDiffuse *= 1.0 - uCloud * vgCloudShadow(vVgWorld);
+         {
+           // toon bands: lit / half / shadow, so faces and shadows read as flat pixel-art tones
+           vec3 vgDD = reflectedLight.directDiffuse;
+           float vgMax = uSunLum * dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) * RECIPROCAL_PI + 1e-4;
+           float vgR = clamp(dot(vgDD, vec3(0.299, 0.587, 0.114)) / vgMax, 0.0, 1.0);
+           float vgB = vgR < 0.14 ? 0.0 : (vgR < 0.62 ? 0.55 : 1.0);
+           reflectedLight.directDiffuse = mix(vgDD, vgDD * (vgB / max(vgR, 1e-3)), uBands);
+         }`
       );
     } else {
       shader.fragmentShader = `varying vec3 vVgWorld;\n` + shader.fragmentShader;

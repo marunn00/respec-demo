@@ -8,7 +8,7 @@ import type { VillageLocation, VillagePetInput } from "../../lib/contracts";
 import { composePetFrame } from "@respec/pixel-engine";
 import { PetActor, type WanderBounds } from "../petBillboard";
 import type { TextureRegistry } from "../textures";
-import { findPath, type TilePoint, type VillageLayout } from "./layout";
+import { findPath, isWalkable, type TilePoint, type VillageLayout } from "./layout";
 import { surfaceY, tileToWorld, worldToTile } from "./terrain";
 import { paintIcon, pixelTexture } from "./pixelArt";
 
@@ -46,7 +46,13 @@ export const VILLAGE_BOUNDS: WanderBounds = {
 };
 
 /** Village pets are the heroes: 2.4-unit sprites (≈1.8× the first pass) so they read as characters next to houses. */
-export const PET_SCALE = 2.4 / 1.66;
+/**
+ * Pixel-perfect pets: the 64-px sprite spans 4 world units, so at the village density of
+ * 16 RT px per unit one sprite pixel is exactly one render-target pixel (same as a tile texel).
+ */
+export const PET_SCALE = 4 / 1.66;
+/** world units per icon pixel for 16-px UI sprites (badge, zzz): 1 icon px = 1 RT px */
+const ICON_UNIT = 1 / 16;
 const WALK_SPEED = 1.7;
 const TAG_SHOW_SEC = 2.6;
 
@@ -139,8 +145,17 @@ export class VillagePets {
     const L = this.layout!;
     const door = this.homes.doorOf(pet.id);
     const loc: VillageLocation = pet.location;
-    if (loc === "home") return door ?? L.spots.home;
-    if (loc === "kitchen" && door && this.homes.kindOf(pet.id) === "kitchen") return door;
+    // stand one tile in front of the doorstep (when walkable) so the pet doesn't hide its house
+    // 1:1 pixel pets are ~2.6 tiles tall: two tiles out keeps the house front visible
+    const yard = !door
+      ? null
+      : isWalkable(L, door.x, door.z + 2) && isWalkable(L, door.x, door.z + 1)
+        ? { x: door.x, z: door.z + 2 }
+        : isWalkable(L, door.x, door.z + 1)
+          ? { x: door.x, z: door.z + 1 }
+          : door;
+    if (loc === "home") return yard ?? L.spots.home;
+    if (loc === "kitchen" && yard && this.homes.kindOf(pet.id) === "kitchen") return yard;
     return L.spots[loc] ?? L.spots.plaza;
   }
 
@@ -148,10 +163,10 @@ export class VillagePets {
   private slotOffset(index: number): { x: number; z: number } {
     const ring = [
       { x: 0, z: 0.15 },
-      { x: 0.95, z: 0.25 },
-      { x: -0.95, z: 0.25 },
-      { x: 0.5, z: -0.55 },
-      { x: -0.5, z: -0.55 },
+      { x: 1.5, z: 0.35 },
+      { x: -1.5, z: 0.35 },
+      { x: 0.8, z: -0.8 },
+      { x: -0.8, z: -0.8 },
     ];
     return ring[index % ring.length];
   }
@@ -183,10 +198,10 @@ export class VillagePets {
         actor.group.scale.setScalar(PET_SCALE);
         actor.hitMesh.userData.petId = input.id;
         const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.badgeTex, alphaTest: 0.5 }));
-        badge.scale.set(0.5, 0.5, 1);
+        badge.scale.set(16 * ICON_UNIT, 16 * ICON_UNIT, 1);
         badge.userData.petId = input.id;
         const zzz = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.zzzTex, alphaTest: 0.5, transparent: true }));
-        zzz.scale.set(0.42, 0.42, 1);
+        zzz.scale.set(16 * ICON_UNIT * 1.25, 16 * ICON_UNIT * 1.25, 1);
         const tag = this.makeTag(input.name);
         this.group.add(actor.group, badge, zzz, tag);
         pet = { input, actor, badge, zzz, tag, tagName: input.name, tagTimer: 0, tagAlpha: 0, targetKey: "", slotIndex };
@@ -226,7 +241,7 @@ export class VillagePets {
     const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 });
     const s = new THREE.Sprite(m);
     // 20 px tall label ≈ 0.42 world units; keep the canvas aspect
-    s.scale.set((cv.width / 20) * 0.42, 0.42, 1);
+    s.scale.set(cv.width * ICON_UNIT, 20 * ICON_UNIT, 1);
     s.renderOrder = 20;
     s.visible = false;
     return s;
@@ -255,7 +270,7 @@ export class VillagePets {
     for (const p of this.pets.values()) {
       const feet = p.actor.group.position.clone();
       const top = p.actor.getTopWorldPosition();
-      const head = new THREE.Vector3(feet.x, feet.y + (top.y - feet.y) * PET_SCALE, feet.z);
+      const head = new THREE.Vector3(feet.x, feet.y + (top.y - feet.y) * PET_SCALE * this.stretch, feet.z);
       out.push({ id: p.input.id, feet, head });
     }
     return out;
@@ -297,26 +312,34 @@ export class VillagePets {
     pet.actor.runScript({ kind: "walk", waypoints, faceTo: new THREE.Vector3(end.x, 0, end.z + 3), actSec: 0, speed: WALK_SPEED });
   }
 
+  /** 1/cos(pitch) from the engine (keeps sprite texels square) */
+  stretch = 1;
+  facings8 = false;
+
   update(dt: number, cameraYaw: number, period: TimePeriod, reducedMotion: boolean): void {
     if (!this.layout) return;
     this.time += dt;
     const actors = this.actors;
     for (const pet of this.pets.values()) {
+      pet.actor.stretchY = this.stretch;
+      pet.actor.facings8 = this.facings8;
+      pet.actor.reducedMotion = reducedMotion;
+      pet.actor.rim = period === "night" ? 0.7 : period === "sunset" ? 0.3 : 0;
       pet.actor.update(dt, cameraYaw, VILLAGE_BOUNDS, period, actors);
       const p = pet.actor.group.position;
       p.y = surfaceY(this.layout, p.x, p.z);
       const top = pet.actor.getTopWorldPosition();
-      const headY = p.y + (top.y - p.y) * PET_SCALE;
+      const headY = p.y + (top.y - p.y) * PET_SCALE * this.stretch;
       const bob = reducedMotion ? 0 : Math.sin(this.time * 4 + pet.input.id) * 0.06;
-      pet.badge.position.set(p.x, headY + 0.34 + bob, p.z);
+      pet.badge.position.set(p.x, headY + 0.6 + bob, p.z);
       // name tag: fade in while focused/hovered
       if (pet.tagTimer > 0) pet.tagTimer = Math.max(0, pet.tagTimer - dt);
       const want = pet.tagTimer > 0 || this.hovered === pet.input.id ? 1 : 0;
       pet.tagAlpha += (want - pet.tagAlpha) * Math.min(1, reducedMotion ? 1 : dt * 10);
       pet.tag.visible = pet.tagAlpha > 0.02;
       pet.tag.material.opacity = pet.tagAlpha;
-      pet.tag.position.set(p.x, headY + (pet.badge.visible ? 0.72 : 0.3), p.z);
-      pet.zzz.position.set(p.x + 0.35, headY + 0.1 + (reducedMotion ? 0 : (this.time * 0.4 + pet.input.id) % 1) * 0.3, p.z);
+      pet.tag.position.set(p.x, headY + (pet.badge.visible ? 1.5 : 0.6), p.z);
+      pet.zzz.position.set(p.x + 0.8, headY + 0.2 + (reducedMotion ? 0 : (this.time * 0.4 + pet.input.id) % 1) * 0.5, p.z);
       (pet.zzz.material as THREE.SpriteMaterial).opacity = reducedMotion ? 1 : 1 - ((this.time * 0.4 + pet.input.id) % 1);
     }
   }

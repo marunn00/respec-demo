@@ -2,6 +2,8 @@ import * as THREE from "three";
 import {
   composePetFrame,
   getAnimationFrameCount,
+  supportsDiagonalFacings,
+  type Facing8,
   GRID_SIZE,
   type AnimState,
   type FacingDirection,
@@ -10,6 +12,34 @@ import {
 } from "@respec/pixel-engine";
 import type { TimePeriod } from "../lib/types";
 import { configurePixelTexture, type TextureRegistry } from "./textures";
+import { breathOffset, relativeYaw, resolveFacing8, snapToPixels, toFacing4, turnScaleAt } from "./petMotion";
+
+/** Hard-edged pixel ground shadow (dithered rim) shared by every pet. */
+let pixelShadowTex: THREE.CanvasTexture | null = null;
+function getPixelShadowTexture(): THREE.CanvasTexture {
+  if (pixelShadowTex) return pixelShadowTex;
+  const w = 32;
+  const h = 12;
+  const cv = document.createElement("canvas");
+  cv.width = w;
+  cv.height = h;
+  const ctx = cv.getContext("2d");
+  if (ctx) {
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const dx = (x + 0.5 - w / 2) / (w / 2);
+        const dy = (y + 0.5 - h / 2) / (h / 2);
+        const r = dx * dx + dy * dy;
+        if (r > 1) continue;
+        const rim = r > 0.62;
+        if (rim && (x + y) % 2) continue; // checker dither on the rim
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(x, y, 1, 1);
+      }
+  }
+  pixelShadowTex = configurePixelTexture(new THREE.CanvasTexture(cv));
+  return pixelShadowTex;
+}
 
 export type VfxKind = "evolve" | "celebrate" | "levelup";
 
@@ -70,6 +100,20 @@ export function resolveRelativeFacing(
 interface CachedFrame {
   rgba: Uint8ClampedArray;
   topRatio: number;
+  /** opaque width / GRID_SIZE (for the ground shadow) */
+  widthRatio: number;
+}
+
+function computeWidthRatio(rgba: Uint8ClampedArray): number {
+  let x0 = GRID_SIZE;
+  let x1 = -1;
+  for (let y = 0; y < GRID_SIZE; y++)
+    for (let x = 0; x < GRID_SIZE; x++)
+      if (rgba[(y * GRID_SIZE + x) * 4 + 3] > 128) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+      }
+  return x1 < 0 ? 0.45 : (x1 - x0 + 1) / GRID_SIZE;
 }
 
 function clampToBounds(
@@ -278,7 +322,9 @@ export function createPetBillboardMaterial(
   period: TimePeriod = "day",
   mode: "hub" | "room" = "room"
 ): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+  const rim = { value: 0 };
+  const rimColor = { value: new THREE.Color("#a9c4ff") };
+  const mat = new THREE.MeshStandardMaterial({
     map: texture,
     alphaTest: 0.5,
     transparent: false,
@@ -289,6 +335,26 @@ export function createPetBillboardMaterial(
     emissiveMap: texture,
     emissiveIntensity: computePetEmissiveIntensity(period, mode),
   });
+  // Night rim light: sprite pixels whose upper-left neighbour is empty pick up moonlight.
+  mat.userData.rim = rim;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRim = rim;
+    shader.uniforms.uRimColor = rimColor;
+    shader.fragmentShader = "uniform float uRim;\nuniform vec3 uRimColor;\n" + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      `#include <map_fragment>
+       #ifdef USE_MAP
+         if (uRim > 0.001) {
+           float rimA = texture2D(map, vMapUv + vec2(-1.0 / 64.0, 1.0 / 64.0)).a;
+           float rimEdge = step(0.5, diffuseColor.a) * (1.0 - step(0.5, rimA));
+           diffuseColor.rgb = mix(diffuseColor.rgb, uRimColor, rimEdge * uRim);
+         }
+       #endif`
+    );
+  };
+  mat.customProgramCacheKey = () => "pet-rim";
+  return mat;
 }
 
 export interface PetScript {
@@ -332,7 +398,22 @@ export class PetActor {
   private topRatio = 0.78;
 
   private facingYaw = 0;
-  private currentFacing: FacingDirection = "front";
+  private currentFacing: Facing8 = "front";
+  /** facing currently drawn (lags currentFacing during the turn squash) */
+  private displayFacing: Facing8 = "front";
+  private pendingFacing: Facing8 | null = null;
+  private turnT = 0;
+  private blinkTimer = 2 + Math.random() * 3;
+  private blinkLeft = 0;
+  private breathT = Math.random() * 2.4;
+  private widthRatio = 0.45;
+  /** 8-way facing prototype (only for species with 3/4 art) */
+  facings8 = false;
+  /** vertical stretch (1/cos(pitch)) so sprite pixels stay square under a tilted ortho camera */
+  stretchY = 1;
+  /** 0..1 night rim light */
+  rim = 0;
+  reducedMotion = false;
   private targetPos = new THREE.Vector3();
   private hasTarget = false;
   private lastUploadedKey = "";
@@ -379,9 +460,9 @@ export class PetActor {
     const shadowGeom = new THREE.PlaneGeometry(0.9, 0.44);
     shadowGeom.rotateX(-Math.PI / 2);
     const shadowMat = new THREE.MeshBasicMaterial({
-      map: textures.getPetShadowTexture(),
+      map: getPixelShadowTexture(),
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.3,
       depthWrite: false,
     });
     this.shadowMesh = new THREE.Mesh(shadowGeom, shadowMat);
@@ -421,7 +502,7 @@ export class PetActor {
       this.visualSig = nextSig;
       this.frameCache.clear();
       this.lastUploadedKey = "";
-      this.uploadFrame(this.currentState, this.frameIndex, this.currentFacing);
+      this.uploadFrame(this.currentState, this.frameIndex, this.displayFacing);
     }
   }
 
@@ -435,6 +516,8 @@ export class PetActor {
   faceCamera(cameraYaw: number): void {
     this.facingYaw = cameraYaw;
     this.currentFacing = "front";
+    this.displayFacing = "front";
+    this.pendingFacing = null;
     this.uploadFrame(this.currentState, this.frameIndex, "front");
   }
 
@@ -536,9 +619,10 @@ export class PetActor {
   private getOrComposeFrame(
     state: AnimState,
     idx: number,
-    facing: FacingDirection
+    facing: Facing8,
+    blink = false
   ): CachedFrame {
-    const key = `${state}:${idx}:${facing}`;
+    const key = `${state}:${idx}:${facing}:${blink ? 1 : 0}`;
     const existing = this.frameCache.get(key);
     if (existing) return existing;
 
@@ -547,11 +631,13 @@ export class PetActor {
       this.data.wearables,
       state,
       idx,
-      facing
+      facing,
+      { blink }
     );
     const frame: CachedFrame = {
       rgba,
       topRatio: computeTopRatio(rgba),
+      widthRatio: computeWidthRatio(rgba),
     };
     this.frameCache.set(key, frame);
     return frame;
@@ -560,14 +646,16 @@ export class PetActor {
   private uploadFrame(
     state: AnimState,
     idx: number,
-    facing: FacingDirection = this.currentFacing
+    facing: Facing8 = this.displayFacing,
+    blink = false
   ): void {
-    const key = `${state}:${idx}:${facing}:${this.visualSig}`;
+    const key = `${state}:${idx}:${facing}:${blink ? 1 : 0}:${this.visualSig}`;
     if (key === this.lastUploadedKey) return;
     this.lastUploadedKey = key;
 
-    const cached = this.getOrComposeFrame(state, idx, facing);
+    const cached = this.getOrComposeFrame(state, idx, facing, blink);
     this.topRatio = cached.topRatio;
+    this.widthRatio = cached.widthRatio;
     if (this.ctx && this.frameImageData) {
       this.frameImageData.data.set(cached.rgba);
       this.ctx.putImageData(this.frameImageData, 0, 0);
@@ -783,12 +871,37 @@ export class PetActor {
       this.facingYaw = cameraYaw;
     }
 
-    this.currentFacing = resolveRelativeFacing(
-      this.facingYaw,
-      cameraYaw,
-      this.currentFacing
-    );
-    this.uploadFrame(this.currentState, this.frameIndex, this.currentFacing);
+    // Facing: 8-way (prototype species) or classic 4-way, then a squash "turn" transition.
+    const use8 = this.facings8 && supportsDiagonalFacings(this.data.genome.species);
+    const want: Facing8 = use8
+      ? resolveFacing8(relativeYaw(this.facingYaw, cameraYaw), this.currentFacing)
+      : resolveRelativeFacing(this.facingYaw, cameraYaw, toFacing4(this.currentFacing));
+    this.currentFacing = want;
+    if (want !== this.displayFacing && want !== this.pendingFacing) {
+      if (this.reducedMotion) this.displayFacing = want;
+      else {
+        this.pendingFacing = want;
+        this.turnT = 0;
+      }
+    }
+    let turnSX = 1;
+    if (this.pendingFacing) {
+      this.turnT += clampedDt;
+      const ts = turnScaleAt(this.turnT);
+      turnSX = ts.scaleX;
+      if (ts.swapped) this.displayFacing = this.pendingFacing;
+      if (ts.done) this.pendingFacing = null;
+    }
+    // Blink: a 120 ms eye close every few seconds while idle.
+    if (this.currentState === "idle" && !this.reducedMotion) {
+      this.blinkTimer -= clampedDt;
+      if (this.blinkTimer <= 0) {
+        this.blinkLeft = 0.12;
+        this.blinkTimer = 2.6 + Math.random() * 3;
+      }
+    }
+    this.blinkLeft = Math.max(0, this.blinkLeft - clampedDt);
+    this.uploadFrame(this.currentState, this.frameIndex, this.displayFacing, this.blinkLeft > 0);
 
     // Subtle vertical hop during happy / celebration + gentle elastic squash-stretch
     let hop = 0;
@@ -801,10 +914,6 @@ export class PetActor {
       sy = 1 + hop * 0.34;
     } else {
       this.bouncePhase = 0;
-      if (this.currentState === "walk" && this.frameIndex % 2 === 1) {
-        sx = 0.97;
-        sy = 1.03;
-      }
     }
     if (scripted) {
       const nod = this.scriptNod();
@@ -812,15 +921,25 @@ export class PetActor {
       sy = 1 - nod * 0.8;
       sx = 1 + nod * 0.4;
     }
-    this.hitMesh.position.y = hop;
+    // Pixel-quantised motion: hop, 1-px walk bob, 1-px idle breathing.
+    const px = SPRITE_WORLD_SIZE / GRID_SIZE;
+    this.breathT += clampedDt;
+    let bob = 0;
+    if (!this.reducedMotion) {
+      if (this.currentState === "walk") bob = this.frameIndex % 2 === 1 ? px : 0;
+      else if (this.currentState === "idle") bob = breathOffset(this.breathT) * px;
+    }
+    this.hitMesh.position.y = snapToPixels(hop, px) + bob;
 
-    // Shadow subtly shrinks when hopping
+    // Ground shadow: sized to the sprite's opaque width, shrinks while hopping
     const shadowScale = Math.max(0.68, 1 - hop * 1.1);
-    this.shadowMesh.scale.set(shadowScale, 1, shadowScale);
+    const sw = (this.widthRatio * SPRITE_WORLD_SIZE * 1.05) / 0.9;
+    this.shadowMesh.scale.set(shadowScale * sw, 1, shadowScale * Math.max(0.7, sw * 0.8));
 
     // Y-cylindrical billboard facing camera yaw (directional sprites replace scale.x mirror)
     this.hitMesh.rotation.y = cameraYaw;
-    this.hitMesh.scale.set(sx, sy, 1);
+    this.hitMesh.scale.set(sx * turnSX, sy * this.stretchY, 1);
+    (this.material.userData.rim as { value: number }).value = this.rim;
 
     // Preserve sprite colors in night mode & hub while catching warm lamp light
     this.material.emissiveIntensity = computePetEmissiveIntensity(
