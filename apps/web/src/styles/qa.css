@@ -168,3 +168,8 @@ select.rs-input {
   top: calc(env(safe-area-inset-top, 0px) + 8px);
   z-index: 95;
 }
+
+.rs-todaycard__text,
+.rs-bento__news-text span {
+  word-break: keep-all;
+}

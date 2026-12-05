@@ -9,6 +9,7 @@ import { useSession } from "@/components/shell/AppSession";
 import { formatKstTime, isMealCategory, isSajuCategory, SLOT_LABEL, upcomingAgenda, type AgentLifeState } from "./homeModel";
 import { categoryColor } from "./petColors";
 import { layoutRing, RING_BUTTON, type RingBounds } from "./ringGeometry";
+import { measureWorldInsets } from "./worldInsets";
 import { useVillage } from "./VillageProvider";
 
 export interface RingAction {
@@ -50,17 +51,15 @@ export function doingLine(state: AgentLifeState | null): string {
 const HALF = RING_BUTTON / 2;
 
 /** Visible world between the HUD pieces (header above, today card / room dock below), in stage coordinates. */
+/** Uncovered world area in stage px (stage is full-bleed, so stage px = viewport px). */
 function worldBounds(stage: HTMLElement): RingBounds {
   const s = stage.getBoundingClientRect();
-  const top = document.querySelector(".rs-home-head, .rs-room__bar")?.getBoundingClientRect();
-  const bottom = document.querySelector(".rs-home__dock, .rs-room__bottom")?.getBoundingClientRect();
-  const desktop = window.matchMedia?.("(min-width: 1024px)").matches;
+  const ins = measureWorldInsets();
   return {
-    left: 8,
-    right: s.width - 8,
-    top: (top ? top.bottom - s.top : 60) + 4,
-    // on desktop the today card only occupies the bottom-left corner; keep a margin instead
-    bottom: desktop || !bottom ? s.height - 24 : bottom.top - s.top - 4,
+    left: ins.left + 8 - s.left,
+    right: s.width - ins.right - 8,
+    top: ins.top + 4 - s.top,
+    bottom: s.height - ins.bottom - 4,
   };
 }
 

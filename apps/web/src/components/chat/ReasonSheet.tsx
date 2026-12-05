@@ -24,7 +24,7 @@ export function ReasonSheet({ pet, item, onClose }: { pet: PetSummary; item: Cha
   const canQuiet = Boolean(item?.intent);
 
   return (
-    <BottomSheet open={Boolean(item)} onClose={onClose} snaps={[0.35, 0.6]} ariaLabel="연락한 이유" className="rs-sheet--reason">
+    <BottomSheet open={Boolean(item)} onClose={onClose} snaps={[0.45]} ariaLabel="연락한 이유" className="rs-sheet--reason">
       {item ? (
         <div className="rs-reason">
           <h3>{josa(pet.name, "이/가")} 연락한 이유</h3>

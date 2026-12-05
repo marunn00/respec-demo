@@ -486,3 +486,14 @@ html[data-shell="electron"][data-titlebar="hidden"] .rs-titlebar {
     background: color-mix(in srgb, var(--surface) 55%, transparent);
   }
 }
+
+@media (min-width: 600px) {
+  .rs-shell .rs-composer-wrap {
+    background: transparent;
+  }
+}
+
+/* sheets (inside the column) must stack above the floating tab bar */
+.rs-shell .rs-column {
+  z-index: auto;
+}

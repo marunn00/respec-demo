@@ -17,6 +17,11 @@ import { registerServiceWorker } from "@/lib/pwa/register";
 import { DESKTOP_QUERY, useMedia, WIDE_INBOX_QUERY } from "@/hooks/useMedia";
 import { shortcutFor } from "./shortcuts";
 import { canViewTransition, navigate, settleViewTransition } from "./viewTransition";
+import { Icon } from "./Icon";
+import { TABS } from "./TabBar";
+import { measureWorldInsets } from "@/components/home/worldInsets";
+
+const COLLAPSE_KEY = "respec.panelCollapsed";
 import {
   bumpVisitCount,
   captureInstallPrompt,
@@ -101,6 +106,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { threads } = useSession();
   const [vt, setVt] = useState(false);
+  // Floating panel collapse (tablet/desktop), remembered per device.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(COLLAPSE_KEY) === "1");
+    } catch {
+      // ignore
+    }
+  }, []);
+  const toggleCollapsed = () =>
+    setCollapsed((c) => {
+      try {
+        window.localStorage.setItem(COLLAPSE_KEY, c ? "0" : "1");
+      } catch {
+        // ignore
+      }
+      return !c;
+    });
+  // A sheet opening or a tab change while collapsed brings the panel back (that is where it shows).
+  const expand = () => {
+    setCollapsed(false);
+    try {
+      window.localStorage.setItem(COLLAPSE_KEY, "0");
+    } catch {
+      // ignore
+    }
+  };
+  const prevPath = React.useRef(pathname);
+  useEffect(() => {
+    if (prevPath.current !== pathname) {
+      prevPath.current = pathname;
+      if (collapsed) expand();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+  useEffect(() => {
+    if (!collapsed) return;
+    const overlay = document.getElementById("rs-overlay");
+    if (!overlay) return;
+    const mo = new MutationObserver(() => {
+      if (overlay.childElementCount > 0) expand();
+    });
+    mo.observe(overlay, { childList: true });
+    return () => mo.disconnect();
+  }, [collapsed]);
+  const currentTab = TABS.find((t) => pathname === t.href || pathname.startsWith(`${t.href}/`)) ?? TABS[0];
 
   // Shell flags on <html>: Electron (PC app), view-transition support, theme for color-scheme.
   useEffect(() => {
@@ -116,6 +167,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     settleViewTransition();
   }, [pathname]);
+
+  // Tell the engine which bands the floating chrome covers so it frames the island in the rest.
+  useEffect(() => {
+    const api = village.api;
+    if (!api?.setViewportInsets) return;
+    let last = "";
+    const push = () => {
+      const ins = measureWorldInsets(true);
+      const key = `${Math.round(ins.top)},${Math.round(ins.right)},${Math.round(ins.bottom)},${Math.round(ins.left)}`;
+      if (key === last) return;
+      last = key;
+      api.setViewportInsets?.(ins);
+    };
+    push();
+    // after panel slide / route fade settle
+    const t1 = window.setTimeout(push, 120);
+    const t2 = window.setTimeout(push, 380);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => push()) : null;
+    const col = document.querySelector(".rs-column");
+    if (ro && col) ro.observe(col);
+    window.addEventListener("resize", push);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      ro?.disconnect();
+      window.removeEventListener("resize", push);
+    };
+  }, [village.api, pathname, collapsed, roomPetId, village.decorOn, ready]);
 
   // 1–4 tabs, / chat, Esc closes the ring (sheets handle their own Esc).
   useEffect(() => {
@@ -133,6 +212,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       });
       if (!action) return;
       e.preventDefault();
+      if (action.kind === "togglePanel") {
+        if (window.matchMedia("(min-width: 600px)").matches) toggleCollapsed();
+        return;
+      }
       if (action.kind === "tab") {
         if (action.href !== pathname) navigate(() => router.push(action.href));
         return;
@@ -175,6 +258,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       data-chrome={isAdopt || isThread ? "bare" : "tabs"}
       data-inbox-wide={wideInbox ? "" : undefined}
       data-vt={vt ? "" : undefined}
+      data-collapsed={collapsed ? "" : undefined}
     >
       <div className="rs-titlebar" aria-hidden />
       <a className="rs-skip" href="#rs-main">
@@ -205,11 +289,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <main className="rs-column" id="rs-main" tabIndex={-1}>
+        <button
+          type="button"
+          className="rs-panel-handle rs-float"
+          aria-label="패널 접기 (\)"
+          title="패널 접기 (\)"
+          onClick={toggleCollapsed}
+        >
+          <Icon name="chevron" size={18} stroke={2.2} />
+        </button>
         {ready ? <RouteFade>{children}</RouteFade> : null}
         <div id="rs-overlay" className="rs-overlay" />
         <NoticeBanner />
       </main>
-      {/* bottom bar on phones, floating dock on tablets, rail on desktop */}
+      <button
+        type="button"
+        className="rs-panel-pill rs-float"
+        onClick={toggleCollapsed}
+        aria-label={`${currentTab.label} 패널 펼치기 (\\)`}
+        title="패널 펼치기 (\)"
+      >
+        <Icon name={currentTab.icon} size={20} />
+        {currentTab.label}
+        {unread > 0 ? <span className="rs-badge rs-badge--amber">{unread > 9 ? "9+" : unread}</span> : null}
+        <Icon name="back" size={16} stroke={2.2} />
+      </button>
+      {/* bottom pill on phones, floating dock on tablets, floating rail on desktop */}
       <TabBar unread={unread} />
 
       {wipe.phase !== "idle" ? (
