@@ -461,8 +461,16 @@ export class VillagePets {
     });
   }
 
-  /** 1/cos(pitch) from the engine (keeps sprite texels square) */
+  /** 1/cos(pitch − lean) from the engine (keeps sprite texels square) */
   stretch = 1;
+  /** 1/cos(pitch): vertical offsets in whole screen pixels */
+  lift = 1;
+  /** billboard back-lean (radians) */
+  lean = 0;
+  /** whole-pixel motion volume on/off */
+  motion = true;
+  /** pixel-grid aligner from the render pipeline */
+  aligner: ((p: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3) | null = null;
   facings8 = false;
 
   update(dt: number, cameraYaw: number, period: TimePeriod, reducedMotion: boolean): void {
@@ -472,6 +480,11 @@ export class VillagePets {
     const actors = this.actors;
     for (const pet of this.pets.values()) {
       pet.actor.stretchY = this.stretch;
+      pet.actor.liftStretch = this.lift;
+      pet.actor.lean = this.lean;
+      pet.actor.motionVolume = this.motion;
+      if (!this.aligner) pet.actor.renderOffset.set(0, 0, 0);
+      if (this.aligner) this.aligner(pet.actor.group.position, pet.actor.renderOffset);
       pet.actor.facings8 = this.facings8;
       pet.actor.reducedMotion = reducedMotion;
       pet.actor.rim = period === "night" ? 0.7 : period === "sunset" ? 0.3 : 0;

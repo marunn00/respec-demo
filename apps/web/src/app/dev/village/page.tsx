@@ -119,7 +119,8 @@ export default function VillageDevPage() {
       const f8 = qp.get("f8") === "1";
       const vdRaw = Number(qp.get("vd"));
       const villageDensity = vdRaw === 16 || vdRaw === 24 || vdRaw === 32 ? vdRaw : undefined;
-      api = mod.createVillageEngine(canvasRef.current, { reducedMotion, builtInWipe: true, facings8: f8, villageDensity, onFps: (f) => setFps(Math.round(f)) });
+      const petMotion = qp.get("pm") !== "0";
+      api = mod.createVillageEngine(canvasRef.current, { reducedMotion, builtInWipe: true, facings8: f8, villageDensity, petMotion, onFps: (f) => setFps(Math.round(f)) });
       apiRef.current = api;
       api.onPetTap((id) => setLog(`pet tap ${id}`));
       api.onHouseTap((id) => {
@@ -168,7 +169,13 @@ export default function VillageDevPage() {
       setInsetBox({ top, right, bottom, left });
     }
     if (ready && q.get("pf") === "1") setTimeout(() => apiRef.current?.setPetFocus?.(pets[0]?.id ?? null), 600);
-    if (ready && q.get("pan") === "1") setTimeout(() => void apiRef.current?.panToPet(pets[0]?.id ?? 0), 500);
+    const panQ = q.get("pan");
+    // ?pan=1 → first pet, ?pan=<id> → that pet (re-applied after a zoom so the pet stays centred)
+    if (ready && panQ) {
+      const pid = panQ === "1" ? pets[0]?.id ?? 0 : Number(panQ);
+      setTimeout(() => void apiRef.current?.panToPet(pid), 500);
+      setTimeout(() => void apiRef.current?.panToPet(pid), 3500);
+    }
     if (ready && focus) setTimeout(() => void apiRef.current?.focusHouse(Number(focus)), 300);
     if (ready && q.get("decor") === "1" && room)
       setTimeout(() => {

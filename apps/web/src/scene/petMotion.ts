@@ -70,5 +70,72 @@ export function snapToPixels(v: number, pixel: number): number {
 
 /** Idle breathing: 1 sprite pixel up for 1.2 s, down for 1.2 s. */
 export function breathOffset(t: number, period = 2.4): 0 | 1 {
-  return t % period < period / 2 ? 0 : 1;
+  const m = ((t % period) + period) % period;
+  return m < period / 2 ? 0 : 1;
+}
+
+/* ───────────────────────── motion volume (pixel deformations) ───────────────────────── */
+
+/**
+ * Whole-pixel sprite deformations, applied in the sprite shader as row/column remaps so the
+ * art stays on its pixel grid:
+ *  shear  – px the top row shifts sideways (walk lean into the direction of travel)
+ *  squash – +1 stretch / −1 squash of the body height (steps, hop anticipation/landing)
+ *  wobX/wobY – px offset of the top rows (ears, crest, halo) lagging half a beat behind the body
+ */
+export interface MotionDeform {
+  shear: number;
+  squash: -1 | 0 | 1;
+  wobX: number;
+  wobY: number;
+}
+
+export const NO_DEFORM: MotionDeform = { shear: 0, squash: 0, wobX: 0, wobY: 0 };
+
+export function motionDeform(o: {
+  state: "idle" | "walk" | "talk" | "happy" | "rest";
+  frameIndex: number;
+  /** happy-hop phase (radians, |sin| = hop height) */
+  hopPhase: number;
+  /** camera-relative heading (relativeYaw): + = moving toward screen-right */
+  rel: number;
+  /** seconds, for idle breathing lag */
+  t: number;
+  reducedMotion: boolean;
+}): MotionDeform {
+  if (o.reducedMotion) return NO_DEFORM;
+  if (o.state === "walk") {
+    const side = Math.sin(o.rel);
+    const lean = side > 0.35 ? 1 : side < -0.35 ? -1 : 0;
+    // contact frames (0, 2) squash a pixel; passing frames (1, 3) are already bobbed up
+    const contact = o.frameIndex % 2 === 0;
+    // ears/top trail the body: one pixel behind the lean on contact frames
+    return { shear: lean, squash: contact ? -1 : 0, wobX: contact ? -lean : 0, wobY: 0 };
+  }
+  if (o.state === "happy") {
+    const h = Math.abs(Math.sin(o.hopPhase));
+    // anticipation & landing: squash near the ground; stretch through the apex
+    const squash: -1 | 0 | 1 = h < 0.3 ? -1 : h > 0.75 ? 1 : 0;
+    // top rows lag: still down while the body rises, still up while it falls
+    const rising = Math.cos(o.hopPhase) * Math.sin(o.hopPhase) > 0;
+    return { shear: 0, squash, wobX: 0, wobY: h > 0.3 && h < 0.75 ? (rising ? -1 : 1) : 0 };
+  }
+  if (o.state === "idle") {
+    // breathing moves the body on the beat; the top follows half a beat (0.6 s) later
+    const lag = breathOffset(o.t) - breathOffset(o.t - 0.6);
+    return { shear: 0, squash: 0, wobX: 0, wobY: -lag };
+  }
+  return NO_DEFORM;
+}
+
+/**
+ * Sub-pixel offset (in world units, along a screen axis) that puts a sprite edge exactly on
+ * an RT pixel boundary, so 1 sprite px = 1 RT px samples cleanly (no half-pixel shimmer).
+ * `coord` = position projected on the axis, `texel` = world size of an RT px, `odd` = the RT
+ * has an odd pixel count on that axis (boundaries then sit at half texels from the camera axis).
+ */
+export function pixelAlignOffset(coord: number, texel: number, odd: boolean): number {
+  const phase = odd ? texel / 2 : 0;
+  const snapped = Math.round((coord - phase) / texel) * texel + phase;
+  return snapped - coord;
 }

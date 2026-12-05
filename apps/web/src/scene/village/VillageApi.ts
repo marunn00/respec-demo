@@ -28,6 +28,8 @@ export interface VillageEngineOptions {
   builtInWipe?: boolean;
   /** 8-facing prototype (panda, spirit only). Default false. */
   facings8?: boolean;
+  /** pet motion volume + presence (lean, whole-pixel squash/lean/wobble, pixel alignment). Default true. */
+  petMotion?: boolean;
   /** village render density in RT px per tile (32 default; 24/16 kept for comparison) */
   villageDensity?: 16 | 24 | 32;
 }
@@ -37,6 +39,8 @@ const PITCH_WIDE = (48 * Math.PI) / 180;
 /** portrait looks a bit more top-down so the island fills the tall screen */
 const PITCH_TALL = (54 * Math.PI) / 180;
 const PET_TAP_RADIUS_PX = 34;
+/** Pet billboards lean back this much toward the camera (presence, less clipping). */
+const PET_LEAN = (12 * Math.PI) / 180;
 /** RT px per world unit: village texels are 16 px/tile; rooms are drawn at 32 px/unit */
 const DEFAULT_DENSITY_VILLAGE = VILLAGE_DENSITY;
 const DENSITY_ROOM = ROOM_DENSITY;
@@ -385,11 +389,14 @@ class VillageEngine implements VillageEngineApi {
    * Δscreen-x = Δright/unitsPerPx, Δscreen-y = Δforward·sin(pitch)/unitsPerPx.
    */
   private camForBodyAt(p: THREE.Vector3, ratio: number): CamState {
+    // keep the zoom an in-flight animation is heading to (a pan must never strand the camera
+    // between zoom stops — that would leave a non-integer pixel scale)
+    const base = this.camAnim ? { ...this.cam, dist: this.camAnim.to.dist, yaw: this.camAnim.to.yaw } : this.cam;
     const t = Math.tan((FOV * Math.PI) / 360);
-    const upp = (2 * this.cam.dist * t) / Math.max(1, this.height); // world units per CSS px
+    const upp = (2 * base.dist * t) / Math.max(1, this.height); // world units per CSS px
     // ratio is measured inside the visible area; the camera already centres the target there
-    const tgt = panTargetFor(this.cam, p, ratio, this.pitch, this.visH * upp);
-    return { ...this.cam, x: tgt.x, z: tgt.z };
+    const tgt = panTargetFor(base, p, ratio, this.pitch, this.visH * upp);
+    return { ...base, x: tgt.x, z: tgt.z };
   }
 
   private focusPetId: number | null = null;
@@ -665,6 +672,7 @@ class VillageEngine implements VillageEngineApi {
   }
 
   private camTarget = new THREE.Vector3();
+  private alignFn = (p: THREE.Vector3, out: THREE.Vector3) => this.pipe.alignOffset(p, out);
 
   private applyCamera(): void {
     const c = this.cam;
@@ -914,7 +922,12 @@ class VillageEngine implements VillageEngineApi {
     this.world.uniforms.uWind.value = rm ? 0 : 1;
     let scene: THREE.Scene;
     if (this.mode === "room" && this.room) {
-      this.room.stretch = 1 / Math.cos(this.pitch);
+      const lean = this.opts.petMotion === false ? 0 : PET_LEAN;
+      this.room.stretch = 1 / Math.cos(this.pitch - lean);
+      this.room.lift = this.opts.petMotion === false ? 1 : 1 / Math.cos(this.pitch);
+      this.room.lean = lean;
+      this.room.aligner = this.opts.petMotion === false ? null : this.alignFn;
+      this.room.motion = this.opts.petMotion !== false;
       this.room.facings8 = !!this.opts.facings8;
       this.room.update(dt, this.cam.yaw, this.lighting);
       this.roomVfx?.update(dt);
@@ -922,7 +935,12 @@ class VillageEngine implements VillageEngineApi {
       scene = this.room.scene;
     } else {
       this.world.update(dt, rm ? 0 : this.elapsed, rm);
-      this.pets.stretch = 1 / Math.cos(this.pitch);
+      const lean = this.opts.petMotion === false ? 0 : PET_LEAN;
+      this.pets.stretch = 1 / Math.cos(this.pitch - lean);
+      this.pets.lift = this.opts.petMotion === false ? 1 : 1 / Math.cos(this.pitch);
+      this.pets.lean = lean;
+      this.pets.aligner = this.opts.petMotion === false ? null : this.alignFn;
+      this.pets.motion = this.opts.petMotion !== false;
       this.pets.facings8 = !!this.opts.facings8;
       this.pets.update(dt, this.cam.yaw, this.lighting.period, rm);
       this.villageVfx.update(dt);
