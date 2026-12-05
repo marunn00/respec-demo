@@ -38,6 +38,7 @@ import type {
   WearableSlot,
 } from "./types";
 import type { TodaySummary, UserSummary } from "./users";
+import type { DevClockDto, InboxThreadDto, PetLifeStateDto } from "./contracts";
 
 export interface RespecDesktopBridge {
   popOutPet(nickname: string, petId: number): Promise<void> | void;
@@ -955,4 +956,101 @@ export function suggestMeal(nickname: string, petId: number, context: "store" | 
       picks: { codes: string[]; names: string[]; tastes: TasteKey[]; angle: "taste" | "nutrition"; reason: string }[];
     };
   }>(`/api/pets/${petId}/meal/suggest`, jsonPost({ nickname, context }));
+}
+
+// ---------------------------------------------------------------------------
+// v3 living-pets endpoints (W4). Until those routes exist on the server, each
+// function degrades on 404 so the new app shell keeps working on older servers.
+// ---------------------------------------------------------------------------
+
+function isMissingRoute(err: unknown): boolean {
+  return (
+    err instanceof ApiClientError &&
+    (err.status === 404 || err.status === 405 || (err.code === "invalid_response" && err.status >= 400))
+  );
+}
+
+/** Life state of a pet, or null when the server has no life engine yet (caller builds a fallback). */
+export async function getLifeState(nickname: string, petId: number): Promise<PetLifeStateDto | null> {
+  try {
+    const res = await requestJson<{ ok: true; state: PetLifeStateDto }>(
+      `/api/pets/${petId}/life-state?${q(nickname)}`
+    );
+    return res.state ?? null;
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+/** Inbox threads, or null when /api/inbox is not available (caller builds threads from chat history). */
+export async function getInbox(
+  nickname: string
+): Promise<{ threads: InboxThreadDto[]; unreadTotal: number } | null> {
+  try {
+    const res = await requestJson<{ ok: true; threads: InboxThreadDto[]; unreadTotal: number }>(
+      `/api/inbox?${q(nickname)}`
+    );
+    return { threads: res.threads ?? [], unreadTotal: res.unreadTotal ?? 0 };
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+/** Marks a pet thread read. Returns false when the server has no inbox route (a local read marker is used). */
+export async function markInboxRead(nickname: string, petId: number): Promise<boolean> {
+  try {
+    await requestJson<{ ok: true }>(`/api/inbox/read`, jsonPost({ nickname, petId }));
+    return true;
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
+    throw err;
+  }
+}
+
+export async function getPushPublicKey(): Promise<string | null> {
+  try {
+    const res = await requestJson<{ ok: true; publicKey: string | null }>(`/api/push/public-key`);
+    return res.publicKey ?? null;
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+export async function subscribePush(nickname: string, subscription: PushSubscriptionJSON): Promise<boolean> {
+  try {
+    await requestJson<{ ok: true }>(`/api/push/subscribe`, jsonPost({ nickname, subscription }));
+    return true;
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
+    throw err;
+  }
+}
+
+/** Server dev clock. Returns `enabled: false` with the real time when DEV_CLOCK is off or the route is missing. */
+export async function getDevClock(): Promise<DevClockDto> {
+  try {
+    const res = await requestJson<{ ok: true } & DevClockDto>(`/api/dev/clock`);
+    return { at: res.at, overridden: res.overridden, enabled: res.enabled };
+  } catch {
+    return { at: new Date().toISOString(), overridden: false, enabled: false };
+  }
+}
+
+export async function setDevClock(at: string | null, nickname?: string): Promise<DevClockDto> {
+  const res = await requestJson<{ ok: true } & DevClockDto>(`/api/dev/clock`, jsonPost({ at, nickname }));
+  return { at: res.at, overridden: res.overridden, enabled: res.enabled };
+}
+
+/** "이런 연락 줄이기": the policy layer skips this intent for `days`. Returns false when the route is missing. */
+export async function quietPetIntent(nickname: string, petId: number, intent: string, days: 1 | 3 | 7): Promise<boolean> {
+  try {
+    await requestJson<{ ok: true }>(`/api/pets/${petId}/quiet`, jsonPost({ nickname, intent, days }));
+    return true;
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
+    throw err;
+  }
 }

@@ -1,0 +1,163 @@
+"use client";
+
+import React, { useState } from "react";
+import { StepFrame } from "./StepFrame";
+
+/** UX §7.1 step 2: birth year only (4 digits, numeric keypad). */
+export function BirthStep({
+  birthYear,
+  error,
+  busy,
+  onChange,
+  onSubmit,
+  onBack,
+}: {
+  birthYear: string;
+  error: string | null;
+  busy: boolean;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+  onBack: () => void;
+}) {
+  return (
+    <StepFrame
+      title="태어난 해를 알려 주세요"
+      subtitle="만 14세 이상부터 쓸 수 있어요"
+      onBack={onBack}
+      progress={{ index: 1, total: 4 }}
+      cta={
+        <button type="button" className="rs-btn rs-btn--primary rs-btn--block" disabled={busy || birthYear.trim().length !== 4} onClick={onSubmit}>
+          {busy ? <span className="rs-btn-spinner" aria-label="확인하는 중" /> : "다음"}
+        </button>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit();
+        }}
+      >
+        <input
+          className={`rs-input rs-input--xl ${error ? "is-error" : ""}`}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          maxLength={4}
+          placeholder="2004"
+          value={birthYear}
+          onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))}
+          aria-label="태어난 해"
+          autoFocus
+          disabled={busy}
+        />
+        {error ? <p className="rs-error rs-step__msg">{error}</p> : null}
+      </form>
+    </StepFrame>
+  );
+}
+
+/** UX §3: neutral grey, same wording as the server's under_age message. */
+export function AgeBlocked({ onBack }: { onBack: () => void }) {
+  return (
+    <StepFrame
+      title="지금은 함께할 수 없어요"
+      subtitle="re:spec은 만 14세 이상부터 쓸 수 있어요. 개인정보 보호를 위한 기준이에요."
+      cta={
+        <button type="button" className="rs-btn rs-btn--soft rs-btn--block" onClick={onBack}>
+          처음으로
+        </button>
+      }
+    />
+  );
+}
+
+/** Saju pets only: "생일을 알려 주면 오늘 기운을 봐 줄게요" (UX §7.1). */
+export function BirthdayStep({
+  birthYear,
+  busy,
+  error,
+  onSave,
+  onSkip,
+  onBack,
+}: {
+  birthYear: number;
+  busy: boolean;
+  error: string | null;
+  onSave: (date: string, hour: number | null, minute: number | null, calendar: "solar" | "lunar") => void;
+  onSkip: () => void;
+  onBack: () => void;
+}) {
+  const [date, setDate] = useState("");
+  const [showTime, setShowTime] = useState(false);
+  const [calendar, setCalendar] = useState<"solar" | "lunar">("solar");
+  const [hour, setHour] = useState("");
+  const [minute, setMinute] = useState("");
+  return (
+    <StepFrame
+      title="생일을 알려 주면 오늘 기운을 봐 줄게요"
+      onBack={onBack}
+      progress={{ index: 3, total: 4 }}
+      cta={
+        <>
+          <button
+            type="button"
+            className="rs-btn rs-btn--primary rs-btn--block"
+            disabled={busy || !date}
+            onClick={() =>
+              onSave(date, hour === "" ? null : Number(hour), hour === "" ? null : minute === "" ? 0 : Number(minute), calendar)
+            }
+          >
+            {busy ? <span className="rs-btn-spinner" aria-label="저장하는 중" /> : "다음"}
+          </button>
+          <button type="button" className="rs-btn rs-btn--ghost rs-btn--block" disabled={busy} onClick={onSkip}>
+            나중에 알려 줄게요
+          </button>
+        </>
+      }
+    >
+      <div className="rs-stack">
+        <input
+          type="date"
+          className="rs-input"
+          value={date}
+          min={`${birthYear}-01-01`}
+          max={`${birthYear}-12-31`}
+          onChange={(e) => setDate(e.target.value)}
+          aria-label="생일"
+        />
+        {showTime ? (
+          <div className="rs-card rs-card--soft rs-stack">
+            <div className="rs-seg rs-seg--block" role="radiogroup" aria-label="양력 음력">
+              {(["solar", "lunar"] as const).map((c) => (
+                <button key={c} type="button" role="radio" aria-checked={calendar === c} className={calendar === c ? "is-on" : ""} onClick={() => setCalendar(c)}>
+                  {c === "solar" ? "양력" : "음력"}
+                </button>
+              ))}
+            </div>
+            <div className="rs-time-row">
+              <select className="rs-input" value={hour} onChange={(e) => setHour(e.target.value)} aria-label="시">
+                <option value="">시간 몰라요</option>
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={String(h)}>
+                    {h < 12 ? `오전 ${h === 0 ? 12 : h}시` : `오후 ${h === 12 ? 12 : h - 12}시`}
+                  </option>
+                ))}
+              </select>
+              <select className="rs-input" value={minute} onChange={(e) => setMinute(e.target.value)} aria-label="분" disabled={hour === ""}>
+                {Array.from({ length: 12 }, (_, i) => i * 5).map((m) => (
+                  <option key={m} value={String(m)}>
+                    {m}분
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="rs-linkbtn" onClick={() => setShowTime(true)}>
+            태어난 시간도 알아요
+          </button>
+        )}
+        {error ? <p className="rs-error">{error}</p> : null}
+      </div>
+    </StepFrame>
+  );
+}

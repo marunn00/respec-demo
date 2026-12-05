@@ -1,17 +1,42 @@
 import type { Metadata, Viewport } from "next";
 import { galmuri11 } from "@/lib/fonts";
+import { pretendard } from "./appFonts";
 import "./globals.css";
+import "../styles/tokens.css";
+import "../styles/app.css";
+import "../styles/screens.css";
+import "../styles/hud.css";
+import "../styles/onboarding.css";
+import "../styles/desktop.css";
 
 export const metadata: Metadata = {
-  title: "re:spec v2 — 2.5D 멀티 AI 펫",
-  description:
-    "인사이드 아웃처럼 목표·사주·일상을 함께하는 2.5D 픽셀 멀티 AI 펫 동반자",
+  title: "re:spec",
+  description: "먼저 말을 거는 AI 펫들이 사는 작은 섬 마을. 사주와 식단을 함께 챙겨요.",
+  applicationName: "re:spec",
+  appleWebApp: {
+    capable: true,
+    title: "re:spec",
+    statusBarStyle: "default",
+  },
+  formatDetection: { telephone: false },
+  icons: {
+    icon: [
+      { url: "/icons/favicon-64.png", sizes: "64x64", type: "image/png" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
   viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f6f3ea" },
+    { media: "(prefers-color-scheme: dark)", color: "#f6f3ea" },
+  ],
 };
 
 export default function RootLayout({
@@ -21,7 +46,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ko">
-      <body className={galmuri11.variable}>{children}</body>
+      <body className={`${galmuri11.variable} ${pretendard.variable}`}>{children}</body>
     </html>
   );
 }
