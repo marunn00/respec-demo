@@ -96,6 +96,9 @@ export interface VillageEngineApi {
   getPetScreenAnchor(petId: number): { x: number; y: number; visible: boolean; radius?: number } | null;
   /** Highlight one pet (null = none): engine hides its own name tag for it while the app shows the ring. */
   setPetFocus?(petId: number | null): void;
+  /** Floating UI covers these CSS-px bands of the full-bleed canvas. Frame the island in the free area
+   *  (e.g. camera.setViewOffset) instead of resizing the canvas. getPetScreenAnchor stays in canvas px. */
+  setViewInsets?(insets: { top: number; right: number; bottom: number; left: number }): void;
   panToPet(petId: number, screenYRatio?: number): Promise<void>;
   playHouseBuild(petId: number): Promise<void>;
   // Room decorating (P0: grid + highlight, P1: ghost mesh)
