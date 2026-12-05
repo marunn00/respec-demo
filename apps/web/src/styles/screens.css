@@ -2733,3 +2733,23 @@
   font-size: var(--fs-13);
   font-weight: 700;
 }
+
+/* empty thread: a hint card, not a message bubble */
+.rs-thread__empty {
+  margin: 48px auto 0;
+  max-width: 300px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.rs-thread__empty-title {
+  font-weight: 700;
+  color: var(--ink);
+}
+.rs-thread__empty-sub {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: balance;
+}

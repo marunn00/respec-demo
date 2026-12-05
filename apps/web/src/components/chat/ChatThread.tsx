@@ -24,6 +24,8 @@ import { useToast } from "@/components/shell/Toast";
 import { haptic } from "@/components/shell/haptics";
 import { Icon } from "@/components/shell/Icon";
 import { SkeletonRow } from "@/components/shell/Skeleton";
+import { PetAvatar } from "@/components/shell/PetAvatar";
+import { josa } from "@/components/shell/josa";
 import { useVillage } from "@/components/home/VillageProvider";
 import { isMealCategory, isSajuCategory, kstHour } from "@/components/home/homeModel";
 import { useLifeState } from "@/hooks/useLifeState";
@@ -460,7 +462,7 @@ export function ChatThread({
   }
 
   const defaultSlot = guessSlot(kstHour(now));
-  const greeting = pet ? `안녕, 나 ${pet.name}. 편하게 말 걸어` : "안녕";
+  const greeting = pet ? `${josa(pet.name, "와/과")} 이야기해 보세요` : "이야기해 보세요";
 
   return (
     <div className="rs-thread">
@@ -471,11 +473,13 @@ export function ChatThread({
             <SkeletonRow />
           </div>
         ) : shown.length === 0 ? (
-          <MessageBubble
-            item={{ key: "hello", role: "pet", text: greeting, createdAt: new Date().toISOString(), isProactive: false }}
-            pet={pet}
-            groupEnd
-          />
+          // Empty-thread hint. Deliberately NOT a pet bubble: it is not a stored message, so it must not
+          // look like one that later "disappears" once the first real messages arrive.
+          <div className="rs-thread__empty" role="note">
+            {pet ? <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={56} animate /> : null}
+            <p className="rs-thread__empty-title">{greeting}</p>
+            <p className="rs-thread__empty-sub">아직 나눈 이야기가 없어요. 아래 버튼이나 입력창으로 시작해 보세요.</p>
+          </div>
         ) : (
           shown.map((item, i) => (
             <React.Fragment key={item.key}>
