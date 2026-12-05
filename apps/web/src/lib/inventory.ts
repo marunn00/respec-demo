@@ -83,7 +83,9 @@ export type RoomMutationAction =
       placementId?: number;
       itemId?: string;
       fromPetId?: number;
-    };
+    }
+  /** Applies ops in one transaction: all succeed or none (UX spec §12-2). */
+  | { action: "batch"; ops: RoomMutationAction[] };
 
 function requirePositiveIntField(raw: unknown, errorCode: string): number {
   if (typeof raw !== "number" || !Number.isSafeInteger(raw) || raw <= 0) {
@@ -795,7 +797,26 @@ export async function mutatePetRoom(
         ? actionObj.type
         : "";
 
-  const { pet, nickname, sourcePetId } = await runSqliteTx(async (tx) => {
+  const MAX_BATCH_OPS = 50;
+  const ops: Record<string, unknown>[] =
+    actionName === "batch"
+      ? Array.isArray(actionObj.ops)
+        ? (actionObj.ops as unknown[]).map((op) => {
+            if (!op || typeof op !== "object" || Array.isArray(op)) {
+              throw new ApiError(400, "invalid_room_action");
+            }
+            const name = (op as Record<string, unknown>).action;
+            if (name === "batch") throw new ApiError(400, "invalid_room_action");
+            return op as Record<string, unknown>;
+          })
+        : []
+      : [actionObj];
+  if (actionName === "batch" && (ops.length === 0 || ops.length > MAX_BATCH_OPS)) {
+    throw new ApiError(400, "invalid_batch_size");
+  }
+
+  // One transaction for all ops: a failing op rolls the whole batch back.
+  const { pet, nickname, sourcePetIds } = await runSqliteTx(async (tx) => {
     const user = await tx.user.findUnique({
       where: { id: userId },
       select: { id: true, nickname: true },
@@ -804,67 +825,71 @@ export async function mutatePetRoom(
       throw new ApiError(404, "user_not_found");
     }
 
-    const targetPet = await tx.pet.findFirst({
-      where: { id: petId, userId },
-      include: PET_WITH_ROOM_INCLUDE,
-    });
-    if (!targetPet) {
-      throw new ApiError(404, "pet_not_found");
-    }
-    if (!targetPet.room) {
-      throw new ApiError(404, "room_not_found");
-    }
+    const affected = new Set<number>();
+    let targetPetId = petId;
+    for (const op of ops) {
+      const opName =
+        typeof op.action === "string" ? op.action : typeof op.type === "string" ? op.type : "";
+      // Re-read the room each op so later ops see earlier placements.
+      const targetPet = await tx.pet.findFirst({
+        where: { id: petId, userId },
+        include: PET_WITH_ROOM_INCLUDE,
+      });
+      if (!targetPet) {
+        throw new ApiError(404, "pet_not_found");
+      }
+      if (!targetPet.room) {
+        throw new ApiError(404, "room_not_found");
+      }
+      targetPetId = targetPet.id;
 
-    let affectedSourcePetId: number | undefined;
-    switch (actionName) {
-      case "set_theme":
-        await handleRoomSetTheme(
-          tx,
-          userId,
-          targetPet.room.id,
-          actionObj.themeId
-        );
-        break;
-      case "place":
-        await handleRoomPlace(tx, userId, targetPet.room, actionObj);
-        break;
-      case "move_place":
-        affectedSourcePetId = await handleRoomMovePlace(
-          tx,
-          userId,
-          targetPet.room,
-          actionObj
-        );
-        break;
-      case "rotate":
-        await handleRoomRotate(tx, targetPet.room, actionObj);
-        break;
-      case "remove":
-        await handleRoomRemove(tx, targetPet.room, actionObj);
-        break;
-      case "recall":
-        affectedSourcePetId = await handleRoomRecall(
-          tx,
-          userId,
-          targetPet.id,
-          actionObj
-        );
-        break;
-      default:
-        throw new ApiError(400, "invalid_room_action");
+      let affectedSourcePetId: number | undefined;
+      switch (opName) {
+        case "set_theme":
+          await handleRoomSetTheme(tx, userId, targetPet.room.id, op.themeId);
+          break;
+        case "place":
+          await handleRoomPlace(tx, userId, targetPet.room, op);
+          break;
+        case "move_place":
+          affectedSourcePetId = await handleRoomMovePlace(tx, userId, targetPet.room, op);
+          break;
+        case "rotate":
+          await handleRoomRotate(tx, targetPet.room, op);
+          break;
+        case "remove":
+          await handleRoomRemove(tx, targetPet.room, op);
+          break;
+        case "recall":
+          affectedSourcePetId = await handleRoomRecall(tx, userId, targetPet.id, op);
+          break;
+        default:
+          throw new ApiError(400, "invalid_room_action");
+      }
+      if (affectedSourcePetId !== undefined) affected.add(affectedSourcePetId);
     }
 
     const refreshed = await tx.pet.findUniqueOrThrow({
-      where: { id: targetPet.id },
+      where: { id: targetPetId },
       include: PET_WITH_ROOM_INCLUDE,
     });
 
     return {
       pet: serializePet(refreshed),
       nickname: user.nickname,
-      sourcePetId: affectedSourcePetId,
+      sourcePetIds: [...affected],
     };
   });
+
+  const sourcePetId = sourcePetIds[0];
+  for (const extra of sourcePetIds.slice(1)) {
+    publishMutationEvents({
+      type: "room_updated",
+      nickname,
+      targetPetId: extra,
+      targetPayload: { action: actionName },
+    });
+  }
 
   publishMutationEvents({
     type: "room_updated",
