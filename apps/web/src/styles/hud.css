@@ -189,7 +189,19 @@
   animation: rs-ring-out 160ms var(--ease-std) both;
 }
 .rs-aring__btn span {
-  line-height: 1;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 .rs-aring__btn.is-primary {
   background: var(--pet-color);
@@ -916,4 +928,9 @@
 }
 .rs-msg--pet .rs-msg__avatar {
   align-self: flex-start;
+}
+
+.rs-aring__btn.is-top span {
+  top: auto;
+  bottom: calc(100% + 4px);
 }

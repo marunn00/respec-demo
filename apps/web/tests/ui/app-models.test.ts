@@ -100,6 +100,18 @@ describe("home model", () => {
     expect(nextPlanLine(state, NOW)).toBe("15:00 물 한 잔 권하기");
   });
 
+  it("agenda wall times (HH:MM, KST) from the life engine work like ISO times", () => {
+    const state: AgentLifeState = {
+      ...fallbackLifeState(pet(1, "meal"), NOW),
+      agenda: [
+        { at: "08:00", intent: "아침 확인", done: true },
+        { at: "13:00", intent: "지난 일", done: false },
+        { at: "15:00", intent: "물 한 잔 권하기", done: false },
+      ],
+    };
+    expect(nextPlanLine(state, NOW)).toBe("15:00 물 한 잔 권하기");
+  });
+
   it("routine slots follow KST", () => {
     expect(fallbackRoutineSlot(new Date("2026-12-05T15:00:00.000Z"))).toBe("sleep"); // 00:00 KST
     expect(fallbackRoutineSlot(new Date("2026-12-05T00:30:00.000Z"))).toBe("morning"); // 09:30 KST

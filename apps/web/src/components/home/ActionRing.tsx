@@ -6,7 +6,7 @@ import { Icon } from "@/components/shell/Icon";
 import { haptic } from "@/components/shell/haptics";
 import { useLifeState } from "@/hooks/useLifeState";
 import { useSession } from "@/components/shell/AppSession";
-import { formatKstTime, isMealCategory, isSajuCategory, SLOT_LABEL, type AgentLifeState } from "./homeModel";
+import { formatKstTime, isMealCategory, isSajuCategory, SLOT_LABEL, upcomingAgenda, type AgentLifeState } from "./homeModel";
 import { categoryColor } from "./petColors";
 import { useVillage } from "./VillageProvider";
 
@@ -92,11 +92,16 @@ export function ActionRing({
         const host = el.parentElement;
         const w = host?.clientWidth ?? window.innerWidth;
         const h = host?.clientHeight ?? window.innerHeight;
-        const x = Math.max(radius + 30, Math.min(w - radius - 30, a.x));
-        const y = Math.max(radius + 110, Math.min(h - radius - 170, a.y));
+        const minX = radius + 30;
+        const maxX = w - radius - 30;
+        const minY = radius + 110;
+        const maxY = h - radius - 170;
+        const x = Math.max(minX, Math.min(maxX, a.x));
+        const y = Math.max(minY, Math.min(maxY, a.y));
         el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
         el.style.opacity = a.visible ? "1" : "0";
-        if (!panned && (a.y < radius + 110 || a.y > h - radius - 170)) {
+        // ring would leave the visible world → pan the camera to the pet (UX §6.2), then it re-centers
+        if (!panned && (a.x < minX || a.x > maxX || a.y < minY || a.y > maxY)) {
           panned = true;
           void api?.panToPet(pet.id, 0.55);
         }
@@ -114,7 +119,7 @@ export function ActionRing({
 
   const actions = ringActions(pet, inRoom);
   const color = categoryColor(pet.category);
-  const next = life?.agenda?.find((a) => !a.done && new Date(a.at).getTime() >= now.getTime() - 60_000);
+  const next = upcomingAgenda(life?.agenda, now);
   const nextLine = next
     ? `다음: ${formatKstTime(next.at)} ${next.intent}`
     : life?.nextEvent
@@ -140,7 +145,7 @@ export function ActionRing({
               key={a.key}
               type="button"
               role="menuitem"
-              className={`rs-aring__btn ${a.primary ? "is-primary" : ""}`}
+              className={`rs-aring__btn ${a.primary ? "is-primary" : ""} ${i === 0 ? "is-top" : ""}`}
               style={{ "--dx": `${dx}px`, "--dy": `${dy}px`, animationDelay: `${i * 30}ms` } as React.CSSProperties}
               onClick={() => {
                 haptic("tap");
@@ -152,7 +157,7 @@ export function ActionRing({
             </button>
           );
         })}
-        <div className="rs-aring__tag" style={{ "--dy": `${radius + 44}px` } as React.CSSProperties}>
+        <div className="rs-aring__tag" style={{ "--dy": `${radius + 66}px` } as React.CSSProperties}>
           <strong className="rs-pixel">{pet.name}</strong>
           <span>{doingLine(life)}</span>
           {nextLine ? <em>{nextLine}</em> : null}

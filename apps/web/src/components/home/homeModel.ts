@@ -123,20 +123,36 @@ export function fallbackLifeState(pet: Pick<PetSummary, "id" | "category" | "moo
   };
 }
 
-export function formatKstTime(iso: string): string {
-  const d = new Date(iso);
+const HHMM = /^(\d{1,2}):(\d{2})$/;
+
+/** Accepts an ISO instant or a KST wall time "HH:MM" (the life engine stores agenda times that way). */
+export function formatKstTime(at: string): string {
+  const m = HHMM.exec(at);
+  if (m) return `${m[1].padStart(2, "0")}:${m[2]}`;
+  const d = new Date(at);
   if (Number.isNaN(d.getTime())) return "";
   const h = kstHour(d);
-  const m = d.getUTCMinutes();
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  return `${String(h).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+/** Epoch ms of an agenda time: ISO as is, "HH:MM" as that KST time on `now`'s KST date. */
+export function agendaTime(at: string, now: Date): number {
+  const m = HHMM.exec(at);
+  if (!m) return new Date(at).getTime();
+  const k = new Date(now.getTime() + 9 * 3600_000);
+  return Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate(), Number(m[1]) - 9, Number(m[2]));
+}
+
+export function upcomingAgenda(items: AgendaItem[] | undefined, now: Date): AgendaItem | undefined {
+  return (items ?? [])
+    .filter((a) => !a.done && agendaTime(a.at, now) >= now.getTime() - 60_000)
+    .sort((a, b) => agendaTime(a.at, now) - agendaTime(b.at, now))[0];
 }
 
 /** "13:30 점심 물어볼 예정" — agenda first, then routine. */
 export function nextPlanLine(state: AgentLifeState | null | undefined, now: Date): string | null {
   if (!state) return null;
-  const upcoming = (state.agenda ?? [])
-    .filter((a) => !a.done && new Date(a.at).getTime() >= now.getTime() - 60_000)
-    .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())[0];
+  const upcoming = upcomingAgenda(state.agenda, now);
   if (upcoming) return `${formatKstTime(upcoming.at)} ${upcoming.intent}`;
   if (state.nextEvent) return `${formatKstTime(state.nextEvent.at)} ${SLOT_LABEL[state.nextEvent.slot]}`;
   return null;
@@ -281,13 +297,11 @@ export function buildTodayCard(input: {
   let best: { at: number; petId: number; line: string } | null = null;
   for (const pet of pets) {
     const state = lifeStates[pet.id] ?? fallbackLifeState(pet, now);
-    const agendaNext = (state.agenda ?? [])
-      .filter((a) => !a.done && new Date(a.at).getTime() >= now.getTime() - 60_000)
-      .sort((a, b) => a.at.localeCompare(b.at))[0];
+    const agendaNext = upcomingAgenda(state.agenda, now);
     const at = agendaNext?.at ?? state.nextEvent?.at ?? null;
     if (!at) continue;
     const label = agendaNext ? agendaNext.intent : state.nextEvent ? SLOT_LABEL[state.nextEvent.slot] : "";
-    const t = new Date(at).getTime();
+    const t = agendaTime(at, now);
     if (!best || t < best.at) best = { at: t, petId: pet.id, line: `다음 · ${formatKstTime(at)} ${pet.name} · ${label}` };
   }
   if (best) return { kind: "next", petId: best.petId, text: best.line };

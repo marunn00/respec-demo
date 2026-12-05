@@ -3,12 +3,12 @@
 import React from "react";
 import { Icon } from "@/components/shell/Icon";
 import { josa } from "@/components/shell/josa";
-import { formatKstTime, SLOT_LABEL, type AgentLifeState } from "./homeModel";
+import { agendaTime, formatKstTime, SLOT_LABEL, type AgentLifeState } from "./homeModel";
 
 /** "오늘 ○○의 계획" — the pet's own plan for the day (spec §10.3). Falls back to its routine. */
 export function AgendaList({ name, state, now }: { name: string; state: AgentLifeState | null; now: Date }) {
   const agenda = state?.agenda ?? [];
-  const nextIdx = agenda.findIndex((a) => !a.done && new Date(a.at).getTime() >= now.getTime() - 60_000);
+  const nextIdx = agenda.findIndex((a) => !a.done && agendaTime(a.at, now) >= now.getTime() - 60_000);
 
   return (
     <section className="rs-agenda" aria-label={`오늘 ${name}의 계획`}>
