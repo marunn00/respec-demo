@@ -1,4 +1,5 @@
 import { createLifeReading, listLifeReadings } from "@/lib/life";
+import { recordSajuCardMessage } from "@/lib/life/chatCards";
 import {
   handleRouteError,
   jsonOk,
@@ -50,7 +51,9 @@ export async function POST(
       targetBirthIsLeapMonth: body.targetBirthIsLeapMonth,
       topic: body.topic,
     });
-    return jsonOk(outcome, 201);
+    // Saju "today" readings also land in the chat thread with their card (QA P1-1).
+    const chatMessage = await recordSajuCardMessage(petId, outcome);
+    return jsonOk({ ...outcome, chatMessage }, 201);
   } catch (err) {
     return handleRouteError(err);
   }

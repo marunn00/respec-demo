@@ -214,6 +214,8 @@ model ChatMessage {
   agentSource String?
   /// Rule id or trigger kind ("meal_lunch_nudge", "agenda", "followup") — the key for "이런 연락 줄이기".
   agentIntent String?
+  /// Persisted chat card (QA P1-1/P1-2): {kind:"saju",headline,summary,fortune} | {kind:"meal_saved",slot,items,kcal?}
+  cardJson    String?
   /// Set when the user has seen this message (inbox unread = proactive && readAt null).
   readAt      DateTime?
   createdAt   DateTime @default(now())

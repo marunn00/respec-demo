@@ -24,6 +24,8 @@ import { ApiError } from "../users";
 import type { AgentReasonFields } from "../contracts";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "./client";
 import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type MemoryFact } from "./judge";
+import { toBanmal } from "./voice";
+import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../life/sajuVoice";
 import type { MealDraft } from "../meal/ai";
 import { runMealDialogueTurn } from "../meal/dialogue";
 import { recordMealSignal } from "../meal/service";
@@ -54,38 +56,28 @@ function stripBubbleEmojis(raw: string): string {
 }
 
 function sanitizePetBubbleReply(raw: string): string {
-  return sanitizeReply(stripBubbleEmojis(raw));
+  return sanitizeReply(toBanmal(stripBubbleEmojis(raw)));
 }
 
 /**
- * Formats a verified server-computed Saju/Love reading into a warm, everyday-language pet reply
- * without technical jargon while keeping exact facts and opening guidance to the [라이프] report.
+ * Pet-voice answer from a verified, server-computed reading (QA P1-4): answers the question
+ * directly in short 반말 — no jargon, no score numbers, no pointer to another screen.
  */
 export function formatDialogueLifeReadingReply(
-  reading: LifeReadingOutcome
+  reading: LifeReadingOutcome,
+  question = ""
 ): string {
   const { saju, dailyFortune, compatibility } = reading;
-  const yongTip = ELEMENT_ACTION_TIPS[saju.yongshin];
-  const yongEasy = ELEMENT_EASY_LABELS[saju.yongshin];
-  const yongHint = ELEMENT_TRAIT_HINTS[saju.yongshin];
-
   if (reading.reading.kind === "saju") {
-    const todayPart = dailyFortune
-      ? ` 오늘은 '${dailyFortune.theme}' 기운이 잘 맞으니 ${yongTip} 같은 루틴부터 챙겨보면 어때?`
-      : ` 오늘은 나를 도와주는 ${yongHint}(${yongEasy}) 기운으로 ${yongTip}를 해보면 컨디션이 살아나!`;
-    return `${saju.dayPillar} 기운을 타고난 너는 '${saju.dayMasterProfile.title}' 타입이야!${todayPart} 자세한 풀이랑 추천 행동은 [라이프] 리포트 창에 보기 쉽게 정리해 뒀어!`;
+    return sajuAnswer(saju, dailyFortune, question);
   }
-
-  const score = compatibility?.score ?? 72;
-  const label = reading.reading.targetName
-    ? `${reading.reading.targetName}님과의 `
-    : "";
+  const who = reading.reading.targetName ? `${reading.reading.targetName}랑은 ` : "";
   const synergyEasy =
     compatibility && compatibility.synergyElements.length > 0
       ? compatibility.synergyElements.map((e) => ELEMENT_EASY_LABELS[e]).join("·")
       : ELEMENT_EASY_LABELS[saju.dominant];
-
-  return `${saju.dayPillar} 흐름 기준으로 보면 ${label}인연 리듬은 ${score}점이야! ${synergyEasy} 기운이 잘 통하는 편이니 ${yongTip}처럼 가볍게 여유를 나누면 더 좋아져. 자세한 풀이는 [라이프] 리포트 창에 정리해 뒀어!`;
+  const tip = ELEMENT_ACTION_TIPS[saju.yongshin].split(",")[0]?.trim();
+  return `${who}${compatWords(compatibility?.score ?? 72)}이야. ${synergyEasy} 기운이 잘 통하니까 ${tip} 같은 걸 같이 해 봐.`;
 }
 
 function formatLatestReadingForPrompt(
@@ -310,6 +302,8 @@ export interface ChatMessageSummary extends AgentReasonFields {
   createdAt: string;
   /** Key for "이런 연락 줄이기" (POST /api/pets/[id]/quiet { intent }). */
   agentIntent?: string | null;
+  /** Persisted card (saju today / meal saved) rendered under the bubble. */
+  card?: ChatCard | null;
 }
 
 export interface GoalPlanSummary {
@@ -368,6 +362,7 @@ export function serializeChatMessage(row: {
   agentReason?: string | null;
   agentSource?: string | null;
   agentIntent?: string | null;
+  cardJson?: string | null;
 }): ChatMessageSummary {
   return {
     id: row.id,
@@ -380,6 +375,7 @@ export function serializeChatMessage(row: {
     agentReason: row.agentReason ?? null,
     agentSource: row.agentSource === "agent" || row.agentSource === "rules" ? row.agentSource : null,
     agentIntent: row.agentIntent ?? null,
+    card: parseCard(row.cardJson),
   };
 }
 
@@ -497,6 +493,14 @@ export function buildDialogueSystemPrompt(params: {
   todoTasks: { title: string; difficulty: number; phase: number }[];
   activePlanTitle: string | null;
   latestReadingSummary: string | null;
+  user?: {
+    nickname: string;
+    birthYear: number;
+    birthDate: string | null;
+    birthHour: number | null;
+    birthMinute?: number | null;
+    birthCalendar?: string | null;
+  };
 }): string {
   const memoryBlock =
     params.memories.length > 0
@@ -525,6 +529,9 @@ export function buildDialogueSystemPrompt(params: {
 성향/원형: ${params.pet.archetype} | 종: ${params.pet.species} | 트랙: ${params.pet.track} (${params.pet.category}) | Form ${params.pet.formStage} (Lv.${params.pet.level}, 스트릭 ${params.pet.streak}일, 기분: ${params.pet.mood})
 ${params.activePlanTitle ? `현재 활성 목표: ${params.activePlanTitle}` : ""}
 
+## 사용자 정보 (이미 알고 있는 사실 — 다시 묻지 마)
+${describeUser(params.user)}
+
 ## 장기 기억 (PetMemory)
 ${memoryBlock}
 
@@ -549,6 +556,28 @@ ${readingBlock}
 
 ## 말투 예시
 ${dialogueFewShot(params.pet.category)}`;
+}
+
+function describeUser(user?: {
+  nickname: string;
+  birthYear: number;
+  birthDate: string | null;
+  birthHour: number | null;
+  birthMinute?: number | null;
+  birthCalendar?: string | null;
+}): string {
+  if (!user) return "- 정보 없음";
+  const lines = [`- 이름(닉네임): ${user.nickname}`];
+  if (user.birthDate) {
+    const [y, m, d] = user.birthDate.split("-").map(Number);
+    lines.push(`- 생일: ${y}년 ${m}월 ${d}일 (${user.birthCalendar === "lunar" ? "음력" : "양력"})`);
+  } else {
+    lines.push(`- 태어난 해: ${user.birthYear}년 (생일 날짜는 아직 모름)`);
+  }
+  if (user.birthHour !== null && user.birthHour !== undefined) {
+    lines.push(`- 태어난 시각: ${user.birthHour}시${user.birthMinute ? ` ${user.birthMinute}분` : ""}`);
+  }
+  return lines.join("\n");
 }
 
 /** 3–5 tone examples per pet type (spec §5.1 step 2). Small local models copy these closely. */
@@ -665,6 +694,7 @@ async function executeDialogueIntent(params: {
   factBadge: string | null;
   replyOverride: string | null;
   skipSanitize?: boolean;
+  card?: ChatCard | null;
 }> {
   const { userId, petId, message, pet, activePlanId, ai, llmConfig } = params;
 
@@ -768,11 +798,16 @@ async function executeDialogueIntent(params: {
       });
       return {
         effectiveIntent: "generate_reading",
-        factBadge: reading.rewarded
-          ? `+${reading.rewardPoints}P · XP +${reading.rewardXp} · 운세 풀이`
-          : "운세 풀이 (일일 보상 완료)",
-        replyOverride: formatDialogueLifeReadingReply(reading),
+        factBadge: (() => {
+          const label = reading.reading.kind === "saju" ? "오늘의 기운" : "궁합 풀이";
+          return reading.rewarded ? `+${reading.rewardPoints}P · ${label}` : label;
+        })(),
+        replyOverride: formatDialogueLifeReadingReply(reading, message),
         skipSanitize: true,
+        card:
+          reading.reading.kind === "saju"
+            ? sajuCard({ report: reading.report, summaryText: reading.reading.summaryText, fortune: reading.dailyFortune })
+            : null,
       };
     }
 
@@ -848,7 +883,17 @@ export async function runPetDialogue(
   const pet = await prisma.pet.findFirst({
     where: { id: petId, userId },
     include: {
-      user: { select: { id: true, nickname: true, birthYear: true } },
+      user: {
+        select: {
+          id: true,
+          nickname: true,
+          birthYear: true,
+          birthDate: true,
+          birthHour: true,
+          birthMinute: true,
+          birthCalendar: true,
+        },
+      },
       room: { include: { furniture: { orderBy: { id: "asc" } } } },
       memories: {
         orderBy: [{ importance: "desc" }, { updatedAt: "desc" }],
@@ -941,6 +986,7 @@ export async function runPetDialogue(
     todoTasks: pet.tasks,
     activePlanTitle: activePlan?.goalTitle ?? null,
     latestReadingSummary: formatLatestReadingForPrompt(pet.lifeReadings[0]),
+    user: pet.user,
   });
 
   const historyTurns: ChatTurn[] = [...pet.chatMessages]
@@ -974,7 +1020,7 @@ export async function runPetDialogue(
     judgeCompletion(message, pet.tasks),
     extractMemoryFact(message, clockNow())
   );
-  const { effectiveIntent, factBadge, replyOverride, skipSanitize } =
+  const { effectiveIntent, factBadge, replyOverride, skipSanitize, card } =
     await executeDialogueIntent({
       userId,
       petId,
@@ -1030,6 +1076,7 @@ export async function runPetDialogue(
         content: cleanReply,
         factBadge,
         isProactive: false,
+        cardJson: card ? JSON.stringify(card) : null,
       },
     });
   });

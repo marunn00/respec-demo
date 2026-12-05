@@ -1,4 +1,5 @@
 import { saveMeal } from "@/lib/meal/service";
+import { recordMealSavedMessage } from "@/lib/life/chatCards";
 import { saveProofImage } from "@/lib/uploads";
 import {
   ApiError,
@@ -39,7 +40,9 @@ export async function POST(
     }
     const user = await requireUserByNickname(body.nickname);
     const result = await saveMeal(user.id, petId, body.meal, { photoPath });
-    return jsonOk({ result }, 201);
+    // The saved card + the pet's reply are real messages, so a reload keeps them (QA P1-2).
+    const chatMessage = await recordMealSavedMessage(petId, result);
+    return jsonOk({ result, chatMessage }, 201);
   } catch (err) {
     return handleRouteError(err);
   }

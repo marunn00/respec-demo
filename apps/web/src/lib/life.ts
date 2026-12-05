@@ -483,6 +483,7 @@ async function persistLifeReadingWithCap(params: {
     birthCalendar: CalendarType;
     birthIsLeapMonth: boolean;
   } | null;
+  skipReward?: boolean;
 }): Promise<LifeReadingOutcome> {
   const { startOfToday, startOfTomorrow } = getLocalDayBounds();
 
@@ -517,7 +518,7 @@ async function persistLifeReadingWithCap(params: {
       },
     });
 
-    const rewarded = todayRewardCount < DAILY_LIFE_REWARD_LIMIT;
+    const rewarded = !params.skipReward && todayRewardCount < DAILY_LIFE_REWARD_LIMIT;
     const rewardPoints = rewarded ? LIFE_REWARD_POINTS : 0;
     const rewardXp = rewarded ? LIFE_REWARD_XP : 0;
 
@@ -635,6 +636,8 @@ export async function createLifeReading(
     targetBirthCalendar?: unknown;
     targetBirthIsLeapMonth?: unknown;
     topic?: unknown;
+    /** Pet-initiated (morning card): store the reading but grant no reward. */
+    skipReward?: boolean;
   }
 ): Promise<LifeReadingOutcome> {
   if (
@@ -790,6 +793,7 @@ export async function createLifeReading(
     report,
     summaryText,
     userBirthPatch,
+    skipReward: input.skipReward === true,
   });
 }
 

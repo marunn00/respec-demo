@@ -192,13 +192,21 @@ describe("activity engine", () => {
     expect((await listDiary(p.id)).some((e) => e.kind === "user_event")).toBe(true);
   });
 
-  it("saju reading → the saju pet goes stargazing", async () => {
+  it("saju reading → the saju pet stargazes at night, reads the card by day", async () => {
     const u = await makeUser();
     const p = await makePet(u.id, "saju", "별이");
-    await runActivityTick(at("10:00"), { userId: u.id });
-    await prisma.lifeReading.create({ data: { petId: p.id, kind: "saju", sajuJson: "{}", summaryText: "x", createdAt: at("10:01") } });
-    await runActivityTick(at("10:02"), { userId: u.id });
+    await runActivityTick(at("19:00"), { userId: u.id });
+    await prisma.lifeReading.create({ data: { petId: p.id, kind: "saju", sajuJson: "{}", summaryText: "x", createdAt: at("19:01") } });
+    await runActivityTick(at("19:02"), { userId: u.id });
     expect((await prisma.petActivity.findUniqueOrThrow({ where: { petId: p.id } })).kind).toBe("stargaze");
+
+    const q = await makePet((await makeUser()).id, "saju", "달이");
+    await runActivityTick(at("08:00"), { userId: q.userId });
+    await prisma.lifeReading.create({ data: { petId: q.id, kind: "saju", sajuJson: "{}", summaryText: "x", createdAt: at("08:01") } });
+    await runActivityTick(at("08:02"), { userId: q.userId });
+    const r = await prisma.petActivity.findUniqueOrThrow({ where: { petId: q.id } });
+    expect(["read", "stargaze"]).toContain(r.kind);
+    expect(r.kind).toBe("read");
   });
 });
 

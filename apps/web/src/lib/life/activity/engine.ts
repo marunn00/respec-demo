@@ -147,8 +147,15 @@ async function loadWorking(pet: PetRow, at: Date): Promise<Working> {
     }
     if (readings.length > 0 && familyOf(pet.category) === "saju") {
       needs = addNeeds(needs, { fun: 10 });
-      forced = forced ?? "stargaze";
-      await writeDiary(pet.id, "user_event", readings[readings.length - 1].createdAt, `${subj(pet.name)} 오늘의 기운을 함께 보고 별을 보러 갔어`);
+      // Stars only come out at night; by day the pet reads today's card instead.
+      const evening = kstHourFloat(at) >= 18.5 || kstHourFloat(at) < 4;
+      forced = forced ?? (evening ? "stargaze" : "read");
+      await writeDiary(
+        pet.id,
+        "user_event",
+        readings[readings.length - 1].createdAt,
+        evening ? `${subj(pet.name)} 오늘의 기운을 함께 보고 별을 보러 갔어` : `${subj(pet.name)} 오늘의 기운 카드를 함께 읽었어`
+      );
     }
     if (chats > 0) needs = addNeeds(needs, { social: Math.min(20, chats * 8) });
   }
