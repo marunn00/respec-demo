@@ -80,7 +80,11 @@ export interface VillageEngineApi {
   playReaction(petId: number, kind: "happy" | "eat" | "drink" | "levelup"): void;
   dispose(): void;
   // UX spec §12.5 — P0
-  getPetScreenAnchor(petId: number): { x: number; y: number; visible: boolean } | null;
+  /** Screen position of the pet. x,y = visual centre of the pet's body (CSS px); radius = half the
+   *  on-screen sprite height (CSS px) so the action ring can sit around the body without covering it. */
+  getPetScreenAnchor(petId: number): { x: number; y: number; visible: boolean; radius?: number } | null;
+  /** Highlight one pet (null = none): engine hides its own name tag for it while the app shows the ring. */
+  setPetFocus?(petId: number | null): void;
   panToPet(petId: number, screenYRatio?: number): Promise<void>;
   playHouseBuild(petId: number): Promise<void>;
   // Room decorating (P0: grid + highlight, P1: ghost mesh)
