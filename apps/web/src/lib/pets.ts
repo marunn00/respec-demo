@@ -1,3 +1,4 @@
+import { MAX_DESKTOP_PETS } from "./contracts";
 import { prisma } from "./db";
 import { SPECIES_IDS, STARTER_ROOM_BY_CATEGORY } from "./catalog";
 import { publishUserEvent } from "./events";
@@ -540,10 +541,19 @@ export async function togglePetDesktop(
     }
 
     if (isOnDesktop) {
-      await tx.pet.updateMany({
+      // Spec §10.2: at most MAX_DESKTOP_PETS pets on the desktop; evict the least recently updated.
+      const others = await tx.pet.findMany({
         where: { userId, id: { not: petId }, isOnDesktop: true },
-        data: { isOnDesktop: false },
+        orderBy: { updatedAt: "desc" },
+        select: { id: true },
       });
+      const evict = others.slice(MAX_DESKTOP_PETS - 1).map((p) => p.id);
+      if (evict.length > 0) {
+        await tx.pet.updateMany({
+          where: { id: { in: evict } },
+          data: { isOnDesktop: false },
+        });
+      }
     }
 
     const updated = await tx.pet.update({
