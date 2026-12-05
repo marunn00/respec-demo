@@ -27,17 +27,30 @@ export const KIND_SHADED = 0;
 export const KIND_FEATURE = 128;
 export const KIND_SELOUT = 255;
 
-/** W6 band thresholds on n·l and the dither half-width. */
+/** W6 band thresholds on n·l and the dither half-width (narrowed from W6's 0.02: reads as noise). */
 export const LIT_BANDS: [number, number, number] = [-0.1, 0.32, 0.88];
-export const LIT_DITHER = 0.02;
+export const LIT_DITHER = 0.008;
+/** colours brighter than this (luma 0..1) never dither */
+export const LIT_PALE_LUMA = 0.75;
 const BAYER2 = [0.25, 0.75, 1, 0.5];
 
-/** Ramp step for a lit pixel (0 deep, 1 shadow, 2 base, 3 highlight); x,y = sprite px for the dither. */
-export function litStep(ndotl: number, x: number, y: number): 0 | 1 | 2 | 3 {
+/**
+ * Ramp step for a lit pixel (0 deep, 1 shadow, 2 base, 3 highlight); x,y = sprite px for the
+ * dither. Mirrors the shader: no dither at highlight↔base, on pale colours or next to features.
+ */
+export function litStep(
+  ndotl: number,
+  x: number,
+  y: number,
+  opts: { luma?: number; nearFeature?: boolean } = {}
+): 0 | 1 | 2 | 3 {
   const [t0, t1, t2] = LIT_BANDS;
   let v = ndotl;
-  const bay = BAYER2[(y & 1) * 2 + (x & 1)] - 0.5;
-  for (const t of LIT_BANDS) if (Math.abs(v - t) < LIT_DITHER) v = t + bay * LIT_DITHER * 2;
+  const canDither = (opts.luma ?? 0) <= LIT_PALE_LUMA && !opts.nearFeature;
+  if (canDither) {
+    const bay = BAYER2[(y & 1) * 2 + (x & 1)] - 0.5;
+    for (const t of [t0, t1]) if (Math.abs(v - t) < LIT_DITHER) v = t + bay * LIT_DITHER * 2;
+  }
   return v >= t2 ? 3 : v >= t1 ? 2 : v >= t0 ? 1 : 0;
 }
 

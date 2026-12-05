@@ -22,10 +22,21 @@ describe("lit band steps (W6 thresholds)", () => {
     expect(litStep(0.95, 0, 0)).toBe(3);
   });
 
-  it("dithers only inside the ±0.02 strip, as a 2×2 ordered pattern", () => {
-    const steps = new Set([litStep(0.32, 0, 0), litStep(0.32, 1, 0), litStep(0.32, 0, 1), litStep(0.32, 1, 1)]);
-    expect(steps).toEqual(new Set([1, 2]));
-    expect(new Set([litStep(0.4, 0, 0), litStep(0.4, 1, 1)])).toEqual(new Set([2]));
+  const all4 = (v: number, o?: { luma?: number; nearFeature?: boolean }) =>
+    new Set([litStep(v, 0, 0, o), litStep(v, 1, 0, o), litStep(v, 0, 1, o), litStep(v, 1, 1, o)]);
+
+  it("dithers only inside a narrow ±0.008 strip at the deep|shadow and shadow|base edges", () => {
+    expect(all4(0.32)).toEqual(new Set([1, 2]));
+    expect(all4(-0.1)).toEqual(new Set([0, 1]));
+    expect(all4(0.335)).toEqual(new Set([2])); // outside the narrowed strip
+    expect(all4(0.4)).toEqual(new Set([2]));
+  });
+
+  it("never dithers at highlight↔base, on pale colours, or next to face features", () => {
+    expect(all4(0.88).size).toBe(1);
+    expect(all4(0.879).size).toBe(1);
+    expect(all4(0.32, { luma: 0.8 }).size).toBe(1);
+    expect(all4(0.32, { nearFeature: true }).size).toBe(1);
   });
 });
 

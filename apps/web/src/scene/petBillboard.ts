@@ -444,10 +444,21 @@ export function createPetBillboardMaterial(
              vec3 n = normalize(la.xyz * 2.0 - 1.0);
              float v = dot(n, uLight);
              // flat bands; a 2×2 ordered dither only in a thin strip around each band edge
-             float bay = vgBayer(spx);
-             if (abs(v + 0.1) < 0.02) v = -0.1 + bay * 0.04;
-             if (abs(v - 0.32) < 0.02) v = 0.32 + bay * 0.04;
-             if (abs(v - 0.88) < 0.02) v = 0.88 + bay * 0.04;
+             // Dither only where it reads as texture, not noise: never at highlight↔base, never on
+             // pale colours (luma > 0.75), never next to face features; elsewhere a ±0.008 strip.
+             // (luma on linear colour: 0.52 linear ≈ 0.75 on sRGB values)
+             float pale = step(0.52, dot(sampledDiffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+             float nearFeature = 0.0;
+             for (int k = 0; k < 4; k++) {
+               vec2 o = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0);
+               float ka = texture2D(tLitA, (spx + o + 0.5) / 64.0).a;
+               nearFeature = max(nearFeature, step(0.25, ka) * step(ka, 0.75));
+             }
+             if (pale < 0.5 && nearFeature < 0.5) {
+               float bay = vgBayer(spx);
+               if (abs(v + 0.1) < 0.008) v = -0.1 + bay * 0.016;
+               if (abs(v - 0.32) < 0.008) v = 0.32 + bay * 0.016;
+             }
              float st = max(uMinStep, v >= 0.88 ? 3.0 : (v >= 0.32 ? 2.0 : (v >= -0.1 ? 1.0 : 0.0)));
              float prow = floor(lb.a * 255.0 + 0.5);
              if (prow < 254.5) vgCol = texture2D(tRamp, vec2((st + 0.5) / 4.0, (prow + 0.5) / uRampRows)).rgb;
