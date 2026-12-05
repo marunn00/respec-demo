@@ -1,0 +1,306 @@
+/**
+ * Pet life engine (spec §5.2): a server ticker that lets every pet live its day.
+ * Per pet and tick: update mood/energy/routine → reflect at the sleep slot → make sure today's
+ * agenda exists → if anything is worth a decision, the agent picks ONE action (LLM), policy
+ * validates it, act executes it. LLM failure or rejection → deterministic rules act instead.
+ */
+import type { PetLifeStateDto } from "../contracts";
+import { prisma } from "../db";
+import { publishUserEvent } from "../events";
+import type { LlmCallConfig } from "../llm/client";
+import { ApiError } from "../users";
+import { kstDateKey, kstTime, now } from "./clock";
+import { energyFor, locationFor, nextRoutineEvent, routineSlotAt } from "./routine";
+import { fallbackAction, fallbackAgenda } from "./rules";
+import {
+  contactsTodayOf,
+  ensureLifeState,
+  idleWindowsBetween,
+  MOOD_DECAY_WINDOW_MS,
+  nextMood,
+  parseFired,
+  parseLastAction,
+  pruneFired,
+} from "./state";
+import { act, recordDecision } from "./agent/act";
+import { observe, parseAgendaItems, reflectDateFor, type Observation } from "./agent/observe";
+import { planAction, planAgenda } from "./agent/plan";
+import { checkAction } from "./agent/policy";
+import { reflectDay } from "./agent/reflect";
+import { DO_NOTHING, type ActionSource, type AgentAction } from "./agent/tools";
+
+export interface LifeTickOptions {
+  llmConfig?: LlmCallConfig;
+  /** false → rules only (no LLM calls at all). Default true. */
+  useLlm?: boolean;
+}
+
+export interface ContactDecision {
+  petId: number;
+  tool: AgentAction["tool"];
+  reason: string;
+  source: ActionSource;
+  messageId: number | null;
+  pushed: boolean;
+  rejected?: string;
+}
+
+/* ───────── state: mood, energy, routine ───────── */
+
+/** Updates mood/energy/slot for `at`. Clock going backwards leaves mood untouched (no double count). */
+export async function updateLifeState(petId: number, at: Date): Promise<void> {
+  const pet = await prisma.pet.findUnique({
+    where: { id: petId },
+    select: { id: true, category: true, createdAt: true, user: { select: { nickname: true } } },
+  });
+  if (!pet) return;
+  const state = await ensureLifeState(petId);
+  const slot = routineSlotAt(pet.category, at);
+  const prev = state.moodUpdatedAt ?? pet.createdAt;
+
+  let mood = state.mood;
+  let decayRef = state.decayRefAt ?? pet.createdAt;
+  let boosts = 0;
+  if (at.getTime() > prev.getTime()) {
+    const [meals, readings, lastMeal, lastReading, lastUser] = await Promise.all([
+      prisma.mealLog.count({ where: { petId, createdAt: { gt: prev, lte: at } } }),
+      prisma.lifeReading.count({ where: { petId, createdAt: { gt: prev, lte: at } } }),
+      prisma.mealLog.findFirst({ where: { petId, createdAt: { lte: at } }, orderBy: { createdAt: "desc" } }),
+      prisma.lifeReading.findFirst({ where: { petId, createdAt: { lte: at } }, orderBy: { createdAt: "desc" } }),
+      prisma.chatMessage.findFirst({ where: { petId, role: "user", createdAt: { lte: at } }, orderBy: { createdAt: "desc" } }),
+    ]);
+    boosts = Math.min(3, meals + readings);
+    const activity = [lastMeal?.createdAt, lastReading?.createdAt, lastUser?.createdAt]
+      .filter((d): d is Date => d instanceof Date)
+      .reduce((a, d) => (d > a ? d : a), decayRef);
+    decayRef = activity;
+    const windows = idleWindowsBetween(decayRef, at);
+    mood = nextMood(mood, boosts, windows);
+    if (windows > 0) decayRef = new Date(decayRef.getTime() + windows * MOOD_DECAY_WINDOW_MS);
+  }
+  const energy = energyFor(slot, mood);
+  const slotChanged = slot !== state.routineSlot;
+
+  await prisma.petLifeState.update({
+    where: { petId },
+    data: {
+      mood,
+      energy,
+      routineSlot: slot,
+      moodUpdatedAt: at.getTime() > prev.getTime() ? at : state.moodUpdatedAt,
+      decayRefAt: decayRef,
+      ...(slotChanged ? { locationOverride: null, locationOverrideUntil: null } : {}),
+    },
+  });
+
+  if (slotChanged || boosts > 0 || mood !== state.mood) {
+    publishUserEvent({
+      type: "life_state_changed",
+      nickname: pet.user.nickname,
+      petId,
+      payload: { routineSlot: slot, location: locationFor(pet.category, slot), mood, energy },
+      ts: at.toISOString(),
+    });
+  }
+}
+
+/* ───────── agenda ───────── */
+
+const MAX_REPLANS_PER_DAY = 3;
+const REPLAN_MIN_GAP_MS = 30 * 60_000;
+
+/** Creates today's agenda (LLM, else rules) from 06:00 KST; re-plans after significant events. */
+export async function ensureAgenda(obs: Observation, at: Date, opts: LifeTickOptions): Promise<boolean> {
+  if (kstTime(at).hour < 6) return false;
+  const useLlm = opts.useLlm !== false;
+  const row = await prisma.petAgenda.findUnique({ where: { petId_date: { petId: obs.petId, date: obs.date } } });
+
+  if (!row) {
+    const llmItems = useLlm ? await planAgenda(obs, opts.llmConfig) : null;
+    const items = llmItems ?? fallbackAgenda(obs);
+    await prisma.petAgenda.upsert({
+      where: { petId_date: { petId: obs.petId, date: obs.date } },
+      create: { petId: obs.petId, date: obs.date, itemsJson: JSON.stringify(items), source: llmItems ? "agent" : "rules" },
+      update: {},
+    });
+    return true;
+  }
+
+  // Re-plan when something significant happened since the agenda was last written.
+  if (!useLlm || row.revision >= MAX_REPLANS_PER_DAY) return false;
+  if (at.getTime() - row.updatedAt.getTime() < REPLAN_MIN_GAP_MS) return false;
+  const since = row.updatedAt;
+  const [userMsg, meal, alert] = await Promise.all([
+    prisma.chatMessage.count({ where: { petId: obs.petId, role: "user", createdAt: { gt: since, lte: at } } }),
+    prisma.mealLog.count({ where: { petId: obs.petId, createdAt: { gt: since, lte: at } } }),
+    prisma.mealSignal.count({ where: { petId: obs.petId, level: "alert", createdAt: { gt: since, lte: at } } }),
+  ]);
+  if (userMsg + meal + alert === 0) return false;
+  const items = await planAgenda(obs, opts.llmConfig);
+  if (!items) return false;
+  const old = parseAgendaItems(row.itemsJson);
+  for (const it of items) {
+    if (old.some((o) => o.done && (o.intent === it.intent || (o.rule && o.rule === it.rule)))) it.done = true;
+  }
+  await prisma.petAgenda.update({
+    where: { id: row.id },
+    data: { itemsJson: JSON.stringify(items), source: "agent", revision: row.revision + 1 },
+  });
+  return true;
+}
+
+/* ───────── decision ───────── */
+
+async function maybeReflect(obs: Observation, at: Date, opts: LifeTickOptions): Promise<void> {
+  if (obs.slot !== "sleep") return;
+  const day = reflectDateFor(at);
+  const key = `reflect:${day}`;
+  if (obs.fired[key]) return;
+  // Mark first so a slow LLM can't make two ticks reflect the same day.
+  await recordDecision(obs, at, { considered: [], fired: [key] });
+  await reflectDay(obs.petId, day, opts.useLlm === false ? { skipSpark: true, skipLocal: true, skipOllama: true } : opts.llmConfig);
+}
+
+/**
+ * One agent decision for a pet at `at`. Returns the executed decision, or null when the pet
+ * had nothing worth deciding (no LLM call is made then).
+ */
+export async function evaluatePet(
+  petId: number,
+  at: Date = now(),
+  opts: LifeTickOptions = {}
+): Promise<ContactDecision | null> {
+  await updateLifeState(petId, at);
+  let obs = await observe(petId, at);
+  if (!obs) return null;
+
+  await maybeReflect(obs, at, opts);
+  if (await ensureAgenda(obs, at, opts)) {
+    obs = (await observe(petId, at)) ?? obs;
+  }
+  if (obs.triggers.length === 0) return null;
+
+  let rejected: string | undefined;
+  if (opts.useLlm !== false) {
+    const planned = await planAction(obs, opts.llmConfig);
+    if (planned) {
+      const verdict = checkAction(planned.action, obs);
+      if (verdict.ok) {
+        const r = await act(obs, verdict.action, verdict.trigger, {
+          at,
+          source: "agent",
+          push: verdict.push,
+          followupAt: verdict.followupAt,
+          considered: obs.triggers,
+        });
+        return { petId, tool: r.tool, reason: r.reason, source: "agent", messageId: r.messageId, pushed: r.pushed };
+      }
+      rejected = verdict.reason;
+      console.info(`[life] pet ${petId}: agent ${planned.action.tool} rejected (${verdict.reason}), using rules`);
+    }
+  }
+
+  const fb = fallbackAction(obs);
+  if (fb) {
+    const verdict = checkAction(fb, obs);
+    if (verdict.ok) {
+      const r = await act(obs, verdict.action, verdict.trigger, {
+        at,
+        source: "rules",
+        push: verdict.push,
+        considered: obs.triggers,
+      });
+      return { petId, tool: r.tool, reason: r.reason, source: "rules", messageId: r.messageId, pushed: r.pushed, rejected };
+    }
+    rejected = rejected ?? verdict.reason;
+  }
+  const r = await act(obs, DO_NOTHING, null, { at, source: "rules", push: false, considered: obs.triggers });
+  return { petId, tool: r.tool, reason: r.reason, source: "rules", messageId: null, pushed: false, rejected };
+}
+
+/* ───────── ticker ───────── */
+
+const g = globalThis as unknown as {
+  __respecLifeTicker?: ReturnType<typeof setInterval>;
+  __respecLifeTickRunning?: boolean;
+};
+
+/** Evaluates every pet (or one user's pets). Returns the number of contacts sent. */
+export async function runLifeTick(at: Date = now(), opts: LifeTickOptions & { userId?: number } = {}): Promise<number> {
+  const pets = await prisma.pet.findMany({
+    where: opts.userId ? { userId: opts.userId } : {},
+    select: { id: true },
+    orderBy: { id: "asc" },
+  });
+  let contacts = 0;
+  for (const p of pets) {
+    try {
+      const d = await evaluatePet(p.id, at, opts);
+      if (d?.messageId) contacts += 1;
+    } catch (err) {
+      console.warn(`[life] pet ${p.id} tick failed:`, err instanceof Error ? err.message : String(err));
+    }
+  }
+  return contacts;
+}
+
+/** Starts the 60 s ticker once per process (survives HMR via globalThis). */
+export function startLifeTicker(intervalMs = 60_000): void {
+  if (g.__respecLifeTicker) return;
+  const tick = async () => {
+    if (g.__respecLifeTickRunning) return;
+    g.__respecLifeTickRunning = true;
+    try {
+      await runLifeTick(now());
+    } catch (err) {
+      console.warn("[life] tick failed:", err instanceof Error ? err.message : String(err));
+    } finally {
+      g.__respecLifeTickRunning = false;
+    }
+  };
+  g.__respecLifeTicker = setInterval(tick, intervalMs);
+  setTimeout(tick, 5_000);
+  console.info("[life] ticker started");
+}
+
+export function stopLifeTicker(): void {
+  if (g.__respecLifeTicker) clearInterval(g.__respecLifeTicker);
+  g.__respecLifeTicker = undefined;
+}
+
+/* ───────── DTO ───────── */
+
+export async function getLifeStateDto(userId: number, petId: number, at: Date = now()): Promise<PetLifeStateDto> {
+  const pet = await prisma.pet.findFirst({ where: { id: petId, userId }, select: { id: true, category: true } });
+  if (!pet) throw new ApiError(404, "pet_not_found");
+  const state = await ensureLifeState(petId);
+  const slot = routineSlotAt(pet.category, at);
+  const location =
+    state.locationOverride && state.locationOverrideUntil && state.locationOverrideUntil > at
+      ? (state.locationOverride as PetLifeStateDto["location"])
+      : locationFor(pet.category, slot);
+  const next = nextRoutineEvent(pet.category, at);
+  const agendaRow = await prisma.petAgenda.findUnique({ where: { petId_date: { petId, date: kstDateKey(at) } } });
+  const lastAction = parseLastAction(state.lastActionJson);
+
+  const dto: PetLifeStateDto = {
+    petId,
+    mood: state.mood,
+    energy: energyFor(slot, state.mood),
+    routineSlot: slot,
+    location,
+    nextEvent: { slot: next.slot, at: next.at.toISOString() },
+    lastContactAt: state.lastContactAt?.toISOString() ?? null,
+    contactsToday: contactsTodayOf(state, at),
+  };
+  if (agendaRow) {
+    dto.agenda = parseAgendaItems(agendaRow.itemsJson).map((a) => ({ at: a.at, intent: a.intent, done: a.done }));
+  }
+  if (lastAction) dto.lastAction = lastAction;
+  return dto;
+}
+
+/** Exposed for tests: fired keys after pruning. */
+export function firedKeysOf(raw: string, at: Date): string[] {
+  return Object.keys(pruneFired(parseFired(raw), at));
+}

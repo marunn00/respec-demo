@@ -19,6 +19,10 @@ export interface PetLifeStateDto {
   nextEvent: { slot: RoutineSlot; at: string } | null; // ISO
   lastContactAt: string | null;
   contactsToday: number;
+  /** The pet's own plan for today (KST), written by the agent at wake time. */
+  agenda?: { at: string; intent: string; done: boolean }[];
+  /** Last thing the pet decided to do, with a short Korean reason ("왜 연락했는지"). */
+  lastAction?: { tool: string; reason: string; at: string; source: "agent" | "rules" };
 }
 
 /** GET /api/inbox?nickname= → { ok: true, threads: InboxThreadDto[], unreadTotal: number } */

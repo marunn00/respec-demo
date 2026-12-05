@@ -26,6 +26,7 @@ model User {
   friendshipsInitiated  Friendship[]     @relation("FriendshipUser")
   friendshipsReceived   Friendship[]     @relation("FriendshipFriend")
   guestbookReceived     GuestbookEntry[] @relation("GuestbookTarget")
+  pushSubscriptions     PushSubscription[]
 }
 
 model Friendship {
@@ -73,6 +74,9 @@ model Pet {
   waterLogs        WaterLog[]
   weightLogs       WeightLog[]
   mealSignals      MealSignal[]
+  lifeState        PetLifeState?
+  agendas          PetAgenda[]
+  followups        PetFollowup[]
 }
 
 model PetMemory {
@@ -202,7 +206,13 @@ model ChatMessage {
   content     String
   factBadge   String?
   isProactive Boolean  @default(false)
+  /// Why the pet reached out (agent reason, <=40 chars). Null for normal replies.
+  agentReason String?
+  /// Set when the user has seen this message (inbox unread = proactive && readAt null).
+  readAt      DateTime?
   createdAt   DateTime @default(now())
+
+  @@index([petId, readAt])
 }
 
 model GuestbookEntry {
@@ -325,4 +335,68 @@ model CustomFood {
 
   @@unique([userId, name])
   @@index([userId])
+}
+
+// ───────────── 펫 생활 엔진 (v3, lib/life) ─────────────
+
+/// 1:1 with Pet, created lazily with defaults. Dates are Asia/Seoul "YYYY-MM-DD".
+model PetLifeState {
+  id                    Int       @id @default(autoincrement())
+  petId                 Int       @unique
+  pet                   Pet       @relation(fields: [petId], references: [id], onDelete: Cascade)
+  mood                  Int       @default(70)
+  energy                Int       @default(80)
+  routineSlot           String    @default("wake")
+  locationOverride      String?
+  locationOverrideUntil DateTime?
+  lastContactAt         DateTime?
+  contactsDate          String    @default("")
+  contactsToday         Int       @default(0)
+  /// { "<dedupeKey>": ISO } - rules/agenda items already fired or considered, keyed "rule:kstDate".
+  firedRulesJson        String    @default("{}")
+  /// { tool, reason, at, source: "agent" | "rules" }
+  lastActionJson        String?
+  moodUpdatedAt         DateTime?
+  /// Reference instant for idle mood decay (advanced by whole 6 h windows).
+  decayRefAt            DateTime?
+  activityCheckedAt     DateTime?
+  updatedAt             DateTime  @updatedAt
+}
+
+/// The pet's own plan for one KST day: up to 4 intentions [{at:"HH:MM", intent, why, rule?, done}].
+model PetAgenda {
+  id        Int      @id @default(autoincrement())
+  petId     Int
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  date      String
+  itemsJson String
+  source    String   @default("rules")
+  revision  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([petId, date])
+}
+
+/// A follow-up the agent scheduled for itself (max 2 open per pet).
+model PetFollowup {
+  id        Int      @id @default(autoincrement())
+  petId     Int
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  dueAt     DateTime
+  reason    String
+  status    String   @default("open")
+  createdAt DateTime @default(now())
+
+  @@index([petId, status])
+}
+
+model PushSubscription {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
 }
