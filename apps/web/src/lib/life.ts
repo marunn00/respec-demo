@@ -28,18 +28,39 @@ import {
   type TenGodGroup,
 } from "./saju";
 import { ApiError, requireUserByNickname } from "./users";
+import {
+  buildSajuV2Payload,
+  SAJU_V2_KINDS,
+  type SajuV2Kind,
+  type SajuV2Payload,
+} from "./saju/view";
+import { FORTUNE_AREA_KO, FORTUNE_AREAS } from "./saju/luck";
 
 export const DAILY_LIFE_REWARD_LIMIT = 2;
 export const LIFE_REWARD_POINTS = 15;
 export const LIFE_REWARD_XP = 30;
 
-export type LifeReadingKind = "saju" | "compat" | "love";
+export type LifeReadingKind =
+  | "saju"
+  | "compat"
+  | "love"
+  | "chart"
+  | "daewoon"
+  | "today"
+  | "week"
+  | "month"
+  | "newyear";
 
 const VALID_READING_KINDS: readonly LifeReadingKind[] = [
   "saju",
   "compat",
   "love",
+  ...SAJU_V2_KINDS,
 ];
+
+function isV2Kind(kind: LifeReadingKind): kind is Exclude<SajuV2Kind, "compat"> {
+  return (SAJU_V2_KINDS as readonly string[]).includes(kind);
+}
 
 const PUBLIC_DEMO_FRIEND_NICKNAMES = new Set(["jisu", "minsu"]);
 
@@ -57,6 +78,7 @@ export interface LifeReadingSummary {
     compatibility?: CompatibilityResult | null;
     dailyFortune?: DailyFortuneSummary | null;
     report?: SajuReadingReport | null;
+    v2?: SajuV2Payload | null;
   };
   summaryText: string;
   rewarded: boolean;
@@ -70,6 +92,8 @@ export interface LifeReadingOutcome {
   compatibility: CompatibilityResult | null;
   dailyFortune: DailyFortuneSummary | null;
   report: SajuReadingReport;
+  /** v3 사주 엔진 결과 (chart/daewoon/today/week/month/newyear, compat 시 궁합 V2) */
+  v2: SajuV2Payload | null;
   rewarded: boolean;
   rewardPoints: number;
   rewardXp: number;
@@ -427,6 +451,7 @@ function serializeLifeReading(row: {
         compatibility: parsed.compatibility ?? null,
         dailyFortune: parsed.dailyFortune ?? null,
         report: parsed.report ?? null,
+        v2: parsed.v2 ?? null,
       };
     } else {
       sajuData = {
@@ -476,6 +501,7 @@ async function persistLifeReadingWithCap(params: {
   dailyFortune: DailyFortuneSummary | null;
   report: SajuReadingReport;
   summaryText: string;
+  v2?: SajuV2Payload | null;
   userBirthPatch?: {
     birthDate: string;
     birthHour: number | null;
@@ -571,6 +597,7 @@ async function persistLifeReadingWithCap(params: {
           compatibility: params.compatibility,
           dailyFortune: params.dailyFortune,
           report: params.report,
+          v2: params.v2 ?? null,
         }),
         summaryText: params.summaryText,
         rewarded,
@@ -587,6 +614,7 @@ async function persistLifeReadingWithCap(params: {
         compatibility: params.compatibility,
         dailyFortune: params.dailyFortune,
         report: params.report,
+        v2: params.v2 ?? null,
         rewarded,
         rewardPoints,
         rewardXp,
@@ -638,6 +666,11 @@ export async function createLifeReading(
     topic?: unknown;
     /** Pet-initiated (morning card): store the reading but grant no reward. */
     skipReward?: boolean;
+    gender?: unknown;
+    date?: unknown;
+    year?: unknown;
+    month?: unknown;
+    narrate?: unknown;
   }
 ): Promise<LifeReadingOutcome> {
   if (
@@ -715,7 +748,9 @@ export async function createLifeReading(
   let targetSaju: FullSajuProfile | null = null;
   let compatibility: CompatibilityResult | null = null;
   const dailyFortune =
-    kind === "compat" ? null : computeDailyFortune(saju, formatLocalDate());
+    kind === "saju" || kind === "love"
+      ? computeDailyFortune(saju, formatLocalDate())
+      : null;
 
   if (kind === "compat") {
     if (!targetBirthDate) {
@@ -741,24 +776,45 @@ export async function createLifeReading(
     }
   }
 
-  const report = buildLifeReadingReport({
-    kind,
-    saju,
-    targetSaju,
-    compatibility,
-    dailyFortune,
-    targetName,
-    topic,
-  });
+  let v2: SajuV2Payload | null = null;
+  if (isV2Kind(kind) || kind === "compat") {
+    v2 = await buildSajuV2Payload(
+      kind,
+      saju,
+      {
+        gender: input.gender,
+        date: input.date,
+        year: input.year,
+        month: input.month,
+        narrate: input.narrate,
+        targetName,
+      },
+      targetSaju
+    );
+  }
 
-  const summaryText = buildSummaryText({
-    kind,
-    saju,
-    compatibility,
-    dailyFortune,
-    targetName,
-    topic,
-  });
+  const report = isV2Kind(kind)
+    ? buildV2Report(kind, v2!, topic)
+    : buildLifeReadingReport({
+        kind,
+        saju,
+        targetSaju,
+        compatibility,
+        dailyFortune,
+        targetName,
+        topic,
+      });
+
+  const summaryText = isV2Kind(kind)
+    ? report.headline
+    : buildSummaryText({
+        kind,
+        saju,
+        compatibility,
+        dailyFortune,
+        targetName,
+        topic,
+      });
 
   const hasBirthOverrides =
     input.birthDate !== undefined ||
@@ -792,8 +848,105 @@ export async function createLifeReading(
     dailyFortune,
     report,
     summaryText,
+    v2,
     userBirthPatch,
     skipReward: input.skipReward === true,
+  });
+}
+
+const V2_TITLES: Record<Exclude<SajuV2Kind, "compat">, string> = {
+  chart: "내 사주 원국",
+  daewoon: "대운 흐름",
+  today: "오늘의 운세",
+  week: "이번 주 운세",
+  month: "이번 달 운세",
+  newyear: "신년 운세",
+};
+
+/** Plain 해요체 report for the v3 kinds, built only from computed values. */
+function buildV2Report(
+  kind: Exclude<SajuV2Kind, "compat">,
+  v2: SajuV2Payload,
+  topic: string | null
+): SajuReadingReport {
+  const c = v2.chart;
+  const sections: SajuReportSection[] = [
+    {
+      title: "타고난 바탕",
+      badge: `${c.dayMaster.stem} 일간 · ${c.strength.band}`,
+      body: `${c.dayMaster.title} 타입이에요. 용신은 ${ELEMENT_EASY_LABELS[c.yongsin.yongsin]}(${c.yongsin.method}, 신뢰도 ${c.yongsin.confidenceLabel})로 봤어요.`,
+    },
+  ];
+  let headline = V2_TITLES[kind];
+  if (kind === "today" && v2.today) {
+    const t = v2.today;
+    headline = `${t.date} 오늘의 운세 · 총운 ${t.overall}`;
+    sections.push({
+      title: "분야별 흐름",
+      badge: `${t.day.pillar} 일진`,
+      body: FORTUNE_AREAS.map((a) => `${FORTUNE_AREA_KO[a]} ${t.scores[a]}`).join(" · "),
+    });
+    sections.push({ title: "한 줄 조언", badge: `행운 색 ${t.lucky.color}`, body: t.advice });
+  } else if (kind === "daewoon" && v2.daewoon) {
+    const d = v2.daewoon;
+    const cur = d.currentIndex !== null ? d.pillars[d.currentIndex] : null;
+    headline = cur ? `지금은 ${cur.pillar} 대운 (${cur.startAge}~${cur.endAge}세)` : `대운수 ${d.daewoonsu}`;
+    sections.push({
+      title: "대운 타임라인",
+      badge: `대운수 ${d.daewoonsu} · ${d.direction === "forward" ? "순행" : "역행"}`,
+      body: d.pillars.map((p) => `${p.startAge}세 ${p.pillar}`).join(" → "),
+    });
+  } else if (kind === "week" && v2.week) {
+    const w = v2.week;
+    headline = `${w.startDate}~${w.endDate} 주간 운세 · ${w.overall}`;
+    sections.push({ title: "가장 좋은 날", badge: w.bestDay.date, body: `${w.bestDay.pillar} 일진, ${FORTUNE_AREA_KO[w.bestDay.topArea]} 흐름이 좋아요.` });
+  } else if (kind === "month" && v2.month) {
+    const m = v2.month;
+    headline = `${m.year}년 ${m.month}월 운세 · ${m.overall}`;
+    sections.push({ title: "이달의 기운", badge: `${m.luck.pillar} 월운`, body: `천간 ${m.luck.stemTenGod}, 12운성 ${m.luck.twelveStage}` });
+    sections.push({ title: "좋은 날", badge: "TOP 3", body: m.bestDays.map((d) => d.date).join(", ") });
+  } else if (kind === "newyear" && v2.newyear) {
+    const n = v2.newyear;
+    headline = `${n.year}년 신년 운세 · ${n.overall}`;
+    sections.push({ title: "올해의 기운", badge: `${n.luck.pillar} 세운`, body: `천간 ${n.luck.stemTenGod}, 12운성 ${n.luck.twelveStage}` });
+  }
+  return { headline: `${topic ? `[${topic}] ` : ""}${headline}`, sections };
+}
+
+/** Read-only v3 view (no persistence, no reward) for GET ?kind=. */
+export async function getSajuV2View(
+  userId: number,
+  petId: number,
+  query: {
+    kind: unknown;
+    gender?: unknown;
+    date?: unknown;
+    year?: unknown;
+    month?: unknown;
+    narrate?: unknown;
+  }
+): Promise<SajuV2Payload> {
+  if (typeof query.kind !== "string" || !(SAJU_V2_KINDS as readonly string[]).includes(query.kind)) {
+    throw new ApiError(400, "invalid_reading_kind");
+  }
+  const [user, pet] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId } }),
+    prisma.pet.findFirst({ where: { id: petId, userId }, select: { id: true, name: true } }),
+  ]);
+  if (!user) throw new ApiError(404, "user_not_found");
+  if (!pet) throw new ApiError(404, "pet_not_found");
+  const saju = computeFourPillars(resolveUserBirthDate(user), user.birthHour, {
+    birthMinute: user.birthHour === null ? null : (user.birthMinute ?? 0),
+    calendarType: user.birthCalendar === "lunar" ? "lunar" : "solar",
+    isLeapMonth: user.birthIsLeapMonth,
+  });
+  return buildSajuV2Payload(query.kind as SajuV2Kind, saju, {
+    gender: query.gender,
+    date: query.date,
+    year: query.year,
+    month: query.month,
+    narrate: query.narrate,
+    petName: pet.name,
   });
 }
 
@@ -852,6 +1005,7 @@ export async function computeFriendCompat(
   mySaju: SajuProfile;
   friendSaju: SajuProfile;
   compatibility: CompatibilityResult;
+  compatibilityV2: SajuV2Payload["compat"];
   reading: LifeReadingSummary | null;
   rewarded: boolean;
   rewardPoints: number;
@@ -894,6 +1048,12 @@ export async function computeFriendCompat(
     isLeapMonth: friend.birthIsLeapMonth,
   });
   const compatibility = computeCompatibility(mySaju, friendSaju);
+  const v2 = await buildSajuV2Payload(
+    "compat",
+    mySaju,
+    { targetName: friend.nickname },
+    friendSaju
+  );
 
   let resolvedPetId: number | null = null;
   if (rawPetId !== undefined && rawPetId !== null) {
@@ -958,6 +1118,7 @@ export async function computeFriendCompat(
       dailyFortune: null,
       report,
       summaryText,
+      v2,
     });
 
     return {
@@ -970,6 +1131,7 @@ export async function computeFriendCompat(
       mySaju,
       friendSaju,
       compatibility,
+      compatibilityV2: v2.compat ?? null,
       reading: persisted.reading,
       rewarded: persisted.rewarded,
       rewardPoints: persisted.rewardPoints,
@@ -992,6 +1154,7 @@ export async function computeFriendCompat(
     mySaju,
     friendSaju,
     compatibility,
+    compatibilityV2: v2.compat ?? null,
     reading: null,
     rewarded: false,
     rewardPoints: 0,

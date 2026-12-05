@@ -1,0 +1,301 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { SajuV2Payload } from "@/lib/saju/view";
+import { fetchSajuView, postSajuCompat, SAJU_ERROR_KO, type SajuViewKind } from "./api";
+import { CompatReport } from "./CompatReport";
+import { DaewoonTimeline } from "./DaewoonTimeline";
+import { SajuChartCard } from "./SajuChartCard";
+import { TodayFortuneCard } from "./TodayFortuneCard";
+import s from "./saju.module.css";
+
+type Tab = "today" | "chart" | "daewoon" | "period" | "compat";
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "today", label: "오늘의 운세" },
+  { id: "chart", label: "내 원국" },
+  { id: "daewoon", label: "대운" },
+  { id: "period", label: "주간·월간·신년" },
+  { id: "compat", label: "궁합" },
+];
+const AREA_KO: Record<string, string> = { wealth: "재물", love: "연애", study: "학업", health: "건강", social: "대인" };
+const GENDER_KEY = "respec.saju.gender";
+
+function readGender(): "M" | "F" | null {
+  try {
+    const v = window.localStorage.getItem(GENDER_KEY);
+    return v === "M" || v === "F" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function MiniBars({ items, label }: { items: Array<{ key: string; label: string; value: number }>; label: string }) {
+  return (
+    <ul className={s.bars} aria-label={label}>
+      {items.map((it) => (
+        <li key={it.key} className={s.barRow}>
+          <span>{it.label}</span>
+          <span className={s.barTrack} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={it.value} aria-label={`${it.label} ${it.value}점`}>
+            <span className={s.barFill} style={{ width: `${it.value}%`, background: "var(--sj-accent)", display: "block" }} />
+          </span>
+          <span className={s.barValue}>{it.value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function SajuProPanel({
+  nickname,
+  petId,
+  petName,
+  initialTab = "today",
+}: {
+  nickname: string;
+  petId: number;
+  petName?: string;
+  initialTab?: Tab;
+}) {
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const [views, setViews] = useState<Partial<Record<SajuViewKind, SajuV2Payload>>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [gender, setGender] = useState<"M" | "F" | null>(null);
+  const [compat, setCompat] = useState<SajuV2Payload | null>(null);
+  const [target, setTarget] = useState({ name: "", date: "", hour: "" });
+
+  useEffect(() => setGender(readGender()), []);
+
+  const load = useCallback(
+    async (kind: SajuViewKind, params: Record<string, string | number | undefined> = {}) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const v = await fetchSajuView(nickname, petId, kind, { ...(kind === "today" ? { narrate: 1 } : {}), ...params });
+        setViews((prev) => ({ ...prev, [kind]: v }));
+      } catch (e) {
+        const code = e instanceof Error ? e.message : "error";
+        setError(SAJU_ERROR_KO[code] ?? "사주를 불러오지 못했어요. 생일 정보를 확인해 주세요.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [nickname, petId]
+  );
+
+  useEffect(() => {
+    if (tab === "today" && !views.today) void load("today");
+    if (tab === "chart" && !views.chart) void load("chart");
+    if (tab === "daewoon" && gender && (!views.daewoon || views.daewoon.daewoon?.gender !== gender)) {
+      void load("daewoon", { gender });
+    }
+    if (tab === "period" && !views.week) {
+      void load("week");
+      void load("month");
+      void load("newyear");
+    }
+  }, [tab, gender, views, load]);
+
+  const chooseGender = (g: "M" | "F") => {
+    setGender(g);
+    try {
+      window.localStorage.setItem(GENDER_KEY, g);
+    } catch {
+      /* per-viewer convenience only */
+    }
+  };
+
+  const submitCompat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(target.date)) {
+      setError("상대 생년월일을 YYYY-MM-DD로 입력해 주세요.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const v = await postSajuCompat(nickname, petId, {
+        targetName: target.name || undefined,
+        targetBirthDate: target.date,
+        targetBirthHour: target.hour === "" ? null : Number(target.hour),
+        narrate: true,
+      });
+      setCompat(v);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "error";
+      setError(SAJU_ERROR_KO[code] ?? "궁합을 계산하지 못했어요.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const week = views.week?.week;
+  const month = views.month?.month;
+  const newyear = views.newyear?.newyear;
+
+  return (
+    <div className={s.root}>
+      <div className={s.tabs} role="tablist" aria-label="사주 메뉴">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className={s.tab}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {error ? (
+        <p className={s.muted} role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {tab === "today" ? (
+        views.today?.today ? (
+          <TodayFortuneCard today={views.today.today} petName={petName} petLine={views.today.narrative.text} />
+        ) : (
+          <div className={s.skeleton} aria-busy="true" aria-label="불러오는 중" />
+        )
+      ) : null}
+
+      {tab === "chart" ? (
+        views.chart ? (
+          <>
+            <SajuChartCard chart={views.chart.chart} />
+            <p className={s.petSay}>
+              <b>{petName ?? "사주 펫"}</b>
+              {views.chart.narrative.text}
+            </p>
+          </>
+        ) : (
+          <div className={s.skeleton} aria-busy="true" aria-label="불러오는 중" />
+        )
+      ) : null}
+
+      {tab === "daewoon" ? (
+        <>
+          <div className={s.card}>
+            <div className={s.cardHead}>
+              <p className={s.muted}>대운은 성별에 따라 흐르는 방향이 달라요.</p>
+              <div className={s.segment} role="group" aria-label="성별">
+                <button type="button" aria-pressed={gender === "F"} onClick={() => chooseGender("F")}>
+                  여
+                </button>
+                <button type="button" aria-pressed={gender === "M"} onClick={() => chooseGender("M")}>
+                  남
+                </button>
+              </div>
+            </div>
+          </div>
+          {gender && views.daewoon?.daewoon && views.daewoon.daewoon.gender === gender ? (
+            <DaewoonTimeline daewoon={views.daewoon.daewoon} petLine={views.daewoon.narrative.text} />
+          ) : gender ? (
+            <div className={s.skeleton} aria-busy="true" aria-label="불러오는 중" />
+          ) : null}
+        </>
+      ) : null}
+
+      {tab === "period" ? (
+        <div className={s.grid2}>
+          <section className={s.card}>
+            <p className={s.eyebrow}>이번 주</p>
+            {week ? (
+              <>
+                <h3 className={s.title}>
+                  주간 총운 {week.overall} · 최고의 날 {week.bestDay.date.slice(5)}
+                </h3>
+                <MiniBars
+                  label="요일별 총운"
+                  items={week.days.map((d) => ({ key: d.date, label: `${d.date.slice(5)} ${d.pillar}`, value: d.overall }))}
+                />
+              </>
+            ) : (
+              <div className={s.skeleton} />
+            )}
+          </section>
+          <section className={s.card}>
+            <p className={s.eyebrow}>이번 달</p>
+            {month ? (
+              <>
+                <h3 className={s.title}>
+                  {month.month}월 · {month.luck.pillar} 월운 · {month.overall}
+                </h3>
+                <MiniBars
+                  label="이번 달 분야별"
+                  items={Object.entries(month.scores).map(([k, v]) => ({ key: k, label: AREA_KO[k] ?? k, value: v }))}
+                />
+                <p className={s.muted}>좋은 날: {month.bestDays.map((d) => d.date.slice(5)).join(", ")}</p>
+              </>
+            ) : (
+              <div className={s.skeleton} />
+            )}
+          </section>
+          <section className={s.card}>
+            <p className={s.eyebrow}>신년 운세</p>
+            {newyear ? (
+              <>
+                <h3 className={s.title}>
+                  {newyear.year}년 · {newyear.luck.pillar} 세운 · {newyear.overall}
+                </h3>
+                <MiniBars
+                  label="월별 흐름"
+                  items={newyear.months.map((m) => ({ key: String(m.month), label: `${m.month}월 ${m.pillar}`, value: m.overall }))}
+                />
+              </>
+            ) : (
+              <div className={s.skeleton} />
+            )}
+          </section>
+        </div>
+      ) : null}
+
+      {tab === "compat" ? (
+        <>
+          <form className={`${s.card} ${s.form}`} onSubmit={submitCompat}>
+            <label>
+              이름(선택)
+              <input className={s.input} value={target.name} maxLength={20} onChange={(e) => setTarget({ ...target, name: e.target.value })} />
+            </label>
+            <label>
+              생년월일
+              <input
+                className={s.input}
+                inputMode="numeric"
+                placeholder="1999-09-21"
+                pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}"
+                required
+                value={target.date}
+                onChange={(e) => setTarget({ ...target, date: e.target.value })}
+              />
+            </label>
+            <label>
+              태어난 시(모르면 비움)
+              <select className={s.input} value={target.hour} onChange={(e) => setTarget({ ...target, hour: e.target.value })}>
+                <option value="">모름</option>
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>
+                    {h}시
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div style={{ display: "flex", alignItems: "end" }}>
+              <button className={`${s.btn} ${s.full}`} style={{ width: "100%" }} type="submit" disabled={loading}>
+                {loading ? "계산 중…" : "궁합 보기"}
+              </button>
+            </div>
+          </form>
+          {compat?.compat ? (
+            <CompatReport compat={compat.compat} targetName={target.name || null} petLine={compat.narrative.text} />
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}

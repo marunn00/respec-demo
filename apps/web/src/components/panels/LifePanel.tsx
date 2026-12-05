@@ -31,6 +31,7 @@ import type { UserSummary } from "@/lib/users";
 import type { VfxKind } from "@/scene/petBillboard";
 import { PixelIcon } from "../hud/PixelIcon";
 import { shouldApplyAsyncResult } from "./EvolutionPanel";
+import { SajuProPanel } from "@/components/saju/SajuProPanel";
 
 export function createInitialLifePanelState(): {
   readings: LifeReadingSummary[];
@@ -100,6 +101,12 @@ const KIND_LABELS: Record<LifeReadingKind, string> = {
   saju: "오늘 사주",
   love: "연애·인연",
   compat: "사주 궁합",
+  chart: "사주 원국",
+  daewoon: "대운",
+  today: "오늘의 운세",
+  week: "주간 운세",
+  month: "월간 운세",
+  newyear: "신년 운세",
 };
 
 function parseOptionalIntInput(
@@ -996,6 +1003,9 @@ export function LifePanel({
           </span>
         </div>
       </div>
+
+      {/* v3 사주 (원국·오늘의 운세·대운·궁합) */}
+      {pet ? <SajuProPanel nickname={nickname} petId={pet.id} petName={pet.name} /> : null}
 
       {/* Mode Tabs */}
       <div className="panel-tabs" role="tablist">
