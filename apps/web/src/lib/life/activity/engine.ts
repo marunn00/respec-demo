@@ -239,7 +239,8 @@ async function tickUser(group: PetRow[], at: Date): Promise<number> {
         kind: sel.kind,
         spot: sel.kind === "visit_friend" ? "home_door" : sel.spot,
         durationMs: sel.durationMs,
-        thought: ACTIVITIES[sel.kind].thoughts[1] ?? null,
+        // The pair stands side by side: only the initiator gets a thought bubble so bubbles never stack.
+        thought: null,
         withPetId: w.pet.id,
         isHost: sel.kind === "visit_friend",
       });

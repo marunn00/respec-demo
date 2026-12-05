@@ -130,6 +130,8 @@ describe("activity engine", () => {
     expect(ra.withPetId).toBe(b.id);
     expect(rb.withPetId).toBe(a.id);
     expect(ra.endsAt.getTime()).toBe(rb.endsAt.getTime());
+    // Only one of the pair carries a thought bubble, so the two bubbles never stack on top of each other.
+    expect([ra.thought, rb.thought].filter(Boolean)).toHaveLength(1);
     if (ra.kind === "visit_friend") {
       expect([ra.spot, rb.spot].sort()).toEqual(["friend_door", "home_door"]);
     } else {

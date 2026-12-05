@@ -437,3 +437,12 @@ html[data-vt="back"]::view-transition-new(root) {
 #rs-main:focus {
   outline: none;
 }
+
+/* A side sheet opened over the world sits exactly on top of the home bento panel; the glass is
+   translucent, so hide the bento underneath while any sheet is open (no "토요일 / +" bleed-through). */
+@media (min-width: 1024px) {
+  .rs-shell[data-route="home"]:has(.rs-overlay:not(:empty)) .rs-bento {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
