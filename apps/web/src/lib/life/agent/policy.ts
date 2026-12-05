@@ -4,8 +4,9 @@
  * same-trigger dedupe per KST date, max 2 open follow-ups.
  */
 import { checkRisk, sanitizeReply } from "../../safety";
+import { stillFormal, toBanmal } from "../../llm/voice";
 import { kstDateKey, kstInstant, shiftKstDate } from "../clock";
-import { GUILT_WORDS_RE, isMuted, ruleTemplateText, SAFETY_CHECKIN_COPY, type Trigger } from "../rules";
+import { GUILT_WORDS_RE, isMuted, ruleTemplateText, SAFETY_CHECKIN_COPY, warmReason, type Trigger } from "../rules";
 import type { Observation } from "./observe";
 import { CONTACT_TOOLS, type AgentAction } from "./tools";
 
@@ -21,8 +22,13 @@ const MINOR_DIET_RE = /(감량|살\s*(을\s*)?빼|살\s*빠|다이어트|굶|단
 
 export function cleanPetText(raw: string): string {
   return sanitizeReply(
-    raw.replace(/[\p{Extended_Pictographic}​-‍︎️﻿]/gu, "").replace(/\s+/g, " ").trim()
+    toBanmal(raw.replace(/[\p{Extended_Pictographic}​-‍︎️﻿]/gu, "").replace(/\s+/g, " ").trim())
   );
+}
+
+/** A proactive opener never starts as if answering ("응!", "그래!") (QA P1-15). */
+function stripReplyOpener(text: string): string {
+  return text.replace(/^(응|그래|좋아|맞아|웅)[!,.~\s]+/, "").trim();
 }
 
 function isSaju(category: string): boolean {
@@ -37,7 +43,11 @@ export function checkPetText(
 ): { ok: true; text: string } | { ok: false; reason: string } {
   if (!text) return { ok: false, reason: "empty_text" };
   if (INVENTED_NUMBERS_RE.test(text)) return { ok: false, reason: "invented_numbers" };
-  const cleaned = cleanPetText(text);
+  const cleaned = stripReplyOpener(cleanPetText(text));
+  // Bubbles carry no numbers (quantities, times, scores live on cards) — QA P1-14.
+  if (/\d/.test(cleaned)) return { ok: false, reason: "numbers_in_bubble" };
+  if (stillFormal(cleaned)) return { ok: false, reason: "formal_voice" };
+  if (/(\S{2,})\s+\1/.test(cleaned) || /우선\s*우선/.test(cleaned)) return { ok: false, reason: "repeated_words" };
   if (cleaned.length < 2) return { ok: false, reason: "empty_text" };
   if (cleaned.length > 220) return { ok: false, reason: "too_long" };
   if (checkRisk(cleaned).risk) return { ok: false, reason: "risky_text" };
@@ -69,7 +79,7 @@ export function resolveFollowupAt(hhmmOrIso: string, at: Date): Date | null {
 
 export function checkAction(action: AgentAction, obs: Observation): PolicyResult {
   const trigger = action.trigger ? (obs.triggers.find((t) => t.id === action.trigger) ?? null) : null;
-  const reason = (action.reason || trigger?.label || "").slice(0, 40);
+  const reason = warmReason(cleanPetText(action.reason || ""), trigger).slice(0, 40);
   const base = { ...action, reason };
 
   if (action.tool === "do_nothing") {

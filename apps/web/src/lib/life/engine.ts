@@ -25,7 +25,7 @@ import {
 import { act, recordDecision } from "./agent/act";
 import { getActivityView, runActivityTick } from "./activity/engine";
 import { observe, parseAgendaItems, reflectDateFor, type Observation } from "./agent/observe";
-import { mergeAgenda, planAction, planAgenda } from "./agent/plan";
+import { dropPastItems, mergeAgenda, planAction, planAgenda } from "./agent/plan";
 import { checkAction } from "./agent/policy";
 import { reflectDay } from "./agent/reflect";
 import { DO_NOTHING, type ActionSource, type AgentAction } from "./agent/tools";
@@ -118,7 +118,8 @@ export async function ensureAgenda(obs: Observation, at: Date, opts: LifeTickOpt
 
   if (!row) {
     const llmItems = useLlm ? await planAgenda(obs, opts.llmConfig) : null;
-    const items = llmItems ? mergeAgenda(llmItems, fallbackAgenda(obs)) : fallbackAgenda(obs);
+    const essentials = dropPastItems(fallbackAgenda(obs), obs.minutes);
+    const items = llmItems ? mergeAgenda(llmItems, essentials) : essentials;
     await prisma.petAgenda.upsert({
       where: { petId_date: { petId: obs.petId, date: obs.date } },
       create: { petId: obs.petId, date: obs.date, itemsJson: JSON.stringify(items), source: llmItems ? "agent" : "rules" },
@@ -139,7 +140,7 @@ export async function ensureAgenda(obs: Observation, at: Date, opts: LifeTickOpt
   if (userMsg + meal + alert === 0) return false;
   const planned = await planAgenda(obs, opts.llmConfig);
   if (!planned) return false;
-  const items = mergeAgenda(planned, fallbackAgenda(obs));
+  const items = mergeAgenda(planned, dropPastItems(fallbackAgenda(obs), obs.minutes));
   const old = parseAgendaItems(row.itemsJson);
   for (const it of items) {
     if (old.some((o) => o.done && (o.intent === it.intent || (o.rule && o.rule === it.rule)))) it.done = true;
@@ -314,7 +315,13 @@ export async function getLifeStateDto(userId: number, petId: number, at: Date = 
     contactsToday: contactsTodayOf(state, at),
   };
   if (agendaRow) {
-    dto.agenda = parseAgendaItems(agendaRow.itemsJson).map((a) => ({ at: a.at, intent: a.intent, why: a.why, done: a.done }));
+    // Items more than 90 min overdue are over: shown as done, never as an open circle (QA P1-6).
+    const { minutes } = kstTime(at);
+    dto.agenda = parseAgendaItems(agendaRow.itemsJson).map((a) => {
+      const [h, m] = a.at.split(":").map(Number);
+      const over = minutes - (h * 60 + m) > 90;
+      return { at: a.at, intent: a.intent, why: a.why, done: a.done || over };
+    });
   }
   if (lastAction) dto.lastAction = lastAction;
   const view = await getActivityView(petId, at);

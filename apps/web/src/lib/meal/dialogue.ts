@@ -242,6 +242,11 @@ async function cravingTurn(userId: number, petId: number, message: string, confi
   };
 }
 
+/** Did the user state an amount ("두 그릇", "반 공기", "곱빼기", "2개" …)? */
+export function saidAmount(message: string): boolean {
+  return /(\d|한\s*(개|그릇|줄|잔|공기|접시|인분)|두\s*(개|그릇|줄|잔|공기|접시)|세\s*(개|그릇)|반\s*(만|공기|그릇|개|접시)|절반|조금|곱빼기|많이|왕창|가득)/.test(message);
+}
+
 async function draftTurn(message: string, config: LlmCallConfig | undefined, mine: readonly FoodItem[]): Promise<MealTurnResult | null> {
   const draft = await recognizeMealText(message, config, mine);
   if (draft.items.length === 0) {
@@ -255,11 +260,16 @@ async function draftTurn(message: string, config: LlmCallConfig | undefined, min
       draft,
     };
   }
-  const names = draft.items.map((i) => `${i.name}${i.portion !== 1 ? ` ${i.portion}인분` : ""}`).join(", ");
+  // Never invent a quantity the user didn't say (QA P1-14): no amount words → one serving.
+  if (!saidAmount(message)) {
+    draft.items = draft.items.map((i) => ({ ...i, portion: 1 }));
+  }
+  // The bubble names the food only; amounts live on the draft card.
+  const names = draft.items.map((i) => i.name).join(", ");
   const slot = draft.slot ? `${MEAL_SLOT_LABEL[draft.slot]}에 ` : "";
   return {
     intent: "meal_draft",
-    reply: `${slot}${names} 먹은 거 맞아? 확인하고 저장해 줘!`,
+    reply: `${slot}${names} 먹었구나. 아래 카드에서 확인하고 저장해 줘.`,
     factBadge: draft.unmatched.length ? `못 찾은 음식: ${draft.unmatched.join(", ")} — 패널에서 직접 등록할 수 있어` : null,
     source: draft.source === "none" ? "template" : draft.source,
     draft,

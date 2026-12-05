@@ -34,12 +34,12 @@ describe("agent transparency (UX §12-1)", () => {
 
     const chat = await (await chatGet(new Request(`http://localhost/api/pets/${pet.id}/chat?nickname=tp`), params(pet.id))).json();
     const proactive = chat.messages.find((m: { isProactive: boolean }) => m.isProactive);
-    expect(proactive.agentReason).toBe("13:30까지 점심 기록이 없어서");
+    expect(proactive.agentReason).toBe("점심은 잘 챙겼는지 궁금해서");
     expect(proactive.agentSource).toBe("rules");
     expect(proactive.agentIntent).toBe("meal_lunch_nudge");
 
     const inbox = await (await inboxGet(new Request("http://localhost/api/inbox?nickname=tp"))).json();
-    expect(inbox.threads[0].lastMessage.reason).toBe("13:30까지 점심 기록이 없어서");
+    expect(inbox.threads[0].lastMessage.reason).toBe("점심은 잘 챙겼는지 궁금해서");
 
     setDevClock(at("13:41"));
     const ls = await (await lifeStateGet(new Request(`http://localhost/api/pets/${pet.id}/life-state?nickname=tp`), params(pet.id))).json();
