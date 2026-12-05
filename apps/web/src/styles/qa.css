@@ -173,3 +173,13 @@ select.rs-input {
 .rs-bento__news-text span {
   word-break: keep-all;
 }
+
+.rs-devclock__wait {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--accent-ink);
+  font-size: var(--fs-13);
+  font-weight: 650;
+}

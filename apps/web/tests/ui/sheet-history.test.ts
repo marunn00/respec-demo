@@ -27,7 +27,25 @@ describe("sheet ⇄ URL (QA P1-7)", () => {
   });
 });
 
+describe("으로/로 after times and names", () => {
+  it("reads digits aloud", async () => {
+    const { josa } = await import("@/components/shell/josa");
+    expect(josa("점심 13:30", "으로/로")).toBe("점심 13:30으로");
+    expect(josa("아침 8시", "으로/로")).toBe("아침 8시로");
+    expect(josa("오후 3", "으로/로")).toBe("오후 3으로");
+    expect(josa("7", "으로/로")).toBe("7로");
+    expect(josa("별님", "으로/로")).toBe("별님으로");
+    expect(josa("하늘", "으로/로")).toBe("하늘로");
+  });
+});
+
 describe("server chat cards", () => {
+  it("server kinds: saju and meal_saved (with portions) from the persisted message", () => {
+    expect(cardFromServer({ kind: "saju", headline: "h", summary: "s", fortune: null })).toMatchObject({ kind: "saju", headline: "h" });
+    expect(
+      cardFromServer({ kind: "meal_saved", slot: "dinner", items: [{ name: "김치찌개", portion: 1 }], kcal: 520 })
+    ).toEqual({ kind: "meal_saved", slot: "dinner", names: ["김치찌개"] });
+  });
   it("saju-today and meal_saved cards render from server items (survive reload)", () => {
     expect(cardFromServer({ kind: "saju-today", headline: "맑은 출발", summary: "s", fortune: { theme: "t" } })).toMatchObject({
       kind: "saju",
@@ -53,7 +71,7 @@ describe("server chat cards", () => {
         createdAt: "2026-12-05T00:00:00.000Z",
         agentReason: "아침 첫 기운",
         agentIntent: "saju_morning",
-        card: { kind: "saju-today", headline: "h", summary: "s" },
+        card: { kind: "saju", headline: "h", summary: "s", fortune: null },
       },
     ]);
     const last = items[items.length - 1];

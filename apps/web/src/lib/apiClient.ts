@@ -526,7 +526,7 @@ export async function createLifeReading(
     topic?: string;
   }
 ) {
-  return requestJson<{ ok: true } & LifeReadingOutcome>(
+  return requestJson<{ ok: true; chatMessage?: ChatMessageSummary | null } & LifeReadingOutcome>(
     `/api/pets/${petId}/life/reading`,
     {
       method: "POST",
@@ -864,9 +864,9 @@ export async function saveMealLog(
     const form = new FormData();
     form.set("payload", JSON.stringify({ nickname, meal }));
     form.set("photo", photo);
-    return requestJson<{ ok: true; result: SaveMealResultDto }>(`/api/pets/${petId}/meal/logs`, { method: "POST", body: form });
+    return requestJson<{ ok: true; result: SaveMealResultDto; chatMessage?: ChatMessageSummary | null }>(`/api/pets/${petId}/meal/logs`, { method: "POST", body: form });
   }
-  return requestJson<{ ok: true; result: SaveMealResultDto }>(`/api/pets/${petId}/meal/logs`, jsonPost({ nickname, meal }));
+  return requestJson<{ ok: true; result: SaveMealResultDto; chatMessage?: ChatMessageSummary | null }>(`/api/pets/${petId}/meal/logs`, jsonPost({ nickname, meal }));
 }
 
 export function deleteMealLog(nickname: string, petId: number, logId: number) {

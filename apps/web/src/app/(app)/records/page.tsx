@@ -241,7 +241,7 @@ export default function RecordsPage() {
               <h3>{Number(selected.slice(5, 7))}월 {Number(selected.slice(8, 10))}일</h3>
               <p>{STATUS_TEXT[selectedDay?.status ?? "none"]}</p>
               <span className={`rs-pill ${selectedDay?.waterDone ? "is-good" : ""}`}>
-                <Icon name="water" size={14} /> {selectedDay?.waterDone ? "물 목표 달성" : "물 목표 미달"}
+                <Icon name="water" size={14} /> {selectedDay?.waterDone ? "물 목표 달성" : "물 한 잔 더 해볼까요"}
               </span>
               <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel("meal", mealPet.id)}>
                 주간 리포트 보기 <Icon name="chevron" size={14} />

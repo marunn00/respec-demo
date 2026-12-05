@@ -17,6 +17,7 @@ import {
   type MealDraftDto,
   type MealProfileDto,
 } from "@/lib/apiClient";
+import type { ChatMessageSummary } from "@/lib/llm/agent";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets, type ChatAutoAction } from "@/components/shell/sheetsContext";
 import { useToast } from "@/components/shell/Toast";
@@ -190,6 +191,27 @@ export function ChatThread({
     ]);
   };
 
+  /**
+   * The server now persists saju/meal cards as real pet messages and returns them (`chatMessage`).
+   * Show that message (once, by id) instead of a local echo; fall back to the local bubble on older servers.
+   */
+  const pushServerOrLocal = (
+    message: ChatMessageSummary | null | undefined,
+    fallbackText: string,
+    extra: Partial<ChatItem> = {}
+  ) => {
+    if (message) {
+      const fresh = itemsFromHistory([message]).map((it) => ({ ...it, factBadge: it.factBadge ?? extra.factBadge ?? null }));
+      stickToBottom.current = true;
+      setItems((prev) => {
+        const ids = new Set(prev.map((it) => it.id).filter(Boolean));
+        return [...prev, ...fresh.filter((it) => !it.id || !ids.has(it.id))];
+      });
+      return;
+    }
+    pushPet(fallbackText, extra);
+  };
+
   const send = async (raw: string, retryKey?: string) => {
     const text = raw.trim();
     if (!text || !nickname || sending) return;
@@ -244,7 +266,7 @@ export function ChatThread({
     try {
       const out = await createLifeReading(nickname, petId, { kind: "saju" });
       haptic("success");
-      pushPet(out.dailyFortune?.theme ? "오늘 기운 가져왔어" : out.reading.summaryText, {
+      pushServerOrLocal(out.chatMessage, out.dailyFortune?.theme ? "오늘 기운 가져왔어" : out.reading.summaryText, {
         attachment: {
           kind: "saju",
           headline: out.report?.headline ?? "",
@@ -339,12 +361,18 @@ export function ChatThread({
     if (!nickname) return;
     try {
       const res = await saveMealLog(nickname, petId, { slot: submit.slot, items: submit.items }, photos.current[key] ?? null);
-      setSavedKeys((prev) => ({ ...prev, [key]: true }));
       haptic("success");
       village.playReaction(petId, "eat");
       const reward = res.result.reward;
       toast.show(reward?.rewardPoints ? `저장했어요 · +${reward.rewardPoints}P` : "저장했어요", "success");
-      pushPet(kstHour(now) < 15 ? "잘 먹었네. 오후엔 물도 한 잔 하자" : "잘 먹었네. 오늘도 고마워");
+      if (res.chatMessage) {
+        // the server's "meal saved" card replaces the draft card (no second "기록 완료")
+        setItems((prev) => prev.map((it) => (it.key === key ? { ...it, attachment: undefined } : it)));
+        pushServerOrLocal(res.chatMessage, "");
+      } else {
+        setSavedKeys((prev) => ({ ...prev, [key]: true }));
+        pushPet(kstHour(now) < 15 ? "잘 먹었네. 오후엔 물도 한 잔 하자" : "잘 먹었네. 오늘도 고마워");
+      }
       void refresh();
       void session.refreshLife(petId);
     } catch (err) {
@@ -399,7 +427,7 @@ export function ChatThread({
       // user state refresh is async; read directly
       setBusyLabel(null);
       const out = await createLifeReading(user.nickname, petId, { kind: "saju" });
-      pushPet("오늘 기운 가져왔어", {
+      pushServerOrLocal(out.chatMessage, "오늘 기운 가져왔어", {
         attachment: {
           kind: "saju",
           headline: out.report?.headline ?? "",
