@@ -2,6 +2,7 @@
  * Open-Meteo provider (forecast + air quality). No API key. Privacy: the request carries only
  * the rounded cell coordinates and a generic User-Agent — never user ids, names or exact positions.
  */
+import net from "node:net";
 import { intensityFor, wmoToCondition } from "./mapping";
 import type { DailyPoint, HourlyPoint, WeatherBundle, WeatherCell, WeatherProvider } from "./provider";
 
@@ -117,6 +118,13 @@ export function parseAir(json: Record<string, unknown>): WeatherBundle["air"] {
 }
 
 export function createOpenMeteoProvider(fetchImpl: FetchLike = (u, i) => fetch(u, i)): WeatherProvider {
+  // Some networks answer the IPv6 attempt slowly; Node's default 250 ms happy-eyeballs window
+  // then fails the whole request (seen with the air-quality host). Give each family 1 s.
+  try {
+    net.setDefaultAutoSelectFamilyAttemptTimeout?.(1000);
+  } catch {
+    // older runtimes keep the default
+  }
   return {
     name: "open-meteo",
     async fetchBundle(cell) {
