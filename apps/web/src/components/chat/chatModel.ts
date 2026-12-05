@@ -3,6 +3,7 @@ import type { AgentReasonFields } from "@/lib/contracts";
 import type { ChatMessageSummary, PetDialogueResult } from "@/lib/llm/agent";
 import type { DailyFortuneSummary } from "@/lib/sajuMeta";
 import type { LastAction } from "@/components/home/homeModel";
+import { splitReplyParts } from "@/lib/llm/templates";
 
 export type ChatAttachment =
   | { kind: "meal_draft"; draft: MealDraftDto; saved?: boolean }
@@ -35,17 +36,28 @@ export interface ChatItem {
 }
 
 export function itemsFromHistory(messages: (ChatMessageSummary & AgentReasonFields)[]): ChatItem[] {
-  return messages.map((m) => ({
-    key: `m${m.id}`,
-    id: m.id,
-    role: m.role === "user" ? "user" : "pet",
-    text: m.content,
-    createdAt: m.createdAt,
-    isProactive: m.isProactive,
-    factBadge: m.factBadge,
-    reason: m.isProactive && m.agentReason ? m.agentReason : undefined,
-    reasonSource: m.isProactive ? (m.agentSource ?? null) : null,
-  }));
+  return messages.flatMap((m) => {
+    const base = {
+      role: (m.role === "user" ? "user" : "pet") as ChatItem["role"],
+      createdAt: m.createdAt,
+      isProactive: m.isProactive,
+    };
+    // The server stores a pet reply as one message but returns it to the live chat split into bubbles
+    // (splitReplyParts). Split history the same way so a reload matches what was shown and never duplicates.
+    const parts = base.role === "pet" ? splitReplyParts(m.content) : [m.content];
+    const texts = parts.length > 0 ? parts : [m.content];
+    const last = texts.length - 1;
+    return texts.map((text, i) => ({
+      ...base,
+      key: i === last ? `m${m.id}` : `m${m.id}-${i}`,
+      // id rides on the last bubble only: cards re-attach by id onto the last part
+      ...(i === last ? { id: m.id } : {}),
+      text,
+      factBadge: i === last ? m.factBadge : null,
+      reason: i === last && m.isProactive && m.agentReason ? m.agentReason : undefined,
+      reasonSource: i === last && m.isProactive ? (m.agentSource ?? null) : null,
+    }));
+  });
 }
 
 /**
