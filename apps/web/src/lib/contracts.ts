@@ -23,6 +23,9 @@ export interface PetLifeStateDto {
   agenda?: { at: string; intent: string; why?: string; done: boolean }[];
   /** Last autonomous action and why (agent transparency). */
   lastAction?: { tool: string; reason: string; at: string; source: "agent" | "rules" };
+  /** Current life-sim activity and needs (optional until the activity system lands). */
+  activity?: PetActivityDto | null;
+  needs?: PetNeedsDto;
 }
 
 /** GET /api/inbox?nickname= → { ok: true, threads: InboxThreadDto[], unreadTotal: number } */
@@ -120,3 +123,46 @@ export const RECOMMENDED_SPECIES: Partial<Record<PetCategory, string[]>> = {
 
 /** Max pets shown on the desktop at once (spec §10.2). */
 export const MAX_DESKTOP_PETS = 2;
+
+/** Pet life-sim activities (spec addendum 2026-12-05: pets live their own life in village and room). */
+export type PetActivityKind =
+  | "sleep" | "nap" | "cook" | "eat" | "tidy_home" | "decorate"
+  | "garden" | "water_plants" | "fish" | "read" | "stargaze" | "stroll"
+  | "chat_friend" | "visit_friend" | "exercise" | "daydream";
+
+/** Named interaction spots the 3D engine places props at. "room:*" spots are inside the pet's room. */
+export type ActivitySpot =
+  | "home_door" | "kitchen_stove" | "garden_bed" | "well" | "pier" | "bench" | "plaza_fountain"
+  | "observatory_scope" | "beach" | "flower_field" | "friend_door"
+  | "room:bed" | "room:table" | "room:stove" | "room:desk" | "room:center";
+
+export interface PetActivityDto {
+  kind: PetActivityKind;
+  /** Short Korean present-tense label for UI, e.g. "텃밭에 물 주는 중" */
+  label: string;
+  /** Where it happens: village spot or inside the pet's room. */
+  spot: ActivitySpot;
+  startedAt: string; // ISO
+  endsAt: string; // ISO
+  withPetId?: number | null;
+  /** Pixel emote id shown above the pet: food|book|zzz|star|heart|music|leaf|fish|sparkle|sweat */
+  emote?: string | null;
+  /** Optional one-line inner thought (반말, ≤24 chars) */
+  thought?: string | null;
+  source: "agent" | "rules";
+}
+
+export interface PetNeedsDto {
+  hunger: number; // 0..100 (100 = full)
+  energy: number;
+  fun: number;
+  social: number;
+}
+
+/** GET /api/pets/[id]/diary?nickname=&limit= → { ok, entries: PetDiaryEntryDto[] } */
+export interface PetDiaryEntryDto {
+  id: number;
+  at: string;
+  kind: PetActivityKind | "user_event";
+  text: string; // Korean, third person: "콩이가 텃밭에 물을 줬어"
+}
