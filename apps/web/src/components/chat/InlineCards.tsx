@@ -59,7 +59,9 @@ export function MealProfileCard({
           className="rs-input rs-input--sm"
           inputMode="numeric"
           maxLength={3}
-          placeholder="165"
+          placeholder="165…"
+          name="height"
+          autoComplete="off"
           value={height}
           onChange={(e) => setHeight(e.target.value.replace(/\D/g, ""))}
           aria-label="키 (cm)"

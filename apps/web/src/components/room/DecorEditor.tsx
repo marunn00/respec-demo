@@ -261,7 +261,7 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
         </button>
         <h2>{pet.name}의 방 꾸미기</h2>
         <button type="button" className="rs-btn rs-btn--primary rs-btn--sm" disabled={!dirty || saving} onClick={() => void save()}>
-          {saving ? "저장 중" : "저장"}
+          {saving ? "저장 중…" : "저장"}
         </button>
       </header>
       <div className="rs-decor__history" data-interactive>

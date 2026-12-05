@@ -16,6 +16,7 @@ import { getPetDiary } from "@/lib/apiClient";
 import type { PetDiaryEntryDto } from "@/lib/contracts";
 import { useVillage } from "@/components/home/VillageProvider";
 import { PushSoftAsk } from "@/components/home/PushSoftAsk";
+import { HomePanel } from "@/components/home/HomePanel";
 import { categoryColor } from "@/components/home/petColors";
 import { isIos, isStandalone } from "@/lib/pwa/installPrompt";
 
@@ -131,49 +132,54 @@ export default function HomePage() {
 
   const cardPet = card.petId ? pets.find((p) => p.id === card.petId) ?? null : null;
 
+  const todayCard = loading ? (
+      <div className="rs-todaycard is-skeleton" data-interactive>
+        <Skeleton width={40} height={40} radius={14} />
+        <Skeleton width="70%" height={14} />
+      </div>
+    ) : (
+      <TodayCard
+        card={card}
+        pet={cardPet}
+        onOpen={() => {
+          if (card.kind === "unread" && card.petId) sheets.openChat(card.petId);
+          else if (card.kind === "diary" && card.petId) sheets.openPet(card.petId);
+          else if (card.kind === "reunion") router.push("/inbox");
+          else sheets.openToday();
+        }}
+        onInstall={() => {
+          try {
+            window.localStorage.setItem(INSTALL_SEEN, String(Number(window.localStorage.getItem(INSTALL_SEEN) ?? "0") + 1));
+            window.sessionStorage.setItem(INSTALL_SESSION, "1");
+          } catch {
+            // ignore
+          }
+          setInstallEligible(false);
+          sheets.openInstall();
+        }}
+        onInstallLater={() => {
+          try {
+            window.localStorage.setItem(INSTALL_SEEN, String(Number(window.localStorage.getItem(INSTALL_SEEN) ?? "0") + 1));
+            window.sessionStorage.setItem(INSTALL_SESSION, "1");
+          } catch {
+            // ignore
+          }
+          setInstallEligible(false);
+        }}
+      />
+    );
+
   return (
     <div className="rs-home">
-      <HomeHeader now={now} devClock={devClock.overridden} canAdopt={!loading && pets.length > 0 && pets.length < MAX_LOTS} />
-      <div className="rs-home__spacer" />
-      <PushSoftAsk />
-      <div className="rs-home__dock">
-        {loading ? (
-          <div className="rs-todaycard is-skeleton" data-interactive>
-            <Skeleton width={40} height={40} radius={14} />
-            <Skeleton width="70%" height={14} />
-          </div>
-        ) : (
-          <TodayCard
-            card={card}
-            pet={cardPet}
-            onOpen={() => {
-              if (card.kind === "unread" && card.petId) sheets.openChat(card.petId);
-              else if (card.kind === "diary" && card.petId) sheets.openPet(card.petId);
-              else if (card.kind === "reunion") router.push("/inbox");
-              else sheets.openToday();
-            }}
-            onInstall={() => {
-              try {
-                window.localStorage.setItem(INSTALL_SEEN, String(Number(window.localStorage.getItem(INSTALL_SEEN) ?? "0") + 1));
-                window.sessionStorage.setItem(INSTALL_SESSION, "1");
-              } catch {
-                // ignore
-              }
-              setInstallEligible(false);
-              sheets.openInstall();
-            }}
-            onInstallLater={() => {
-              try {
-                window.localStorage.setItem(INSTALL_SEEN, String(Number(window.localStorage.getItem(INSTALL_SEEN) ?? "0") + 1));
-                window.sessionStorage.setItem(INSTALL_SESSION, "1");
-              } catch {
-                // ignore
-              }
-              setInstallEligible(false);
-            }}
-          />
-        )}
+      <div className="rs-home__hud">
+        <HomeHeader now={now} devClock={devClock.overridden} canAdopt={!loading && pets.length > 0 && pets.length < MAX_LOTS} />
+        <div className="rs-home__spacer" />
+        <div className="rs-home__dock">{todayCard}</div>
       </div>
+      <div className="rs-home__panel">
+        <HomePanel todayCard={todayCard} />
+      </div>
+      <PushSoftAsk />
     </div>
   );
 }

@@ -35,7 +35,7 @@ export function NameStep({
       cta={
         <>
           <button type="button" className="rs-btn rs-btn--primary rs-btn--block" disabled={!value.trim() || busy} onClick={onSubmit}>
-            {busy ? <span className="rs-btn-spinner" aria-label="확인하는 중" /> : resume ? "이어하기" : "다음"}
+            {busy ? <span className="rs-btn-spinner" aria-label="확인하는 중…" /> : resume ? "이어하기" : "다음"}
           </button>
           {demoLink}
         </>
@@ -52,7 +52,9 @@ export function NameStep({
           className={`rs-input ${error ? "is-error" : ""}`}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="닉네임"
+          placeholder="예: 별님…"
+          name="nickname"
+          spellCheck={false}
           maxLength={20}
           autoComplete="nickname"
           enterKeyHint="next"

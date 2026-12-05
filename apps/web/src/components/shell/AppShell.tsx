@@ -14,6 +14,9 @@ import { useSession } from "./AppSession";
 import { useSheets } from "./sheetsContext";
 import { haptic } from "./haptics";
 import { registerServiceWorker } from "@/lib/pwa/register";
+import { DESKTOP_QUERY, useMedia, WIDE_INBOX_QUERY } from "@/hooks/useMedia";
+import { shortcutFor } from "./shortcuts";
+import { canViewTransition, navigate, settleViewTransition } from "./viewTransition";
 import {
   bumpVisitCount,
   captureInstallPrompt,
@@ -75,10 +78,10 @@ function RouteFade({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Layout:
- *  - < 1024px: one column. The village is the full-bleed stage behind /home; other tabs cover it.
- *    Between 560–1023px the column is centered (max 480px) with the village dimmed around it.
- *  - ≥ 1024px: two panes. The village fills the left stage permanently; the app column (440px) sits on the right.
+ * Layout (docs/superpowers/specs/2026-12-05-respec-responsive-design.md):
+ *  - < 600: world behind /home, other tabs cover it, bottom tab bar + bottom sheets.
+ *  - 600–1023: floating dock, world full-bleed, pages & sheets in a floating side panel.
+ *  - ≥ 1024: left rail, world, persistent right panel (bento on 마을; two-column inbox ≥ 1180).
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/home";
@@ -90,8 +93,61 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isHome = pathname === "/home";
   const isAdopt = pathname.startsWith("/adopt");
   const isThread = /^\/inbox\/\d+/.test(pathname);
+  const isInbox = pathname.startsWith("/inbox");
   const h = kstHour(now);
   const night = h >= 19 || h < 6;
+  const desktop = useMedia(DESKTOP_QUERY);
+  const wideInbox = useMedia(WIDE_INBOX_QUERY) && isInbox;
+  const router = useRouter();
+  const { threads } = useSession();
+  const [vt, setVt] = useState(false);
+
+  // Shell flags on <html>: Electron (PC app), view-transition support, theme for color-scheme.
+  useEffect(() => {
+    const root = document.documentElement;
+    if ((window as unknown as { respecDesktop?: unknown }).respecDesktop || /Electron/i.test(navigator.userAgent)) {
+      root.dataset.shell = "electron";
+    }
+    setVt(canViewTransition());
+  }, []);
+  useEffect(() => {
+    document.documentElement.style.colorScheme = night ? "dark" : "light";
+  }, [night]);
+  useEffect(() => {
+    settleViewTransition();
+  }, [pathname]);
+
+  // 1–4 tabs, / chat, Esc closes the ring (sheets handle their own Esc).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && village.selectedPetId) {
+        village.selectPet(null);
+        return;
+      }
+      const action = shortcutFor({
+        key: e.key,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        target: e.target as HTMLElement | null,
+      });
+      if (!action) return;
+      e.preventDefault();
+      if (action.kind === "tab") {
+        if (action.href !== pathname) navigate(() => router.push(action.href));
+        return;
+      }
+      const input = document.querySelector<HTMLInputElement>(".rs-composer__input");
+      if (input) {
+        input.focus();
+        return;
+      }
+      const target = threads.find((t) => t.unread > 0)?.petId ?? pets[0]?.id;
+      if (target) sheets.openChat(target);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pathname, router, threads, pets, sheets, village]);
 
   useEffect(() => {
     captureInstallPrompt();
@@ -107,21 +163,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", night ? "#11162a" : "#f6f3ea");
+    if (meta) meta.setAttribute("content", night ? "#0b1626" : "#eef3f1");
   }, [night]);
 
   return (
     <div
       className="rs-root rs-shell"
       data-time={night ? "night" : "day"}
-      data-route={isHome ? "home" : "page"}
+      data-route={isHome ? "home" : isAdopt ? "adopt" : "page"}
       data-room={roomPetId ? "1" : undefined}
       data-chrome={isAdopt || isThread ? "bare" : "tabs"}
+      data-inbox-wide={wideInbox ? "" : undefined}
+      data-vt={vt ? "" : undefined}
     >
+      <div className="rs-titlebar" aria-hidden />
+      <a className="rs-skip" href="#rs-main">
+        본문으로 건너뛰기
+      </a>
       <div className="rs-stage" aria-hidden={!isHome}>
         <VillageCanvas />
         <div className="rs-stage__vignette" />
-        {ringPet && isHome && !village.decorOn ? (
+        {ringPet && (isHome || desktop) && !village.decorOn ? (
           <ActionRing
             pet={ringPet}
             inRoom={Boolean(roomPetId)}
@@ -142,13 +204,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ) : null}
       </div>
 
-      <div className="rs-column">
+      <main className="rs-column" id="rs-main" tabIndex={-1}>
         {ready ? <RouteFade>{children}</RouteFade> : null}
-        {/* hidden on phones for full-screen chat / adoption / rooms; stays as the rail on desktop */}
-        <TabBar unread={unread} />
         <div id="rs-overlay" className="rs-overlay" />
         <NoticeBanner />
-      </div>
+      </main>
+      {/* bottom bar on phones, floating dock on tablets, rail on desktop */}
+      <TabBar unread={unread} />
 
       {wipe.phase !== "idle" ? (
         <div

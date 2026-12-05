@@ -26,7 +26,7 @@ export function MessageBubble({
         <div className="rs-msg__col">
           {item.photoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className="rs-bubble-photo" src={item.photoUrl} alt="보낸 사진" />
+            <img className="rs-bubble-photo" src={item.photoUrl} alt="보낸 사진" width={168} height={168} />
           ) : null}
           {item.text ? <div className="rs-bubble rs-bubble--me">{item.text}</div> : null}
           {item.failed ? (

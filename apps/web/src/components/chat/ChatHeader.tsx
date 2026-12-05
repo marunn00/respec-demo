@@ -14,8 +14,11 @@ export function ChatHeader({
   onBack,
   onClose,
   onRoom,
+  avatarTransitionName,
 }: {
   pet: PetSummary;
+  /** view-transition-name for the shared avatar (inbox row → thread header). */
+  avatarTransitionName?: string;
   onBack?: () => void;
   onClose?: () => void;
   onRoom?: () => void;
@@ -41,7 +44,9 @@ export function ChatHeader({
           <Icon name="back" />
         </button>
       ) : null}
-      <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={36} />
+      <span className="rs-chat-head__avatar" style={avatarTransitionName ? ({ viewTransitionName: avatarTransitionName } as React.CSSProperties) : undefined}>
+        <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={36} />
+      </span>
       <div className="rs-chat-head__text">
         <strong className="rs-pixel">{pet.name}</strong>
         <span className="rs-chat-head__status">

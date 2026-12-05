@@ -154,7 +154,7 @@ export function MealDraftCard({
               }
             }}
           >
-            {busy ? "저장 중" : "저장"}
+            {busy ? "저장 중…" : "저장"}
           </button>
         </div>
       </div>

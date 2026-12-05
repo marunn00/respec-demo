@@ -2,7 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { isPlainClick, navigate } from "./viewTransition";
 import { Icon } from "./Icon";
 import { haptic } from "./haptics";
 
@@ -20,6 +21,7 @@ export function activeTab(pathname: string): string | null {
 
 export function TabBar({ unread }: { unread: number }) {
   const pathname = usePathname() ?? "/home";
+  const router = useRouter();
   const current = activeTab(pathname);
   return (
     <nav className="rs-tabbar" aria-label="주요 메뉴">
@@ -31,7 +33,13 @@ export function TabBar({ unread }: { unread: number }) {
             href={t.href}
             className={`rs-tab ${active ? "is-active" : ""}`}
             aria-current={active ? "page" : undefined}
-            onClick={() => haptic("tap")}
+            title={`${t.label} (${TABS.indexOf(t) + 1})`}
+            onClick={(e) => {
+              haptic("tap");
+              if (!isPlainClick(e)) return;
+              e.preventDefault();
+              if (pathname !== t.href) navigate(() => router.push(t.href));
+            }}
             prefetch
           >
             <span className="rs-tab__icon">

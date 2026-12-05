@@ -130,7 +130,7 @@
   padding: 1px 7px;
   border-radius: var(--r-full);
   background: var(--accent-soft);
-  color: #a86b12;
+  color: var(--accent-ink);
   font-style: normal;
   font-size: 11px;
   font-weight: 700;
@@ -347,11 +347,11 @@
 .rs-backdrop__veil {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(246, 243, 234, 0.2) 0%, rgba(246, 243, 234, 0.75) 48%, rgba(246, 243, 234, 0.96) 70%);
+  background: linear-gradient(180deg, rgba(238, 243, 241, 0.2) 0%, rgba(238, 243, 241, 0.75) 48%, rgba(238, 243, 241, 0.96) 70%);
 }
 @media (min-width: 560px) {
   .rs-backdrop__veil {
-    background: rgba(246, 243, 234, 0.25);
+    background: rgba(238, 243, 241, 0.25);
   }
 }
 
@@ -631,7 +631,7 @@
   width: 92px;
   height: 14px;
   border-radius: 50%;
-  background: rgba(31, 42, 36, 0.12);
+  background: rgba(21, 45, 34, 0.12);
   z-index: -1;
 }
 .rs-carousel__name {
@@ -1648,7 +1648,7 @@
 .rs-msg__kicker {
   font-size: 11.5px;
   font-weight: 700;
-  color: #b07614;
+  color: var(--accent-ink);
   padding-left: 4px;
 }
 .rs-msg__fact {
@@ -1746,7 +1746,7 @@
   width: min(300px, 72vw);
   padding: 16px 16px 14px;
   border-radius: 22px;
-  background: linear-gradient(160deg, #2b2f6b 0%, #4a4fb2 60%, #6a6fd0 100%);
+  background: linear-gradient(165deg, #142447 0%, #223d7a 58%, #2f56a6 100%);
   color: #f3f2ff;
   overflow: hidden;
   box-shadow: 0 8px 24px rgba(74, 79, 178, 0.28);
@@ -1897,7 +1897,7 @@
   font-style: normal;
   font-size: 11px;
   font-weight: 700;
-  color: #b07614;
+  color: var(--accent-ink);
 }
 .rs-draft__name small {
   font-size: var(--fs-12);
@@ -2092,7 +2092,7 @@
   padding: 1px 6px;
   border-radius: 6px;
   background: var(--accent-soft);
-  color: #a86b12;
+  color: var(--accent-ink);
 }
 .rs-dm__text {
   min-width: 0;
@@ -2134,7 +2134,7 @@
   height: 44px;
   border-radius: 15px;
   background: var(--accent-soft);
-  color: #b07614;
+  color: var(--accent-ink);
   flex: none;
 }
 .rs-prompt-card__text {
