@@ -230,6 +230,41 @@ describe("lit sprites: hue-shifted ramps", () => {
     }
   });
 
+  it("caps the shadow steps: hue within ±20°, no saturated red from pale warm lights", () => {
+    const rgb = (c: number): [number, number, number] => [c & 255, (c >>> 8) & 255, (c >>> 16) & 255];
+    const chroma = (c: number) => {
+      const v = rgb(c);
+      return (Math.max(...v) - Math.min(...v)) / 255;
+    };
+    const hueDist = (a: number, b: number) => Math.abs(((rgbToHsl(rgb(a))[0] - rgbToHsl(rgb(b))[0] + 540) % 360) - 180);
+    const all = new Set<number>();
+    for (const s of SPECIES) for (const f of FORMS) for (const c of collectPalette(composePetLitSprites(genome(s, f), NO_WEAR).map((x) => x.rgba))) all.add(c);
+    // the regression colours: peach and cream used to go to #b73539 / #a7363b
+    const hex = (h: string) => {
+      const n = parseInt(h.slice(1), 16);
+      return ((n >> 16) | (((n >> 8) & 255) << 8) | ((n & 255) << 16) | (255 << 24)) >>> 0;
+    };
+    all.add(hex("#ffcca4"));
+    all.add(hex("#fbba8e"));
+    const ramps = buildShadeRamps([...all].sort((a, b) => a - b));
+    for (let pi = 0; pi < ramps.palette.length; pi++) {
+      const base = ramps.palette[pi];
+      if (chroma(base) < 0.1) continue; // near-greys get a fixed cool tint instead
+      const pale = rgbToHsl(rgb(base))[2] > 0.7;
+      for (const st of [STEP_SHADOW, STEP_DEEP]) {
+        const c = ramps.step(pi, st);
+        if (chroma(c) > 0.04) expect(hueDist(c, base)).toBeLessThanOrEqual(20.5);
+        expect(chroma(c)).toBeLessThanOrEqual(chroma(base) + (pale ? 0.01 : 0.11));
+      }
+    }
+    for (const h of ["#ffcca4", "#fbba8e"]) {
+      const pi = ramps.index.get(hex(h))!;
+      const deep = ramps.step(pi, STEP_DEEP);
+      expect(chroma(deep)).toBeLessThanOrEqual(chroma(hex(h)) + 0.01);
+      expect(hueDist(deep, hex(h))).toBeLessThanOrEqual(15);
+    }
+  });
+
   it("shifts shadows toward cool and highlights toward warm hues", () => {
     const orange = (230 | (140 << 8) | (80 << 16) | (255 << 24)) >>> 0;
     const r = buildShadeRamps([orange]);
