@@ -1,0 +1,38 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { prisma, resetDb } from "../helpers/db";
+import { seedDatabase } from "../../prisma/seed";
+import { kstDateKey } from "@/lib/life/clock";
+import { getLifeStateDto } from "@/lib/life/engine";
+
+describe("v3 demo seed", () => {
+  beforeAll(async () => {
+    await resetDb();
+    await seedDatabase({ variant: "v3" });
+  });
+
+  it("demo owns saju 별이 (spirit, form 2) and meal 콩이 (panda, form 1) with an adult balance profile", async () => {
+    const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" }, include: { pets: { include: { mealProfile: true } } } });
+    expect(demo.birthYear).toBe(2004);
+    expect(demo.birthDate).toBe("2004-03-15");
+    expect(demo.birthHour).toBe(9);
+    expect(demo.pets).toHaveLength(2);
+    const byeol = demo.pets.find((p) => p.name === "별이")!;
+    const kong = demo.pets.find((p) => p.name === "콩이")!;
+    expect(byeol).toMatchObject({ category: "saju", species: "spirit", formStage: 2, track: "life" });
+    expect(kong).toMatchObject({ category: "meal", species: "panda", formStage: 1 });
+    expect(kong.mealProfile?.mode).toBe("balance");
+    expect(await prisma.mealLog.count({ where: { petId: kong.id, date: kstDateKey(new Date()) } })).toBe(0);
+  });
+
+  it("keeps jisu and minsu", async () => {
+    expect(await prisma.user.count({ where: { nickname: { in: ["jisu", "minsu"] } } })).toBe(2);
+  });
+
+  it("seeds today's agenda, visible through the life-state DTO", async () => {
+    const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" }, include: { pets: true } });
+    for (const pet of demo.pets) {
+      const dto = await getLifeStateDto(demo.id, pet.id, new Date());
+      expect(dto.agenda?.length).toBeGreaterThanOrEqual(3);
+    }
+  });
+});

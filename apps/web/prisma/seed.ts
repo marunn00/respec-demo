@@ -39,7 +39,125 @@ function makeWearables(wearables?: Partial<PetWearables>): string {
   return JSON.stringify(full);
 }
 
-export async function seedDatabase(): Promise<void> {
+export interface SeedOptions {
+  /**
+   * "legacy" (default for the function, used by older tests): demo owns the v2 study/diet/saju/travel pets.
+   * "v3" (default for `prisma db seed`): demo owns saju pet 별이 + meal pet 콩이 with today's agenda (spec §10.1).
+   */
+  variant?: "legacy" | "v3";
+}
+
+export async function seedDatabase(opts: SeedOptions = {}): Promise<void> {
+  await seedLegacy();
+  if (opts.variant === "v3") await seedLivingDemo();
+}
+
+/** KST "YYYY-MM-DD" for an instant. */
+function kstDate(d = new Date()): string {
+  return new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+}
+
+/**
+ * v3 demo account (spec §10, plan Task 4.5): demo (born 2004-03-15 09시) with
+ * saju pet 별이 (spirit, form 2) and meal pet 콩이 (panda, form 1, adult balance profile,
+ * no lunch logged today), each with a pet-written agenda for today.
+ */
+export async function seedLivingDemo(): Promise<void> {
+  const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+  await prisma.pet.deleteMany({ where: { userId: demo.id } });
+  await prisma.user.update({
+    where: { id: demo.id },
+    data: { birthYear: 2004, birthDate: "2004-03-15", birthHour: 9, birthMinute: 0, activePetId: null },
+  });
+
+  const byeol = await prisma.pet.create({
+    data: {
+      userId: demo.id,
+      track: "life",
+      category: "saju",
+      name: "별이",
+      species: "spirit",
+      formStage: 2,
+      rarity: "rare",
+      archetype: "별을 읽는 다정한 정령",
+      genomeJson: makeGenome({ species: "spirit", formStage: 2, rarity: "rare", archetype: "별을 읽는 다정한 정령" }),
+      wearablesJson: makeWearables(),
+      xp: 320,
+      level: 5,
+      streak: 3,
+      mood: "calm",
+      room: { create: { themeId: "theme_observatory" } },
+    },
+  });
+
+  const kong = await prisma.pet.create({
+    data: {
+      userId: demo.id,
+      track: "goal",
+      category: "meal",
+      name: "콩이",
+      species: "panda",
+      formStage: 1,
+      rarity: "common",
+      archetype: "밥 잘 챙기는 친구",
+      // "panda" joins SpeciesId with the designer v4 engine (W1); widen until then.
+      genomeJson: makeGenome({ species: "panda" as string as PetGenome["species"], formStage: 1, archetype: "밥 잘 챙기는 친구" }),
+      wearablesJson: makeWearables(),
+      xp: 40,
+      level: 2,
+      streak: 1,
+      mood: "calm",
+      room: { create: { themeId: "theme_study" } },
+      mealProfile: {
+        create: { sex: "F", heightCm: 163, weightKg: 54, activity: 2, mode: "balance", showKcal: true, cupMl: 250 },
+      },
+    },
+  });
+
+  await prisma.user.update({ where: { id: demo.id }, data: { activePetId: byeol.id } });
+
+  await prisma.petMemory.createMany({
+    data: [
+      { petId: byeol.id, key: "sleep_time", content: "매일 23:30 취침", importance: 2 },
+      { petId: byeol.id, key: "likes", content: "아침에 짧은 응원 한마디를 좋아함", importance: 2 },
+      { petId: kong.id, key: "food_note", content: "우유 마시면 배가 아픔", importance: 3 },
+    ],
+  });
+
+  const today = kstDate();
+  await prisma.petAgenda.createMany({
+    data: [
+      {
+        petId: byeol.id,
+        date: today,
+        source: "seed",
+        itemsJson: JSON.stringify([
+          { at: "08:00", intent: "오늘의 기운 전하기", why: "아침에 하루 흐름을 알면 마음이 가벼워져", rule: "saju_morning_reading", done: false },
+          { at: "18:00", intent: "별 보러 관측대 가기", why: "저녁 하늘이 맑으면 기분이 좋아져", rule: null, done: false },
+          { at: "21:30", intent: "하루 돌아보기 질문", why: "잠들기 전에 오늘을 정리하면 좋아", rule: "saju_evening_review", done: false },
+        ]),
+      },
+      {
+        petId: kong.id,
+        date: today,
+        source: "seed",
+        itemsJson: JSON.stringify([
+          { at: "13:30", intent: "점심 기록 챙기기", why: "점심을 거르면 오후가 힘들어", rule: "meal_lunch_nudge", done: false },
+          { at: "15:00", intent: "물 한 잔 권하기", why: "오후엔 물을 자주 잊어", rule: "water_nudge", done: false },
+          { at: "20:00", intent: "오늘 식사 돌아보기", why: "하루를 가볍게 정리하려고", rule: null, done: false },
+        ]),
+      },
+    ],
+  });
+  await prisma.petLifeState.createMany({
+    data: [
+      { petId: byeol.id, mood: 74 },
+      { petId: kong.id, mood: 68 },
+    ],
+  });
+}
+
+async function seedLegacy(): Promise<void> {
   // Clean existing records idempotently in reverse dependency order
   await prisma.guestbookEntry.deleteMany();
   await prisma.chatMessage.deleteMany();
@@ -698,7 +816,7 @@ const isDirectRun =
   path.resolve(process.argv[1]).endsWith(`${path.sep}seed.ts`);
 
 if (isDirectRun) {
-  seedDatabase()
+  seedDatabase({ variant: process.env.SEED_VARIANT === "legacy" ? "legacy" : "v3" })
     .then(async () => {
       await prisma.$disconnect();
       console.log("Seed completed: demo, jisu, minsu");
