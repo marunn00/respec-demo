@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>re:spec 대화</title>
+    <link rel="stylesheet" href="./chat.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header class="head">
+        <canvas id="avatar" class="avatar" width="64" height="64"></canvas>
+        <div class="meta">
+          <span id="pet-name" class="name">불러오는 중...</span>
+          <span id="pet-level" class="level">Lv.-</span>
+        </div>
+        <div class="actions">
+          <button id="open-main-btn" type="button" class="mini" title="메인 창 열기">메인</button>
+          <button id="recall-btn" type="button" class="mini ghost" title="바탕화면에서 내리기">내리기</button>
+          <button id="close-btn" type="button" class="icon" aria-label="닫기">×</button>
+        </div>
+      </header>
+
+      <ol id="messages" class="messages" aria-live="polite"></ol>
+
+      <section id="tasks" class="tasks hidden">
+        <div class="label">오늘의 할 일</div>
+        <ul id="task-list" class="task-list"></ul>
+      </section>
+
+      <form id="chat-form" class="composer">
+        <input
+          id="chat-input"
+          type="text"
+          maxlength="240"
+          placeholder="말 걸기..."
+          autocomplete="off"
+        />
+        <button id="send-btn" type="submit" class="send">전송</button>
+      </form>
+    </main>
+
+    <script type="module" src="./chat.js"></script>
+  </body>
+</html>
