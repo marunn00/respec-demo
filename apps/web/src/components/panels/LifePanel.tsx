@@ -100,6 +100,12 @@ const KIND_LABELS: Record<LifeReadingKind, string> = {
   saju: "오늘 사주",
   love: "연애·인연",
   compat: "사주 궁합",
+  chart: "사주 원국",
+  daewoon: "대운",
+  today: "오늘의 운세",
+  week: "주간 운세",
+  month: "월간 운세",
+  newyear: "신년 운세",
 };
 
 function parseOptionalIntInput(

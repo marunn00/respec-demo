@@ -294,3 +294,33 @@ describe("compatibility V2", () => {
     expect(r.strengths).toContain("dm_combine");
   });
 });
+
+describe("pet narrative guard", () => {
+  it("templates pass the validator and LLM inventions are rejected", async () => {
+    const { buildFacts, templateNarrative, validateNarrative, narrateSaju } = await import("@/lib/saju/narrative");
+    const p = computeFourPillars("1990-08-30", 21, { birthMinute: 0 });
+    const chart = buildChartV2(p);
+    const today = computeDailyFortuneV2(p, "2026-12-05");
+    const daewoon = computeDaewoon(p, "F", { now: NOW_2026 });
+    const b = computeFourPillars("1999-09-21", 14);
+    const compat = computeCompatibilityV2(p, b);
+    for (const input of [
+      { kind: "chart" as const, chart },
+      { kind: "today" as const, chart, today },
+      { kind: "daewoon" as const, chart, daewoon },
+      { kind: "compat" as const, chart, compat, targetName: "지수" },
+    ]) {
+      const facts = buildFacts(input);
+      const text = templateNarrative(input);
+      expect(validateNarrative(text, facts)).toBe(text);
+      expect(text).not.toMatch(/(습니다|해요|세요)/);
+    }
+    const facts = buildFacts({ kind: "today", chart, today });
+    expect(() => validateNarrative("오늘은 갑자 일진이라 최고야, 진짜 좋아!", facts)).toThrow(/unknown_pillar/);
+    expect(() => validateNarrative("오늘 행운 숫자는 42야. 기분 좋게 가자!", facts)).toThrow(/unknown_number/);
+    expect(() => validateNarrative("조심해, 오늘은 사고가 날 수도 있어. 집에 있자.", facts)).toThrow(/banned/);
+    expect(() => validateNarrative("오늘은 좋은 날입니다. 산책을 해 보세요.", facts)).toThrow(/not_banmal/);
+    const r = await narrateSaju({ kind: "today", chart, today });
+    expect(r.source).toBe("template");
+  });
+});

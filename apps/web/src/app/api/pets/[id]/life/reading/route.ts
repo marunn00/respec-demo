@@ -1,4 +1,4 @@
-import { createLifeReading, listLifeReadings } from "@/lib/life";
+import { createLifeReading, getSajuV2View, listLifeReadings } from "@/lib/life";
 import {
   handleRouteError,
   jsonOk,
@@ -18,6 +18,19 @@ export async function GET(
     const user = await requireUserByNickname(
       url.searchParams.get("nickname") ?? ""
     );
+    const kind = url.searchParams.get("kind");
+    if (kind) {
+      // v3 read-only views: chart | daewoon | today | week | month | newyear (no reward, not persisted)
+      const view = await getSajuV2View(user.id, petId, {
+        kind,
+        gender: url.searchParams.get("gender") ?? undefined,
+        date: url.searchParams.get("date") ?? undefined,
+        year: url.searchParams.get("year") ?? undefined,
+        month: url.searchParams.get("month") ?? undefined,
+        narrate: url.searchParams.get("narrate") === "1",
+      });
+      return jsonOk({ view });
+    }
     const data = await listLifeReadings(user.id, petId);
     return jsonOk(data);
   } catch (err) {
@@ -49,6 +62,11 @@ export async function POST(
       targetBirthCalendar: body.targetBirthCalendar,
       targetBirthIsLeapMonth: body.targetBirthIsLeapMonth,
       topic: body.topic,
+      gender: body.gender,
+      date: body.date,
+      year: body.year,
+      month: body.month,
+      narrate: body.narrate,
     });
     return jsonOk(outcome, 201);
   } catch (err) {
