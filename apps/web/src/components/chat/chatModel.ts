@@ -1,4 +1,5 @@
 import type { MealDraftDto } from "@/lib/apiClient";
+import type { AgentReasonFields } from "@/lib/contracts";
 import type { ChatMessageSummary, PetDialogueResult } from "@/lib/llm/agent";
 import type { DailyFortuneSummary } from "@/lib/sajuMeta";
 import type { LastAction } from "@/components/home/homeModel";
@@ -11,7 +12,9 @@ export type ChatAttachment =
       summary: string;
       fortune: DailyFortuneSummary | null;
       rewarded?: boolean;
-    };
+    }
+  | { kind: "meal_profile" }
+  | { kind: "birthday" };
 
 export interface ChatItem {
   key: string;
@@ -21,13 +24,17 @@ export interface ChatItem {
   createdAt: string;
   isProactive: boolean;
   factBadge?: string | null;
-  /** "왜 연락했어?" line for proactive messages (agent reason). */
+  /** "왜?" line for proactive messages (agent reason). */
   reason?: string | null;
+  reasonSource?: "agent" | "rules" | null;
+  /** Local object URL for a photo the user just sent. */
+  photoUrl?: string;
   attachment?: ChatAttachment;
   pending?: boolean;
+  failed?: boolean;
 }
 
-export function itemsFromHistory(messages: ChatMessageSummary[]): ChatItem[] {
+export function itemsFromHistory(messages: (ChatMessageSummary & AgentReasonFields)[]): ChatItem[] {
   return messages.map((m) => ({
     key: `m${m.id}`,
     id: m.id,
@@ -36,6 +43,8 @@ export function itemsFromHistory(messages: ChatMessageSummary[]): ChatItem[] {
     createdAt: m.createdAt,
     isProactive: m.isProactive,
     factBadge: m.factBadge,
+    reason: m.isProactive && m.agentReason ? m.agentReason : undefined,
+    reasonSource: m.isProactive ? (m.agentSource ?? null) : null,
   }));
 }
 
@@ -76,7 +85,10 @@ export function userItem(text: string, now = new Date()): ChatItem {
   return { key: `u${now.getTime()}`, role: "user", text, createdAt: now.toISOString(), isProactive: false, pending: true };
 }
 
-/** Puts the agent's reason under the most recent proactive pet message. */
+/**
+ * Messages carry their own agentReason when the server provides it. Otherwise the life-state's
+ * lastAction reason goes under the most recent proactive message. Never an empty "왜?".
+ */
 export function annotateReason(items: ChatItem[], lastAction: LastAction | null | undefined): ChatItem[] {
   if (!lastAction?.reason) return items;
   let idx = -1;
@@ -86,8 +98,8 @@ export function annotateReason(items: ChatItem[], lastAction: LastAction | null 
       break;
     }
   }
-  if (idx < 0) return items;
-  return items.map((it, i) => (i === idx ? { ...it, reason: lastAction.reason } : it));
+  if (idx < 0 || items[idx].reason) return items;
+  return items.map((it, i) => (i === idx ? { ...it, reason: lastAction.reason, reasonSource: lastAction.source } : it));
 }
 
 /** Groups consecutive bubbles of the same sender so only the last one shows time / avatar. */
@@ -96,4 +108,12 @@ export function isGroupEnd(items: ChatItem[], i: number): boolean {
   if (!next) return true;
   if (next.role !== items[i].role) return true;
   return new Date(next.createdAt).getTime() - new Date(items[i].createdAt).getTime() > 5 * 60_000;
+}
+
+/** "오늘 오후 1:30" style separators when the day changes or 1h passes. */
+export function needsTimeSeparator(items: ChatItem[], i: number): boolean {
+  if (i === 0) return true;
+  const prev = new Date(items[i - 1].createdAt).getTime();
+  const cur = new Date(items[i].createdAt).getTime();
+  return cur - prev > 60 * 60_000;
 }

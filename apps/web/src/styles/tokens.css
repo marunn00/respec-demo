@@ -2,7 +2,8 @@
  * re:spec v3 design tokens (spec §6.4).
  * Scoped to .rs-root so the legacy /hub page keeps its own dark pixel theme.
  */
-.rs-root {
+.rs-root,
+.rs-scope {
   /* color */
   --bg: #f6f3ea;
   --bg-2: #efeadc;

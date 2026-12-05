@@ -3,6 +3,9 @@
 import React, { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { VillageCanvas } from "@/components/home/VillageCanvas";
+import { ActionRing } from "@/components/home/ActionRing";
+import { categoryColor } from "@/components/home/petColors";
+import { isMealCategory, isSajuCategory } from "@/components/home/homeModel";
 import { useVillage } from "@/components/home/VillageProvider";
 import { kstHour } from "@/components/home/homeModel";
 import { PetAvatar } from "./PetAvatar";
@@ -78,8 +81,10 @@ function RouteFade({ children }: { children: React.ReactNode }) {
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/home";
-  const { unread, now, ready } = useSession();
-  const { roomPetId, wipe } = useVillage();
+  const { unread, now, ready, pets } = useSession();
+  const village = useVillage();
+  const { roomPetId, wipe } = village;
+  const ringPet = pets.find((p) => p.id === village.selectedPetId) ?? null;
   const sheets = useSheets();
   const isHome = pathname === "/home";
   const isAdopt = pathname.startsWith("/adopt");
@@ -115,6 +120,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="rs-stage" aria-hidden={!isHome}>
         <VillageCanvas />
         <div className="rs-stage__vignette" />
+        {ringPet && isHome && !village.decorOn ? (
+          <ActionRing
+            pet={ringPet}
+            inRoom={Boolean(roomPetId)}
+            onClose={() => village.selectPet(null)}
+            onAction={(key) => {
+              village.selectPet(null);
+              if (key === "chat") sheets.openChat(ringPet.id);
+              else if (key === "more") sheets.openPet(ringPet.id);
+              else if (key === "room") void village.enterRoom(ringPet.id, categoryColor(ringPet.category));
+              else if (key === "decor") village.setDecorOn(true);
+              else if (key === "record") {
+                if (isMealCategory(ringPet.category)) sheets.openChat(ringPet.id, { action: "camera" });
+                else if (isSajuCategory(ringPet.category)) sheets.openChat(ringPet.id, { action: "saju" });
+                else sheets.openPanel("goal", ringPet.id);
+              }
+            }}
+          />
+        ) : null}
       </div>
 
       <div className="rs-column">

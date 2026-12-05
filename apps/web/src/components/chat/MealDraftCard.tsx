@@ -32,6 +32,7 @@ export function MealDraftCard({
   saved,
   onSave,
   onEdit,
+  onViewRecords,
 }: {
   draft: MealDraftDto;
   defaultSlot: MealSlotKey;
@@ -40,6 +41,7 @@ export function MealDraftCard({
   saved?: boolean;
   onSave: (submit: MealDraftSubmit) => Promise<void>;
   onEdit?: () => void;
+  onViewRecords?: () => void;
 }) {
   const [slot, setSlot] = useState<MealSlotKey>(draft.slot ?? defaultSlot);
   const [items, setItems] = useState(draft.items.map((it) => ({ ...it })));
@@ -64,6 +66,11 @@ export function MealDraftCard({
           <strong>{SLOT_LABEL_KO[slot]} 기록 완료</strong>
           <span>{items.map((it) => it.name).join(", ")}</span>
         </div>
+        {onViewRecords ? (
+          <button type="button" className="rs-text-btn" onClick={onViewRecords}>
+            기록에서 보기 <Icon name="chevron" size={14} />
+          </button>
+        ) : null}
       </div>
     );
   }

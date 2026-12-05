@@ -224,7 +224,7 @@ export default function RecordsPage() {
                 <MealCards
                   logs={ready.logs}
                   showKcal={ready.profile.showKcal}
-                  onAdd={() => sheets.openChat(mealPet.id, { camera: true })}
+                  onAdd={() => sheets.openChat(mealPet.id, { action: "camera" })}
                   onOpen={() => sheets.openPanel("meal", mealPet.id)}
                 />
               </section>

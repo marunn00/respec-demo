@@ -232,3 +232,64 @@ export function buildHomeModel(input: {
     unreadTotal: threads.reduce((s, t) => s + Math.max(0, t.unread), 0),
   };
 }
+
+export type TodayCardKind = "adopt" | "unread" | "install" | "reunion" | "next" | "rest";
+
+export interface TodayCardState {
+  kind: TodayCardKind;
+  petId: number | null;
+  text: string;
+}
+
+/** One card above the tab bar; first matching rule wins (UX spec §7.3). */
+export function buildTodayCard(input: {
+  pets: Pick<PetSummary, "id" | "name" | "category" | "mood">[];
+  lifeStates: Record<number, AgentLifeState | null | undefined>;
+  threads: InboxThreadDto[];
+  now: Date;
+  showInstall: boolean;
+  reunion: boolean;
+}): TodayCardState {
+  const { pets, lifeStates, threads, now } = input;
+  if (pets.length === 0) return { kind: "adopt", petId: null, text: "첫 펫을 데려와 볼까요?" };
+
+  const unread = [...threads]
+    .filter((t) => t.unread > 0 && t.lastMessage?.isProactive && pets.some((p) => p.id === t.petId))
+    .sort((a, b) => (b.lastMessage?.createdAt ?? "").localeCompare(a.lastMessage?.createdAt ?? ""))[0];
+  if (unread?.lastMessage) {
+    const first = unread.lastMessage.content.split("\n")[0].trim();
+    return { kind: "unread", petId: unread.petId, text: `${unread.petName} · ${first}` };
+  }
+
+  if (input.showInstall) {
+    return {
+      kind: "install",
+      petId: pets[0].id,
+      text: `${josa(pets[0].name, "이/가")} 먼저 연락하려면 홈 화면에 추가해 주세요`,
+    };
+  }
+
+  if (input.reunion) {
+    const total = threads.reduce((s, t) => s + Math.max(0, t.unread), 0);
+    if (total > 0) {
+      const names = pets.slice(0, 2).map((p) => p.name);
+      const who = names.length > 1 ? `${josa(names[0], "와/과")} ${names[1]}` : names[0];
+      return { kind: "reunion", petId: null, text: `그동안 ${josa(who, "이/가")} 소식 ${total}개를 남겼어요` };
+    }
+  }
+
+  let best: { at: number; petId: number; line: string } | null = null;
+  for (const pet of pets) {
+    const state = lifeStates[pet.id] ?? fallbackLifeState(pet, now);
+    const agendaNext = (state.agenda ?? [])
+      .filter((a) => !a.done && new Date(a.at).getTime() >= now.getTime() - 60_000)
+      .sort((a, b) => a.at.localeCompare(b.at))[0];
+    const at = agendaNext?.at ?? state.nextEvent?.at ?? null;
+    if (!at) continue;
+    const label = agendaNext ? agendaNext.intent : state.nextEvent ? SLOT_LABEL[state.nextEvent.slot] : "";
+    const t = new Date(at).getTime();
+    if (!best || t < best.at) best = { at: t, petId: pet.id, line: `다음 · ${formatKstTime(at)} ${pet.name} · ${label}` };
+  }
+  if (best) return { kind: "next", petId: best.petId, text: best.line };
+  return { kind: "rest", petId: null, text: "오늘은 펫들이 느긋하게 쉬는 날이에요" };
+}

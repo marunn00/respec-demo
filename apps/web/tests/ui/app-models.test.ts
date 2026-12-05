@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildHomeModel,
+  buildTodayCard,
   fallbackLifeState,
   fallbackRoutineSlot,
   nextPlanLine,
@@ -185,6 +186,42 @@ describe("chat model", () => {
     expect(out[0].reason).toBeUndefined();
     expect(out[1].reason).toBe("점심 기록이 아직 없어서");
     expect(annotateReason(items, undefined)).toBe(items);
+  });
+});
+
+describe("today card priority", () => {
+  const base = { lifeStates: {}, now: NOW, showInstall: false, reunion: false };
+  it("zero pets → adopt", () => {
+    expect(buildTodayCard({ ...base, pets: [], threads: [] }).kind).toBe("adopt");
+  });
+  it("unread proactive beats install and plan", () => {
+    const c = buildTodayCard({ ...base, showInstall: true, pets: [pet(2, "meal")], threads: [thread(2, 1, "2026-12-05T04:00:00.000Z")] });
+    expect(c.kind).toBe("unread");
+    expect(c.text).toBe("펫2 · 안녕");
+  });
+  it("install beats the next plan", () => {
+    expect(buildTodayCard({ ...base, showInstall: true, pets: [pet(1, "saju")], threads: [] }).kind).toBe("install");
+  });
+  it("reunion summarises unread news", () => {
+    const c = buildTodayCard({
+      ...base,
+      reunion: true,
+      pets: [pet(1, "saju", "별이"), pet(2, "meal", "콩이")],
+      threads: [{ ...thread(1, 2, "2026-12-05T01:00:00.000Z"), lastMessage: null }, { ...thread(2, 1, null) }],
+    });
+    expect(c.text).toBe("그동안 별이와 콩이가 소식 3개를 남겼어요");
+  });
+  it("next plan picks the earliest upcoming item across pets", () => {
+    const c = buildTodayCard({
+      ...base,
+      pets: [pet(1, "saju", "별이"), pet(2, "meal", "콩이")],
+      lifeStates: {
+        1: { ...fallbackLifeState(pet(1, "saju"), NOW), agenda: [{ at: "2026-12-05T12:00:00.000Z", intent: "하루 돌아보기", done: false }] },
+        2: { ...fallbackLifeState(pet(2, "meal"), NOW), agenda: [{ at: "2026-12-05T04:40:00.000Z", intent: "점심 챙기기", done: false }] },
+      },
+      threads: [],
+    });
+    expect(c).toEqual({ kind: "next", petId: 2, text: "다음 · 13:40 콩이 · 점심 챙기기" });
   });
 });
 

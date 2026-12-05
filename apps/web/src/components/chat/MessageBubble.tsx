@@ -4,25 +4,38 @@ import React from "react";
 import type { PetSummary } from "@/lib/pets";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { formatKstTime } from "@/components/home/homeModel";
+import { categoryColor } from "@/components/home/petColors";
 import type { ChatItem } from "./chatModel";
 
 export function MessageBubble({
   item,
   pet,
   groupEnd,
+  onRetry,
   children,
 }: {
   item: ChatItem;
   pet: PetSummary | null;
   groupEnd: boolean;
+  onRetry?: () => void;
   children?: React.ReactNode;
 }) {
   if (item.role === "user") {
     return (
       <div className={`rs-msg rs-msg--me ${groupEnd ? "is-end" : ""} ${item.pending ? "is-pending" : ""}`}>
         <div className="rs-msg__col">
-          <div className="rs-bubble rs-bubble--me">{item.text}</div>
-          {groupEnd ? <span className="rs-msg__time">{formatKstTime(item.createdAt)}</span> : null}
+          {item.photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="rs-bubble-photo" src={item.photoUrl} alt="보낸 사진" />
+          ) : null}
+          {item.text ? <div className="rs-bubble rs-bubble--me">{item.text}</div> : null}
+          {item.failed ? (
+            <button type="button" className="rs-msg__failed" onClick={onRetry}>
+              ! 보내지 못했어요 · 다시 보내기
+            </button>
+          ) : groupEnd ? (
+            <span className="rs-msg__time">{formatKstTime(item.createdAt)}</span>
+          ) : null}
         </div>
       </div>
     );
@@ -30,20 +43,24 @@ export function MessageBubble({
   return (
     <div className={`rs-msg rs-msg--pet ${groupEnd ? "is-end" : ""}`}>
       <div className="rs-msg__avatar">
-        {groupEnd && pet ? (
-          <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={32} />
-        ) : null}
+        {groupEnd && pet ? <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={32} /> : null}
       </div>
       <div className="rs-msg__col">
-        {item.isProactive ? <span className="rs-msg__kicker">먼저 보낸 소식</span> : null}
-        <div className={`rs-bubble rs-bubble--pet ${item.isProactive ? "is-proactive" : ""}`}>
-          <span className="rs-pixel">{item.text}</span>
-        </div>
+        {item.text ? (
+          <div className={`rs-bubble rs-bubble--pet ${item.isProactive ? "is-proactive" : ""}`}>
+            <span className="rs-pixel">{item.text}</span>
+          </div>
+        ) : null}
         {item.factBadge ? <span className="rs-msg__fact">{item.factBadge}</span> : null}
         {children}
         {item.reason ? (
           <span className="rs-msg__why">
-            <span>왜 연락했어?</span> · {item.reason}
+            <i
+              className="rs-msg__why-dot"
+              style={{ background: item.reasonSource === "agent" && pet ? categoryColor(pet.category) : undefined }}
+              aria-hidden
+            />
+            왜? · {item.reason}
           </span>
         ) : null}
         {groupEnd ? <span className="rs-msg__time">{formatKstTime(item.createdAt)}</span> : null}
@@ -52,17 +69,35 @@ export function MessageBubble({
   );
 }
 
-export function TypingBubble({ pet }: { pet: PetSummary | null }) {
+export function TypingBubble({ pet, slow }: { pet: PetSummary | null; slow?: boolean }) {
   return (
     <div className="rs-msg rs-msg--pet is-end" aria-label="입력 중">
       <div className="rs-msg__avatar">
         {pet ? <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={32} /> : null}
       </div>
-      <div className="rs-bubble rs-bubble--pet rs-typing">
-        <i />
-        <i />
-        <i />
+      <div className="rs-msg__col">
+        <div className="rs-bubble rs-bubble--pet rs-typing">
+          <i />
+          <i />
+          <i />
+        </div>
+        {slow ? <span className="rs-msg__why">생각이 길어지네… 조금만</span> : null}
       </div>
+    </div>
+  );
+}
+
+export function TimeSeparator({ iso, now }: { iso: string; now: Date }) {
+  const d = new Date(new Date(iso).getTime() + 9 * 3600_000);
+  const n = new Date(now.getTime() + 9 * 3600_000);
+  const sameDay = d.toISOString().slice(0, 10) === n.toISOString().slice(0, 10);
+  const yest = new Date(n.getTime() - 86_400_000).toISOString().slice(0, 10) === d.toISOString().slice(0, 10);
+  const h = d.getUTCHours();
+  const time = `${h < 12 ? "오전" : "오후"} ${h % 12 === 0 ? 12 : h % 12}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  const day = sameDay ? "오늘" : yest ? "어제" : `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
+  return (
+    <div className="rs-time-sep" role="separator">
+      {day} {time}
     </div>
   );
 }

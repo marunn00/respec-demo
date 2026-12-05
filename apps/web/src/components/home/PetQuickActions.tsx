@@ -23,24 +23,41 @@ export function recordPanelFor(pet: PetSummary): "meal" | "life" | "goal" {
   return "goal";
 }
 
-/** Toggle the pet onto the Mac desktop (max 2 at once, spec §10.2). */
+/** Pick which desktop pet to send back when a 3rd is summoned: the one updated longest ago (W5 rule). */
+export function pickDesktopEviction(pets: PetSummary[]): PetSummary | null {
+  const out = pets.filter((p) => p.isOnDesktop).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  return out[0] ?? null;
+}
+
+/** PC로 꺼내기 with the max-2 swap confirmation (UX spec §4.7). */
 export function useDesktopToggle() {
   const { nickname, pets, refresh } = useSession();
   const toast = useToast();
+  const sheets = useSheets();
   const [busyId, setBusyId] = useState<number | null>(null);
+
   const toggle = async (pet: PetSummary) => {
     if (!nickname || busyId) return;
     const next = !pet.isOnDesktop;
+    let evict: PetSummary | null = null;
     if (next && pets.filter((p) => p.isOnDesktop).length >= MAX_DESKTOP_PETS) {
-      toast.show(`바탕화면에는 ${MAX_DESKTOP_PETS}마리까지 꺼낼 수 있어요. 한 마리를 먼저 들여보내 주세요.`, "error");
-      return;
+      evict = pickDesktopEviction(pets);
+      if (!evict) return;
+      const answer = await sheets.confirm({
+        title: `PC에는 ${MAX_DESKTOP_PETS}마리까지 나올 수 있어요`,
+        body: `${josa(evict.name, "을/를")} 들여보내고 ${josa(pet.name, "을/를")} 꺼낼까요?`,
+        confirmLabel: "바꾸기",
+        cancelLabel: "취소",
+      });
+      if (answer !== "confirm") return;
     }
     setBusyId(pet.id);
     try {
+      if (evict) await togglePetDesktop(nickname, evict.id, false);
       await togglePetDesktop(nickname, pet.id, next);
       haptic("success");
       toast.show(
-        next ? `${josa(pet.name, "이/가")} PC로 나갔어요. PC 앱이 꺼져 있다면 켜 주세요.` : `${josa(pet.name, "이/가")} 마을로 돌아왔어요.`,
+        next ? `${josa(pet.name, "이/가")} PC 바탕화면으로 갔어요` : `${josa(pet.name, "이/가")} 마을로 돌아왔어요`,
         "success"
       );
       await refresh();
@@ -53,61 +70,26 @@ export function useDesktopToggle() {
   return { toggle, busyId };
 }
 
+/** H2 빠른 보기 (UX spec §7.4). */
 export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () => void }) {
   const sheets = useSheets();
   const village = useVillage();
   const { now } = useSession();
   const life = useLifeState(pet.id);
   const { toggle, busyId } = useDesktopToggle();
-
-  const actions = [
-    {
-      key: "chat",
-      label: "대화",
-      icon: "chat",
-      onClick: () => {
-        onDone();
-        sheets.openChat(pet.id);
-      },
-    },
-    {
-      key: "record",
-      label: isMealCategory(pet.category) ? "식단 기록" : isSajuCategory(pet.category) ? "사주 보기" : "할 일",
-      icon: isMealCategory(pet.category) ? "camera" : isSajuCategory(pet.category) ? "sparkle" : "list",
-      onClick: () => {
-        onDone();
-        if (isMealCategory(pet.category)) sheets.openChat(pet.id, { camera: true });
-        else sheets.openPanel(recordPanelFor(pet), pet.id);
-      },
-    },
-    {
-      key: "room",
-      label: "방",
-      icon: "door",
-      onClick: () => {
-        onDone();
-        void village.enterRoom(pet.id, categoryColor(pet.category));
-      },
-    },
-    {
-      key: "desktop",
-      label: pet.isOnDesktop ? "들여보내기" : "PC로 꺼내기",
-      icon: "desktop",
-      onClick: () => void toggle(pet),
-      active: pet.isOnDesktop,
-      busy: busyId === pet.id,
-    },
-  ];
+  const meal = isMealCategory(pet.category);
+  const saju = isSajuCategory(pet.category);
 
   return (
     <div className="rs-quick">
       <div className="rs-quick__hero">
-        <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={72} animate state="happy" />
+        <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={64} animate />
         <div className="rs-quick__id">
-          <span className="rs-quick__cat" style={{ color: categoryColor(pet.category) }}>
-            {categoryLabel(pet.category)} · Lv.{pet.level}
-          </span>
-          <h3 className="rs-pixel">{pet.name}</h3>
+          <h3>
+            <span className="rs-pixel">{pet.name}</span>
+            <small style={{ color: categoryColor(pet.category) }}>{categoryLabel(pet.category)}</small>
+            <em>Lv.{pet.level}</em>
+          </h3>
           <span className="rs-quick__status">{statusLine(pet.name, life)}</span>
         </div>
       </div>
@@ -115,23 +97,45 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
         <Meter label="기분" value={life?.mood ?? 60} tone="accent" />
         <Meter label="에너지" value={life?.energy ?? 60} tone="brand" />
       </div>
-      <div className="rs-quick__actions">
-        {actions.map((a) => (
-          <button
-            key={a.key}
-            type="button"
-            className={`rs-action ${a.active ? "is-active" : ""}`}
-            onClick={a.onClick}
-            disabled={a.busy}
-          >
-            <span className="rs-action__icon">
-              <Icon name={a.icon} size={22} />
-            </span>
-            <span>{a.label}</span>
-          </button>
-        ))}
-      </div>
       <AgendaList name={pet.name} state={life} now={now} />
+      <div className="rs-quick__secondary">
+        <button
+          type="button"
+          className="rs-btn rs-btn--outline"
+          onClick={() => {
+            onDone();
+            void village.enterRoom(pet.id, categoryColor(pet.category));
+          }}
+        >
+          <Icon name="door" size={18} /> 방 가기
+        </button>
+        <button
+          type="button"
+          className={`rs-btn rs-btn--outline ${pet.isOnDesktop ? "is-on" : ""}`}
+          disabled={busyId === pet.id}
+          onClick={() => void toggle(pet)}
+        >
+          <Icon name="desktop" size={18} /> {pet.isOnDesktop ? "PC에 나와 있어요" : "PC로 꺼내기"}
+        </button>
+      </div>
+      <div className="rs-quick__links">
+        <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel("evolution", pet.id)}>
+          성장 기록 <Icon name="chevron" size={14} />
+        </button>
+        <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel(recordPanelFor(pet), pet.id)}>
+          {meal ? "식단 자세히" : saju ? "사주 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
+        </button>
+      </div>
+      <button
+        type="button"
+        className="rs-btn rs-btn--primary rs-btn--block"
+        onClick={() => {
+          onDone();
+          sheets.openChat(pet.id);
+        }}
+      >
+        대화하기
+      </button>
     </div>
   );
 }

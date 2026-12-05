@@ -16,6 +16,9 @@ interface VillageValue {
   exitRoom: (color?: string) => Promise<void>;
   playReaction: (petId: number, kind: Reaction) => void;
   wipe: { phase: "idle" | "in" | "out"; color: string; seq: number };
+  /** Room decorating mode for the current room. */
+  decorOn: boolean;
+  setDecorOn: (on: boolean) => void;
 }
 
 const VillageContext = createContext<VillageValue | null>(null);
@@ -39,6 +42,11 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
   const [selectedPetId, setSelectedPetId] = useState<number | null>(null);
   const [wipe, setWipe] = useState<VillageValue["wipe"]>({ phase: "idle", color: "#4f8a6b", seq: 0 });
   const busy = useRef(false);
+  const [decorOn, setDecorOnState] = useState(false);
+  const setDecorOn = useCallback((on: boolean) => {
+    setDecorOnState(on);
+    apiRef.current?.setDecorMode(on);
+  }, []);
 
   const setApi = useCallback((next: VillageEngineApi | null) => {
     apiRef.current = next;
@@ -84,6 +92,7 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
         await runWipe(color, async () => {
           await apiRef.current?.exitRoom();
           setRoomPetId(null);
+          setDecorOnState(false);
         });
       } finally {
         busy.current = false;
@@ -107,8 +116,10 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
       exitRoom,
       playReaction,
       wipe,
+      decorOn,
+      setDecorOn,
     }),
-    [api, setApi, roomPetId, selectedPetId, enterRoom, exitRoom, playReaction, wipe]
+    [api, setApi, roomPetId, selectedPetId, enterRoom, exitRoom, playReaction, wipe, decorOn, setDecorOn]
   );
 
   return <VillageContext.Provider value={value}>{children}</VillageContext.Provider>;

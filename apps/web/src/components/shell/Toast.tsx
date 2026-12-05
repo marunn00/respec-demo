@@ -42,7 +42,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="rs-toast-stack" aria-live="polite" role="status">
+      <div className="rs-scope rs-toast-stack" aria-live="polite" role="status">
         {items.map((t) => (
           <div key={t.id} className={`rs-toast rs-toast--${t.tone} ${t.leaving ? "is-leaving" : ""}`}>
             {t.tone === "success" ? <span className="rs-toast__dot" aria-hidden /> : null}

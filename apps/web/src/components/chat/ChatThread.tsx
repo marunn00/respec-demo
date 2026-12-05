@@ -6,16 +6,19 @@ import {
   ApiClientError,
   addMealWater,
   createLifeReading,
+  enterUser,
   formatApiError,
   getMealToday,
   getPetChat,
   recognizeMeal,
   saveMealLog,
+  saveMealProfile,
   sendPetChat,
   type MealDraftDto,
+  type MealProfileDto,
 } from "@/lib/apiClient";
 import { useSession } from "@/components/shell/AppSession";
-import { useSheets } from "@/components/shell/sheetsContext";
+import { useSheets, type ChatAutoAction } from "@/components/shell/sheetsContext";
 import { useToast } from "@/components/shell/Toast";
 import { haptic } from "@/components/shell/haptics";
 import { Icon } from "@/components/shell/Icon";
@@ -28,26 +31,50 @@ import {
   appendDialogueResult,
   isGroupEnd,
   itemsFromHistory,
+  needsTimeSeparator,
   userItem,
   type ChatItem,
 } from "./chatModel";
-import { MessageBubble, TypingBubble } from "./MessageBubble";
+import { MessageBubble, TimeSeparator, TypingBubble } from "./MessageBubble";
 import { SajuCard } from "./SajuCard";
-import { guessSlot, MealDraftCard, SLOT_LABEL_KO, type MealDraftSubmit } from "./MealDraftCard";
+import { guessSlot, MealDraftCard, type MealDraftSubmit } from "./MealDraftCard";
+import { BirthdayCard, MealProfileCard } from "./InlineCards";
 import { QuickChips, type QuickChip } from "./QuickChips";
+
+const drafts = new Map<number, string>(); // per-pet input draft kept for the session (UX §5.2)
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+
+/** Downscale large photos on the client before upload (UX §4.2). */
+async function shrinkPhoto(file: File): Promise<File> {
+  if (file.size <= MAX_PHOTO_BYTES || typeof createImageBitmap !== "function") return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d")?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+    return blob ? new File([blob], "meal.jpg", { type: "image/jpeg" }) : file;
+  } catch {
+    return file;
+  }
+}
 
 export function ChatThread({
   petId,
-  autoCamera = false,
-  onAutoCameraUsed,
+  autoAction = null,
+  onAutoActionUsed,
+  onInputFocus,
 }: {
   petId: number;
-  autoCamera?: boolean;
-  onAutoCameraUsed?: () => void;
+  autoAction?: ChatAutoAction;
+  onAutoActionUsed?: () => void;
+  onInputFocus?: () => void;
 }) {
   const router = useRouter();
   const session = useSession();
-  const { nickname, pets, threadSeq, markRead, setActiveThread, refresh, now } = session;
+  const { nickname, user, pets, threadSeq, markRead, setActiveThread, refresh, now } = session;
   const pet = pets.find((p) => p.id === petId) ?? null;
   const life = useLifeState(petId);
   const sheets = useSheets();
@@ -56,26 +83,44 @@ export function ChatThread({
   const [items, setItems] = useState<ChatItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [sending, setSending] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
-  const [input, setInput] = useState("");
+  const [input, setInputState] = useState(() => drafts.get(petId) ?? "");
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
-  const [mealPrefs, setMealPrefs] = useState<{ showKcal: boolean; needsSetup: boolean } | null>(null);
+  const [mealPrefs, setMealPrefs] = useState<{ showKcal: boolean; needsSetup: boolean; minor: boolean } | null>(null);
+  const [online, setOnline] = useState(true);
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const photos = useRef<Record<string, File>>({});
   const stickToBottom = useRef(true);
+  const autoDone = useRef(false);
 
   const meal = pet ? isMealCategory(pet.category) : false;
   const saju = pet ? isSajuCategory(pet.category) : false;
+
+  const setInput = (v: string) => {
+    drafts.set(petId, v);
+    setInputState(v);
+  };
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
 
   const load = useCallback(async () => {
     if (!nickname) return;
     try {
       const res = await getPetChat(nickname, petId);
       setItems((prev) => {
-        const local = prev.filter((it) => it.attachment && !it.id);
-        const merged = [...itemsFromHistory(res.messages)];
-        // keep client-only cards (saju / meal drafts) in time order
+        const local = prev.filter((it) => !it.id && (it.attachment || it.photoUrl || it.role === "pet"));
+        const merged = itemsFromHistory(res.messages);
         for (const l of local) {
           const idx = merged.findIndex((m) => m.createdAt > l.createdAt);
           if (idx < 0) merged.push(l);
@@ -104,34 +149,32 @@ export function ChatThread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, items.length, petId]);
 
-  useEffect(() => {
-    if (!meal || !nickname) return;
-    getMealToday(nickname, petId)
-      .then((r) =>
-        setMealPrefs(
-          r.today.needsSetup
-            ? { showKcal: false, needsSetup: true }
-            : { showKcal: r.today.profile.showKcal, needsSetup: false }
-        )
-      )
-      .catch(() => setMealPrefs({ showKcal: false, needsSetup: false }));
+  const loadMealPrefs = useCallback(async () => {
+    if (!meal || !nickname) return null;
+    try {
+      const r = await getMealToday(nickname, petId);
+      const prefs = r.today.needsSetup
+        ? { showKcal: false, needsSetup: true, minor: r.today.minor }
+        : { showKcal: r.today.profile.showKcal, needsSetup: false, minor: r.today.minor };
+      setMealPrefs(prefs);
+      return prefs;
+    } catch {
+      const prefs = { showKcal: false, needsSetup: false, minor: true };
+      setMealPrefs(prefs);
+      return prefs;
+    }
   }, [meal, nickname, petId]);
 
   useEffect(() => {
-    if (autoCamera && meal && loaded) {
-      fileRef.current?.click();
-      onAutoCameraUsed?.();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoCamera, meal, loaded]);
+    void loadMealPrefs();
+  }, [loadMealPrefs]);
 
   const shown = useMemo(() => annotateReason(items, life?.lastAction), [items, life?.lastAction]);
 
-  // Keep pinned to the bottom unless the user scrolled up.
   useLayoutEffect(() => {
     const el = listRef.current;
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [shown.length, sending, busyLabel, loaded]);
+  }, [shown.length, sending, busyLabel, loaded, slow]);
 
   const onScroll = () => {
     const el = listRef.current;
@@ -141,24 +184,29 @@ export function ChatThread({
 
   const pushPet = (text: string, extra: Partial<ChatItem> = {}) => {
     const t = new Date();
+    stickToBottom.current = true;
     setItems((prev) => [
       ...prev,
       { key: `l${t.getTime()}-${prev.length}`, role: "pet", text, createdAt: t.toISOString(), isProactive: false, ...extra },
     ]);
   };
 
-  const send = async (raw: string) => {
+  const send = async (raw: string, retryKey?: string) => {
     const text = raw.trim();
     if (!text || !nickname || sending) return;
     stickToBottom.current = true;
-    setInput("");
+    if (!retryKey) setInput("");
     haptic("tap");
-    setItems((prev) => [...prev, userItem(text)]);
+    setItems((prev) =>
+      retryKey
+        ? prev.map((it) => (it.key === retryKey ? { ...it, failed: false, pending: true } : it))
+        : [...prev, userItem(text)]
+    );
     setSending(true);
+    const slowTimer = window.setTimeout(() => setSlow(true), 8000);
     try {
       const res = await sendPetChat(nickname, petId, text);
       setItems((prev) => appendDialogueResult(prev, res));
-      if (res.mealDraft && res.mealDraft.items?.length) haptic("tap");
       void session.refreshInbox();
     } catch (err) {
       if (err instanceof ApiClientError && err.safetyBlocked) {
@@ -167,27 +215,37 @@ export function ChatThread({
           {
             key: `s${Date.now()}`,
             role: "pet",
-            text: err.safetyMessage ?? "지금 많이 힘들다면 혼자 견디지 말고 109(자살예방상담) 또는 1388에 연락해 줘.",
+            text:
+              err.safetyMessage ??
+              "혼자 고민하지 말고 믿을 수 있는 어른이나 보건실, 청소년상담 1388(24시간)에 이야기해도 돼.",
             createdAt: new Date().toISOString(),
             isProactive: false,
           },
         ]);
+      } else if (err instanceof ApiClientError && err.code === "network_error") {
+        setItems((prev) => prev.map((it) => (it.pending && it.role === "user" ? { ...it, pending: false, failed: true } : it)));
       } else {
         setItems((prev) => prev.map((it) => ({ ...it, pending: false })));
         toast.show(formatApiError(err), "error");
       }
     } finally {
+      window.clearTimeout(slowTimer);
+      setSlow(false);
       setSending(false);
     }
   };
 
-  const askSaju = async () => {
+  const askSaju = useCallback(async () => {
     if (!nickname || busyLabel) return;
+    if (!user?.birthDate) {
+      pushPet("생일 알려 주면 오늘 기운을 봐 줄게", { attachment: { kind: "birthday" } });
+      return;
+    }
     setBusyLabel("오늘 기운 보는 중");
     try {
       const out = await createLifeReading(nickname, petId, { kind: "saju" });
       haptic("success");
-      pushPet(out.report?.headline || out.reading.summaryText, {
+      pushPet(out.dailyFortune?.theme ? "오늘 기운 가져왔어" : out.reading.summaryText, {
         attachment: {
           kind: "saju",
           headline: out.report?.headline ?? "",
@@ -195,34 +253,67 @@ export function ChatThread({
           fortune: out.dailyFortune,
           rewarded: out.rewarded,
         },
-        factBadge: out.rewarded && out.rewardPoints ? `+${out.rewardPoints} 포인트` : null,
+        factBadge: out.rewarded && out.rewardPoints ? `+${out.rewardPoints}P` : null,
       });
       village.playReaction(petId, "happy");
       void refresh();
     } catch (err) {
       if (err instanceof ApiClientError && err.code === "birthdate_required_for_saju") {
-        pushPet("생일을 알려 주면 오늘 기운을 볼 수 있어. 나 탭에서 생일을 적어 줘.");
+        pushPet("생일 알려 주면 오늘 기운을 봐 줄게", { attachment: { kind: "birthday" } });
       } else {
         toast.show(formatApiError(err), "error");
       }
     } finally {
       setBusyLabel(null);
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nickname, petId, user?.birthDate, busyLabel]);
 
-  const onPhoto = async (file: File | null) => {
-    if (!file || !nickname) return;
+  const startPhoto = useCallback(async () => {
+    const prefs = mealPrefs ?? (await loadMealPrefs());
+    if (prefs?.needsSetup) {
+      if (!items.some((i) => i.attachment?.kind === "meal_profile")) {
+        pushPet("기록하기 전에 너에 대해 조금만 알려 줘", { attachment: { kind: "meal_profile" } });
+      }
+      return;
+    }
+    fileRef.current?.click();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mealPrefs, loadMealPrefs, items]);
+
+  useEffect(() => {
+    if (!autoAction || !loaded || autoDone.current) return;
+    autoDone.current = true;
+    onAutoActionUsed?.();
+    if (autoAction === "camera" && meal) void startPhoto();
+    if (autoAction === "saju" && saju) void askSaju();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoAction, loaded]);
+
+  const onPhoto = async (picked: File | null) => {
+    if (!picked || !nickname) return;
     stickToBottom.current = true;
-    setBusyLabel("사진 보는 중");
+    const file = await shrinkPhoto(picked);
+    const url = URL.createObjectURL(file);
+    const t = new Date();
+    setItems((prev) => [
+      ...prev,
+      { key: `ph${t.getTime()}`, role: "user", text: "", photoUrl: url, createdAt: t.toISOString(), isProactive: false },
+    ]);
+    setBusyLabel("보는 중");
     try {
-      const res = await recognizeMeal(nickname, petId, "", file);
+      const res = await Promise.race([
+        recognizeMeal(nickname, petId, "", file),
+        new Promise<never>((_, rej) => window.setTimeout(() => rej(new Error("timeout")), 20000)),
+      ]);
       if (res.safetyBlocked) {
         pushPet(res.message ?? "지금은 기록보다 네 마음이 먼저야.");
         return;
       }
       const draft = res.draft;
       if (!draft || draft.items.length === 0) {
-        pushPet("사진에서 음식을 잘 못 찾았어. 뭐 먹었는지 말로 알려 줄래?");
+        pushPet("사진이 잘 안 보여. 뭐 먹었는지 적어 줄래?");
+        document.querySelector<HTMLInputElement>(".rs-composer__input")?.focus();
         return;
       }
       const key = `p${Date.now()}`;
@@ -238,8 +329,8 @@ export function ChatThread({
           attachment: { kind: "meal_draft", draft },
         },
       ]);
-    } catch (err) {
-      toast.show(formatApiError(err), "error");
+    } catch {
+      pushPet("사진이 잘 안 보여. 뭐 먹었는지 적어 줄래?");
     } finally {
       setBusyLabel(null);
     }
@@ -253,10 +344,8 @@ export function ChatThread({
       haptic("success");
       village.playReaction(petId, "eat");
       const reward = res.result.reward;
-      toast.show(
-        reward?.rewardPoints ? `${SLOT_LABEL_KO[submit.slot]} 기록 완료 · +${reward.rewardPoints} 포인트` : `${SLOT_LABEL_KO[submit.slot]} 기록 완료`,
-        "success"
-      );
+      toast.show(reward?.rewardPoints ? `저장했어요 · +${reward.rewardPoints}P` : "저장했어요", "success");
+      pushPet(kstHour(now) < 15 ? "잘 먹었네. 오후엔 물도 한 잔 하자" : "잘 먹었네. 오늘도 고마워");
       void refresh();
       void session.refreshLife(petId);
     } catch (err) {
@@ -267,13 +356,59 @@ export function ChatThread({
 
   const drinkWater = async () => {
     if (!nickname || busyLabel) return;
+    const prefs = mealPrefs ?? (await loadMealPrefs());
+    if (prefs?.needsSetup) {
+      void startPhoto();
+      return;
+    }
     try {
-      const res = await addMealWater(nickname, petId);
-      void res;
+      await addMealWater(nickname, petId);
       haptic("success");
       village.playReaction(petId, "drink");
-      pushPet("물 한 잔 기록했어. 꿀꺽!");
+      pushPet("물 한 잔 기록했어. 꿀꺽");
       void refresh();
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
+    }
+  };
+
+  const saveProfile = async (p: Partial<MealProfileDto>) => {
+    if (!nickname) return;
+    await saveMealProfile(nickname, petId, p);
+    setItems((prev) =>
+      prev.map((it) => (it.attachment?.kind === "meal_profile" ? { ...it, attachment: undefined, text: "고마워. 이제 사진 한 장이면 돼" } : it))
+    );
+    await loadMealPrefs();
+    haptic("success");
+    window.setTimeout(() => fileRef.current?.click(), 250);
+  };
+
+  const saveBirthday = async (date: string, hour: number | null) => {
+    if (!user) return;
+    try {
+      await enterUser({
+        nickname: user.nickname,
+        birthDate: date,
+        birthHour: hour,
+        birthMinute: hour === null ? null : 0,
+        birthCalendar: "solar",
+      });
+      await refresh();
+      setItems((prev) =>
+        prev.map((it) => (it.attachment?.kind === "birthday" ? { ...it, attachment: undefined, text: "생일 고마워. 지금 볼게" } : it))
+      );
+      // user state refresh is async; read directly
+      setBusyLabel(null);
+      const out = await createLifeReading(user.nickname, petId, { kind: "saju" });
+      pushPet("오늘 기운 가져왔어", {
+        attachment: {
+          kind: "saju",
+          headline: out.report?.headline ?? "",
+          summary: out.reading.summaryText,
+          fortune: out.dailyFortune,
+        },
+        factBadge: out.rewarded && out.rewardPoints ? `+${out.rewardPoints}P` : null,
+      });
     } catch (err) {
       toast.show(formatApiError(err), "error");
     }
@@ -281,19 +416,19 @@ export function ChatThread({
 
   const chips: QuickChip[] = [];
   if (meal) {
-    chips.push({ key: "photo", label: "사진으로 기록", icon: "camera", onClick: () => fileRef.current?.click(), disabled: Boolean(busyLabel) });
+    chips.push({ key: "photo", label: "사진 기록", icon: "camera", onClick: () => void startPhoto(), disabled: Boolean(busyLabel) });
     chips.push({ key: "water", label: "물 한 잔", icon: "water", onClick: () => void drinkWater() });
-    chips.push({ key: "records", label: "오늘 식단", icon: "records", onClick: () => router.push(`/records?pet=${petId}`) });
-  }
-  if (saju) {
-    chips.push({ key: "saju", label: "오늘 사주", icon: "sparkle", onClick: () => void askSaju(), disabled: Boolean(busyLabel) });
-    chips.push({ key: "compat", label: "궁합", icon: "heart", onClick: () => sheets.openPanel("life", petId) });
-  }
-  if (!meal && !saju) {
+    chips.push({ key: "summary", label: "오늘 요약", icon: "records", onClick: () => router.push(`/records?pet=${petId}`) });
+  } else if (saju) {
+    chips.push({ key: "saju", label: "오늘 기운", icon: "sparkle", onClick: () => void askSaju(), disabled: Boolean(busyLabel) });
+    chips.push({ key: "compat", label: "궁합 보기", icon: "heart", onClick: () => sheets.openPanel("life", petId) });
+    chips.push({ key: "review", label: "하루 돌아보기", icon: "moon", onClick: () => void send("오늘 하루 같이 돌아보자") });
+  } else {
     chips.push({ key: "goal", label: "오늘 할 일", icon: "list", onClick: () => sheets.openPanel("goal", petId) });
   }
 
   const defaultSlot = guessSlot(kstHour(now));
+  const greeting = pet ? `안녕, 나 ${pet.name}. 편하게 말 걸어` : "안녕";
 
   return (
     <div className="rs-thread">
@@ -304,31 +439,51 @@ export function ChatThread({
             <SkeletonRow />
           </div>
         ) : shown.length === 0 ? (
-          <div className="rs-thread__empty">
-            <p className="rs-pixel">{pet ? `${pet.name}: 안녕! 오늘 어땠어?` : "안녕!"}</p>
-            <span>먼저 인사를 건네 보세요. 지난 대화는 펫이 기억해요.</span>
-          </div>
+          <MessageBubble
+            item={{ key: "hello", role: "pet", text: greeting, createdAt: now.toISOString(), isProactive: false }}
+            pet={pet}
+            groupEnd
+          />
         ) : (
           shown.map((item, i) => (
-            <MessageBubble key={item.key} item={item} pet={pet} groupEnd={isGroupEnd(shown, i) || Boolean(item.attachment)}>
-              {item.attachment?.kind === "meal_draft" ? (
-                <MealDraftCard
-                  draft={item.attachment.draft}
-                  defaultSlot={defaultSlot}
-                  showKcal={mealPrefs?.showKcal ?? false}
-                  hasPhoto={Boolean(photos.current[item.key])}
-                  saved={savedKeys[item.key]}
-                  onSave={(submit) => saveDraft(item.key, submit)}
-                  onEdit={() => sheets.openPanel("meal", petId, { draft: item.attachment?.kind === "meal_draft" ? (item.attachment.draft as MealDraftDto) : null })}
-                />
-              ) : null}
-              {item.attachment?.kind === "saju" ? (
-                <SajuCard headline={item.attachment.headline} summary={item.attachment.summary} fortune={item.attachment.fortune} />
-              ) : null}
-            </MessageBubble>
+            <React.Fragment key={item.key}>
+              {needsTimeSeparator(shown, i) ? <TimeSeparator iso={item.createdAt} now={now} /> : null}
+              <MessageBubble
+                item={item}
+                pet={pet}
+                groupEnd={isGroupEnd(shown, i) || Boolean(item.attachment)}
+                onRetry={() => void send(item.text, item.key)}
+              >
+                {item.attachment?.kind === "meal_draft" ? (
+                  <MealDraftCard
+                    draft={item.attachment.draft}
+                    defaultSlot={defaultSlot}
+                    showKcal={mealPrefs?.showKcal ?? false}
+                    hasPhoto={Boolean(photos.current[item.key])}
+                    saved={savedKeys[item.key]}
+                    onSave={(submit) => saveDraft(item.key, submit)}
+                    onEdit={() =>
+                      sheets.openPanel("meal", petId, {
+                        draft: item.attachment?.kind === "meal_draft" ? (item.attachment.draft as MealDraftDto) : null,
+                      })
+                    }
+                    onViewRecords={() => router.push(`/records?pet=${petId}`)}
+                  />
+                ) : null}
+                {item.attachment?.kind === "saju" ? (
+                  <SajuCard headline={item.attachment.headline} summary={item.attachment.summary} fortune={item.attachment.fortune} />
+                ) : null}
+                {item.attachment?.kind === "meal_profile" ? (
+                  <MealProfileCard minor={mealPrefs?.minor ?? true} onSave={saveProfile} />
+                ) : null}
+                {item.attachment?.kind === "birthday" && user ? (
+                  <BirthdayCard birthYear={user.birthYear} onSave={saveBirthday} />
+                ) : null}
+              </MessageBubble>
+            </React.Fragment>
           ))
         )}
-        {sending ? <TypingBubble pet={pet} /> : null}
+        {sending ? <TypingBubble pet={pet} slow={slow} /> : null}
         {busyLabel ? (
           <div className="rs-thread__busy" role="status">
             <span className="rs-spinner-dots" aria-hidden>
@@ -351,7 +506,7 @@ export function ChatThread({
           }}
         >
           {meal ? (
-            <button type="button" className="rs-composer__icon" aria-label="사진으로 기록" onClick={() => fileRef.current?.click()}>
+            <button type="button" className="rs-composer__icon" aria-label="사진 기록" onClick={() => void startPhoto()} disabled={!online}>
               <Icon name="camera" size={22} />
             </button>
           ) : null}
@@ -359,12 +514,14 @@ export function ChatThread({
             className="rs-composer__input"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={pet ? `${pet.name}에게 메시지 보내기` : "메시지 보내기"}
+            onFocus={onInputFocus}
+            placeholder={!online ? "연결되면 대화할 수 있어요" : pet ? `${pet.name}에게 말하기` : "메시지 보내기"}
             enterKeyHint="send"
             maxLength={500}
             aria-label="메시지"
+            disabled={!online}
           />
-          <button type="submit" className="rs-composer__send" disabled={!input.trim() || sending} aria-label="보내기">
+          <button type="submit" className="rs-composer__send" disabled={!input.trim() || sending || !online} aria-label="보내기">
             <Icon name="send" size={20} stroke={2.4} />
           </button>
         </form>
@@ -384,3 +541,4 @@ export function ChatThread({
     </div>
   );
 }
+

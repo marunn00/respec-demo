@@ -9,6 +9,7 @@ import { buildHomeModel, kstHour } from "./homeModel";
 import { getVillageEngine } from "./getVillageEngine";
 import { useVillage } from "./VillageProvider";
 import { categoryColor } from "./petColors";
+import { useSheets } from "@/components/shell/sheetsContext";
 
 /** Persistent village stage. Lives in the (app) layout so tab switches never re-create the WebGL scene. */
 export function VillageCanvas() {
@@ -18,8 +19,13 @@ export function VillageCanvas() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(false);
+  const sheets = useSheets();
   const petsRef = useRef(pets);
   petsRef.current = pets;
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
+  const sheetsRef = useRef(sheets);
+  sheetsRef.current = sheets;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -36,7 +42,11 @@ export function VillageCanvas() {
     const offs = [
       engine.onPetTap((petId) => {
         haptic("tap");
-        selectPet(petId);
+        engine?.playReaction(petId, "happy");
+        // a pet with news goes straight to the conversation (UX §6.5)
+        const unread = threadsRef.current.find((t) => t.petId === petId)?.unread ?? 0;
+        if (unread > 0) sheetsRef.current.openChat(petId);
+        else selectPet(petId);
       }),
       engine.onHouseTap((petId) => {
         const pet = petsRef.current.find((p) => p.id === petId);

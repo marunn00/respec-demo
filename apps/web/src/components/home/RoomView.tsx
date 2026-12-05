@@ -53,7 +53,7 @@ export function RoomView({ pet }: { pet: PetSummary }) {
           <button
             type="button"
             className="rs-btn rs-btn--soft rs-btn--sm"
-            onClick={() => (isMealCategory(pet.category) ? sheets.openChat(pet.id, { camera: true }) : sheets.openPanel(recordPanelFor(pet), pet.id))}
+            onClick={() => (isMealCategory(pet.category) ? sheets.openChat(pet.id, { action: "camera" }) : sheets.openPanel(recordPanelFor(pet), pet.id))}
           >
             <Icon name={isMealCategory(pet.category) ? "camera" : "sparkle"} size={18} /> 기록
           </button>

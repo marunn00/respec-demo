@@ -26,7 +26,10 @@ export function AgendaList({ name, state, now }: { name: string; state: AgentLif
                 {a.done ? <Icon name="check" size={12} stroke={3} /> : null}
               </span>
               <time>{formatKstTime(a.at)}</time>
-              <span className="rs-agenda__intent">{a.intent}</span>
+              <span className="rs-agenda__intent">
+                {a.intent}
+                {a.why ? <small className="rs-agenda__why">왜? {a.why}</small> : null}
+              </span>
               {a.done ? <span className="sr-only">완료</span> : null}
             </li>
           ))}

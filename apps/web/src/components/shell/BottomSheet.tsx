@@ -19,6 +19,8 @@ export interface BottomSheetProps {
   className?: string;
   /** Called after the closing animation finished and the sheet unmounted. */
   onExited?: () => void;
+  /** Imperative snap (e.g. 92% when the chat input gets focus). Bump `seq` to re-apply. */
+  requestSnap?: { snap: number; seq: number } | null;
 }
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -48,6 +50,7 @@ export function BottomSheet({
   ariaLabel,
   className,
   onExited,
+  requestSnap,
 }: BottomSheetProps) {
   const [mounted, setMounted] = useState(open);
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -148,6 +151,13 @@ export function BottomSheet({
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
   }, []);
 
+  useEffect(() => {
+    if (!requestSnap || !open || !mounted) return;
+    if (Math.abs(snapRef.current - requestSnap.snap) < 0.001) return;
+    settleAt(requestSnap.snap);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestSnap?.seq]);
+
   // Escape closes
   useEffect(() => {
     if (!open) return;
@@ -185,6 +195,10 @@ export function BottomSheet({
 
   const beginDrag = (e: React.PointerEvent, fromBody: boolean) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    // controls inside the grab area keep their own taps
+    if ((e.target as HTMLElement).closest?.("button, a, input, textarea, select, [data-no-drag]")) return;
+    // mouse users scroll the body with the wheel; only the handle drags on desktop
+    if (fromBody && e.pointerType === "mouse") return;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     drag.current = {
       startY: e.clientY,

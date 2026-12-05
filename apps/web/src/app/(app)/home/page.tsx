@@ -1,113 +1,148 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from "react";
-import Link from "next/link";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { useToast } from "@/components/shell/Toast";
-import { Icon } from "@/components/shell/Icon";
 import { Skeleton } from "@/components/shell/Skeleton";
-import { PetAvatar } from "@/components/shell/PetAvatar";
 import { josa } from "@/components/shell/josa";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { RoomView } from "@/components/home/RoomView";
 import { TodayCard } from "@/components/home/TodayCard";
-import { buildHomeModel } from "@/components/home/homeModel";
+import { buildTodayCard } from "@/components/home/homeModel";
 import { useVillage } from "@/components/home/VillageProvider";
+import { categoryColor } from "@/components/home/petColors";
+import { isIos, isStandalone } from "@/lib/pwa/installPrompt";
+
+const MAX_LOTS = 4;
+const INSTALL_SEEN = "respec.installCardSeen"; // localStorage: times shown (max 2)
+const INSTALL_SESSION = "respec.installCardHidden"; // sessionStorage
+const LAST_VISIT = "respec.lastVisitAt";
+
+function readInstallEligible(): boolean {
+  try {
+    if (!isIos() || isStandalone()) return false;
+    if (window.sessionStorage.getItem(INSTALL_SESSION)) return false;
+    return Number(window.localStorage.getItem(INSTALL_SEEN) ?? "0") < 2;
+  } catch {
+    return false;
+  }
+}
+
+function readReunion(): boolean {
+  try {
+    const flag = window.sessionStorage.getItem("respec.reunion");
+    if (flag !== null) return flag === "1";
+    const last = Number(window.localStorage.getItem(LAST_VISIT) ?? "0");
+    const reunion = last > 0 && Date.now() - last > 3 * 86_400_000;
+    window.sessionStorage.setItem("respec.reunion", reunion ? "1" : "0");
+    window.localStorage.setItem(LAST_VISIT, String(Date.now()));
+    return reunion;
+  } catch {
+    return false;
+  }
+}
 
 export default function HomePage() {
   const router = useRouter();
-  const { pets, lifeStates, threads, now, unread, loading, devClock } = useSession();
+  const { pets, lifeStates, threads, now, loading, devClock } = useSession();
   const sheets = useSheets();
   const toast = useToast();
   const village = useVillage();
-  const model = useMemo(() => buildHomeModel({ pets, lifeStates, threads, now }), [pets, lifeStates, threads, now]);
-  const welcomed = useRef(false);
+  const [installEligible, setInstallEligible] = useState(false);
+  const [reunion, setReunion] = useState(false);
+  const handledQuery = useRef(false);
 
-  // Fresh adoption: greet and fly to the new house.
   useEffect(() => {
-    if (welcomed.current || loading) return;
-    const id = Number(new URLSearchParams(window.location.search).get("welcome"));
-    if (!id) return;
-    const pet = pets.find((p) => p.id === id);
-    if (!pet) return;
-    welcomed.current = true;
-    toast.show(`${josa(pet.name, "이/가")} 마을에 이사 왔어요`, "success");
-    void village.api?.focusHouse(id);
-    village.playReaction(id, "happy");
+    setInstallEligible(readInstallEligible());
+    setReunion(readReunion());
+  }, []);
+
+  // Deep links: ?welcome= (after adoption), ?chat=, ?room=
+  useEffect(() => {
+    if (handledQuery.current || loading || !village.api) return;
+    const q = new URLSearchParams(window.location.search);
+    const welcome = Number(q.get("welcome"));
+    const chat = Number(q.get("chat"));
+    const room = Number(q.get("room"));
+    if (!welcome && !chat && !room) {
+      handledQuery.current = true;
+      return;
+    }
+    handledQuery.current = true;
     router.replace("/home");
-  }, [loading, pets, toast, village, router]);
+    const find = (id: number) => pets.find((p) => p.id === id);
+    if (welcome) {
+      const pet = find(welcome);
+      if (!pet) return;
+      void (async () => {
+        await village.api?.focusHouse(welcome);
+        await village.api?.playHouseBuild(welcome);
+        toast.show(`${josa(pet.name, "이/가")} 이사 왔어요`, "success");
+        village.playReaction(welcome, "happy");
+      })();
+    } else if (chat) {
+      if (find(chat)) sheets.openChat(chat);
+      else toast.show("찾을 수 없는 펫이에요", "error");
+    } else if (room) {
+      const pet = find(room);
+      if (pet) void village.enterRoom(room, categoryColor(pet.category));
+      else toast.show("찾을 수 없는 펫이에요", "error");
+    }
+  }, [loading, pets, village, sheets, toast, router]);
+
+  const card = useMemo(
+    () => buildTodayCard({ pets, lifeStates, threads, now, showInstall: installEligible, reunion }),
+    [pets, lifeStates, threads, now, installEligible, reunion]
+  );
 
   const roomPet = pets.find((p) => p.id === village.roomPetId) ?? null;
   if (roomPet) return <RoomView pet={roomPet} />;
 
+  const cardPet = card.petId ? pets.find((p) => p.id === card.petId) ?? null : null;
+
   return (
     <div className="rs-home">
-      <HomeHeader now={now} unread={unread} devClock={devClock.overridden} />
-
+      <HomeHeader now={now} devClock={devClock.overridden} canAdopt={!loading && pets.length > 0 && pets.length < MAX_LOTS} />
       <div className="rs-home__spacer" />
-
-      <section className="rs-home__feed" aria-label="오늘 펫 소식">
-        <div className="rs-home__feed-head" data-interactive>
-          <h2>오늘 펫 소식</h2>
-          {!model.isEmpty ? (
-            <Link href="/adopt" className="rs-text-btn">
-              <Icon name="plus" size={16} stroke={2.2} /> 새 펫
-            </Link>
-          ) : null}
-        </div>
-
+      <div className="rs-home__dock">
         {loading ? (
-          <div className="rs-home__cards" data-interactive>
-            <div className="rs-today is-skeleton">
-              <Skeleton width={48} height={48} radius={16} />
-              <div style={{ flex: 1, display: "grid", gap: 8 }}>
-                <Skeleton width="40%" height={14} />
-                <Skeleton width="85%" height={14} />
-                <Skeleton width="60%" height={12} />
-              </div>
-            </div>
-          </div>
-        ) : model.showAdoptCta ? (
-          <div className="rs-empty-hero" data-interactive>
-            <div className="rs-empty-hero__pets">
-              <PetAvatar species="spirit" category="saju" size={64} animate />
-              <PetAvatar species="panda" category="meal" size={64} animate />
-            </div>
-            <h3>아직 마을이 조용해요</h3>
-            <p>첫 펫을 데려오면 빈 집터에 집이 지어지고, 펫이 먼저 말을 걸어요.</p>
-            <Link href="/adopt" className="rs-btn rs-btn--primary rs-btn--block">
-              첫 펫 데려오기
-            </Link>
+          <div className="rs-todaycard is-skeleton" data-interactive>
+            <Skeleton width={40} height={40} radius={14} />
+            <Skeleton width="70%" height={14} />
           </div>
         ) : (
-          <div className="rs-home__cards" data-interactive>
-            {model.cards.map((card) => {
-              const pet = pets.find((p) => p.id === card.petId);
-              if (!pet) return null;
-              return (
-                <TodayCard
-                  key={card.petId}
-                  card={card}
-                  pet={pet}
-                  onOpen={() => sheets.openChat(pet.id)}
-                  onAvatar={() => sheets.openPet(pet.id)}
-                />
-              );
-            })}
-            <Link href="/adopt" className="rs-today rs-today--add">
-              <span className="rs-today__add-icon">
-                <Icon name="plus" size={22} stroke={2.2} />
-              </span>
-              <span>
-                <strong>새 펫 데려오기</strong>
-                <small>빈 집터가 기다리고 있어요</small>
-              </span>
-            </Link>
-          </div>
+          <TodayCard
+            card={card}
+            pet={cardPet}
+            onOpen={() => {
+              if (card.kind === "unread" && card.petId) sheets.openChat(card.petId);
+              else if (card.kind === "reunion") router.push("/inbox");
+              else sheets.openToday();
+            }}
+            onInstall={() => {
+              try {
+                window.localStorage.setItem(INSTALL_SEEN, String(Number(window.localStorage.getItem(INSTALL_SEEN) ?? "0") + 1));
+                window.sessionStorage.setItem(INSTALL_SESSION, "1");
+              } catch {
+                // ignore
+              }
+              setInstallEligible(false);
+              sheets.openInstall();
+            }}
+            onInstallLater={() => {
+              try {
+                window.localStorage.setItem(INSTALL_SEEN, String(Number(window.localStorage.getItem(INSTALL_SEEN) ?? "0") + 1));
+                window.sessionStorage.setItem(INSTALL_SESSION, "1");
+              } catch {
+                // ignore
+              }
+              setInstallEligible(false);
+            }}
+          />
         )}
-      </section>
+      </div>
     </div>
   );
 }
