@@ -9,6 +9,9 @@ import { buildTerrain, type TerrainBuild } from "./terrain";
 import { buildNature, type NatureBuild } from "./nature";
 import { buildProps, type PropsBuild } from "./houses";
 import { createWorldUniforms, type WorldUniforms } from "./worldShader";
+import type { SunState } from "./sunModel";
+import type { WeatherMix } from "./weatherState";
+import { PrecipLayer } from "./weatherFx";
 
 export interface Palette {
   skyTop: THREE.Color;
@@ -130,6 +133,73 @@ export function paletteFor(l: LightingState): Palette {
   return out;
 }
 
+function clonePalette(p: Omit<Palette, "glow">, glow: number): Palette {
+  return {
+    skyTop: p.skyTop.clone(),
+    skyHorizon: p.skyHorizon.clone(),
+    fog: p.fog.clone(),
+    sun: p.sun.clone(),
+    sunIntensity: p.sunIntensity,
+    hemiSky: p.hemiSky.clone(),
+    hemiGround: p.hemiGround.clone(),
+    hemiIntensity: p.hemiIntensity,
+    waterDeep: p.waterDeep.clone(),
+    waterMid: p.waterMid.clone(),
+    waterShallow: p.waterShallow.clone(),
+    foam: p.foam.clone(),
+    glow,
+    night: p.night,
+    stars: p.stars,
+    cloud: p.cloud,
+  };
+}
+
+const COLOR_KEYS = ["skyTop", "skyHorizon", "fog", "sun", "hemiSky", "hemiGround", "waterDeep", "waterMid", "waterShallow", "foam"] as const;
+
+/** Desaturate + dim a colour (cloud cover, storms). */
+function grey(c: THREE.Color, amount: number, dim: number): void {
+  const l = c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
+  c.r += (l - c.r) * amount;
+  c.g += (l - c.g) * amount;
+  c.b += (l - c.b) * amount;
+  c.multiplyScalar(dim);
+}
+
+/**
+ * Continuous palette from the real sun and the weather:
+ *  low morning sun → "morning" look rising into "day"; golden hours pull toward the warm
+ *  "sunset" look (dawn more lightly than dusk); blue hour / twilight / night toward "night".
+ *  Cloud cover flattens and desaturates, thunder darkens, fog thickens.
+ */
+export function paletteForSun(sun: SunState, w: WeatherMix): Palette {
+  const e = sun.elevation;
+  const s01 = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const p = clonePalette(sun.morning ? LOOKS.morning : LOOKS.day, sun.glow);
+  if (sun.morning) lerpPalette(p, clonePalette(LOOKS.day, sun.glow), s01(6, 24, e));
+  lerpPalette(p, clonePalette(LOOKS.sunset, sun.glow), sun.golden * (sun.morning ? 0.55 : 1) * (1 - sun.night));
+  lerpPalette(p, clonePalette(LOOKS.night, sun.glow), sun.night);
+  p.glow = sun.glow;
+  // weather
+  const c = Math.max(w.cloud, w.fog * 0.8);
+  const storm = w.thunder;
+  for (const k of COLOR_KEYS) grey(p[k], c * 0.5 + storm * 0.2, 1 - c * 0.18 - storm * 0.28);
+  p.sunIntensity *= 1 - 0.62 * c - 0.2 * storm;
+  p.hemiIntensity *= 1 + 0.12 * c - 0.15 * storm;
+  p.cloud = Math.min(0.6, 0.12 + 0.45 * w.cloud) * (1 - sun.night);
+  if (w.fog > 0.01) {
+    const mist = new THREE.Color("#c8d0d8").multiplyScalar(0.35 + 0.65 * (1 - sun.night));
+    p.fog.lerp(mist, w.fog * 0.85);
+    p.skyHorizon.lerp(mist, w.fog * 0.7);
+  }
+  if (w.snow > 0.01) p.skyHorizon.lerp(new THREE.Color("#dfe6ee").multiplyScalar(1 - 0.6 * sun.night), w.snow * 0.4);
+  // overcast: lanterns and windows come on earlier
+  p.glow = Math.max(p.glow, Math.min(1, c * 0.45 + storm * 0.5));
+  return p;
+}
+
 function lerpPalette(cur: Palette, target: Palette, k: number): void {
   const cols: (keyof Palette)[] = ["skyTop", "skyHorizon", "fog", "sun", "hemiSky", "hemiGround", "waterDeep", "waterMid", "waterShallow", "foam"];
   for (const c of cols) (cur[c] as THREE.Color).lerp(target[c] as THREE.Color, k);
@@ -222,6 +292,7 @@ export class VillageWorld {
     this.sun.shadow.radius = 2;
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
+    this.scene.add(this.rain.mesh, this.snow.mesh, this.splash.mesh);
   }
 
   build(layout: VillageLayout): void {
@@ -241,6 +312,35 @@ export class VillageWorld {
     this.nature?.dispose();
     this.content.clear();
     this.terrain = this.props = this.nature = null;
+  }
+
+  /** weather particle layers (added to the scene, updated from the engine) */
+  readonly rain = new PrecipLayer("rain");
+  readonly snow = new PrecipLayer("snow");
+  readonly splash = new PrecipLayer("splash");
+  /** fog amount 0..1 (engine scales fog near/far with it) */
+  fogAmount = 0;
+
+  /** Continuous sun + weather (replaces setLighting's 4 fixed looks). */
+  setSun(sun: SunState, weather: WeatherMix, instant: boolean): void {
+    const pal = paletteForSun(sun, weather);
+    this.target = pal;
+    this.targetSunDir.set(sun.dir[0], sun.dir[1], sun.dir[2]).normalize();
+    this.fogAmount = weather.fog;
+    if (!this.current || instant) {
+      this.current = paletteForSun(sun, weather);
+      this.sunDir.copy(this.targetSunDir);
+    }
+    const u = this.uniforms;
+    u.uWet.value = weather.wet;
+    u.uSnowCover.value = weather.snowCover;
+    if (this.current) u.uSkyCol.value.copy(this.current.skyHorizon);
+    u.uSnowLight.value = 0.45 + 0.55 * (1 - sun.night) * (1 - weather.cloud * 0.25);
+    const wm = this.terrain?.waterMaterial;
+    if (wm) {
+      wm.uniforms.uRain.value = weather.rain;
+      wm.uniforms.uMist.value = weather.fog;
+    }
   }
 
   setLighting(l: LightingState, instant: boolean): void {
@@ -299,6 +399,9 @@ export class VillageWorld {
 
   dispose(): void {
     this.clear();
+    this.rain.dispose();
+    this.snow.dispose();
+    this.splash.dispose();
     this.sky.geometry.dispose();
     (this.sky.material as THREE.Material).dispose();
     this.sun.shadow.map?.dispose();

@@ -21,9 +21,20 @@ import { MeshBatcher, worldBox, scaleUv, type Tint } from "./batch";
 import { genomeFor } from "./villagePets";
 import { ActivityPlayer, DEFAULT_EMOTE, EmoteBubble, toEmoteId } from "./activities";
 import type { Bursts } from "./effects";
-import { paintChecker, paintConstellationWall, paintCreamWall, paintDrawers, paintPlanksTinted, paintTileWall } from "./roomArt";
+import {
+  paintChecker,
+  paintConstellationWall,
+  paintCreamWall,
+  paintDrawers,
+  paintPlanksTinted,
+  paintRainGlass,
+  paintSkyWall,
+  paintSnowGlass,
+  paintTileWall,
+} from "./roomArt";
+import type { WeatherMix } from "./weatherState";
 
-export type RoomTheme = "saju" | "meal" | "cozy";
+export type RoomTheme = "saju" | "meal" | "weather" | "cozy";
 export type Rot = 0 | 90 | 180 | 270;
 
 export interface DecorItemInput {
@@ -48,6 +59,7 @@ export interface DecorGhost {
 export function roomThemeFor(category: PetCategory | string): RoomTheme {
   if (category === "saju") return "saju";
   if (category === "meal") return "meal";
+  if (category === "weather") return "weather";
   return "cozy";
 }
 
@@ -60,6 +72,7 @@ const BACK_Z = -5.3;
 const NATIVE_THEME: Record<RoomTheme, string[]> = {
   saju: ["theme_observatory"],
   meal: ["theme_cozy_loft"],
+  weather: ["theme_observatory"], // the weather pet's starter room
   cozy: [],
 };
 
@@ -84,6 +97,16 @@ export const DEFAULT_FURNITURE: Record<RoomTheme, Omit<DecorItemInput, "key">[]>
     { itemId: "rug_woven", x: 4, y: 4, rotation: 0 },
     { itemId: "bed_cozy", x: 0, y: 6, rotation: 0 },
     { itemId: "lantern_paper", x: 0, y: 3, rotation: 0 },
+  ],
+  weather: [
+    { itemId: "bed_cozy", x: 0, y: 1, rotation: 0 },
+    { itemId: "desk_oak", x: 6, y: 0, rotation: 0 },
+    { itemId: "lamp_desk", x: 7, y: 0, rotation: 0 },
+    { itemId: "rug_woven", x: 2, y: 5, rotation: 0 },
+    { itemId: "rug_woven", x: 5, y: 5, rotation: 0 },
+    { itemId: "plant_monstera", x: 7, y: 6, rotation: 0 },
+    { itemId: "books_stack", x: 0, y: 6, rotation: 0 },
+    { itemId: "cushion_cat", x: 6, y: 3, rotation: 0 },
   ],
   cozy: [
     { itemId: "bed_cozy", x: 0, y: 1, rotation: 0 },
@@ -177,6 +200,15 @@ export class RoomWorld {
   private selection: THREE.LineSegments | null = null;
   private selectedKey: string | null = null;
   private routine: RoutineSlot;
+  private winMat: THREE.MeshBasicMaterial | null = null;
+  private glassOverlay: THREE.Mesh | null = null;
+  private rainTex = pixelTexture(paintRainGlass(), true);
+  private snowTex = pixelTexture(paintSnowGlass(), true);
+  private glassFx = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: null as THREE.Texture | null });
+  private wx: WeatherMix | null = null;
+  private wxNight = 0;
+  private baseSun = 1.6;
+  private baseHemi = 1.5;
   private activity: RoomActivity | null = null;
   private activityKey = "";
   private player: ActivityPlayer | null = null;
@@ -276,18 +308,24 @@ export class RoomWorld {
     let lowerTex: THREE.Texture;
     let wallScale = 1;
     if (native) {
-      const wallCanvas = t === "saju" ? paintConstellationWall() : paintCreamWall();
-      wallScale = t === "saju" ? 1 : 2; // rooms draw at 32 RT px per unit
+      const wallCanvas = t === "saju" ? paintConstellationWall() : t === "weather" ? paintSkyWall() : paintCreamWall();
+      wallScale = t === "saju" || t === "weather" ? 1 : 2; // rooms draw at 32 RT px per unit
       const floorCanvas =
         t === "saju"
           ? paintPlanksTinted(["#3e3560", "#4f4578", "#625892", "#7a70ad"])
           : t === "meal"
             ? paintChecker("#efe2c8", "#dca487")
-            : paintPlanksTinted(["#6e4a2e", "#8a5f3c", "#a87a4e", "#c4986a"]);
+            : t === "weather"
+              ? paintPlanksTinted(["#9a8670", "#b3a084", "#cbb89a", "#e0d0b4"])
+              : paintPlanksTinted(["#6e4a2e", "#8a5f3c", "#a87a4e", "#c4986a"]);
       wallTex = pixelTexture(wallCanvas, true);
       floorTex = pixelTexture(floorCanvas, true);
       lowerTex = pixelTexture(
-        t === "meal" ? paintTileWall() : paintPlanksTinted(t === "saju" ? ["#2a2244", "#3a3058", "#4a3f6e", "#5d5288"] : ["#6e4a2e", "#8a5f3c", "#a87a4e", "#c4986a"]),
+        t === "meal"
+          ? paintTileWall()
+          : paintPlanksTinted(
+              t === "saju" ? ["#2a2244", "#3a3058", "#4a3f6e", "#5d5288"] : t === "weather" ? ["#c8d6e0", "#d8e4ec", "#e8f0f5", "#f6fafc"] : ["#6e4a2e", "#8a5f3c", "#a87a4e", "#c4986a"]
+            ),
         true
       );
       sd.push(wallTex, floorTex, lowerTex);
@@ -306,7 +344,7 @@ export class RoomWorld {
       lowerTex = rep(this.opts.textures.getFloorTexture(themeId!));
       wallScale = 1;
     }
-    const trimColor = t === "saju" ? "#b8934a" : t === "meal" ? "#7fb39a" : "#8d6a4a";
+    const trimColor = t === "saju" ? "#b8934a" : t === "meal" ? "#7fb39a" : t === "weather" ? "#6f8fa8" : "#8d6a4a";
     const mats = {
       wall: new THREE.MeshLambertMaterial({ map: wallTex }),
       floor: new THREE.MeshLambertMaterial({ map: floorTex }),
@@ -386,6 +424,14 @@ export class RoomWorld {
       }
     }
     this.shell.add(win);
+    this.winMat = winMat;
+    // weather on the glass: rain streaks / snow, scrolled in update()
+    const ov = new THREE.Mesh(t === "saju" ? new THREE.CircleGeometry(0.85, 12) : new THREE.PlaneGeometry(1.6, 1.2), this.glassFx);
+    ov.position.z = 0.012;
+    ov.visible = false;
+    win.add(ov);
+    sd.push(ov.geometry);
+    this.glassOverlay = ov;
     const shaftMat = new THREE.MeshBasicMaterial({ color: "#fff2c8", transparent: true, opacity: 0.08, depthWrite: false, blending: THREE.AdditiveBlending });
     const shaft = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 3.4), shaftMat);
     shaft.name = "shaft";
@@ -460,6 +506,32 @@ export class RoomWorld {
         box("flat", 0.01, 0.4, 0.01, 2.6 + (i - 2) * 0.18, 2.95 - (i % 2) * 0.1, Z + 0.3, "#c8c0d8");
       }
       this.buildStarField();
+    } else if (this.theme === "weather") {
+      // window seat under the big window, with cushions
+      box("flat", 2.4, 0.45, 0.8, 1.6, 0.225, Z, "#8fb0c8");
+      box("flat", 2.4, 0.1, 0.8, 1.6, 0.5, Z, "#dce9f3");
+      box("flat", 0.5, 0.25, 0.18, 1.1, 0.67, Z - 0.22, "#f2c94c");
+      box("flat", 0.5, 0.25, 0.18, 2.1, 0.67, Z - 0.22, "#e2674f");
+      // brass barometer on the back wall
+      cyl("flat", 0.32, 0.32, 0.06, 12, -1.6, 2.1, BACK_Z + 0.06, "#d1a645", [Math.PI / 2, 0, 0]);
+      cyl("flat", 0.26, 0.26, 0.07, 12, -1.6, 2.1, BACK_Z + 0.07, "#fbf6ec", [Math.PI / 2, 0, 0]);
+      box("flat", 0.03, 0.2, 0.02, -1.55, 2.14, BACK_Z + 0.12, "#2a2230", [0, 0, -0.6]);
+      box("flat", 0.06, 0.06, 0.02, -1.6, 2.1, BACK_Z + 0.12, "#2a2230");
+      // umbrella stand with three umbrellas
+      cyl("flat", 0.2, 0.2, 0.55, 10, -3.2, 0.28, Z, "#4a6a88");
+      for (const [dx, col] of [
+        [-0.07, "#e2674f"],
+        [0.06, "#f2c94c"],
+        [0.0, "#4fa8a8"],
+      ] as const) {
+        box("flat", 0.03, 0.9, 0.03, -3.2 + dx, 0.75, Z + dx, "#5a3a24");
+        batch.add(new THREE.ConeGeometry(0.11, 0.42, 6), "flat", { position: [-3.2 + dx, 0.95, Z + dx], tint: col });
+      }
+      // globe on a stand
+      cyl("flat", 0.06, 0.08, 0.5, 6, -2.3, 0.25, Z, "#6a4a32");
+      batch.add(new THREE.SphereGeometry(0.26, 8, 6), "flat", { position: [-2.3, 0.72, Z], tint: "#5d9bd0" });
+      box("flat", 0.3, 0.06, 0.06, -2.3, 0.82, Z + 0.05, "#7fbf5a");
+      shelf(3.4);
     } else if (this.theme === "meal") {
       for (let i = 0; i < 5; i++) {
         const x = -3.5 + i;
@@ -804,6 +876,43 @@ export class RoomWorld {
     return null;
   }
 
+  /* ───────── weather ───────── */
+
+  /** Same weather outside the window; rain makes the room cosier (lamp on, softer daylight). */
+  setWeather(mix: WeatherMix, night: number): void {
+    this.wx = mix;
+    this.wxNight = night;
+  }
+
+  private updateWeather(dt: number, rm: boolean): void {
+    const w = this.wx;
+    if (!w || !this.glassOverlay) return;
+    const rain = w.rain;
+    const snow = w.snow;
+    const show = rain > 0.08 || snow > 0.08;
+    this.glassOverlay.visible = show;
+    if (show) {
+      const tex = snow > rain ? this.snowTex : this.rainTex;
+      if (this.glassFx.map !== tex) {
+        this.glassFx.map = tex;
+        this.glassFx.needsUpdate = true;
+        tex.repeat.set(3, snow > rain ? 2 : 1.2);
+      }
+      this.glassFx.opacity = Math.min(1, 0.35 + Math.max(rain, snow) * 0.65);
+      if (!rm) tex.offset.y += dt * (snow > rain ? 0.12 : 0.9);
+    }
+    // overcast / stormy daylight through the glass
+    if (this.winMat) {
+      const g = 1 - 0.45 * w.cloud - 0.2 * w.thunder;
+      this.winMat.color.setRGB(g, g, g * 1.03);
+    }
+    // cosy: the lamp comes on in the rain, daylight softens
+    const cosy = Math.max(rain, snow * 0.6, w.thunder);
+    this.lampLight.intensity = Math.max(this.lampLight.intensity, cosy * 4 * (1 - this.wxNight * 0.3));
+    this.sun.intensity = this.baseSun * (1 - 0.45 * w.cloud);
+    this.hemi.intensity = this.baseHemi * (1 - 0.15 * cosy);
+  }
+
   /* ───────── life-sim activity ───────── */
 
   setBursts(b: Bursts): void {
@@ -912,8 +1021,10 @@ export class RoomWorld {
       this.hemi.color.set(night ? "#8090d0" : sunset ? "#ffc8a8" : "#fff4e4");
       this.hemi.groundColor.set(night ? "#1a1830" : "#3a3040");
       this.hemi.intensity = night ? 0.85 : sunset ? 1.25 : 1.55;
+      this.baseHemi = this.hemi.intensity;
       this.sun.color.set(night ? "#7f95e0" : sunset ? "#ffb27a" : "#fff1dc");
       this.sun.intensity = night ? 0.35 : sunset ? 1.2 : 1.7;
+      this.baseSun = this.sun.intensity;
       const shaft = this.shell.getObjectByName("shaft") as THREE.Mesh | undefined;
       if (shaft) (shaft.material as THREE.MeshBasicMaterial).opacity = night ? 0.0 : sunset ? 0.1 : 0.08;
     }
@@ -956,6 +1067,7 @@ export class RoomWorld {
       (this.zzz.material as THREE.SpriteMaterial).opacity = rm ? 1 : 1 - ((this.time * 0.4) % 1);
     }
     this.meal?.update(dt);
+    this.updateWeather(dt, rm);
     this.player?.update(dt);
     if (this.bubble && this.actor) this.bubble.update(dt, this.actor.getBodyWorld().top, rm);
 
@@ -1003,6 +1115,9 @@ export class RoomWorld {
   }
 
   dispose(): void {
+    this.rainTex.dispose();
+    this.snowTex.dispose();
+    this.glassFx.dispose();
     this.player?.dispose();
     this.bubble?.dispose();
     this.meal?.dispose();

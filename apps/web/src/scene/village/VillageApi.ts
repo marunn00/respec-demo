@@ -6,6 +6,10 @@ import * as THREE from "three";
 import type { TimePeriod } from "../../lib/types";
 import type { VillageEngineApi, VillagePetInput } from "../../lib/contracts";
 import { resolveLightingState, type LightingState } from "../clock";
+import { estimateSunTimes, sunStateAt, timeForPeriod, type SunState } from "./sunModel";
+import { WeatherState } from "./weatherState";
+import { ThunderFlash } from "./weatherFx";
+import type { WeatherCondition } from "../../lib/contracts";
 import { TextureRegistry } from "../textures";
 import { VfxPool } from "../petBillboard";
 import { buildVillageLayout, type VillageLayout } from "./layout";
@@ -103,6 +107,16 @@ class VillageEngine implements VillageEngineApi {
 
   private override: TimePeriod | null = null;
   private lighting: LightingState;
+  /** real sun: today's sunrise/sunset (from setSunTimes, else estimated for Seoul) */
+  private sunTimes: { sunrise: Date; sunset: Date } | null = null;
+  /** dev-clock aware time: { at: clock time when set, setAt: performance.now() then } */
+  private clock: { at: number; setAt: number } | null = null;
+  private sun: SunState | null = null;
+  private weather = new WeatherState();
+  private weatherInstant = true;
+  /** the first real weather snaps in (no 3 s fade from "clear" on page load) */
+  private weatherSet = false;
+  private flash = new ThunderFlash();
   private lastLightingEval = 0;
 
   private cam: CamState = { x: 0, y: 0, z: 1, dist: 30, yaw: 0 };
@@ -186,6 +200,7 @@ class VillageEngine implements VillageEngineApi {
 
     this.lighting = resolveLightingState(new Date(), "realtime");
     this.world.setLighting(this.lighting, true);
+    this.updateSun(0, true);
 
     // circle wipe overlay
     const wipeMat = new THREE.ShaderMaterial({
@@ -481,8 +496,63 @@ class VillageEngine implements VillageEngineApi {
 
   setTimeOverride(period: TimePeriod | null): void {
     this.override = period;
-    this.lighting = resolveLightingState(new Date(), period ?? "realtime");
-    this.world.setLighting(this.lighting, this.opts.reducedMotion);
+    this.updateSun(0, this.opts.reducedMotion);
+  }
+
+  /* ───────── real time · real sun · real weather ───────── */
+
+  /** Real-world weather at the user's location; the scene eases into it over ~3 s. */
+  setWeather(w: { condition: WeatherCondition; intensity: number; windKmh?: number } | null): void {
+    this.weather.setTarget(w);
+    if (!this.weatherSet || this.opts.reducedMotion) this.weatherInstant = true;
+    this.weatherSet = true;
+  }
+
+  /** Today's real sunrise/sunset (ISO) — lighting follows the actual sun continuously. */
+  setSunTimes(sunrise: string, sunset: string): void {
+    const sr = new Date(sunrise);
+    const ss = new Date(sunset);
+    if (Number.isFinite(sr.getTime()) && Number.isFinite(ss.getTime()) && ss > sr) this.sunTimes = { sunrise: sr, sunset: ss };
+  }
+
+  /** Dev clock: the scene's "now" (ISO), running forward from there; null = real time. */
+  setClockTime(iso: string | null): void {
+    const at = iso ? new Date(iso).getTime() : NaN;
+    this.clock = Number.isFinite(at) ? { at, setAt: performance.now() } : null;
+    this.updateSun(0, true);
+  }
+
+  private nowDate(): Date {
+    return this.clock ? new Date(this.clock.at + (performance.now() - this.clock.setAt)) : new Date();
+  }
+
+  private sunTimesFor(now: Date): { sunrise: Date; sunset: Date } {
+    const st = this.sunTimes;
+    // real times are for "today": move them onto the clock's calendar day
+    if (st) {
+      const shift = Math.round((now.getTime() - (st.sunrise.getTime() + st.sunset.getTime()) / 2) / 86_400_000) * 86_400_000;
+      return { sunrise: new Date(st.sunrise.getTime() + shift), sunset: new Date(st.sunset.getTime() + shift) };
+    }
+    return estimateSunTimes(now);
+  }
+
+  /** Recompute the sun (cheap) and feed lighting + weather into the scene. */
+  private updateSun(dt: number, instant: boolean): void {
+    const real = this.nowDate();
+    const { sunrise, sunset } = this.sunTimesFor(real);
+    const now = this.override ? timeForPeriod(this.override, sunrise, sunset) : real;
+    const sun = sunStateAt(now, sunrise, sunset);
+    this.sun = sun;
+    // legacy LightingState for rooms/furniture: period + glow from the real sun
+    const l = resolveLightingState(new Date(), sun.period);
+    l.windowGlow = sun.glow;
+    l.lightsOn = sun.glow > 0.55;
+    this.lighting = l;
+    // `instant` snaps the sun only; weather keeps its ~3 s transitions
+    const mix = this.weather.update(dt, this.weatherInstant);
+    this.weatherInstant = false;
+    this.world.setSun(sun, mix, instant);
+    this.room?.setWeather(mix, sun.night);
   }
 
   playReaction(petId: number, kind: "happy" | "eat" | "drink" | "levelup"): void {
@@ -889,12 +959,9 @@ class VillageEngine implements VillageEngineApi {
     this.lastMs = now;
     this.elapsed += dt;
 
-    // realtime lighting refresh every 20 s
-    if (!this.override && now - this.lastLightingEval > 20000) {
-      this.lastLightingEval = now;
-      this.lighting = resolveLightingState(new Date(), "realtime");
-      this.world.setLighting(this.lighting, false);
-    }
+    // real sun + weather every frame (pure math, cheap)
+    this.updateSun(dt, false);
+    void this.lastLightingEval;
 
     if (this.camAnim) {
       const k = Math.min(1, (now - this.camAnim.t0) / this.camAnim.ms);
@@ -947,12 +1014,29 @@ class VillageEngine implements VillageEngineApi {
       this.pets.lit = this.opts.litSprites !== false;
       this.pets.lightDir.copy(this.world.sun.position).normalize();
       this.pets.lamps = this.world.props?.lights ?? [];
-      this.pets.lampLevel = this.lighting.period === "night" ? 1 : this.lighting.period === "sunset" ? 0.5 : 0;
+      this.pets.lampLevel = this.sun ? Math.min(1, this.sun.glow * 1.2) : 0;
+      this.pets.rain = this.weather.mix.rain + this.weather.mix.snow * 0.6;
+      // weather particles around the camera target, sized in RT pixels
+      const wx = this.weather.mix;
+      const px = 1 / this.densityVillage;
+      this.camTarget.set(this.cam.x, 0, this.cam.z);
+      this.world.rain.update(this.elapsed, wx.rain, this.camTarget, wx.wind, px, rm);
+      this.world.snow.update(this.elapsed, wx.snow, this.camTarget, wx.wind, px, rm);
+      this.world.splash.update(this.elapsed, wx.rain * 0.9, this.camTarget, wx.wind, px, rm);
+      this.world.props?.setWind(wx.wind);
       this.pets.facings8 = !!this.opts.facings8;
       this.pets.update(dt, this.cam.yaw, this.lighting.period, rm);
       this.villageVfx.update(dt);
       this.villageBursts.update(dt);
       scene = this.world.scene;
+    }
+    // thunder: an occasional screen flash; fog pulls the distance in
+    this.pipe.setFlash(this.flash.update(dt, this.weather.mix.thunder, rm));
+    if (this.mode === "village") {
+      const fog = this.world.scene.fog as THREE.Fog;
+      const f = this.world.fogAmount;
+      fog.near = this.cam.dist * (1.05 - 0.32 * f);
+      fog.far = this.cam.dist * (2.4 - 0.75 * f);
     }
     if (this.focusPetId !== null) {
       const a = this.getPetScreenAnchor(this.focusPetId);

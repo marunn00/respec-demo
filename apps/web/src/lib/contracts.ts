@@ -120,6 +120,8 @@ export interface VillageEngineApi {
   setWeather?(w: { condition: WeatherCondition; intensity: number; windKmh?: number } | null): void;
   /** Real sunrise/sunset (ISO) so lighting follows the actual sun continuously instead of 4 fixed periods. */
   setSunTimes?(sunrise: string, sunset: string): void;
+  /** Dev clock (W3 addition): the scene's "now" as ISO, running forward from there; null = real time. */
+  setClockTime?(iso: string | null): void;
   setHouseDecor?(
     petId: number,
     decor: { skinId: string; yard?: { itemId: string; x: number; z: number; rotation: number }[] }

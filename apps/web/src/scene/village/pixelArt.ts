@@ -863,6 +863,7 @@ export type BuildTex =
   | "roofRed"
   | "roofNavy"
   | "roofGreen"
+  | "roofSky"
   | "domeNavy"
   | "brass"
   | "brick"
@@ -1124,6 +1125,10 @@ export function getBuildTexture(kind: BuildTex): THREE.CanvasTexture {
     case "roofNavy":
       p = new Painter(16, 16);
       paintRoof(p, PAL.roofNavy, 2);
+      break;
+    case "roofSky":
+      p = new Painter(16, 16);
+      paintRoof(p, ["#3d5f80", "#4f7aa0", "#6c98bf", "#8fb6d8", "#b9d6ee"], 5);
       break;
     case "roofGreen":
       p = new Painter(16, 16);

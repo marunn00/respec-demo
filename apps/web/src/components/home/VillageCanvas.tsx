@@ -82,7 +82,14 @@ export function VillageCanvas() {
   useEffect(() => {
     if (!api) return;
     if (!devClock.overridden) {
+      api.setClockTime?.(null);
       api.setTimeOverride(null);
+      return;
+    }
+    if (api.setClockTime) {
+      // continuous real-sun lighting follows the dev clock
+      api.setTimeOverride(null);
+      api.setClockTime(now.toISOString());
       return;
     }
     const minutes = kstHour(now) * 60 + now.getUTCMinutes();

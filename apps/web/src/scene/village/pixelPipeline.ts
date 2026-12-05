@@ -150,6 +150,7 @@ export class PixelPipeline {
         // focus spotlight: device-px centre + radius; uDim 0 = off
         uFocus: { value: new THREE.Vector3(0, 0, 1) },
         uDim: { value: 0 },
+        uFlash: { value: 0 },
       },
       vertexShader: /* glsl */ `void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `
@@ -162,6 +163,7 @@ export class PixelPipeline {
         uniform vec3 uInk;
         uniform vec3 uFocus;
         uniform float uDim;
+        uniform float uFlash;
         float viewZ(vec2 cell) {
           float d = texture2D(tDepth, cell / uRt).r;
           return uNear + d * (uFar - uNear); // orthographic: linear depth
@@ -194,6 +196,8 @@ export class PixelPipeline {
             float lum = dot(col, vec3(0.299, 0.587, 0.114));
             col = mix(col, mix(col, vec3(lum), 0.15) * (1.0 - uDim), outside);
           }
+          // thunder flash: a cold white wash, stepped so it stays pixel-art
+          col = mix(col, vec3(0.92, 0.95, 1.0), floor(uFlash * 6.0) / 6.0);
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
         }
@@ -295,6 +299,10 @@ export class PixelPipeline {
     const cxShift = (this.rtW - 2 - this.innerW) / 2;
     const cyShift = (this.rtH - 2 - this.innerH) / 2;
     this.mat.uniforms.uOff.value.set(this.offset[0] + cxShift, this.offset[1] + cyShift);
+  }
+
+  setFlash(v: number): void {
+    this.mat.uniforms.uFlash.value = Math.max(0, Math.min(0.8, v));
   }
 
   /** Dim strength (≤0.15) outside a circle around the focused pet; 0 disables. */

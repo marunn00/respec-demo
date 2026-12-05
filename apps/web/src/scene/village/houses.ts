@@ -24,6 +24,8 @@ export interface PropsBuild {
   /** warm light sources (lanterns, hearth, crystal) — world positions, for lit pet sprites */
   lights: THREE.Vector3[];
   playBuild(lotId: number, reducedMotion: boolean): Promise<void>;
+  /** wind (km/h) for anemometers, weather vanes and windsocks */
+  setWind(kmh: number): void;
   skipBuild(): void;
   readonly building: boolean;
   hitTargets: THREE.Object3D[];
@@ -44,6 +46,7 @@ const TEX_KEYS = new Set<string>([
   "roofRed",
   "roofNavy",
   "roofGreen",
+  "roofSky",
   "domeNavy",
   "brass",
   "brick",
@@ -202,6 +205,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
 
   const hitTargets: THREE.Object3D[] = [];
   const houseGroups = new Map<number, THREE.Group>();
+  let windKmh = 8;
   const houses = new Map<number, HouseHit>();
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   disposables.push(hitMat);
@@ -215,6 +219,27 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     box("flat", 0.32, 0.06, 0.32, x, y0 + h + 0.31, z, { tint: "#4a3a32" });
     box("flat", 0.12, 0.08, 0.12, x, y0 + h + 0.38, z, { tint: "#4a3a32" });
     addGlow(x, y0 + h + 0.17, z, 1.0, "#ffcf7a");
+  };
+
+  /* ───────── weather station cottage (weather pet) ───────── */
+  const spinners: { obj: THREE.Object3D; kind: "anemo" | "vane" | "sock"; base: number }[] = [];
+  const stationMats = {
+    metal: new THREE.MeshLambertMaterial({ color: "#c7ccd2" }),
+    dark: new THREE.MeshLambertMaterial({ color: "#4a4f5a" }),
+    cup: new THREE.MeshLambertMaterial({ color: "#f2f4f7" }),
+    sockA: new THREE.MeshLambertMaterial({ color: "#f08a3c", side: THREE.DoubleSide }),
+    sockB: new THREE.MeshLambertMaterial({ color: "#fbf6ec", side: THREE.DoubleSide }),
+    vane: new THREE.MeshLambertMaterial({ color: "#d1a645" }),
+  };
+  Object.values(stationMats).forEach((m) => disposables.push(m));
+  const liveBox = (parent: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    parent.add(m);
+    disposables.push(g);
+    return m;
   };
 
   /* ───────── houses ───────── */
@@ -245,6 +270,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     batch = new MeshBatcher(makeMat);
     parent = houseGroup;
     if (lot.houseKind === "kitchen") buildKitchen(c.x, base, c.z, side);
+    else if (lot.houseKind === "weather") buildWeatherStation(c.x, base, c.z);
     else if (lot.houseKind === "observatory") buildObservatory(c.x, base, c.z);
     else if (lot.houseKind === "cottage") buildCottage(c.x, base, c.z, lot);
     else buildEmptyLot(c.x, base, c.z);
@@ -366,6 +392,79 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     box("stoneWall", 0.34, 0.24, 0.34, cx - 1.25, y + 0.12, cz + 0.45, { tint: "#d8d4f0" });
     box("emissive", 0.11, 0.3, 0.11, cx - 1.25, y + 0.38, cz + 0.45, { tint: "#c4b0ff", rot: [0, 0.6, 0.15] });
     addGlow(cx - 1.25, y + 0.42, cz + 0.45, 0.6, "#b49bff", false);
+  }
+
+  function buildWeatherStation(cx: number, y: number, cz: number) {
+    const W = 2.0;
+    const D = 1.9;
+    const hx = cx + 0.3;
+    box("stoneWall", W + 0.2, 0.24, D + 0.2, hx, y + 0.12, cz, { shade: 0.3 });
+    box("plaster", W, 1.4, D, hx, y + 0.24 + 0.7, cz, { tint: "#e6f0f8" });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box("plankWall", 0.12, 1.4, 0.12, hx + (sx * W) / 2, y + 0.24 + 0.7, cz + (sz * D) / 2, { tint: "#6f8fa8" });
+    const eave = y + 0.24 + 1.4;
+    batch.add(gableRoof(W, D, 0.95, 0.24), "roofSky", { position: [hx, eave, cz] });
+    for (const sx of [-1, 1]) batch.add(gableEnd(D, 0.95), "plaster", { position: [hx + (sx * W) / 2, eave, cz], rotation: [0, sx > 0 ? 0 : Math.PI, 0], tint: "#e6f0f8" });
+    door(cx, y + 0.24, cz + D / 2);
+    windowPlane(true, hx + 0.6, y + 1.05, cz + D / 2 + 0.012, 0, 0.5);
+    windowPlane(true, hx + W / 2 + 0.012, y + 1.05, cz, Math.PI / 2, 0.5);
+    // weather vane on the ridge (turns with the wind)
+    const vane = new THREE.Group();
+    vane.position.set(hx + 0.5, eave + 0.95, cz);
+    liveBox(vane, stationMats.dark, 0.04, 0.5, 0.04, 0, 0.25, 0);
+    liveBox(vane, stationMats.vane, 0.55, 0.05, 0.05, 0, 0.45, 0);
+    liveBox(vane, stationMats.vane, 0.12, 0.16, 0.03, -0.27, 0.45, 0); // tail fin
+    liveBox(vane, stationMats.vane, 0.08, 0.08, 0.08, 0.28, 0.45, 0); // arrow head
+    parent.add(vane);
+    spinners.push({ obj: vane, kind: "vane", base: 0.6 });
+    // lattice mast with a spinning anemometer (left of the house)
+    const mx = cx - 1.08;
+    const mz = cz - 0.35;
+    const H = 2.7;
+    for (const [dx, dz] of [
+      [-0.16, -0.16],
+      [0.16, -0.16],
+      [0.16, 0.16],
+      [-0.16, 0.16],
+    ])
+      box("flat", 0.05, H, 0.05, mx + dx * 0.6, y + H / 2, mz + dz * 0.6, { tint: "#9aa3ad", rot: [dz * 0.12, 0, -dx * 0.12] });
+    for (let k = 1; k < 5; k++) box("flat", 0.22, 0.03, 0.22, mx, y + (k * H) / 5, mz, { tint: "#9aa3ad" });
+    const anemo = new THREE.Group();
+    anemo.position.set(mx, y + H + 0.05, mz);
+    liveBox(anemo, stationMats.metal, 0.05, 0.3, 0.05, 0, 0.15, 0);
+    for (let k = 0; k < 3; k++) {
+      const arm = new THREE.Group();
+      arm.rotation.y = (k / 3) * Math.PI * 2;
+      liveBox(arm, stationMats.metal, 0.4, 0.03, 0.03, 0.2, 0.3, 0);
+      liveBox(arm, stationMats.cup, 0.1, 0.1, 0.1, 0.4, 0.3, 0.04);
+      anemo.add(arm);
+    }
+    parent.add(anemo);
+    spinners.push({ obj: anemo, kind: "anemo", base: 0 });
+    // windsock on a pole at the front-right corner
+    const sx = cx + 1.25;
+    const sz = cz + 1.05;
+    box("plankWall", 0.06, 1.35, 0.06, sx, y + 0.68, sz, { tint: "#c7ccd2" });
+    const sock = new THREE.Group();
+    sock.position.set(sx, y + 1.3, sz);
+    for (let k = 0; k < 4; k++) {
+      const r0 = 0.12 - k * 0.022;
+      const g = new THREE.CylinderGeometry(r0 - 0.02, r0, 0.16, 6, 1, true);
+      g.rotateZ(Math.PI / 2);
+      const m = new THREE.Mesh(g, k % 2 ? stationMats.sockB : stationMats.sockA);
+      m.position.set(0.09 + k * 0.16, 0, 0);
+      m.castShadow = true;
+      sock.add(m);
+      disposables.push(g);
+    }
+    parent.add(sock);
+    spinners.push({ obj: sock, kind: "sock", base: -0.4 });
+    // rain gauge on a post (front-left)
+    const gx = cx - 1.15;
+    const gz = cz + 1.15;
+    box("plankWall", 0.06, 0.55, 0.06, gx, y + 0.28, gz, { tint: "#8a6a50" });
+    cyl("flat", 0.08, 0.08, 0.24, 8, gx, y + 0.66, gz, { tint: "#dff1ff" });
+    cyl("flat", 0.065, 0.065, 0.1, 8, gx, y + 0.6, gz, { tint: "#6cb4ee" });
+    lantern(cx - 0.55, cz + 1.3, 0.85);
   }
 
   function buildCottage(cx: number, y: number, cz: number, lot: VillageLot) {
@@ -627,7 +726,17 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     get building() {
       return build !== null;
     },
+    setWind(kmh: number) {
+      windKmh = kmh;
+    },
     update(dt, t, glow, night, reducedMotion) {
+      // weather station: anemometer spins with the wind, vane hunts, windsock lifts
+      const wf = Math.max(0, Math.min(1, windKmh / 35));
+      for (const sp of spinners) {
+        if (sp.kind === "anemo") sp.obj.rotation.y += reducedMotion ? 0 : dt * (0.6 + wf * 9);
+        else if (sp.kind === "vane") sp.obj.rotation.y = sp.base + (reducedMotion ? 0 : Math.sin(t * 0.35) * (0.25 + wf * 0.5) + Math.sin(t * 1.7) * 0.08 * wf);
+        else sp.obj.rotation.z = -(1 - wf) * 1.15 + (reducedMotion ? 0 : Math.sin(t * (2 + wf * 6)) * 0.08 * wf);
+      }
       if (build) {
         const b = build;
         b.t += dt;

@@ -5,12 +5,15 @@
  * Mounts createVillageEngine with mock VillagePetInput data.
  */
 import React, { useEffect, useRef, useState } from "react";
-import type { ActivitySpot, PetActivityKind, VillageEngineApi, VillageLocation, VillagePetInput, RoutineSlot } from "@/lib/contracts";
+import type { ActivitySpot, PetActivityKind, VillageEngineApi, VillageLocation, VillagePetInput, RoutineSlot, WeatherCondition } from "@/lib/contracts";
+
+const WX_CONDITIONS: WeatherCondition[] = ["clear", "partly_cloudy", "cloudy", "fog", "drizzle", "rain", "heavy_rain", "snow", "thunder"];
 import type { TimePeriod } from "@/lib/types";
 
 const MOCK: VillagePetInput[] = [
   { id: 11, name: "별이", species: "spirit", formStage: 2, category: "saju", location: "observatory", routineSlot: "evening", hasUnread: true },
   { id: 12, name: "콩이", species: "panda", formStage: 1, category: "meal", location: "kitchen", routineSlot: "meal", hasUnread: false },
+  { id: 13, name: "구름이", species: "redpanda", formStage: 1, category: "weather", location: "home", routineSlot: "rest", hasUnread: false },
 ];
 
 const LOCATIONS: VillageLocation[] = ["home", "plaza", "garden", "observatory", "kitchen"];
@@ -47,6 +50,8 @@ export default function VillageDevPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const apiRef = useRef<VillageEngineApi | null>(null);
   const [count, setCount] = useState(2);
+  const [wx, setWx] = useState<{ condition: WeatherCondition; intensity: number } | null>(null);
+  const [clockHHMM, setClockHHMM] = useState<string>("");
   const [pets, setPets] = useState<VillagePetInput[]>(MOCK);
   const [period, setPeriod] = useState<TimePeriod | null>("day");
   const [log, setLog] = useState<string>("");
@@ -70,7 +75,12 @@ export default function VillageDevPage() {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const c = q.get("pets");
-    if (c !== null) setCount(Math.max(0, Math.min(2, Number(c))));
+    if (c !== null) setCount(Math.max(0, Math.min(3, Number(c))));
+    // ?wx=rain&i=0.7 (weather) and ?t=18:40 (scene clock, today)
+    const wx = q.get("wx");
+    if (wx) setWx({ condition: wx as WeatherCondition, intensity: Number(q.get("i") ?? 0.7) });
+    const tq = q.get("t");
+    if (tq) setClockHHMM(tq);
     const t = q.get("time");
     if (t === "morning" || t === "day" || t === "sunset" || t === "night") setPeriod(t);
     if (q.get("ui") === "0") setHideUi(true);
@@ -155,8 +165,27 @@ export default function VillageDevPage() {
   }, [ready, count, pets]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    apiRef.current?.setTimeOverride(period);
-  }, [ready, period]);
+    // an explicit clock time wins over the period buttons
+    apiRef.current?.setTimeOverride(clockHHMM ? null : period);
+  }, [ready, period, clockHHMM]);
+
+  useEffect(() => {
+    apiRef.current?.setWeather?.(wx);
+  }, [ready, wx]);
+
+  useEffect(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    if (!clockHHMM) {
+      api.setClockTime?.(null);
+      return;
+    }
+    const m = /^(\d{1,2}):(\d{2})$/.exec(clockHHMM);
+    if (!m) return;
+    const d = new Date();
+    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    api.setClockTime?.(d.toISOString());
+  }, [ready, clockHHMM]);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -267,7 +296,7 @@ export default function VillageDevPage() {
       {!hideUi && (
         <div style={{ position: "absolute", left: 8, top: 8, right: 8, display: "flex", flexWrap: "wrap", gap: 6, fontFamily: "system-ui, sans-serif" }}>
           <span style={{ ...btn, background: "#1f2a24", color: "#fff" }}>{fps} fps</span>
-          {[0, 1, 2].map((n) => (
+          {[0, 1, 2, 3].map((n) => (
             <button key={n} style={{ ...btn, fontWeight: count === n ? 700 : 400 }} onClick={() => setCount(n)}>
               펫 {n}
             </button>
@@ -280,6 +309,33 @@ export default function VillageDevPage() {
           <button style={btn} onClick={() => setPeriod(null)}>
             realtime
           </button>
+          <input
+            style={{ ...btn, width: 70 }}
+            placeholder="HH:MM"
+            value={clockHHMM}
+            onChange={(e) => setClockHHMM(e.target.value)}
+            aria-label="scene time"
+          />
+          <select
+            style={btn}
+            value={wx?.condition ?? ""}
+            onChange={(e) => setWx(e.target.value ? { condition: e.target.value as WeatherCondition, intensity: wx?.intensity ?? 0.7 } : null)}
+            aria-label="weather"
+          >
+            <option value="">날씨 없음</option>
+            {WX_CONDITIONS.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={wx?.intensity ?? 0.7}
+            onChange={(e) => wx && setWx({ ...wx, intensity: Number(e.target.value) })}
+            aria-label="weather intensity"
+          />
           {shown.map((p) => (
             <React.Fragment key={p.id}>
               <button style={btn} onClick={() => void apiRef.current?.enterRoom(p.id).then(() => setInRoom(p.id))}>

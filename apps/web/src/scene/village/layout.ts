@@ -7,7 +7,7 @@ import type { ActivitySpot, VillageLocation, VillagePetInput } from "../../lib/c
 import type { PetCategory } from "../../lib/types";
 
 export type TileKind = "grass" | "sand" | "path" | "water" | "bridge" | "flower" | "cliff";
-export type HouseKind = "observatory" | "kitchen" | "cottage" | "empty";
+export type HouseKind = "observatory" | "kitchen" | "weather" | "cottage" | "empty";
 
 export interface TilePoint {
   x: number;
@@ -87,7 +87,7 @@ const LOT_SLOTS: readonly LotSlot[] = [
   { x: 3, z: 2, prefers: "saju" }, // plateau, next to the star deck
   { x: 11, z: 4, prefers: "meal" }, // north of the plaza: close to the plateau so two homes share one phone frame
   { x: 3, z: 14, prefers: null },
-  { x: 19, z: 14, prefers: null },
+  { x: 19, z: 14, prefers: "weather" }, // south-east: open sky for the weather station
   { x: 19, z: 6, prefers: null }, // east bank
   { x: 7, z: 14, prefers: null },
 ];
@@ -248,6 +248,7 @@ function buildBase(): BaseMap {
 export function houseKindFor(category: PetCategory): HouseKind {
   if (category === "saju") return "observatory";
   if (category === "meal") return "kitchen";
+  if (category === "weather") return "weather";
   return "cottage";
 }
 
