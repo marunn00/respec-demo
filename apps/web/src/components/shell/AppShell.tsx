@@ -143,7 +143,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="rs-column">
         {ready ? <RouteFade>{children}</RouteFade> : null}
-        {!isAdopt && !isThread && !roomPetId ? <TabBar unread={unread} /> : null}
+        {/* hidden on phones for full-screen chat / adoption / rooms; stays as the rail on desktop */}
+        <TabBar unread={unread} />
         <div id="rs-overlay" className="rs-overlay" />
         <NoticeBanner />
       </div>

@@ -584,6 +584,13 @@
   min-height: 32px;
 }
 
+/* result toasts sit low (thumb zone) so they never collide with the arrival banner on top */
+.rs-toast-stack {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 150px);
+  flex-direction: column-reverse;
+}
+
 .rs-softask {
   display: flex;
   flex-direction: column;
@@ -594,6 +601,11 @@
   align-items: flex-end;
   gap: 10px;
   margin-bottom: 10px;
+}
+
+.rs-shell[data-chrome="bare"] .rs-tabbar,
+.rs-shell[data-room] .rs-tabbar {
+  display: none;
 }
 
 /* tabbar badge: amber per §6.4 */

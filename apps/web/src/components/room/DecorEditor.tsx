@@ -140,7 +140,10 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
         setMoving(false);
         return;
       }
-      setSelected(null);
+      // tapping the tile under a placed item selects it (engines may report the floor first)
+      const hit = s.draft.items.find((it) => it.x === x && it.y === y);
+      setSelected(hit ? hit.key : null);
+      setMoving(false);
     });
     const offItem = api.onDecorItemTap((key) => {
       if (stateRef.current.ghost) return;

@@ -9,6 +9,7 @@ function Arc({ r, pct, cls, stroke }: { r: number; pct: number; cls: string; str
     <>
       <circle className="rs-ring__track" cx="60" cy="60" r={r} strokeWidth={stroke} />
       <circle
+        style={{ opacity: p > 0 ? 1 : 0 }}
         className={`rs-ring__arc ${cls}`}
         cx="60"
         cy="60"

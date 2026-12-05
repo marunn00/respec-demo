@@ -28,7 +28,10 @@
     border-top: 0;
     border-right: 1px solid var(--line);
   }
-  .rs-shell .rs-tabbar {
+  .rs-shell .rs-tabbar,
+  .rs-shell[data-chrome="bare"] .rs-tabbar,
+  .rs-shell[data-room] .rs-tabbar {
+    display: grid;
     position: fixed;
     pointer-events: auto;
   }

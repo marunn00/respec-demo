@@ -216,7 +216,7 @@ export default function RecordsPage() {
 
               <section className="rs-section">
                 <div className="rs-section__head">
-                  <h2>오늘 끼니</h2>
+                  <h2>{josa(mealPet.name, "와/과")} 식단</h2>
                   <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel("meal", mealPet.id)}>
                     자세히 <Icon name="chevron" size={14} />
                   </button>
@@ -245,7 +245,7 @@ export default function RecordsPage() {
           {/* Saju */}
           <section className="rs-section">
             <div className="rs-section__head">
-              <h2>사주</h2>
+              <h2>{sajuPet ? `${josa(sajuPet.name, "와/과")} 사주` : "사주"}</h2>
               {sajuPet ? (
                 <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel("life", sajuPet.id)}>
                   궁합 · 명식 <Icon name="chevron" size={14} />
