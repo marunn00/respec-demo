@@ -161,6 +161,8 @@ export function nextPlanLine(state: AgentLifeState | null | undefined, now: Date
 
 export function statusLine(name: string, state: AgentLifeState | null | undefined): string {
   if (!state) return `${josa(name, "이/가")} 마을에 있어요`;
+  // a live life-sim activity is more specific than the routine slot
+  if (state.activity?.label && new Date(state.activity.endsAt).getTime() > Date.now()) return state.activity.label;
   const place = LOCATION_LABEL[state.location] ?? "마을";
   const doing: Record<RoutineSlot, string> = {
     sleep: "에서 자는 중",

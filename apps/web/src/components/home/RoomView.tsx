@@ -85,8 +85,8 @@ export function RoomView({ pet }: { pet: PetSummary }) {
           {planOpen ? (
             <div className="rs-room__plan-body">
               {life?.needs ? <NeedsBars needs={life.needs} /> : null}
+              <DiaryFeed petId={pet.id} petName={pet.name} now={now} max={4} />
               <AgendaList name={pet.name} state={life} now={now} />
-              <DiaryFeed petId={pet.id} petName={pet.name} now={now} />
             </div>
           ) : null}
         </div>
