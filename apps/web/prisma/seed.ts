@@ -155,6 +155,38 @@ export async function seedLivingDemo(): Promise<void> {
       { petId: kong.id, mood: 68 },
     ],
   });
+
+  // Life-sim: both pets are mid-activity, with a few things already done today.
+  const nowMs = Date.now();
+  const ago = (min: number) => new Date(nowMs - min * 60_000);
+  const later = (min: number) => new Date(nowMs + min * 60_000);
+  await prisma.petActivity.createMany({
+    data: [
+      {
+        petId: kong.id, kind: "garden", spot: "garden_bed", emote: "leaf", thought: "상추가 쑥쑥 컸네",
+        startedAt: ago(2), endsAt: later(8), needsAt: ago(0), eventsCheckedAt: ago(0),
+        hunger: 58, energy: 74, fun: 62, social: 45, historyJson: JSON.stringify(["garden", "cook", "water_plants"]),
+      },
+      {
+        petId: byeol.id, kind: "read", spot: "bench", emote: "book", thought: "별자리 이야기 재밌어",
+        startedAt: ago(3), endsAt: later(9), needsAt: ago(0), eventsCheckedAt: ago(0),
+        hunger: 66, energy: 70, fun: 55, social: 40, historyJson: JSON.stringify(["read", "stroll", "daydream"]),
+      },
+    ],
+  });
+  await prisma.petDiaryEntry.createMany({
+    data: [
+      { petId: kong.id, at: ago(190), kind: "water_plants", text: "콩이가 꽃과 텃밭에 물을 줬어" },
+      { petId: kong.id, at: ago(150), kind: "cook", text: "콩이가 보글보글 요리를 했어" },
+      { petId: kong.id, at: ago(120), kind: "eat", text: "콩이가 든든하게 밥을 먹었어" },
+      { petId: kong.id, at: ago(70), kind: "chat_friend", text: "콩이가 광장 분수에서 별이랑 수다를 떨었어" },
+      { petId: kong.id, at: ago(35), kind: "fish", text: "콩이가 부두에서 낚시를 했어" },
+      { petId: byeol.id, at: ago(200), kind: "daydream", text: "별이가 꽃밭에서 멍하니 쉬었어" },
+      { petId: byeol.id, at: ago(140), kind: "tidy_home", text: "별이가 집을 깨끗이 정리했어" },
+      { petId: byeol.id, at: ago(70), kind: "chat_friend", text: "별이가 광장 분수에서 콩이랑 수다를 떨었어" },
+      { petId: byeol.id, at: ago(40), kind: "stroll", text: "별이가 동네를 한 바퀴 산책했어" },
+    ],
+  });
 }
 
 async function seedLegacy(): Promise<void> {

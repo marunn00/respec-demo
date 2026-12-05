@@ -23,6 +23,7 @@ import {
   pruneFired,
 } from "./state";
 import { act, recordDecision } from "./agent/act";
+import { getActivityView, runActivityTick } from "./activity/engine";
 import { observe, parseAgendaItems, reflectDateFor, type Observation } from "./agent/observe";
 import { mergeAgenda, planAction, planAgenda } from "./agent/plan";
 import { checkAction } from "./agent/policy";
@@ -242,6 +243,12 @@ export async function runLifeTick(at: Date = now(), opts: LifeTickOptions & { us
       console.warn(`[life] pet ${p.id} tick failed:`, err instanceof Error ? err.message : String(err));
     }
   }
+  // Life-sim: advance what each pet is doing (eat, garden, visit friends …).
+  try {
+    await runActivityTick(at, { userId: opts.userId });
+  } catch (err) {
+    console.warn("[life] activity tick failed:", err instanceof Error ? err.message : String(err));
+  }
   return contacts;
 }
 
@@ -298,6 +305,9 @@ export async function getLifeStateDto(userId: number, petId: number, at: Date = 
     dto.agenda = parseAgendaItems(agendaRow.itemsJson).map((a) => ({ at: a.at, intent: a.intent, why: a.why, done: a.done }));
   }
   if (lastAction) dto.lastAction = lastAction;
+  const view = await getActivityView(petId, at);
+  dto.activity = view.activity;
+  dto.needs = view.needs;
   return dto;
 }
 

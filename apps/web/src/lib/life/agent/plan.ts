@@ -205,7 +205,7 @@ export async function planAgenda(obs: Observation, config?: LlmCallConfig): Prom
     system: `너는 펫 "${obs.petName}"이야. 오늘 하루 네가 사용자를 위해 할 일을 최대 4개 계획해.
 각 항목: at("HH:MM", 07:00~22:30 사이), intent(30자 이내, 무엇을 할지), why(40자 이내, 왜).
 ${isSaju(obs.category) ? "사주 펫: 아침에 오늘의 기운 전하기, 밤에 하루 돌아보기를 꼭 넣어." : obs.category === "meal" ? "식단 펫: 점심 기록 챙기기(13:30), 물 권하기(15:00)를 꼭 넣어." : ""}
-기억에 오늘 날짜 일정이 있으면 응원을 넣어. 이모지·숫자 점수·칼로리 금지.`,
+기억에 오늘 날짜 일정이 있으면 응원을 넣어. 하나는 네가 오늘 하고 싶은 취미("오늘은 ~하고 싶어": 산책, 책, 텃밭, 낚시, 별 보기, 요리, 방 꾸미기, 친구 집 놀러 가기 중)로 넣어. 이모지·숫자 점수·칼로리 금지.`,
     messages: [
       {
         role: "user",
