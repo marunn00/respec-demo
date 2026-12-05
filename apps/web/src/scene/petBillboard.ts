@@ -605,6 +605,23 @@ export class PetActor {
     return Math.abs(Math.sin(sc.t * (sc.kind === "drink" ? 5 : 7))) * 0.06;
   }
 
+  /** Activity pose override (ActivityActor). null = autonomous behaviour. */
+  private poseOverride: AnimState | null = null;
+  /** true while an activity holds the facing (talk/happy no longer snap to the camera) */
+  private faceLocked = false;
+
+  setPose(pose: AnimState | null): void {
+    this.poseOverride = pose;
+    if (pose === null) this.faceLocked = false;
+  }
+
+  faceToward(x: number, z: number): void {
+    const dx = x - this.group.position.x;
+    const dz = z - this.group.position.z;
+    if (Math.hypot(dx, dz) > 1e-4) this.facingYaw = Math.atan2(dx, dz);
+    this.faceLocked = true;
+  }
+
   triggerHappy(durationSec = 1.8): void {
     this.vfxHappyTimer = Math.max(this.vfxHappyTimer, durationSec);
     this.bouncePhase = 0;
@@ -781,6 +798,9 @@ export class PetActor {
       this.vfxHappyTimer = Math.max(0, this.vfxHappyTimer - clampedDt);
       this.currentState = "happy";
       this.hasTarget = false;
+    } else if (this.poseOverride) {
+      this.currentState = this.poseOverride;
+      this.hasTarget = false;
     } else if (this.data.animState) {
       this.currentState = this.data.animState;
       this.hasTarget = false;
@@ -897,7 +917,8 @@ export class PetActor {
       !scripted &&
       (this.currentState === "talk" ||
         this.currentState === "happy" ||
-        this.vfxHappyTimer > 0)
+        this.vfxHappyTimer > 0) &&
+      !this.faceLocked
     ) {
       this.facingYaw = cameraYaw;
     }

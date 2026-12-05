@@ -8,7 +8,10 @@ import type { VillageLocation, VillagePetInput } from "../../lib/contracts";
 import { composePetFrame } from "@respec/pixel-engine";
 import { PetActor, type WanderBounds } from "../petBillboard";
 import type { TextureRegistry } from "../textures";
-import { findPath, isWalkable, type TilePoint, type VillageLayout } from "./layout";
+import { findPath, isWalkable, resolveVillageSpot, type TilePoint, type VillageLayout } from "./layout";
+import { ActivityPlayer, DEFAULT_EMOTE, EmoteBubble, toEmoteId } from "./activities";
+import type { Bursts } from "./effects";
+import { WATER_Y } from "./terrain";
 import { surfaceY, tileToWorld, worldToTile } from "./terrain";
 import { paintIcon, pixelTexture } from "./pixelArt";
 
@@ -108,6 +111,10 @@ interface VillagePet {
   tagAlpha: number;
   targetKey: string;
   slotIndex: number;
+  /** `${kind}|${spot}|${withPetId}` of the activity being played ("" = none) */
+  activityKey: string;
+  player: ActivityPlayer | null;
+  bubble: EmoteBubble;
 }
 
 export interface PetHomeResolver {
@@ -151,8 +158,27 @@ export class VillagePets {
     this.layout = layout;
   }
 
-  /** Target tile for a pet's current location. */
+  private bursts: Bursts | null = null;
+  private reducedMotion = false;
+
+  /** Particle pool for activities (owned by the engine). */
+  setBursts(b: Bursts): void {
+    this.bursts = b;
+  }
+
+  private activitySpot(pet: VillagePetInput) {
+    const a = pet.activity;
+    if (!a || !this.layout) return null;
+    return resolveVillageSpot(this.layout, a.spot, {
+      ownDoor: this.homes.doorOf(pet.id),
+      friendDoor: a.withPetId != null ? this.homes.doorOf(a.withPetId) : null,
+    });
+  }
+
+  /** Target tile: the activity spot while an activity runs, else the routine location. */
   private targetTile(pet: VillagePetInput): TilePoint {
+    const act = this.activitySpot(pet);
+    if (act) return act.stand;
     const L = this.layout!;
     const door = this.homes.doorOf(pet.id);
     const loc: VillageLocation = pet.location;
@@ -216,7 +242,21 @@ export class VillagePets {
         zzz.scale.set(16 * ICON_UNIT * 1.25, 16 * ICON_UNIT * 1.25, 1);
         const tag = this.makeTag(input.name);
         this.group.add(actor.group, badge, zzz, tag);
-        pet = { input, actor, badge, zzz, tag, tagName: input.name, tagTimer: 0, tagAlpha: 0, targetKey: "", slotIndex };
+        pet = {
+          input,
+          actor,
+          badge,
+          zzz,
+          tag,
+          tagName: input.name,
+          tagTimer: 0,
+          tagAlpha: 0,
+          targetKey: "",
+          slotIndex,
+          activityKey: "",
+          player: null,
+          bubble: new EmoteBubble(this.group, 1 / this.density),
+        };
         this.pets.set(input.id, pet);
         this.placeAt(pet, tile, slotIndex);
       } else {
@@ -230,14 +270,28 @@ export class VillagePets {
         pet.tagName = input.name;
         this.group.add(pet.tag);
       }
+      const a = input.activity;
+      const actKey = a ? `${a.kind}|${a.spot}|${a.withPetId ?? ""}` : "";
+      const activityChanged = actKey !== pet.activityKey;
+      if (activityChanged) {
+        pet.player?.dispose();
+        pet.player = null;
+        pet.activityKey = actKey;
+      }
+      pet.bubble.set(a ? toEmoteId(a.emote) ?? DEFAULT_EMOTE[a.kind] : null, a?.thought ?? null);
       const tkey = `${key}#${slotIndex}`;
       if (pet.targetKey !== tkey) {
+        pet.player?.dispose();
+        pet.player = null;
         if (pet.targetKey && animate) this.walkTo(pet, tile, slotIndex);
         else this.placeAt(pet, tile, slotIndex);
         pet.targetKey = tkey;
         pet.slotIndex = slotIndex;
+      } else if (activityChanged && !pet.actor.isScripted) {
+        this.startActivity(pet);
       }
       pet.badge.visible = input.hasUnread;
+      if (input.activity) pet.zzz.visible = false;
       pet.zzz.visible = input.routineSlot === "sleep";
     }
     for (const [id, pet] of this.pets) {
@@ -308,6 +362,35 @@ export class VillagePets {
     const o = this.slotOffset(slot);
     pet.actor.group.position.set(w.x + o.x, surfaceY(this.layout!, w.x + o.x, w.z + o.z), w.z + o.z);
     pet.actor.runScript({ kind: "walk", waypoints: [], faceTo: new THREE.Vector3(), actSec: 0 });
+    this.startActivity(pet);
+  }
+
+  /** Begin (or clear) the pet's activity where it stands. */
+  private startActivity(pet: VillagePet): void {
+    pet.player?.dispose();
+    pet.player = null;
+    const a = pet.input.activity;
+    if (!a || !this.bursts) {
+      pet.actor.setPose(null);
+      return;
+    }
+    const spot = this.activitySpot(pet.input);
+    const fw = spot ? tileToWorld(0, 0) : null;
+    const face = spot && fw ? new THREE.Vector3(spot.face.x - 0.5 + fw.x, 0, spot.face.z - 0.5 + fw.z) : pet.actor.group.position.clone().add(new THREE.Vector3(0, 0, 2));
+    const partnerId = a.withPetId ?? null;
+    pet.player = new ActivityPlayer(
+      { kind: a.kind, emote: a.emote, thought: a.thought },
+      {
+        actor: pet.actor,
+        parent: this.group,
+        face,
+        unit: 1 / this.density,
+        reducedMotion: this.reducedMotion,
+        bursts: this.bursts,
+        waterY: WATER_Y,
+        partner: () => (partnerId != null ? this.pets.get(partnerId)?.actor.group.position ?? null : null),
+      }
+    );
   }
 
   private walkTo(pet: VillagePet, tile: TilePoint, slot: number): void {
@@ -328,7 +411,17 @@ export class VillagePets {
     });
     const end = tileToWorld(tile.x, tile.z);
     waypoints.push(new THREE.Vector3(end.x + o.x, 0, end.z + o.z));
-    pet.actor.runScript({ kind: "walk", waypoints, faceTo: new THREE.Vector3(end.x, 0, end.z + 3), actSec: 0, speed: WALK_SPEED });
+    pet.actor.setPose(null);
+    pet.actor.runScript({
+      kind: "walk",
+      waypoints,
+      faceTo: new THREE.Vector3(end.x, 0, end.z + 3),
+      actSec: 0,
+      speed: WALK_SPEED,
+      onDone: () => {
+        if (this.pets.get(pet.input.id) === pet) this.startActivity(pet);
+      },
+    });
   }
 
   /** 1/cos(pitch) from the engine (keeps sprite texels square) */
@@ -338,6 +431,7 @@ export class VillagePets {
   update(dt: number, cameraYaw: number, period: TimePeriod, reducedMotion: boolean): void {
     if (!this.layout) return;
     this.time += dt;
+    this.reducedMotion = reducedMotion;
     const actors = this.actors;
     for (const pet of this.pets.values()) {
       pet.actor.stretchY = this.stretch;
@@ -358,12 +452,16 @@ export class VillagePets {
       pet.tag.visible = pet.tagAlpha > 0.02;
       pet.tag.material.opacity = pet.tagAlpha;
       pet.tag.position.set(p.x, headY + (pet.badge.visible ? 1.5 : 0.6), p.z);
+      pet.player?.update(dt);
+      pet.bubble.update(dt, pet.actor.getBodyWorld().top, reducedMotion, pet.badge.visible ? 18 : 0);
       pet.zzz.position.set(p.x + 0.8, headY + 0.2 + (reducedMotion ? 0 : (this.time * 0.4 + pet.input.id) % 1) * 0.5, p.z);
       (pet.zzz.material as THREE.SpriteMaterial).opacity = reducedMotion ? 1 : 1 - ((this.time * 0.4 + pet.input.id) % 1);
     }
   }
 
   removePet(pet: VillagePet): void {
+    pet.player?.dispose();
+    pet.bubble.dispose();
     this.group.remove(pet.actor.group, pet.badge, pet.zzz, pet.tag);
     this.disposeTag(pet.tag);
     pet.actor.dispose();

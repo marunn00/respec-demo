@@ -524,6 +524,29 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       case "lantern":
         lantern(x, z);
         break;
+      case "well": {
+        cyl("stoneWall", 0.36, 0.4, 0.5, 8, x, y + 0.25, z);
+        cyl("flat", 0.28, 0.28, 0.04, 8, x, y + 0.47, z, { tint: "#2f6f98" });
+        box("plankWall", 0.07, 0.85, 0.07, x - 0.33, y + 0.65, z);
+        box("plankWall", 0.07, 0.85, 0.07, x + 0.33, y + 0.65, z);
+        batch.add(gableRoof(0.68, 0.52, 0.3, 0.06), "roofGreen", { position: [x, y + 1.08, z] });
+        box("flat", 0.6, 0.05, 0.05, x, y + 0.9, z, { tint: "#6a4a32" });
+        cyl("planks", 0.08, 0.065, 0.13, 6, x + 0.05, y + 0.72, z, { tint: "#c8a070" });
+        break;
+      }
+      case "gardenbed": {
+        // raised community vegetable bed with a little wooden frame
+        box("soil", 0.9, 0.18, 0.7, x, y + 0.09, z);
+        for (const [w, d, ox, oz] of [
+          [0.96, 0.06, 0, 0.36],
+          [0.96, 0.06, 0, -0.36],
+          [0.06, 0.76, 0.46, 0],
+          [0.06, 0.76, -0.46, 0],
+        ] as const)
+          box("plankWall", w, 0.22, d, x + ox, y + 0.11, z + oz, { tint: "#a8825e" });
+        for (let k = 0; k < 6; k++) veggies.push({ x: x - 0.3 + (k % 3) * 0.3, z: z - 0.15 + Math.floor(k / 3) * 0.32, v: k });
+        break;
+      }
       default:
         break;
     }
