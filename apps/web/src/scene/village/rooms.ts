@@ -186,6 +186,10 @@ export class RoomWorld {
   private genome: ReturnType<typeof genomeFor>;
   /** set by the engine each frame */
   stretch = 1;
+  lift = 1;
+  lean = 0;
+  motion = true;
+  aligner: ((p: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3) | null = null;
   facings8 = false;
 
   constructor(private readonly input: VillagePetInput, private readonly opts: RoomWorldOptions, accent: string) {
@@ -931,6 +935,11 @@ export class RoomWorld {
         });
       }
       a.stretchY = this.stretch;
+      a.liftStretch = this.lift;
+      a.lean = this.lean;
+      a.motionVolume = this.motion;
+      if (!this.aligner) a.renderOffset.set(0, 0, 0);
+      if (this.aligner) this.aligner(a.group.position, a.renderOffset);
       a.facings8 = this.facings8;
       a.reducedMotion = rm;
       a.rim = period === "night" ? 0.6 : period === "sunset" ? 0.25 : 0;

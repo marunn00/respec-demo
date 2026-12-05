@@ -9,6 +9,7 @@
  * The math helpers are pure so they can be unit-tested.
  */
 import * as THREE from "three";
+import { pixelAlignOffset } from "../petMotion";
 
 /* ───────────────────────── pure math ───────────────────────── */
 
@@ -126,6 +127,8 @@ export class PixelPipeline {
   deviceH = 1;
   /** sub-texel blit shift (RT px) from camera snapping */
   offset: [number, number] = [0, 0];
+  /** world size of one RT px for the current frame */
+  texel = 1 / 32;
 
   constructor() {
     this.rt = this.makeRt(2, 2);
@@ -265,6 +268,7 @@ export class PixelPipeline {
       cam.position.z -= m[2] * shift.right + m[6] * shift.up;
     }
     const texel = texelSize(halfH, this.innerH);
+    this.texel = texel;
     // frustum covers the RT including its 1-px margin
     const hh = (texel * this.rtH) / 2;
     const hw = (texel * this.rtW) / 2;
@@ -301,6 +305,19 @@ export class PixelPipeline {
   /** Focus circle in canvas CSS px (converted to device px for gl_FragCoord). */
   setFocusCircle(cssX: number, cssY: number, cssR: number, dpr: number): void {
     this.mat.uniforms.uFocus.value.set(cssX * dpr, this.deviceH - cssY * dpr, cssR * dpr);
+  }
+
+  /**
+   * World offset that puts a sprite anchored at `p` (feet, bottom-centre of an even-width
+   * sprite) on RT pixel boundaries for the current snapped camera → crisp 1:1 sampling.
+   */
+  alignOffset(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const e = this.camera.matrixWorld.elements;
+    const rx = e[0], ry = e[1], rz = e[2];
+    const ux = e[4], uy = e[5], uz = e[6];
+    const dr = pixelAlignOffset(p.x * rx + p.y * ry + p.z * rz, this.texel, this.rtW % 2 === 1);
+    const du = pixelAlignOffset(p.x * ux + p.y * uy + p.z * uz, this.texel, this.rtH % 2 === 1);
+    return out.set(rx * dr + ux * du, ry * dr + uy * du, rz * dr + uz * du);
   }
 
   setPost(p: Partial<PixelPostParams>): void {

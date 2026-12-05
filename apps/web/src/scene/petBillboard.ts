@@ -12,7 +12,7 @@ import {
 } from "@respec/pixel-engine";
 import type { TimePeriod } from "../lib/types";
 import { configurePixelTexture, type TextureRegistry } from "./textures";
-import { breathOffset, relativeYaw, resolveFacing8, snapToPixels, toFacing4, turnScaleAt } from "./petMotion";
+import { breathOffset, motionDeform, relativeYaw, resolveFacing8, toFacing4, turnScaleAt } from "./petMotion";
 
 /** Hard-edged pixel ground shadow (dithered rim) shared by every pet. */
 let pixelShadowTex: THREE.CanvasTexture | null = null;
@@ -332,6 +332,10 @@ export function createPetBillboardMaterial(
 ): THREE.MeshStandardMaterial {
   const rim = { value: 0 };
   const rimColor = { value: new THREE.Color("#a9c4ff") };
+  // whole-pixel deformation (see petMotion.motionDeform): x = shear px, y = squash px,
+  // z = wobble x px, w = wobble y px; uBody: x = feet row, y = body height (sprite px)
+  const deform = { value: new THREE.Vector4(0, 0, 0, 0) };
+  const body = { value: new THREE.Vector2(5, 40) };
   const mat = new THREE.MeshStandardMaterial({
     map: texture,
     alphaTest: 0.5,
@@ -345,23 +349,51 @@ export function createPetBillboardMaterial(
   });
   // Night rim light: sprite pixels whose upper-left neighbour is empty pick up moonlight.
   mat.userData.rim = rim;
+  mat.userData.deform = deform;
+  mat.userData.body = body;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uRim = rim;
     shader.uniforms.uRimColor = rimColor;
-    shader.fragmentShader = "uniform float uRim;\nuniform vec3 uRimColor;\n" + shader.fragmentShader;
+    shader.uniforms.uDeform = deform;
+    shader.uniforms.uBody = body;
+    shader.fragmentShader =
+      "uniform float uRim;\nuniform vec3 uRimColor;\nuniform vec4 uDeform;\nuniform vec2 uBody;\n" + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
-      `#include <map_fragment>
+      `vec2 vgUv = vMapUv;
        #ifdef USE_MAP
-         if (uRim > 0.001) {
-           float rimA = texture2D(map, vMapUv + vec2(-1.0 / 64.0, 1.0 / 64.0)).a;
-           float rimEdge = step(0.5, diffuseColor.a) * (1.0 - step(0.5, rimA));
-           diffuseColor.rgb = mix(diffuseColor.rgb, uRimColor, rimEdge * uRim);
-         }
+       {
+         // Remap the displayed sprite pixel to a source pixel in whole-pixel steps:
+         // squash/stretch rows above the feet, shear (lean) and lagging top-row wobble.
+         vec2 dpx = floor(vMapUv * 64.0);
+         float row = dpx.y - uBody.x;
+         float h = max(uBody.y, 1.0);
+         float srcRow = row >= 0.0 ? floor(row * h / max(h + uDeform.y, 1.0)) : row;
+         float shift = floor(clamp(srcRow / h, 0.0, 1.0) * uDeform.x + 0.5);
+         float top = step(h * 0.72, srcRow);
+         vec2 spx = vec2(dpx.x - shift - top * uDeform.z, srcRow + uBody.x - top * uDeform.w);
+         spx = clamp(spx, vec2(0.0), vec2(63.0));
+         vgUv = (spx + 0.5) / 64.0;
+         vec4 sampledDiffuseColor = texture2D(map, vgUv);
+         diffuseColor *= sampledDiffuseColor;
+       }
+       if (uRim > 0.001) {
+         float rimA = texture2D(map, vgUv + vec2(-1.0 / 64.0, 1.0 / 64.0)).a;
+         float rimEdge = step(0.5, diffuseColor.a) * (1.0 - step(0.5, rimA));
+         diffuseColor.rgb = mix(diffuseColor.rgb, uRimColor, rimEdge * uRim);
+       }
+       #endif`
+    );
+    // the emissive copy of the sprite must follow the same remap
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `#ifdef USE_EMISSIVEMAP
+         vec4 emissiveColor = texture2D(emissiveMap, vgUv);
+         totalEmissiveRadiance *= emissiveColor.rgb;
        #endif`
     );
   };
-  mat.customProgramCacheKey = () => "pet-rim";
+  mat.customProgramCacheKey = () => "pet-rim-deform";
   return mat;
 }
 
@@ -422,6 +454,14 @@ export class PetActor {
   stretchY = 1;
   /** 0..1 night rim light */
   rim = 0;
+  /** 1/cos(pitch): vertical world offsets (hop, bob) that land on whole screen pixels */
+  liftStretch = 1;
+  /** back-lean of the billboard (radians) toward the camera pitch; stretchY must match */
+  lean = 0;
+  /** whole-pixel lean/squash/ear-lag deformations (off = flat sprite, old behaviour) */
+  motionVolume = true;
+  /** world offset that aligns the sprite edges to RT pixel boundaries (set by the engine) */
+  renderOffset = new THREE.Vector3();
   reducedMotion = false;
   private targetPos = new THREE.Vector3();
   private hasTarget = false;
@@ -980,24 +1020,46 @@ export class PetActor {
       sy = 1 - nod * 0.8;
       sx = 1 + nod * 0.4;
     }
-    // Pixel-quantised motion: hop, 1-px walk bob, 1-px idle breathing.
+    // Pixel-quantised motion: hop, 1-px walk bob, 1-px idle breathing. Vertical world offsets
+    // are scaled by 1/cos(pitch) so they project to whole screen pixels.
     const px = SPRITE_WORLD_SIZE / GRID_SIZE;
     this.breathT += clampedDt;
     let bob = 0;
     if (!this.reducedMotion) {
-      if (this.currentState === "walk") bob = this.frameIndex % 2 === 1 ? px : 0;
-      else if (this.currentState === "idle") bob = breathOffset(this.breathT) * px;
+      if (this.currentState === "walk") bob = this.frameIndex % 2 === 1 ? 1 : 0;
+      else if (this.currentState === "idle") bob = breathOffset(this.breathT);
     }
-    this.hitMesh.position.y = snapToPixels(hop, px) + bob;
+    const s = this.group.scale.x || 1;
+    this.hitMesh.position.set(
+      this.renderOffset.x / s,
+      (Math.round(hop / px) + bob) * px * this.liftStretch + this.renderOffset.y / s,
+      this.renderOffset.z / s
+    );
+    // Motion volume: lean, step/hop squash, lagging ears — whole-pixel remaps in the shader
+    const d = motionDeform({
+      state: this.currentState,
+      frameIndex: this.frameIndex,
+      hopPhase: this.bouncePhase,
+      rel: relativeYaw(this.facingYaw, cameraYaw),
+      t: this.breathT,
+      reducedMotion: this.reducedMotion || !this.motionVolume,
+    });
+    (this.material.userData.deform as { value: THREE.Vector4 }).value.set(d.shear, d.squash, d.wobX, d.wobY);
+    const bodyH = Math.max(8, Math.round((this.topRatio - this.bottomRatio) * GRID_SIZE));
+    (this.material.userData.body as { value: THREE.Vector2 }).value.set(Math.round(this.bottomRatio * GRID_SIZE), bodyH);
 
     // Ground shadow: sized to the sprite's opaque width, shrinks while hopping
     const shadowScale = Math.max(0.68, 1 - hop * 1.1);
     const sw = (this.widthRatio * SPRITE_WORLD_SIZE * 1.05) / 0.9;
     this.shadowMesh.scale.set(shadowScale * sw, 1, shadowScale * Math.max(0.7, sw * 0.8));
 
-    // Y-cylindrical billboard facing camera yaw (directional sprites replace scale.x mirror)
-    this.hitMesh.rotation.y = cameraYaw;
-    this.hitMesh.scale.set(sx * turnSX, sy * this.stretchY, 1);
+    // Y-cylindrical billboard facing camera yaw, leaned back a little toward the camera pitch
+    // (presence + less clipping into what stands behind). Happy/script squash now lives in the
+    // shader as whole pixels, so the mesh keeps an exact 1 sprite px = 1 RT px scale.
+    this.hitMesh.rotation.set(-this.lean, cameraYaw, 0, "YXZ");
+    this.hitMesh.scale.set(turnSX, this.stretchY, 1);
+    void sx;
+    void sy;
     (this.material.userData.rim as { value: number }).value = this.rim;
 
     // Preserve sprite colors in night mode & hub while catching warm lamp light
