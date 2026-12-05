@@ -10,6 +10,7 @@ import { createPetTask } from "../../tasks";
 import { createLifeReading } from "../../life";
 import { sajuCard, sajuMorningLine, type ChatCard } from "../sajuVoice";
 import type { DailyFortuneSummary } from "../../sajuMeta";
+import { weatherCard } from "../../weather/petCopy";
 import { kstDateKey } from "../clock";
 import { contactsTodayOf, parseFired, pruneFired, type LastAction } from "../state";
 import { consideredKey, intentOf, type Trigger } from "../rules";
@@ -27,6 +28,7 @@ export interface ActResult {
 const FACT_BADGE: Partial<Record<AgentAction["tool"], string>> = {
   request_photo: "사진으로 기록하기",
   send_saju_card: "오늘의 기운",
+  send_weather_card: "오늘 날씨",
 };
 
 async function unreadCount(petId: number): Promise<number> {
@@ -107,6 +109,9 @@ export async function act(
         card = null;
       }
       action = { ...action, text: sajuMorningLine(fortune) };
+    }
+    if (action.tool === "send_weather_card" && obs.weather) {
+      card = weatherCard(obs.weather, at);
     }
     const text: string = action.text ?? "";
     const factBadge = trigger.rule === "safety_checkin" ? "안전 안내" : (FACT_BADGE[action.tool] ?? null);

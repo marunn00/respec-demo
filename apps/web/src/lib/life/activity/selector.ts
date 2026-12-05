@@ -3,7 +3,9 @@
  * score = personality×10 + need urgency + agenda intent boost − variety penalty + small seeded jitter.
  */
 import type { ActivitySpot, PetActivityKind } from "../../contracts";
-import { ACTIVITIES, ALL_KINDS, familyOf, inWindows, INTENT_KEYWORDS, MEAL_WINDOWS, type Needs } from "./catalog";
+import type { WeatherCondition } from "../../contracts";
+import { ACTIVITIES, ALL_KINDS, familyOf, inWindows, INTENT_KEYWORDS, isIndoorSpot, MEAL_WINDOWS, weightFor, type Needs } from "./catalog";
+import { INDOOR_CONDITIONS } from "../../weather/mapping";
 
 export interface SelectorInput {
   petId: number;
@@ -18,7 +20,12 @@ export interface SelectorInput {
   friendAvailable: boolean;
   /** decorate allowed today (≤1/day). */
   canDecorate: boolean;
+  /** Real weather now at the owner's location (rain/snow/thunder keep pets indoors). */
+  weather?: WeatherCondition | null;
 }
+
+const RAIN_THOUGHTS = ["빗소리 좋다", "창밖에 비 온다", "오늘은 집콕이야"];
+const SNOW_THOUGHTS = ["눈 온다!", "창밖이 하얘", "눈사람 만들고 싶다"];
 
 export interface Selection {
   kind: PetActivityKind;
@@ -105,6 +112,7 @@ export function selectActivity(input: SelectorInput): Selection {
   const rand = seededRandom(seedFor(input.petId, input.at));
   const hour = kstHourFloat(input.at);
   const fam = familyOf(input.category);
+  const stayIn = !!input.weather && INDOOR_CONDITIONS.has(input.weather);
   let options = candidates(input);
   if (options.length === 0) options = ["daydream"];
 
@@ -113,7 +121,12 @@ export function selectActivity(input: SelectorInput): Selection {
   let bestScore = -Infinity;
   for (const k of options) {
     const def = ACTIVITIES[k];
-    let s = def.weight[fam] * 10 + urgency(k, input.needs, hour) + intentBoost(k, input.agendaIntents);
+    let s = weightFor(def, fam) * 10 + urgency(k, input.needs, hour) + intentBoost(k, input.agendaIntents);
+    // Wet weather: anything that can't happen indoors is strongly down-weighted.
+    // (daydreaming moves to the window at home, so it stays possible.)
+    if (stayIn && k !== "daydream" && !def.spots.some(isIndoorSpot)) s -= 60;
+    // A weather pet watches the sky from the window when it rains or snows.
+    if (stayIn && fam === "weather" && k === "daydream") s += 20;
     // Friends nearby and no hangout lately: pets like to meet up.
     if (def.social && !input.recentKinds.slice(0, 5).some((r) => ACTIVITIES[r]?.social)) s += 8;
     // Home-keeping once a day (the cap itself is enforced by canDecorate).
@@ -130,7 +143,10 @@ export function selectActivity(input: SelectorInput): Selection {
   }
 
   const def = ACTIVITIES[best];
-  const spot = def.spots[Math.floor(rand() * def.spots.length)] ?? def.spots[0];
+  const spotChoices = stayIn && def.spots.some(isIndoorSpot) ? def.spots.filter(isIndoorSpot) : def.spots;
+  let spot = spotChoices[Math.floor(rand() * spotChoices.length)] ?? def.spots[0];
+  // Watching rain/snow happens at home, by the window.
+  if (stayIn && best === "daydream") spot = "room:center";
   let durationMs: number;
   if (best === "sleep") {
     durationMs = Math.max(def.minMinutes * 60_000, msUntilMorning(input.at));
@@ -138,6 +154,10 @@ export function selectActivity(input: SelectorInput): Selection {
     const minutes = def.minMinutes + Math.floor(rand() * (def.maxMinutes - def.minMinutes + 1));
     durationMs = minutes * 60_000;
   }
-  const thought = def.thoughts[Math.floor(rand() * def.thoughts.length)] ?? "";
+  const pool =
+    stayIn && (best === "daydream" || best === "read" || best === "nap")
+      ? input.weather === "snow" ? SNOW_THOUGHTS : RAIN_THOUGHTS
+      : def.thoughts;
+  const thought = pool[Math.floor(rand() * pool.length)] ?? "";
   return { kind: best, spot, durationMs, thought, scores };
 }
