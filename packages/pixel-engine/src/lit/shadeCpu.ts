@@ -22,7 +22,7 @@ export interface ShadeOptions {
 }
 
 const BAYER2 = [0.25, 0.75, 1, 0.5];
-export const NIGHT_TINT: [number, number, number] = [0.6, 0.66, 0.92];
+export const NIGHT_TINT: [number, number, number] = [0.64, 0.69, 0.88];
 
 export function shadeSpriteCPU(
   rgba: ArrayLike<number>,
@@ -32,8 +32,8 @@ export function shadeSpriteCPU(
   ramps: ShadeRamps,
   opts: ShadeOptions
 ): Uint8ClampedArray {
-  const [t0, t1, t2] = opts.bands ?? [-0.1, 0.32, 0.8];
-  const strip = opts.dither ?? 0.05;
+  const [t0, t1, t2] = opts.bands ?? [-0.1, 0.32, 0.88];
+  const strip = opts.dither ?? 0.02;
   let [lx, ly, lz] = opts.light;
   const L = Math.hypot(lx, ly, lz) || 1;
   lx /= L;

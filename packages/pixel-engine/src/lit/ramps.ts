@@ -34,17 +34,19 @@ export interface ShadeRamps {
 
 function rampFor(c: RGB): RGB[] {
   const [h, s, l] = rgbToHsl(c);
-  const neutral = s < 0.08;
+  // near-greys and near-whites (low chroma, whatever their HSL saturation) get a tint
+  const chroma = (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2])) / 255;
+  const neutral = s < 0.08 || chroma < 0.1;
   const make = (hh: number, ss: number, ll: number) => hslToRgb(hh, ss, ll);
-  const shadowHue = neutral ? COOL : hueToward(h, COOL, 12 + 10 * s);
-  const deepHue = neutral ? COOL : hueToward(h, COOL, 24 + 16 * s);
+  const shadowHue = neutral ? COOL : hueToward(h, COOL, 8 + 8 * s);
+  const deepHue = neutral ? COOL : hueToward(h, COOL, 16 + 12 * s);
   const lightHue = neutral ? WARM : hueToward(h, WARM, 8 + 8 * s);
-  const shadowSat = neutral ? Math.max(s, 0.1) : s * 0.95;
-  const deepSat = neutral ? Math.max(s, 0.12) : s * 0.86;
-  const lightSat = neutral ? Math.max(s, 0.08) : s * 0.9;
+  const shadowSat = neutral ? 0.12 : s * 0.72;
+  const deepSat = neutral ? 0.14 : s * 0.55;
+  const lightSat = neutral ? 0.1 : s * 0.9;
   let shadow = make(shadowHue, shadowSat, l * 0.8 - 0.015);
   let deep = make(deepHue, deepSat, l * 0.6 - 0.03);
-  let light: RGB = l >= 0.93 ? c : make(lightHue, lightSat, Math.min(0.93, l + (1 - l) * 0.32 + 0.02));
+  let light: RGB = l >= 0.93 ? c : make(lightHue, lightSat, Math.min(0.93, l + Math.min(0.12, (1 - l) * 0.3) + 0.015));
   // keep luminance strictly ordered (hue shifts can move luma a little)
   const Lb = luma(c);
   for (let k = 0; k < 6 && luma(shadow) >= Lb && Lb > 0.01; k++) shadow = make(shadowHue, shadowSat, rgbToHsl(shadow)[2] - 0.03);
