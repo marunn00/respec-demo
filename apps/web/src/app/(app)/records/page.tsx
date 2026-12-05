@@ -25,6 +25,7 @@ import { isMealCategory, isSajuCategory } from "@/components/home/homeModel";
 import { DateStrip, type DayCell } from "@/components/records/DateStrip";
 import { MealRing } from "@/components/records/MealRing";
 import { MealCards } from "@/components/records/MealCards";
+import { WeatherRow } from "@/components/weather/WeatherRow";
 import { SajuTimeline } from "@/components/records/SajuTimeline";
 import { SajuTodaySummary } from "@/components/saju/SajuTodaySummary";
 
@@ -158,6 +159,7 @@ export default function RecordsPage() {
         ) : null}
       </header>
 
+      <WeatherRow />
       {mealPet ? <DateStrip days={days} selected={selected || todayDate} today={todayDate} onSelect={(d) => {
             setSelected(d);
             const url = new URL(window.location.href);

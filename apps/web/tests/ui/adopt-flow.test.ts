@@ -109,6 +109,17 @@ describe("onboardingReducer", () => {
     expect(s.step).toBe("species");
     expect(run(s, { type: "pickSpecies", species: "panda", defaultName: "콩이" }).petName).toBe("보리");
   });
+
+  it("weather pet: species → location → name; back from name returns to location, then species", () => {
+    let s = run(initialOnboarding("type"), { type: "pickType", adopt: "weather" }, { type: "pickSpecies", species: "penguin", defaultName: "콩이" });
+    expect(s.step).toBe("location");
+    s = run(s, { type: "locationSaved" });
+    expect(s.step).toBe("petName");
+    s = run(s, { type: "back" });
+    expect(s.step).toBe("location");
+    expect(run(s, { type: "back" }).step).toBe("species");
+    expect(needsBirthday({ type: "weather", userBirthDate: null })).toBe(false);
+  });
 });
 
 describe("meal minor rules", () => {

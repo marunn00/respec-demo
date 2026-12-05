@@ -134,9 +134,9 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
         <button
           type="button"
           className="rs-text-btn"
-          onClick={() => (saju ? sheets.openSaju(pet.id, "today") : sheets.openPanel(recordPanelFor(pet), pet.id))}
+          onClick={() => (saju ? sheets.openSaju(pet.id, "today") : pet.category === "weather" ? sheets.openWeather() : sheets.openPanel(recordPanelFor(pet), pet.id))}
         >
-          {meal ? "식단 자세히" : saju ? "사주 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
+          {meal ? "식단 자세히" : saju ? "사주 자세히" : pet.category === "weather" ? "날씨 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
         </button>
       </div>
     </div>

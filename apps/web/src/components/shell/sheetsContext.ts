@@ -27,6 +27,8 @@ export interface SheetsApi {
   openInstall: () => void;
   /** 사주 시트 (오늘·원국·대운·기간·궁합). Tab changes replace the URL entry. */
   openSaju: (petId: number, tab?: SajuTab) => void;
+  /** 날씨 시트 (?weather=1): now, next 24 h, 3 days, sun, location & outing time. */
+  openWeather: () => void;
   confirm: (opts: ConfirmOptions) => Promise<"confirm" | "alt" | "cancel">;
   closeAll: () => void;
 }
@@ -38,6 +40,7 @@ export const SheetsContext = createContext<SheetsApi>({
   openPanel: () => {},
   openInstall: () => {},
   openSaju: () => {},
+  openWeather: () => {},
   confirm: async () => "cancel",
   closeAll: () => {},
 });

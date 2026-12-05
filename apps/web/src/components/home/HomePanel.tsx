@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { Icon } from "@/components/shell/Icon";
+import { WeatherChip } from "@/components/weather/WeatherChip";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { relativeTimeKo, sortThreads } from "@/components/inbox/inboxModel";
@@ -82,6 +83,7 @@ export function HomePanel({ todayCard }: { todayCard: React.ReactNode }) {
           </h1>
           <p>
             <Icon name={h >= 19 || h < 6 ? "moon" : "sun"} size={15} stroke={2} /> {formatKstClock(now)}
+            <WeatherChip />
             {devClock.overridden ? <em className="rs-dev-pill">개발 시각</em> : null}
           </p>
         </div>

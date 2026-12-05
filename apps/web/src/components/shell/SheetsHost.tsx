@@ -14,6 +14,7 @@ import { categoryColor } from "@/components/home/petColors";
 import { BottomSheet } from "./BottomSheet";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InstallSheet } from "./InstallSheet";
+import { WeatherSheet } from "@/components/weather/WeatherSheet";
 import { LegacyPanelSheet } from "./LegacyPanelSheet";
 import { useSession } from "./AppSession";
 import {
@@ -24,7 +25,7 @@ import {
   type SheetsApi,
 } from "./sheetsContext";
 
-type Active = "none" | "chat" | "pet" | "today" | "panel" | "install" | "saju";
+type Active = "none" | "chat" | "pet" | "today" | "panel" | "install" | "saju" | "weather";
 
 /**
  * One sheet at a time (UX spec §5.1): opening another sheet swaps it. Confirm dialogs stack on top.
@@ -97,6 +98,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         setActive("panel");
       } else if (s.kind === "today") setActive("today");
       else if (s.kind === "install") setActive("install");
+      else if (s.kind === "weather") setActive("weather");
       else if (s.kind === "saju") {
         setSaju({ petId: s.petId, tab: s.tab ?? "today" });
         setActive("saju");
@@ -157,6 +159,10 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         setPanel({ kind, petId, draft: opts?.draft ?? null });
         setActive("panel");
         record({ kind: "panel", petId, panel: kind });
+      },
+      openWeather: () => {
+        setActive("weather");
+        record({ kind: "weather", petId: null });
       },
       openInstall: () => {
         setActive("install");
@@ -253,6 +259,8 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
       />
 
       <InstallSheet open={active === "install"} onClose={close} />
+
+      <WeatherSheet open={active === "weather"} onClose={close} />
 
       <SajuSheet
         open={active === "saju"}

@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { Icon } from "@/components/shell/Icon";
+import { WeatherChip } from "@/components/weather/WeatherChip";
 import { kstHour } from "./homeModel";
 
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
@@ -33,6 +34,7 @@ export function HomeHeader({ now, devClock, canAdopt }: { now: Date; devClock: b
         <span>{formatKstDate(now)}</span>
         <Icon name={periodIcon(h)} size={15} stroke={2.2} />
         <span>{formatKstClock(now)}</span>
+        <WeatherChip />
         {devClock ? <em className="rs-dev-pill">개발 시각</em> : null}
       </div>
       {canAdopt ? (

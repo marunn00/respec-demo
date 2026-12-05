@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useReducer, useState } from "react";
-import { ApiClientError, createPet, enterUser, formatApiError, getUserMe } from "@/lib/apiClient";
+import { ApiClientError, createPet, enterUser, formatApiError, getUserMe, saveUserLocation } from "@/lib/apiClient";
+import { LocationPicker } from "@/components/weather/LocationPicker";
+import { StepFrame } from "./StepFrame";
 import { AgeBlocked, BirthdayStep, BirthStep } from "./BirthStep";
 import { NameStep, ReturningStep } from "./NameStep";
 import { NameYourPet } from "./NameYourPet";
@@ -104,7 +106,7 @@ export function OnboardingFlow({
     setBusy(true);
     try {
       const res = await createPet(nickname, {
-        track: s.type === "saju" ? "life" : "goal",
+        track: s.type === "meal" ? "goal" : "life",
         category: s.type,
         name: s.petName.trim(),
         species: s.species,
@@ -115,6 +117,19 @@ export function OnboardingFlow({
     } catch (err) {
       if (err instanceof ApiClientError && err.code === "pet_limit_reached") fail(err);
       else dispatch({ type: "serverError", code: "", message: "입양하지 못했어요. 다시 해 볼까요?" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveLocation = async (c: { city?: string; lat?: number; lon?: number }, outing: string | null) => {
+    setBusy(true);
+    try {
+      // false = weather routes not deployed yet; the pet still moves in and the location can be set later in 나
+      await saveUserLocation(nickname, { city: c.city, lat: c.lat, lon: c.lon, outingTime: outing });
+      dispatch({ type: "locationSaved" });
+    } catch (err) {
+      fail(err);
     } finally {
       setBusy(false);
     }
@@ -216,6 +231,23 @@ export function OnboardingFlow({
           progressIndex={prog(2)}
         />
       ) : null;
+      break;
+    case "location":
+      content = (
+        <StepFrame
+          title="어디 날씨를 챙겨 줄까요?"
+          subtitle="비 소식과 옷차림을 이 위치 기준으로 알려 줘요"
+          onBack={() => dispatch({ type: "back" })}
+          progress={first ? { index: 3, total: 4 } : undefined}
+        >
+          <LocationPicker
+            busy={busy}
+            submitLabel="다음"
+            onSubmit={(c, outing) => void saveLocation(c, outing)}
+            onSkipOuting={(c) => void saveLocation(c, null)}
+          />
+        </StepFrame>
+      );
       break;
     case "petName":
       content =

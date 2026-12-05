@@ -38,7 +38,15 @@ import type {
   WearableSlot,
 } from "./types";
 import type { TodaySummary, UserSummary } from "./users";
-import type { DevClockDto, InboxThreadDto, PetDiaryEntryDto, PetLifeStateDto } from "./contracts";
+import type {
+  DevClockDto,
+  InboxThreadDto,
+  PetDiaryEntryDto,
+  PetLifeStateDto,
+  UserLocationDto,
+  WeatherForecastDto,
+  WeatherNowDto,
+} from "./contracts";
 
 export interface RespecDesktopBridge {
   popOutPet(nickname: string, petId: number): Promise<void> | void;
@@ -1074,6 +1082,59 @@ export async function getPetDiary(nickname: string, petId: number, limit = 20): 
     return res.entries ?? [];
   } catch (err) {
     if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Weather (W4). Each call degrades to null/false when the routes are not there yet.
+// ---------------------------------------------------------------------------
+
+export interface WeatherBundle {
+  now: WeatherNowDto | null;
+  forecast: WeatherForecastDto | null;
+  location: UserLocationDto | null;
+}
+
+export async function getWeather(nickname: string): Promise<WeatherBundle | null> {
+  try {
+    const res = await requestJson<{ ok: true } & Partial<WeatherBundle>>(`/api/weather?${q(nickname)}`);
+    return { now: res.now ?? null, forecast: res.forecast ?? null, location: res.location ?? null };
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+export interface WeatherCityDto {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export async function getWeatherCities(): Promise<WeatherCityDto[] | null> {
+  try {
+    const res = await requestJson<{ ok: true; cities: WeatherCityDto[] }>(`/api/weather/cities`);
+    return res.cities ?? [];
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+/** PUT /api/users/me/location { nickname, city } | { nickname, lat, lon } (+ outingTime). false when missing. */
+export async function saveUserLocation(
+  nickname: string,
+  input: { city?: string; lat?: number; lon?: number; outingTime?: string | null }
+): Promise<UserLocationDto | false> {
+  try {
+    const res = await requestJson<{ ok: true; location?: UserLocationDto }>(
+      `/api/users/me/location`,
+      jsonPost({ nickname, ...input }, "PUT")
+    );
+    return res.location ?? { name: input.city ?? "현재 위치", lat: input.lat ?? 0, lon: input.lon ?? 0, source: input.city ? "city" : "device", outingTime: input.outingTime ?? null };
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
     throw err;
   }
 }

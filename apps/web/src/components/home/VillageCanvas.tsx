@@ -15,7 +15,7 @@ import { consumeFirstValue } from "./firstValue";
 /** Persistent village stage. Lives in the (app) layout so tab switches never re-create the WebGL scene. */
 export function VillageCanvas() {
   const router = useRouter();
-  const { pets, lifeStates, threads, now, devClock } = useSession();
+  const { pets, lifeStates, threads, now, devClock, weather } = useSession();
   const { setApi, api, selectPet, enterRoom } = useVillage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [failed, setFailed] = useState(false);
@@ -88,6 +88,19 @@ export function VillageCanvas() {
     const minutes = kstHour(now) * 60 + now.getUTCMinutes();
     api.setTimeOverride(classifyTimePeriod(minutes));
   }, [api, devClock.overridden, now]);
+
+  // Real weather + real sun at the user's location (weather sync, spec addendum 2026-12-05).
+  const wNow = weather?.now ?? null;
+  const weatherKey = wNow ? `${wNow.condition}|${wNow.intensity.toFixed(2)}|${Math.round(wNow.windKmh ?? 0)}` : "none";
+  useEffect(() => {
+    if (!api?.setWeather) return;
+    api.setWeather(wNow ? { condition: wNow.condition, intensity: wNow.intensity, windKmh: wNow.windKmh ?? undefined } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, weatherKey]);
+  useEffect(() => {
+    if (!api?.setSunTimes || !wNow?.sunrise || !wNow?.sunset) return;
+    api.setSunTimes(wNow.sunrise, wNow.sunset);
+  }, [api, wNow?.sunrise, wNow?.sunset]);
 
   return (
     <div className={`rs-village ${shown ? "is-shown" : ""}`} aria-label="별숲 섬 마을">

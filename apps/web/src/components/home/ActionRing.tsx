@@ -21,7 +21,9 @@ export interface RingAction {
 
 /** Clockwise from the top: 대화 → 주 기록 → 더보기 → 방 (꾸미기 inside a room). UX spec §6.5. */
 export function ringActions(pet: Pick<PetSummary, "category">, inRoom: boolean): RingAction[] {
-  const record: RingAction = isMealCategory(pet.category)
+  const record: RingAction = pet.category === "weather"
+    ? { key: "record", label: "오늘 날씨", icon: "umbrella", primary: true }
+    : isMealCategory(pet.category)
     ? { key: "record", label: "사진 기록", icon: "camera", primary: true }
     : isSajuCategory(pet.category)
       ? { key: "record", label: "오늘 기운", icon: "sparkle", primary: true }

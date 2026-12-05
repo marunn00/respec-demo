@@ -30,7 +30,7 @@ export default function AdoptPage() {
         mode="adopt"
         nickname={nickname}
         user={{ birthYear: user.birthYear, birthDate: user.birthDate }}
-        existing={{ saju: saju?.name, meal: meal?.name }}
+        existing={{ saju: saju?.name, meal: meal?.name, weather: pets.find((p) => p.category === "weather")?.name }}
         onExit={() => router.replace("/home")}
         onFinish={async (_nick, petId) => {
           await refresh();

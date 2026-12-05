@@ -45,7 +45,9 @@ export function RoomView({ pet }: { pet: PetSummary }) {
     return <DecorEditor pet={pet} onExit={() => village.setDecorOn(false)} />;
   }
 
-  const primary = isMealCategory(pet.category)
+  const primary = pet.category === "weather"
+    ? { label: "오늘 날씨", icon: "umbrella", run: () => sheets.openWeather() }
+    : isMealCategory(pet.category)
     ? { label: "사진 기록", icon: "camera", run: () => sheets.openChat(pet.id, { action: "camera" }) }
     : isSajuCategory(pet.category)
       ? { label: "오늘 기운", icon: "sparkle", run: () => sheets.openChat(pet.id, { action: "saju" }) }
