@@ -32,25 +32,54 @@ export interface ShadeRamps {
   step(paletteIndex: number, step: number): number;
 }
 
+/** max hue rotation (degrees) of the shadow / deep steps away from the base colour */
+export const RAMP_MAX_HUE_SHIFT = { shadow: 12, deep: 20 } as const;
+/** how much more saturated (HSL s and chroma, 0..1) a shadow step may be than its base */
+export const RAMP_MAX_SAT_GAIN = 0.1;
+
+/** chroma (max − min channel), 0..1: perceived colourfulness, stable for pale colours */
+export function chromaOf(c: RGB): number {
+  return (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2])) / 255;
+}
+
 function rampFor(c: RGB): RGB[] {
   const [h, s, l] = rgbToHsl(c);
   // near-greys and near-whites (low chroma, whatever their HSL saturation) get a tint
-  const chroma = (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2])) / 255;
+  const chroma = chromaOf(c);
   const neutral = s < 0.08 || chroma < 0.1;
   const make = (hh: number, ss: number, ll: number) => hslToRgb(hh, ss, ll);
-  const shadowHue = neutral ? COOL : hueToward(h, COOL, 8 + 8 * s);
-  const deepHue = neutral ? COOL : hueToward(h, COOL, 16 + 12 * s);
-  const lightHue = neutral ? WARM : hueToward(h, WARM, 8 + 8 * s);
-  const shadowSat = neutral ? 0.12 : s * 0.72;
-  const deepSat = neutral ? 0.14 : s * 0.55;
+  // pale colours have a huge HSL saturation for little chroma: base the shift on chroma
+  const k = Math.min(s, chroma * 1.6);
+  const shadowHue = neutral ? COOL : hueToward(h, COOL, Math.min(RAMP_MAX_HUE_SHIFT.shadow, 6 + 8 * k));
+  const deepHue = neutral ? COOL : hueToward(h, COOL, Math.min(l > 0.7 ? 14 : RAMP_MAX_HUE_SHIFT.deep, 12 + 10 * k));
+  const lightHue = neutral ? WARM : hueToward(h, WARM, 8 + 8 * k);
   const lightSat = neutral ? 0.1 : s * 0.9;
-  let shadow = make(shadowHue, shadowSat, l * 0.8 - 0.015);
-  let deep = make(deepHue, deepSat, l * 0.6 - 0.03);
+  // pale colours drop less: a light peach's deep step is a muted tan-rose, not brick red
+  const shadowL = l - Math.min(0.16, l * 0.2 + 0.015);
+  const deepL = l - Math.min(0.3, l * 0.4 + 0.03);
+  /**
+   * Largest saturation (≤ want) whose result stays within base sat + gain in both HSL
+   * saturation and chroma; lowering lightness makes the same HSL s far more colourful.
+   */
+  const capped = (hh: number, want: number, ll: number): RGB => {
+    // pale warm lights (peach, cream) may not get more colourful in shadow at all
+    const gain = l > 0.7 ? 0 : RAMP_MAX_SAT_GAIN;
+    const limit = neutral ? Math.max(0.14, chroma + gain) : chroma + gain;
+    let ss = Math.min(want, neutral ? want : s + RAMP_MAX_SAT_GAIN);
+    let out = make(hh, ss, ll);
+    for (let i = 0; i < 24 && chromaOf(out) > limit && ss > 0; i++) {
+      ss = Math.max(0, ss - 0.04);
+      out = make(hh, ss, ll);
+    }
+    return out;
+  };
+  let shadow = capped(shadowHue, neutral ? 0.12 : s * 0.72, shadowL);
+  let deep = capped(deepHue, neutral ? 0.14 : s * 0.55, deepL);
   let light: RGB = l >= 0.93 ? c : make(lightHue, lightSat, Math.min(0.93, l + Math.min(0.12, (1 - l) * 0.3) + 0.015));
   // keep luminance strictly ordered (hue shifts can move luma a little)
   const Lb = luma(c);
-  for (let k = 0; k < 6 && luma(shadow) >= Lb && Lb > 0.01; k++) shadow = make(shadowHue, shadowSat, rgbToHsl(shadow)[2] - 0.03);
-  for (let k = 0; k < 6 && luma(deep) >= luma(shadow) && luma(shadow) > 0.005; k++) deep = make(deepHue, deepSat, rgbToHsl(deep)[2] - 0.03);
+  for (let i = 0; i < 6 && luma(shadow) >= Lb && Lb > 0.01; i++) shadow = capped(shadowHue, rgbToHsl(shadow)[1], rgbToHsl(shadow)[2] - 0.03);
+  for (let i = 0; i < 6 && luma(deep) >= luma(shadow) && luma(shadow) > 0.005; i++) deep = capped(deepHue, rgbToHsl(deep)[1], rgbToHsl(deep)[2] - 0.03);
   if (luma(light) < Lb) light = c;
   return [deep, shadow, c, light];
 }
