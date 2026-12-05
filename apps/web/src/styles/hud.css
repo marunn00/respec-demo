@@ -672,7 +672,7 @@
   padding-bottom: var(--safe-bottom);
   border-radius: 24px 24px 0 0;
   background: var(--surface);
-  box-shadow: 0 -8px 30px rgba(31, 42, 36, 0.12);
+  box-shadow: 0 -8px 30px rgba(21, 45, 34, 0.12);
   display: flex;
   flex-direction: column;
 }
@@ -703,7 +703,7 @@
   margin-left: auto;
   font-size: var(--fs-13);
   font-weight: 700;
-  color: #a86b12;
+  color: var(--accent-ink);
   background: var(--accent-soft);
   padding: 4px 10px;
   border-radius: var(--r-full);
@@ -795,7 +795,7 @@
 .rs-item__price {
   font-size: 11px;
   font-weight: 700;
-  color: #a86b12;
+  color: var(--accent-ink);
 }
 @media (min-width: 1024px) {
   .rs-decor {

@@ -236,7 +236,7 @@ export function ChatThread({
       pushPet("생일 알려 주면 오늘 기운을 봐 줄게", { attachment: { kind: "birthday" } });
       return;
     }
-    setBusyLabel("오늘 기운 보는 중");
+    setBusyLabel("오늘 기운 보는 중…");
     try {
       const out = await createLifeReading(nickname, petId, { kind: "saju" });
       haptic("success");
@@ -295,7 +295,7 @@ export function ChatThread({
       ...prev,
       { key: `ph${t.getTime()}`, role: "user", text: "", photoUrl: url, createdAt: t.toISOString(), isProactive: false },
     ]);
-    setBusyLabel("보는 중");
+    setBusyLabel("보는 중…");
     try {
       const res = await Promise.race([
         recognizeMeal(nickname, petId, "", file),
@@ -510,7 +510,9 @@ export function ChatThread({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onFocus={onInputFocus}
-            placeholder={!online ? "연결되면 대화할 수 있어요" : pet ? `${pet.name}에게 말하기` : "메시지 보내기"}
+            placeholder={!online ? "연결되면 대화할 수 있어요" : pet ? `${pet.name}에게 말하기…` : "메시지 보내기…"}
+            name="message"
+            autoComplete="off"
             enterKeyHint="send"
             maxLength={500}
             aria-label="메시지"

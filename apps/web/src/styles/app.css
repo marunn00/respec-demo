@@ -317,7 +317,7 @@
   max-width: 100%;
   padding: 12px 18px;
   border-radius: 16px;
-  background: rgba(31, 42, 36, 0.92);
+  background: rgba(21, 45, 34, 0.92);
   color: #fff;
   font-family: var(--font-ui);
   font-size: var(--fs-15);
@@ -376,7 +376,7 @@
   flex-direction: column;
   background: var(--surface);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
-  box-shadow: 0 -10px 40px rgba(31, 42, 36, 0.16);
+  box-shadow: 0 -10px 40px rgba(21, 45, 34, 0.16);
   will-change: transform;
   overflow: hidden;
   --rest-offset: 0px;
@@ -510,10 +510,10 @@
   inset: 0;
   opacity: 0;
   transition: opacity 600ms ease;
-  background: linear-gradient(180deg, #cfe6ee 0%, #e8f0dc 60%, #f6f3ea 100%);
+  background: linear-gradient(180deg, #bfdbe6 0%, #d9eae6 60%, #eef3f1 100%);
 }
 .rs-root[data-time="night"] .rs-village {
-  background: linear-gradient(180deg, #0c1230 0%, #1a2346 100%);
+  background: linear-gradient(180deg, #08111f 0%, #0f2038 100%);
 }
 .rs-village.is-shown {
   opacity: 1;
@@ -604,26 +604,6 @@
   padding-bottom: calc(var(--safe-bottom) + 32px);
 }
 
-/* Tablet: centered column, village dimmed around it. */
-@media (min-width: 560px) and (max-width: 1023px) {
-  .rs-shell[data-route="page"] .rs-stage__vignette {
-    opacity: 1;
-    background: color-mix(in srgb, var(--bg) 55%, transparent);
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
-  }
-  .rs-column {
-    left: 50%;
-    right: auto;
-    width: var(--column-w);
-    transform: translateX(-50%);
-  }
-  .rs-shell[data-route="page"] .rs-column {
-    box-shadow: var(--shadow-2);
-  }
-}
-
-/* Desktop (≥1024px) layout lives in desktop.css: left rail + world + right panel. */
 
 /* ---------- in-app notice (push-like banner) ---------- */
 .rs-notice {

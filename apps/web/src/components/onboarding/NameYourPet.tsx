@@ -38,7 +38,7 @@ export function NameYourPet({
       progress={progressIndex !== undefined ? { index: progressIndex, total: 4 } : undefined}
       cta={
         <button type="button" className="rs-btn rs-btn--primary rs-btn--block" disabled={busy || !name} onClick={onSubmit}>
-          {busy ? <span className="rs-btn-spinner" aria-label="데려오는 중" /> : ctaLabel}
+          {busy ? <span className="rs-btn-spinner" aria-label="데려오는 중…" /> : ctaLabel}
         </button>
       }
     >
@@ -61,7 +61,10 @@ export function NameYourPet({
           value={value}
           maxLength={PET_NAME_MAX}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="펫 이름"
+          placeholder="펫 이름…"
+          name="petName"
+          autoComplete="off"
+          spellCheck={false}
           aria-label="펫 이름"
           enterKeyHint="done"
           disabled={busy}

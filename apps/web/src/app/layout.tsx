@@ -7,9 +7,10 @@ import "../styles/app.css";
 import "../styles/screens.css";
 import "../styles/hud.css";
 import "../styles/onboarding.css";
-import "../styles/desktop.css";
 import "../styles/ring.css";
 import "../styles/life.css";
+import "../styles/bento.css";
+import "../styles/layout.css";
 
 export const metadata: Metadata = {
   title: "re:spec",
@@ -33,11 +34,10 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f6f3ea" },
-    { media: "(prefers-color-scheme: dark)", color: "#f6f3ea" },
+    { media: "(prefers-color-scheme: light)", color: "#eef3f1" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1626" },
   ],
 };
 

@@ -27,7 +27,7 @@ export function BirthStep({
       progress={{ index: 1, total: 4 }}
       cta={
         <button type="button" className="rs-btn rs-btn--primary rs-btn--block" disabled={busy || birthYear.trim().length !== 4} onClick={onSubmit}>
-          {busy ? <span className="rs-btn-spinner" aria-label="확인하는 중" /> : "다음"}
+          {busy ? <span className="rs-btn-spinner" aria-label="확인하는 중…" /> : "다음"}
         </button>
       }
     >
@@ -42,7 +42,9 @@ export function BirthStep({
           inputMode="numeric"
           pattern="[0-9]*"
           maxLength={4}
-          placeholder="2004"
+          placeholder="2004…"
+          name="birthYear"
+          autoComplete="bday-year"
           value={birthYear}
           onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))}
           aria-label="태어난 해"
@@ -106,7 +108,7 @@ export function BirthdayStep({
               onSave(date, hour === "" ? null : Number(hour), hour === "" ? null : minute === "" ? 0 : Number(minute), calendar)
             }
           >
-            {busy ? <span className="rs-btn-spinner" aria-label="저장하는 중" /> : "다음"}
+            {busy ? <span className="rs-btn-spinner" aria-label="저장하는 중…" /> : "다음"}
           </button>
           <button type="button" className="rs-btn rs-btn--ghost rs-btn--block" disabled={busy} onClick={onSkip}>
             나중에 알려 줄게요
