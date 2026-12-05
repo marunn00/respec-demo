@@ -43,6 +43,15 @@ describe("v3 demo seed", () => {
     }
   });
 
+  it("leaves nothing after 07:00 KST today, so no demo clock sees rows from the future (QA P0-3)", async () => {
+    const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" }, include: { pets: true } });
+    const ids = demo.pets.map((p) => p.id);
+    const cutoff = new Date(`${kstDateKey(new Date())}T07:00:00+09:00`);
+    expect(await prisma.chatMessage.count({ where: { petId: { in: ids }, createdAt: { gt: cutoff } } })).toBe(0);
+    expect(await prisma.petDiaryEntry.count({ where: { petId: { in: ids }, at: { gt: cutoff } } })).toBe(0);
+    expect(await prisma.petActivity.count({ where: { petId: { in: ids }, startedAt: { gt: cutoff } } })).toBe(0);
+  });
+
   it("seeds today's agenda, visible through the life-state DTO", async () => {
     const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" }, include: { pets: true } });
     for (const pet of demo.pets) {

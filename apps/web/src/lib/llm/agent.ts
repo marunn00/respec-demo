@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma, runSqliteTx } from "../db";
+import { now as clockNow } from "../life/clock";
 import { publishUserEvent } from "../events";
 import { createLifeReading, type LifeReadingOutcome } from "../life";
 import { getUserPet, serializePet, type PetSummary } from "../pets";
@@ -971,7 +972,7 @@ export async function runPetDialogue(
     llmResult.data,
     pet.tasks,
     judgeCompletion(message, pet.tasks),
-    extractMemoryFact(message, new Date())
+    extractMemoryFact(message, clockNow())
   );
   const { effectiveIntent, factBadge, replyOverride, skipSanitize } =
     await executeDialogueIntent({
@@ -1135,7 +1136,7 @@ async function materializeDraftTasks(
   draft: GoalPlanDraft,
   skipDoneTitles?: Set<string>
 ): Promise<TaskSummary[]> {
-  const now = new Date();
+  const now = clockNow();
   const createdTasks: TaskSummary[] = [];
   for (const phase of draft.phases) {
     for (const task of phase.tasks) {
@@ -1738,7 +1739,7 @@ export async function generateProactiveGreeting(
     }
     period = opts.period as TimePeriod;
   } else {
-    period = resolveTimePeriod(new Date());
+    period = resolveTimePeriod(clockNow());
   }
 
   const pet = await prisma.pet.findFirst({
@@ -1770,7 +1771,7 @@ export async function generateProactiveGreeting(
   if (
     !opts?.force &&
     pet.lastProactiveAt &&
-    Date.now() - pet.lastProactiveAt.getTime() < COOLDOWN_MS
+    clockNow().getTime() - pet.lastProactiveAt.getTime() < COOLDOWN_MS
   ) {
     return {
       ok: true as const,
@@ -1836,7 +1837,7 @@ export async function generateProactiveGreeting(
     });
   }
   const replyParts = splitReplyParts(cleanReply);
-  const now = new Date();
+  const now = clockNow();
 
   const { updatedPet, chatMessage } = await runSqliteTx(async (tx) => {
     const updated = await tx.pet.update({

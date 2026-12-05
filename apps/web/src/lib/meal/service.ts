@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import { prisma } from "../db";
+import { now as clockNow } from "../life/clock";
 import { publishUserEvent } from "../events";
 import { completeTaskWithProof } from "../tasks";
 import { ApiError } from "../users";
@@ -41,7 +42,7 @@ const MEAL_TASK_TITLE_LIST = Object.values(MEAL_TASK_TITLES);
 
 /* ───────── 날짜 (서울 기준) ───────── */
 
-export function kstDateKey(d = new Date()): string {
+export function kstDateKey(d = clockNow()): string {
   const k = new Date(d.getTime() + 9 * 3600_000);
   return k.toISOString().slice(0, 10);
 }
@@ -58,7 +59,7 @@ function dayRange(key: string): { start: Date; end: Date } {
 }
 
 /** 서울 시각 기준으로 끼니를 추정한다. */
-export function guessSlot(now = new Date()): MealSlot {
+export function guessSlot(now = clockNow()): MealSlot {
   const h = new Date(now.getTime() + 9 * 3600_000).getUTCHours();
   if (h >= 5 && h < 10) return "breakfast";
   if (h >= 10 && h < 15) return "lunch";

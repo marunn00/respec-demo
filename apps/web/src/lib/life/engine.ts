@@ -9,7 +9,7 @@ import { prisma } from "../db";
 import { publishUserEvent } from "../events";
 import type { LlmCallConfig } from "../llm/client";
 import { ApiError } from "../users";
-import { kstDateKey, kstTime, now } from "./clock";
+import { isDevClockEnabled, isDevClockOverridden, kstDateKey, kstTime, now } from "./clock";
 import { energyFor, locationFor, nextRoutineEvent, routineSlotAt } from "./routine";
 import { fallbackAction, fallbackAgenda } from "./rules";
 import {
@@ -225,10 +225,19 @@ export async function evaluatePet(
 const g = globalThis as unknown as {
   __respecLifeTicker?: ReturnType<typeof setInterval>;
   __respecLifeTickRunning?: boolean;
+  __respecLifeTickChain?: Promise<unknown>;
 };
 
 /** Evaluates every pet (or one user's pets). Returns the number of contacts sent. */
 export async function runLifeTick(at: Date = now(), opts: LifeTickOptions & { userId?: number } = {}): Promise<number> {
+  // Serialised: the 60 s ticker and a dev-clock jump must never evaluate the same pet at once.
+  const prev = g.__respecLifeTickChain ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(() => runLifeTickNow(at, opts));
+  g.__respecLifeTickChain = next.catch(() => undefined);
+  return next;
+}
+
+async function runLifeTickNow(at: Date, opts: LifeTickOptions & { userId?: number }): Promise<number> {
   const pets = await prisma.pet.findMany({
     where: opts.userId ? { userId: opts.userId } : {},
     select: { id: true },
@@ -257,6 +266,9 @@ export function startLifeTicker(intervalMs = 60_000): void {
   if (g.__respecLifeTicker) return;
   const tick = async () => {
     if (g.__respecLifeTickRunning) return;
+    // Demo mode (DEV_CLOCK=1): pets wait until the presenter sets the clock, so nothing is
+    // written at the real wall time that would later sit "in the future" of the demo day.
+    if (isDevClockEnabled() && !isDevClockOverridden()) return;
     g.__respecLifeTickRunning = true;
     try {
       await runLifeTick(now());

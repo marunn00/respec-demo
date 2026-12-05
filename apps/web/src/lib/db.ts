@@ -1,8 +1,57 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 
+import { isDevClockOverridden, now as clockNow } from "./life/clock";
+
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
-export const prisma = globalForPrisma.prisma ?? new PrismaClient();
+/**
+ * One clock (QA P0-3): while the dev clock is overridden, every new row's `createdAt`
+ * defaults to the dev-clock time instead of the DB's real `now()`, so chat, meal, reading,
+ * task and diary timestamps all agree with the simulated day. Explicit createdAt wins.
+ */
+function stampCreatedAt(data: unknown): void {
+  if (!data || typeof data !== "object") return;
+  if (Array.isArray(data)) {
+    for (const d of data) stampCreatedAt(d);
+    return;
+  }
+  const row = data as Record<string, unknown>;
+  if (row.createdAt === undefined) row.createdAt = clockNow();
+}
+
+function createClient(): PrismaClient {
+  const base = new PrismaClient();
+  const extended = base.$extends({
+    query: {
+      $allModels: {
+        async create({ model, args, query }) {
+          if (isDevClockOverridden() && hasCreatedAt(model)) stampCreatedAt(args.data);
+          return query(args);
+        },
+        async createMany({ model, args, query }) {
+          if (isDevClockOverridden() && hasCreatedAt(model)) stampCreatedAt(args.data);
+          return query(args);
+        },
+        async upsert({ model, args, query }) {
+          if (isDevClockOverridden() && hasCreatedAt(model)) stampCreatedAt(args.create);
+          return query(args);
+        },
+      },
+    },
+  });
+  // The extension only adds a query hook; the client surface is unchanged.
+  return extended as unknown as PrismaClient;
+}
+
+const MODELS_WITH_CREATED_AT = new Set(
+  Prisma.dmmf.datamodel.models.filter((m) => m.fields.some((f) => f.name === "createdAt")).map((m) => m.name)
+);
+
+function hasCreatedAt(model: string): boolean {
+  return MODELS_WITH_CREATED_AT.has(model);
+}
+
+export const prisma = globalForPrisma.prisma ?? createClient();
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 

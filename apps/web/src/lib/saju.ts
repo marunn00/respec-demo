@@ -37,6 +37,7 @@ import {
 import { ApiError } from "./users";
 
 export * from "./sajuMeta";
+import { now as clockNow } from "./life/clock";
 
 export const HEAVENLY_STEMS = [
   "갑",
@@ -382,7 +383,7 @@ function formatDateYmd(y: number, m: number, d: number): string {
   return `${y}-${pad2(m)}-${pad2(d)}`;
 }
 
-function getLocalDateYmd(now = new Date()): string {
+function getLocalDateYmd(now = clockNow()): string {
   return formatDateYmd(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
 

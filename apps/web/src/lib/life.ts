@@ -1,4 +1,5 @@
 import { prisma, runSqliteTx } from "./db";
+import { now as clockNow } from "./life/clock";
 import { publishUserEvent } from "./events";
 import {
   computeLevelFromXp,
@@ -79,7 +80,7 @@ export interface LifeReadingOutcome {
   pet: PetSummary;
 }
 
-function getLocalDayBounds(now = new Date()): {
+function getLocalDayBounds(now = clockNow()): {
   startOfToday: Date;
   startOfTomorrow: Date;
 } {
@@ -96,7 +97,7 @@ function getLocalDayBounds(now = new Date()): {
   return { startOfToday, startOfTomorrow };
 }
 
-function formatLocalDate(now = new Date()): string {
+function formatLocalDate(now = clockNow()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
