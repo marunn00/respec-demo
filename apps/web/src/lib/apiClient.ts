@@ -185,6 +185,16 @@ export interface EnterUserInput {
   birthMinute?: number | null;
   birthCalendar?: CalendarType;
   birthIsLeapMonth?: boolean;
+  gender?: "female" | "male" | null;
+}
+
+/** PATCH /api/users/me (gender for 사주 대운). */
+export async function updateMe(nickname: string, patch: { gender: "female" | "male" | null }) {
+  return requestJson<{ ok: true; user: UserSummary }>("/api/users/me", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname, ...patch }),
+  });
 }
 
 export async function enterUser(input: EnterUserInput) {

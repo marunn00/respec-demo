@@ -782,7 +782,7 @@ export async function createLifeReading(
       kind,
       saju,
       {
-        gender: input.gender,
+        gender: input.gender ?? user.gender ?? undefined,
         date: input.date,
         year: input.year,
         month: input.month,
@@ -941,7 +941,7 @@ export async function getSajuV2View(
     isLeapMonth: user.birthIsLeapMonth,
   });
   return buildSajuV2Payload(query.kind as SajuV2Kind, saju, {
-    gender: query.gender,
+    gender: query.gender ?? user.gender ?? undefined,
     date: query.date,
     year: query.year,
     month: query.month,

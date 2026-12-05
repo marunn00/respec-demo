@@ -448,7 +448,7 @@ export function ChatThread({
     chips.push({ key: "summary", label: "오늘 요약", icon: "records", onClick: () => router.push(`/records?pet=${petId}`) });
   } else if (saju) {
     chips.push({ key: "saju", label: "오늘 기운", icon: "sparkle", onClick: () => void askSaju(), disabled: Boolean(busyLabel) });
-    chips.push({ key: "compat", label: "궁합 보기", icon: "heart", onClick: () => sheets.openPanel("life", petId) });
+    chips.push({ key: "compat", label: "궁합 보기", icon: "heart", onClick: () => sheets.openSaju(petId, "compat") });
     chips.push({ key: "review", label: "하루 돌아보기", icon: "moon", onClick: () => void send("오늘 하루 같이 돌아보자") });
   } else {
     chips.push({ key: "goal", label: "오늘 할 일", icon: "list", onClick: () => sheets.openPanel("goal", petId) });
@@ -499,7 +499,12 @@ export function ChatThread({
                   />
                 ) : null}
                 {item.attachment?.kind === "saju" ? (
-                  <SajuCard headline={item.attachment.headline} summary={item.attachment.summary} fortune={item.attachment.fortune} />
+                  <SajuCard
+                    headline={item.attachment.headline}
+                    summary={item.attachment.summary}
+                    fortune={item.attachment.fortune}
+                    onDetail={() => sheets.openSaju(petId, "today")}
+                  />
                 ) : null}
                 {item.attachment?.kind === "meal_profile" ? (
                   <MealProfileCard minor={mealPrefs?.minor ?? true} onSave={saveProfile} />

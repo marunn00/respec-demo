@@ -9,7 +9,16 @@ import { SajuChartCard } from "./SajuChartCard";
 import { TodayFortuneCard } from "./TodayFortuneCard";
 import s from "./saju.module.css";
 
-type Tab = "today" | "chart" | "daewoon" | "period" | "compat";
+export type SajuPanelTab = "today" | "chart" | "daewoon" | "period" | "compat";
+type Tab = SajuPanelTab;
+/** Short labels for the v3 sheet (오늘 · 원국 · 대운 · 기간 · 궁합). */
+const SHELL_TABS: Array<{ id: Tab; label: string }> = [
+  { id: "today", label: "오늘" },
+  { id: "chart", label: "원국" },
+  { id: "daewoon", label: "대운" },
+  { id: "period", label: "기간" },
+  { id: "compat", label: "궁합" },
+];
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "today", label: "오늘의 운세" },
   { id: "chart", label: "내 원국" },
@@ -50,21 +59,44 @@ export function SajuProPanel({
   petId,
   petName,
   initialTab = "today",
+  tab: controlledTab,
+  onTabChange,
+  defaultGender = null,
+  onGenderChosen,
+  shell = false,
 }: {
   nickname: string;
   petId: number;
   petName?: string;
   initialTab?: Tab;
+  /** Controlled tab (v3 sheet keeps it in the URL). */
+  tab?: Tab;
+  onTabChange?: (tab: Tab) => void;
+  /** From the user profile (User.gender). */
+  defaultGender?: "M" | "F" | null;
+  /** Called when the viewer picks a gender in the 대운 tab (the shell saves it to the profile). */
+  onGenderChosen?: (g: "M" | "F") => void;
+  /** v3 app-shell styling (sticky short tabs, sea-glass cards). */
+  shell?: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [innerTab, setInnerTab] = useState<Tab>(initialTab);
+  const tab = controlledTab ?? innerTab;
+  const setTab = (t: Tab) => {
+    setInnerTab(t);
+    onTabChange?.(t);
+  };
   const [views, setViews] = useState<Partial<Record<SajuViewKind, SajuV2Payload>>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [gender, setGender] = useState<"M" | "F" | null>(null);
+  const [localGender, setGender] = useState<"M" | "F" | null>(null);
+  const gender = localGender ?? defaultGender;
   const [compat, setCompat] = useState<SajuV2Payload | null>(null);
   const [target, setTarget] = useState({ name: "", date: "", hour: "" });
 
-  useEffect(() => setGender(readGender()), []);
+  // Legacy /hub panel remembers the choice per browser; the v3 sheet uses the profile (User.gender).
+  useEffect(() => {
+    if (!shell) setGender(readGender());
+  }, [shell]);
 
   const load = useCallback(
     async (kind: SajuViewKind, params: Record<string, string | number | undefined> = {}) => {
@@ -98,6 +130,7 @@ export function SajuProPanel({
 
   const chooseGender = (g: "M" | "F") => {
     setGender(g);
+    onGenderChosen?.(g);
     try {
       window.localStorage.setItem(GENDER_KEY, g);
     } catch {
@@ -134,9 +167,9 @@ export function SajuProPanel({
   const newyear = views.newyear?.newyear;
 
   return (
-    <div className={s.root}>
+    <div className={`${s.root} ${shell ? s.shell : ""}`}>
       <div className={s.tabs} role="tablist" aria-label="사주 메뉴">
-        {TABS.map((t) => (
+        {(shell ? SHELL_TABS : TABS).map((t) => (
           <button
             key={t.id}
             type="button"
@@ -180,9 +213,14 @@ export function SajuProPanel({
 
       {tab === "daewoon" ? (
         <>
+          {defaultGender && !localGender ? null : (
           <div className={s.card}>
             <div className={s.cardHead}>
-              <p className={s.muted}>대운은 성별에 따라 흐르는 방향이 달라요.</p>
+              <p className={s.muted}>
+                {defaultGender || localGender
+                  ? "대운 방향 기준이에요. 나 탭 생일 정보에서도 바꿀 수 있어요."
+                  : "대운은 성별에 따라 흐르는 방향이 달라요. 한 번만 골라 주세요."}
+              </p>
               <div className={s.segment} role="group" aria-label="성별">
                 <button type="button" aria-pressed={gender === "F"} onClick={() => chooseGender("F")}>
                   여
@@ -193,6 +231,7 @@ export function SajuProPanel({
               </div>
             </div>
           </div>
+          )}
           {gender && views.daewoon?.daewoon && views.daewoon.daewoon.gender === gender ? (
             <DaewoonTimeline daewoon={views.daewoon.daewoon} petLine={views.daewoon.narrative.text} />
           ) : gender ? (

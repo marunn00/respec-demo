@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { parseSheetQuery, withSheetQuery, type SheetState } from "./sheetUrl";
+import { parseSheetQuery, withSheetQuery, type SajuTab, type SheetState } from "./sheetUrl";
+import { SajuSheet } from "@/components/saju/SajuSheet";
 import type { MealDraftDto } from "@/lib/apiClient";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { ChatThread } from "@/components/chat/ChatThread";
@@ -23,7 +24,7 @@ import {
   type SheetsApi,
 } from "./sheetsContext";
 
-type Active = "none" | "chat" | "pet" | "today" | "panel" | "install";
+type Active = "none" | "chat" | "pet" | "today" | "panel" | "install" | "saju";
 
 /**
  * One sheet at a time (UX spec §5.1): opening another sheet swaps it. Confirm dialogs stack on top.
@@ -39,6 +40,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     petId: null,
     draft: null,
   });
+  const [saju, setSaju] = useState<{ petId: number | null; tab: SajuTab }>({ petId: null, tab: "today" });
   const [chatSnap, setChatSnap] = useState<{ snap: number; seq: number } | null>(null);
   const [confirmOpts, setConfirmOpts] = useState<ConfirmOptions | null>(null);
   const confirmResolve = useRef<((a: "confirm" | "alt" | "cancel") => void) | null>(null);
@@ -95,6 +97,10 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         setActive("panel");
       } else if (s.kind === "today") setActive("today");
       else if (s.kind === "install") setActive("install");
+      else if (s.kind === "saju") {
+        setSaju({ petId: s.petId, tab: s.tab ?? "today" });
+        setActive("saju");
+      }
     },
     [showChat]
   );
@@ -155,6 +161,12 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
       openInstall: () => {
         setActive("install");
         record({ kind: "install", petId: null });
+      },
+      openSaju: (petId, tab = "today") => {
+        village.selectPet(null);
+        setSaju({ petId, tab });
+        setActive("saju");
+        record({ kind: "saju", petId, tab });
       },
       confirm: (opts) =>
         new Promise((resolve) => {
@@ -227,6 +239,22 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
       />
 
       <InstallSheet open={active === "install"} onClose={close} />
+
+      <SajuSheet
+        open={active === "saju"}
+        petId={saju.petId}
+        tab={saju.tab}
+        onTab={(tab) => {
+          setSaju((s) => ({ ...s, tab }));
+          // a tab switch replaces the sheet's own history entry, so Back still closes the sheet
+          window.history.replaceState(
+            window.history.state,
+            "",
+            withSheetQuery(window.location.href, { kind: "saju", petId: saju.petId, tab })
+          );
+        }}
+        onClose={close}
+      />
 
       <ConfirmDialog
         opts={confirmOpts}

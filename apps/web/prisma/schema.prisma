@@ -16,6 +16,8 @@ model User {
   birthMinute           Int?
   birthCalendar         String           @default("solar")
   birthIsLeapMonth      Boolean          @default(false)
+  /// "female" | "male" | null — optional, used only for 대운 direction
+  gender                String?
   points                Int              @default(0)
   activePetId           Int?
   createdAt             DateTime         @default(now())

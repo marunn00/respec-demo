@@ -128,10 +128,23 @@ export function OnboardingFlow({
     void adopt({ ...state, petName: v });
   };
 
-  const saveBirthday = async (date: string, hour: number | null, minute: number | null, calendar: "solar" | "lunar") => {
+  const saveBirthday = async (
+    date: string,
+    hour: number | null,
+    minute: number | null,
+    calendar: "solar" | "lunar",
+    gender: "female" | "male" | null
+  ) => {
     setBusy(true);
     try {
-      await enterUser({ nickname, birthDate: date, birthHour: hour, birthMinute: minute, birthCalendar: calendar });
+      await enterUser({
+        nickname,
+        birthDate: date,
+        birthHour: hour,
+        birthMinute: minute,
+        birthCalendar: calendar,
+        ...(gender ? { gender } : {}),
+      });
       dispatch({ type: "birthdaySaved", birthDate: date });
     } catch (err) {
       fail(err);
@@ -227,7 +240,7 @@ export function OnboardingFlow({
           birthYear={state.userBirthYear ?? new Date().getFullYear() - 20}
           busy={busy}
           error={state.error}
-          onSave={(d, h, m, c) => void saveBirthday(d, h, m, c)}
+          onSave={(d, h, m, c, g) => void saveBirthday(d, h, m, c, g)}
           onSkip={() => void adopt(state)}
           onBack={() => dispatch({ type: "back" })}
         />
