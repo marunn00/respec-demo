@@ -434,11 +434,14 @@ export const STARTER_ROOM_BY_CATEGORY: Record<PetCategory, StarterRoomConfig> = 
       { itemId: "lantern_paper", x: 1, y: 1, rotation: 0 },
     ],
   },
+  // Weather pet: a sky-watching rooftop nook — window seat, globe, plants and a cosy rug.
   weather: {
-    themeId: "theme_observatory",
+    themeId: "theme_rooftop",
     furniture: [
-      { itemId: "crystal_orb", x: 3, y: 1, rotation: 0 },
-      { itemId: "lantern_paper", x: 1, y: 1, rotation: 0 },
+      { itemId: "camp_chair", x: 3, y: 1, rotation: 0 },
+      { itemId: "globe_antique", x: 1, y: 1, rotation: 0 },
+      { itemId: "plant_monstera", x: 6, y: 1, rotation: 0 },
+      { itemId: "rug_woven", x: 3, y: 5, rotation: 0 },
     ],
   },
   compat: {
