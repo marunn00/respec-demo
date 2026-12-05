@@ -139,16 +139,6 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
           {meal ? "식단 자세히" : saju ? "사주 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
         </button>
       </div>
-      <button
-        type="button"
-        className="rs-btn rs-btn--primary rs-btn--block"
-        onClick={() => {
-          // swaps the sheet in place (one history entry), so no onDone() here
-          sheets.openChat(pet.id);
-        }}
-      >
-        대화하기
-      </button>
     </div>
   );
 }

@@ -190,6 +190,20 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         onClose={close}
         snaps={[0.6, 0.92]}
         ariaLabel={quickPet ? `${quickPet.name} 빠른 보기` : "펫"}
+        footer={
+          quickPet ? (
+            <div className="rs-quick__footer">
+              <button
+                type="button"
+                className="rs-btn rs-btn--primary rs-btn--block"
+                // swaps the sheet in place (one history entry)
+                onClick={() => api.openChat(quickPet.id)}
+              >
+                대화하기
+              </button>
+            </div>
+          ) : null
+        }
       >
         {quickPet ? <PetQuickActions pet={quickPet} onDone={close} /> : null}
       </BottomSheet>
