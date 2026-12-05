@@ -307,7 +307,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
   const onEvent = useCallback(
     (event: UserEvent) => {
       setLastEvent(event);
-      if ((event.type as string) === "weather_updated") {
+      if (event.type === "weather_updated") {
         void refreshWeather();
         return;
       }

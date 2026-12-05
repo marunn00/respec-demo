@@ -99,6 +99,9 @@ describe("weather view models", () => {
       tip: "우산 챙기고 얇은 패딩",
     });
     expect(card).toMatchObject({ kind: "weather", data: { condition: "rain", rainProbability: 70, airGrade: "나쁨" } });
+    // W4's server card (lib/weather/petCopy WeatherCard): popMax + outfit
+    const real = cardFromServer({ kind: "weather", locationName: "서울", condition: "snow", minC: -3, maxC: 2, popMax: 60, airGrade: null, outfit: "두꺼운 패딩" });
+    expect(real).toMatchObject({ kind: "weather", data: { rainProbability: 60, tip: "두꺼운 패딩", airGrade: null } });
     expect(parseWeatherCard({ condition: "volcano" })).toBeNull();
   });
 

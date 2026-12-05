@@ -160,7 +160,7 @@ export function parseWeatherCard(raw: Record<string, unknown>): WeatherCardData 
     condition,
     minC: num(raw.minC ?? raw.min),
     maxC: num(raw.maxC ?? raw.max),
-    rainProbability: num(raw.rainProbability ?? raw.precipitationProbability ?? raw.precipitationProbabilityMax),
+    rainProbability: num(raw.popMax ?? raw.rainProbability ?? raw.precipitationProbability ?? raw.precipitationProbabilityMax),
     airGrade: grade in AIR_TONE ? grade : null,
     tip: str(raw.tip) || str(raw.outfitTip) || str(raw.outfit),
   };
