@@ -408,6 +408,7 @@ function buildWaterMaterial(layout: VillageLayout, uniforms: WorldUniforms): THR
         uFoam: { value: new THREE.Color("#f2fbff") },
         uGlint: { value: new THREE.Color("#ffffff") },
         uSpan: { value: SHORE_SPAN },
+        uDensity: { value: 16 },
       },
     ]),
     vertexShader: /* glsl */ `
@@ -427,10 +428,11 @@ function buildWaterMaterial(layout: VillageLayout, uniforms: WorldUniforms): THR
       uniform vec3 uDeep, uMid, uShallow, uFoam, uGlint;
       uniform float uSpan;
       uniform float uTime;
+      uniform float uDensity;
       varying vec3 vWorld;
       float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main() {
-        vec2 p = floor(vWorld.xz * 16.0) / 16.0 + 1.0 / 32.0; // pixel-snap (16 px per tile)
+        vec2 p = floor(vWorld.xz * uDensity) / uDensity + 0.5 / uDensity; // pixel-snap to the render density
         vec2 suv = (p + uSpan * 0.5) / uSpan;
         float s = (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) ? 0.0 : texture2D(uShore, suv).r;
         // depth bands (posterised)

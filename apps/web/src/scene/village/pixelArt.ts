@@ -110,8 +110,99 @@ export class Painter {
   }
 }
 
-export function pixelTexture(source: HTMLCanvasElement | Painter, repeat = false): THREE.CanvasTexture {
-  const cv = source instanceof Painter ? source.toCanvas() : source;
+/* ───────────────────────── texel scale (village density) ───────────────────────── */
+
+/**
+ * Village textures are painted on a 16 px/tile grid and, for the 32 px/tile render density,
+ * upscaled ×2 with Scale2x (EPX) so diagonals and edges gain real 1-px detail instead of 2×2
+ * blocks. Terrain additionally gets a light 1-px speckle pass. 1 = paint size, 2 = doubled.
+ */
+let texScale = 1;
+const scaleListeners: (() => void)[] = [];
+
+export function setVillageTexScale(s: 1 | 2): void {
+  if (s === texScale) return;
+  texScale = s;
+  for (const fn of scaleListeners) fn();
+}
+export function getVillageTexScale(): number {
+  return texScale;
+}
+
+/** Scale2x / EPX on RGBA data. */
+export function scale2x(data: Uint8ClampedArray, w: number, h: number): Uint8ClampedArray {
+  const src = new Uint32Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  const out = new Uint32Array(w * 2 * h * 2);
+  const at = (x: number, y: number) => src[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  const W2 = w * 2;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const P = at(x, y);
+      const A = at(x, y - 1);
+      const B = at(x + 1, y);
+      const C = at(x - 1, y);
+      const D = at(x, y + 1);
+      let p1 = P;
+      let p2 = P;
+      let p3 = P;
+      let p4 = P;
+      if (C === A && C !== D && A !== B) p1 = A;
+      if (A === B && A !== C && B !== D) p2 = B;
+      if (D === C && D !== B && C !== A) p3 = C;
+      if (B === D && B !== A && D !== C) p4 = D;
+      const o = y * 2 * W2 + x * 2;
+      out[o] = p1;
+      out[o + 1] = p2;
+      out[o + W2] = p3;
+      out[o + W2 + 1] = p4;
+    }
+  return new Uint8ClampedArray(out.buffer);
+}
+
+/** Light 1-px speckle on flat 2×2 blocks (terrain only): nudges one sub-pixel ±6% brightness. */
+function speckle2x(data: Uint8ClampedArray, w: number, h: number, seed: number): void {
+  const r = rng(seed);
+  for (let by = 0; by < h; by += 2)
+    for (let bx = 0; bx < w; bx += 2) {
+      const i0 = (by * w + bx) * 4;
+      const a = data[i0 + 3];
+      if (!a) continue;
+      if (r() > 0.22) continue;
+      const sx = bx + (r() < 0.5 ? 0 : 1);
+      const sy = by + (r() < 0.5 ? 0 : 1);
+      const i = (sy * w + sx) * 4;
+      const k = r() < 0.5 ? 0.94 : 1.06;
+      data[i] = Math.min(255, data[i] * k);
+      data[i + 1] = Math.min(255, data[i + 1] * k);
+      data[i + 2] = Math.min(255, data[i + 2] * k);
+    }
+}
+
+function upscaleCanvas(cv: HTMLCanvasElement, speckle: boolean): HTMLCanvasElement {
+  const ctx = cv.getContext("2d");
+  if (!ctx) return cv;
+  const img = ctx.getImageData(0, 0, cv.width, cv.height);
+  const big = scale2x(img.data, cv.width, cv.height);
+  if (speckle) speckle2x(big, cv.width * 2, cv.height * 2, 1234);
+  const out = document.createElement("canvas");
+  out.width = cv.width * 2;
+  out.height = cv.height * 2;
+  const octx = out.getContext("2d");
+  if (octx) {
+    const oimg = octx.createImageData(out.width, out.height);
+    oimg.data.set(big);
+    octx.putImageData(oimg, 0, 0);
+  }
+  return out;
+}
+
+export function pixelTexture(
+  source: HTMLCanvasElement | Painter,
+  repeat = false,
+  opts: { village?: boolean; speckle?: boolean } = {}
+): THREE.CanvasTexture {
+  let cv = source instanceof Painter ? source.toCanvas() : source;
+  if (opts.village && texScale === 2) cv = upscaleCanvas(cv, !!opts.speckle);
   const tex = new THREE.CanvasTexture(cv);
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
@@ -419,7 +510,7 @@ export function getTerrainAtlas(): THREE.CanvasTexture {
   paintSideLip(p, ...at(ATLAS.sidePathLip), 707, "path");
   ATLAS.plazaStone.forEach((c, i) => paintPlazaStone(p, ...at(c), 800 + i));
   paintSoil(p, ...at(ATLAS.soil), 900);
-  atlasCache = pixelTexture(p);
+  atlasCache = pixelTexture(p, false, { village: true, speckle: true });
   return atlasCache;
 }
 
@@ -757,7 +848,7 @@ export function getSpriteSheet(): SpriteSheet {
     x += p.w + 1;
     rowH = Math.max(rowH, p.h);
   }
-  spriteSheetCache = { texture: pixelTexture(sheet), frames, sizes };
+  spriteSheetCache = { texture: pixelTexture(sheet, false, { village: true }), frames, sizes };
   return spriteSheetCache;
 }
 
@@ -967,6 +1058,12 @@ function paintGlow(p: Painter, rings: number): void {
 }
 
 const buildCache = new Map<BuildTex, THREE.CanvasTexture>();
+scaleListeners.push(() => {
+  // textures are regenerated at the new scale on next use (old ones are left to their owners)
+  buildCache.clear();
+  atlasCache = null;
+  spriteSheetCache = null;
+});
 
 export function getBuildTexture(kind: BuildTex): THREE.CanvasTexture {
   const hit = buildCache.get(kind);
@@ -1102,7 +1199,7 @@ export function getBuildTexture(kind: BuildTex): THREE.CanvasTexture {
       paintAwning(p);
       break;
     case "signAdopt":
-      buildCache.set(kind, pixelTexture(paintSignCanvas("새 펫 입양")));
+      buildCache.set(kind, pixelTexture(paintSignCanvas("새 펫 입양"), false, { village: true }));
       return buildCache.get(kind)!;
     case "lanternGlow":
       p = new Painter(16, 16);
@@ -1115,7 +1212,7 @@ export function getBuildTexture(kind: BuildTex): THREE.CanvasTexture {
       repeat = false;
       break;
   }
-  const tex = pixelTexture(p, repeat);
+  const tex = pixelTexture(p, repeat, { village: true });
   buildCache.set(kind, tex);
   return tex;
 }
@@ -1137,7 +1234,7 @@ export function getWindowGlowMask(round: boolean): THREE.CanvasTexture {
     p.data[i + 2] = on ? 140 : 0;
     p.data[i + 3] = 255;
   }
-  const tex = pixelTexture(p);
+  const tex = pixelTexture(p, false, { village: true });
   buildCache.set(cacheKey, tex);
   return tex;
 }
