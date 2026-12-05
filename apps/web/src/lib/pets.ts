@@ -1,5 +1,5 @@
 import { prisma } from "./db";
-import { STARTER_ROOM_BY_CATEGORY } from "./catalog";
+import { SPECIES_IDS, STARTER_ROOM_BY_CATEGORY } from "./catalog";
 import { publishUserEvent } from "./events";
 import { checkRisk, fixedSafetyMessage, validateDietSafety } from "./safety";
 import { ApiError } from "./users";
@@ -31,14 +31,6 @@ const LIFE_CATEGORIES: readonly LifeCategory[] = [
   "compat",
   "love",
   "custom_life",
-];
-const SPECIES_IDS: readonly SpeciesId[] = [
-  "fox",
-  "cat",
-  "owl",
-  "dragon",
-  "shiba",
-  "spirit",
 ];
 
 export function computeLevelFromXp(xp: number): number {
