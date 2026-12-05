@@ -1,0 +1,234 @@
+import type {
+  InboxThreadDto,
+  PetLifeStateDto,
+  RoutineSlot,
+  VillageLocation,
+  VillagePetInput,
+} from "@/lib/contracts";
+import type { PetSummary } from "@/lib/pets";
+import type { PetCategory } from "@/lib/types";
+import { josa } from "@/components/shell/josa";
+
+/** Optional agent fields W4 adds to PetLifeStateDto (spec §10.3). Absent on older servers. */
+export interface AgendaItem {
+  at: string;
+  intent: string;
+  done: boolean;
+}
+export interface LastAction {
+  tool: string;
+  reason: string;
+  at: string;
+  source: "agent" | "rules";
+}
+export type AgentLifeState = PetLifeStateDto & {
+  agenda?: AgendaItem[];
+  lastAction?: LastAction;
+  /** true when built on the client because the server has no life engine yet. */
+  fallback?: boolean;
+};
+
+export const SLOT_LABEL: Record<RoutineSlot, string> = {
+  sleep: "꿈나라",
+  wake: "기지개",
+  morning: "아침 산책",
+  meal: "밥 시간",
+  rest: "쉬는 중",
+  evening: "저녁 시간",
+};
+
+export const LOCATION_LABEL: Record<VillageLocation, string> = {
+  home: "집",
+  plaza: "광장",
+  garden: "텃밭",
+  observatory: "별 관측대",
+  kitchen: "부엌",
+};
+
+export function isSajuCategory(c: PetCategory | string) {
+  return c === "saju" || c === "compat" || c === "love" || c === "custom_life";
+}
+export function isMealCategory(c: PetCategory | string) {
+  return c === "meal";
+}
+
+export function kstHour(now: Date): number {
+  return (now.getUTCHours() + 9) % 24;
+}
+function kstMinutes(now: Date): number {
+  return kstHour(now) * 60 + now.getUTCMinutes();
+}
+
+export function fallbackRoutineSlot(now: Date): RoutineSlot {
+  const h = kstHour(now);
+  if (h < 7 || h >= 23) return "sleep";
+  if (h < 8) return "wake";
+  if (h < 12) return "morning";
+  if (h < 14) return "meal";
+  if (h < 18) return "rest";
+  if (h < 20) return "meal";
+  return "evening";
+}
+
+export function fallbackLocation(category: PetCategory | string, slot: RoutineSlot): VillageLocation {
+  const meal = isMealCategory(category);
+  const saju = isSajuCategory(category);
+  switch (slot) {
+    case "sleep":
+    case "wake":
+    case "rest":
+      return "home";
+    case "meal":
+      return meal ? "kitchen" : "plaza";
+    case "morning":
+      return meal ? "garden" : "plaza";
+    case "evening":
+      return saju ? "observatory" : "plaza";
+  }
+}
+
+const SLOT_START_MIN: [RoutineSlot, number][] = [
+  ["wake", 7 * 60],
+  ["morning", 8 * 60],
+  ["meal", 12 * 60],
+  ["rest", 14 * 60],
+  ["meal", 18 * 60],
+  ["evening", 20 * 60],
+  ["sleep", 23 * 60],
+];
+
+function moodScore(mood: string): number {
+  if (/happy|excited|joy|기쁨|신남/.test(mood)) return 82;
+  if (/sad|tired|lonely|슬픔|피곤/.test(mood)) return 38;
+  return 64;
+}
+
+export function fallbackLifeState(pet: Pick<PetSummary, "id" | "category" | "mood">, now: Date): AgentLifeState {
+  const slot = fallbackRoutineSlot(now);
+  const mins = kstMinutes(now);
+  const next = SLOT_START_MIN.find(([, m]) => m > mins) ?? SLOT_START_MIN[0];
+  const dayOffset = next[1] > mins ? 0 : 24 * 60;
+  const at = new Date(now.getTime() + (next[1] + dayOffset - mins) * 60_000);
+  at.setUTCSeconds(0, 0);
+  return {
+    petId: pet.id,
+    mood: moodScore(pet.mood ?? ""),
+    energy: slot === "sleep" ? 30 : slot === "rest" ? 55 : 72,
+    routineSlot: slot,
+    location: fallbackLocation(pet.category, slot),
+    nextEvent: { slot: next[0], at: at.toISOString() },
+    lastContactAt: null,
+    contactsToday: 0,
+    fallback: true,
+  };
+}
+
+export function formatKstTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const h = kstHour(d);
+  const m = d.getUTCMinutes();
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/** "13:30 점심 물어볼 예정" — agenda first, then routine. */
+export function nextPlanLine(state: AgentLifeState | null | undefined, now: Date): string | null {
+  if (!state) return null;
+  const upcoming = (state.agenda ?? [])
+    .filter((a) => !a.done && new Date(a.at).getTime() >= now.getTime() - 60_000)
+    .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())[0];
+  if (upcoming) return `${formatKstTime(upcoming.at)} ${upcoming.intent}`;
+  if (state.nextEvent) return `${formatKstTime(state.nextEvent.at)} ${SLOT_LABEL[state.nextEvent.slot]}`;
+  return null;
+}
+
+export function statusLine(name: string, state: AgentLifeState | null | undefined): string {
+  if (!state) return `${josa(name, "이/가")} 마을에 있어요`;
+  const place = LOCATION_LABEL[state.location] ?? "마을";
+  const doing: Record<RoutineSlot, string> = {
+    sleep: "에서 자는 중",
+    wake: "에서 기지개 켜는 중",
+    morning: "에서 산책하는 중",
+    meal: "에서 밥 먹는 중",
+    rest: "에서 쉬는 중",
+    evening: "에서 저녁 보내는 중",
+  };
+  return `${place}${doing[state.routineSlot]}`;
+}
+
+export interface TodayCardModel {
+  petId: number;
+  name: string;
+  category: PetCategory;
+  headline: string;
+  isProactive: boolean;
+  status: string;
+  nextPlan: string | null;
+  unread: number;
+  mood: number;
+  energy: number;
+}
+
+export interface HomeModel {
+  isEmpty: boolean;
+  showAdoptCta: boolean;
+  villagePets: VillagePetInput[];
+  cards: TodayCardModel[];
+  unreadTotal: number;
+}
+
+export function buildHomeModel(input: {
+  pets: PetSummary[];
+  lifeStates: Record<number, AgentLifeState | null | undefined>;
+  threads: InboxThreadDto[];
+  now: Date;
+}): HomeModel {
+  const { pets, lifeStates, threads, now } = input;
+  const byPet = new Map(threads.map((t) => [t.petId, t]));
+  const villagePets: VillagePetInput[] = [];
+  const cards: TodayCardModel[] = [];
+
+  for (const pet of pets) {
+    const state = lifeStates[pet.id] ?? fallbackLifeState(pet, now);
+    const thread = byPet.get(pet.id);
+    const unread = thread?.unread ?? 0;
+    villagePets.push({
+      id: pet.id,
+      name: pet.name,
+      species: pet.species,
+      formStage: pet.formStage,
+      category: pet.category,
+      location: state.location,
+      routineSlot: state.routineSlot,
+      hasUnread: unread > 0,
+    });
+    const last = thread?.lastMessage ?? null;
+    cards.push({
+      petId: pet.id,
+      name: pet.name,
+      category: pet.category,
+      headline: last?.content?.trim() || `${pet.name}에게 먼저 말을 걸어 보세요`,      isProactive: Boolean(last?.isProactive),
+      status: statusLine(pet.name, state),
+      nextPlan: nextPlanLine(state, now),
+      unread,
+      mood: state.mood,
+      energy: state.energy,
+    });
+  }
+
+  // Unread first, then most recently active thread.
+  cards.sort((a, b) => {
+    if ((b.unread > 0 ? 1 : 0) !== (a.unread > 0 ? 1 : 0)) return (b.unread > 0 ? 1 : 0) - (a.unread > 0 ? 1 : 0);
+    const ta = byPet.get(a.petId)?.lastMessage?.createdAt ?? "";
+    const tb = byPet.get(b.petId)?.lastMessage?.createdAt ?? "";
+    return tb.localeCompare(ta);
+  });
+
+  return {
+    isEmpty: pets.length === 0,
+    showAdoptCta: pets.length === 0,
+    villagePets,
+    cards,
+    unreadTotal: threads.reduce((s, t) => s + Math.max(0, t.unread), 0),
+  };
+}

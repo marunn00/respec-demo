@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPetSpriteDataUrl } from "@respec/pixel-engine";
 import { formatApiError } from "@/lib/apiClient";
+import { SPECIES_CATALOG } from "@/lib/catalog";
 import type {
   GoalCategory,
   LifeCategory,
@@ -54,14 +55,7 @@ const LIFE_CATS: { id: LifeCategory; label: string; hint: string }[] = [
   { id: "custom_life", label: "인생상담", hint: "나만의 길잡이 대화" },
 ];
 
-const SPECIES_OPTIONS: { id: SpeciesId; label: string }[] = [
-  { id: "fox", label: "여우" },
-  { id: "cat", label: "고양이" },
-  { id: "owl", label: "부엉이" },
-  { id: "dragon", label: "용" },
-  { id: "shiba", label: "시바견" },
-  { id: "spirit", label: "정령" },
-];
+const SPECIES_OPTIONS: { id: SpeciesId; label: string }[] = SPECIES_CATALOG;
 
 function makePreviewGenome(species: SpeciesId): PetGenome {
   return {
