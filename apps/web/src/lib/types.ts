@@ -22,7 +22,9 @@ export type UserEventType =
   | "desktop_toggled"
   | "proactive_message"
   | "meal_logged"
-  | "water_logged";
+  | "water_logged"
+  | "life_state_changed"
+  | "inbox_updated";
 
 export interface UserEvent {
   type: UserEventType;
