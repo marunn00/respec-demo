@@ -74,7 +74,7 @@ export function TodayCard({
       )}
       <span className={`rs-todaycard__text ${card.kind === "unread" ? "is-strong" : ""}`}>{card.text}</span>
       <span className="rs-todaycard__more">
-        {card.kind === "reunion" ? "소식 보기" : card.kind === "unread" ? "" : "전체"}
+        {card.kind === "reunion" ? "소식 보기" : card.kind === "unread" || card.kind === "diary" ? "" : "전체"}
         <Icon name="chevron" size={16} />
       </span>
     </button>

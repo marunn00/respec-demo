@@ -13,6 +13,7 @@ import { josa } from "@/components/shell/josa";
 import { haptic } from "@/components/shell/haptics";
 import { useLifeState } from "@/hooks/useLifeState";
 import { AgendaList, Meter } from "./AgendaList";
+import { ActivityNow, DiaryFeed, NeedsBars } from "./LifeWidgets";
 import { categoryColor, categoryLabel } from "./petColors";
 import { isMealCategory, isSajuCategory, statusLine } from "./homeModel";
 import { useVillage } from "./VillageProvider";
@@ -93,11 +94,17 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
           <span className="rs-quick__status">{statusLine(pet.name, life)}</span>
         </div>
       </div>
-      <div className="rs-quick__meters">
-        <Meter label="기분" value={life?.mood ?? 60} tone="accent" />
-        <Meter label="에너지" value={life?.energy ?? 60} tone="brand" />
-      </div>
+      <ActivityNow activity={life?.activity} now={now} />
+      {life?.needs ? (
+        <NeedsBars needs={life.needs} />
+      ) : (
+        <div className="rs-quick__meters">
+          <Meter label="기분" value={life?.mood ?? 60} tone="accent" />
+          <Meter label="에너지" value={life?.energy ?? 60} tone="brand" />
+        </div>
+      )}
       <AgendaList name={pet.name} state={life} now={now} />
+      <DiaryFeed petId={pet.id} petName={pet.name} now={now} />
       <div className="rs-quick__secondary">
         <button
           type="button"

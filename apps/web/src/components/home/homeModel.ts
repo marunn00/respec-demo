@@ -8,6 +8,7 @@ import type {
 import type { PetSummary } from "@/lib/pets";
 import type { PetCategory } from "@/lib/types";
 import { josa } from "@/components/shell/josa";
+import { activityForEngine } from "./lifeModel";
 
 /** Optional agent fields W4 adds to PetLifeStateDto (spec §10.3). Absent on older servers. */
 export interface AgendaItem {
@@ -217,6 +218,7 @@ export function buildHomeModel(input: {
       location: state.location,
       routineSlot: state.routineSlot,
       hasUnread: unread > 0,
+      activity: activityForEngine(state.activity, now),
     });
     const last = thread?.lastMessage ?? null;
     cards.push({
@@ -249,7 +251,7 @@ export function buildHomeModel(input: {
   };
 }
 
-export type TodayCardKind = "adopt" | "unread" | "install" | "reunion" | "next" | "rest";
+export type TodayCardKind = "adopt" | "unread" | "install" | "reunion" | "next" | "rest" | "diary";
 
 export interface TodayCardState {
   kind: TodayCardKind;

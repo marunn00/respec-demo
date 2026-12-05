@@ -38,7 +38,7 @@ import type {
   WearableSlot,
 } from "./types";
 import type { TodaySummary, UserSummary } from "./users";
-import type { DevClockDto, InboxThreadDto, PetLifeStateDto } from "./contracts";
+import type { DevClockDto, InboxThreadDto, PetDiaryEntryDto, PetLifeStateDto } from "./contracts";
 
 export interface RespecDesktopBridge {
   popOutPet(nickname: string, petId: number): Promise<void> | void;
@@ -1051,6 +1051,19 @@ export async function quietPetIntent(nickname: string, petId: number, intent: st
     return true;
   } catch (err) {
     if (isMissingRoute(err)) return false;
+    throw err;
+  }
+}
+
+/** Pet diary (newest first from the server, but callers sort anyway). null when the route is missing. */
+export async function getPetDiary(nickname: string, petId: number, limit = 20): Promise<PetDiaryEntryDto[] | null> {
+  try {
+    const res = await requestJson<{ ok: true; entries: PetDiaryEntryDto[] }>(
+      `/api/pets/${petId}/diary?${q(nickname)}&limit=${limit}`
+    );
+    return res.entries ?? [];
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
     throw err;
   }
 }

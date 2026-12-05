@@ -10,7 +10,10 @@ import { josa } from "@/components/shell/josa";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { RoomView } from "@/components/home/RoomView";
 import { TodayCard } from "@/components/home/TodayCard";
-import { buildTodayCard } from "@/components/home/homeModel";
+import { buildTodayCard, type TodayCardState } from "@/components/home/homeModel";
+import { latestDiaryLines, todayRotation } from "@/components/home/lifeModel";
+import { getPetDiary } from "@/lib/apiClient";
+import type { PetDiaryEntryDto } from "@/lib/contracts";
 import { useVillage } from "@/components/home/VillageProvider";
 import { PushSoftAsk } from "@/components/home/PushSoftAsk";
 import { categoryColor } from "@/components/home/petColors";
@@ -47,7 +50,7 @@ function readReunion(): boolean {
 
 export default function HomePage() {
   const router = useRouter();
-  const { pets, lifeStates, threads, now, loading, devClock } = useSession();
+  const { nickname, pets, lifeStates, threads, now, loading, devClock, lifeSeq } = useSession();
   const sheets = useSheets();
   const toast = useToast();
   const village = useVillage();
@@ -93,10 +96,35 @@ export default function HomePage() {
     }
   }, [loading, pets, village, sheets, toast, router]);
 
-  const card = useMemo(
+  const baseCard = useMemo(
     () => buildTodayCard({ pets, lifeStates, threads, now, showInstall: installEligible, reunion }),
     [pets, lifeStates, threads, now, installEligible, reunion]
   );
+
+  // Newest diary lines across pets (hidden until the diary endpoint exists).
+  const [diaryLines, setDiaryLines] = useState<{ petId: number; entry: PetDiaryEntryDto }[]>([]);
+  const lifeSeqKey = JSON.stringify(lifeSeq);
+  useEffect(() => {
+    if (!nickname || !pets.length) return;
+    let cancelled = false;
+    Promise.all(pets.map(async (p) => [p.id, await getPetDiary(nickname, p.id, 2).catch(() => null)] as const)).then((rows) => {
+      if (!cancelled) setDiaryLines(latestDiaryLines(Object.fromEntries(rows)));
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nickname, pets.length, lifeSeqKey]);
+
+  const rotation = useMemo(() => todayRotation(baseCard, diaryLines), [baseCard, diaryLines]);
+  const [rotIdx, setRotIdx] = useState(0);
+  useEffect(() => {
+    setRotIdx(0);
+    if (rotation.length < 2) return;
+    const id = window.setInterval(() => setRotIdx((i) => (i + 1) % rotation.length), 6000);
+    return () => window.clearInterval(id);
+  }, [rotation.length, baseCard.kind]);
+  const card = (rotation[rotIdx] ?? baseCard) as TodayCardState;
 
   const roomPet = pets.find((p) => p.id === village.roomPetId) ?? null;
   if (roomPet) return <RoomView pet={roomPet} />;
@@ -120,6 +148,7 @@ export default function HomePage() {
             pet={cardPet}
             onOpen={() => {
               if (card.kind === "unread" && card.petId) sheets.openChat(card.petId);
+              else if (card.kind === "diary" && card.petId) sheets.openPet(card.petId);
               else if (card.kind === "reunion") router.push("/inbox");
               else sheets.openToday();
             }}
