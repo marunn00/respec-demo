@@ -8,6 +8,7 @@ import "../styles/screens.css";
 import "../styles/hud.css";
 import "../styles/onboarding.css";
 import "../styles/desktop.css";
+import "../styles/ring.css";
 
 export const metadata: Metadata = {
   title: "re:spec",

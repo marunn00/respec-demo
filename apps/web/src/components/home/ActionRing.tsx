@@ -8,6 +8,7 @@ import { useLifeState } from "@/hooks/useLifeState";
 import { useSession } from "@/components/shell/AppSession";
 import { formatKstTime, isMealCategory, isSajuCategory, SLOT_LABEL, upcomingAgenda, type AgentLifeState } from "./homeModel";
 import { categoryColor } from "./petColors";
+import { layoutRing, RING_BUTTON, type RingBounds } from "./ringGeometry";
 import { useVillage } from "./VillageProvider";
 
 export interface RingAction {
@@ -46,14 +47,27 @@ export function doingLine(state: AgentLifeState | null): string {
   return map[state.routineSlot] ?? "";
 }
 
-const RADIUS_MOBILE = 76;
-const RADIUS_DESKTOP = 88;
-// angle (deg, 0 = up, clockwise) per slot
-const ANGLES = [0, 90, 180, 270];
+const HALF = RING_BUTTON / 2;
+
+/** Visible world between the HUD pieces (header above, today card / room dock below), in stage coordinates. */
+function worldBounds(stage: HTMLElement): RingBounds {
+  const s = stage.getBoundingClientRect();
+  const top = document.querySelector(".rs-home-head, .rs-room__bar")?.getBoundingClientRect();
+  const bottom = document.querySelector(".rs-home__dock, .rs-room__bottom")?.getBoundingClientRect();
+  const desktop = window.matchMedia?.("(min-width: 1024px)").matches;
+  return {
+    left: 8,
+    right: s.width - 8,
+    top: (top ? top.bottom - s.top : 60) + 4,
+    // on desktop the today card only occupies the bottom-left corner; keep a margin instead
+    bottom: desktop || !bottom ? s.height - 24 : bottom.top - s.top - 4,
+  };
+}
 
 /**
- * DOM action ring that follows the tapped pet (engine.getPetScreenAnchor polled per frame).
- * Lives in the stage layer so coordinates match the canvas.
+ * DOM action ring around the tapped pet. The engine reports the body centre + sprite radius every frame
+ * (getPetScreenAnchor); the ring re-tracks it while the camera eases (panToPet is started on tap).
+ * One name label only: ours. The engine hides its own tag through setPetFocus.
  */
 export function ActionRing({
   pet,
@@ -69,48 +83,41 @@ export function ActionRing({
   const { api } = useVillage();
   const { now } = useSession();
   const life = useLifeState(pet.id);
-  const ref = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const btnRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const tagRef = useRef<HTMLDivElement | null>(null);
   const [closing, setClosing] = useState(false);
-  const [radius, setRadius] = useState(RADIUS_MOBILE);
 
   useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
-    const apply = () => setRadius(mq.matches ? RADIUS_DESKTOP : RADIUS_MOBILE);
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, []);
+    api?.setPetFocus?.(pet.id);
+    return () => api?.setPetFocus?.(null);
+  }, [api, pet.id]);
 
-  // Keep the ring glued to the pet.
   useEffect(() => {
     let raf = 0;
-    let panned = false;
     const tick = () => {
-      const el = ref.current;
+      const root = rootRef.current;
+      const stage = root?.parentElement;
       const a = api?.getPetScreenAnchor(pet.id);
-      if (el && a) {
-        const host = el.parentElement;
-        const w = host?.clientWidth ?? window.innerWidth;
-        const h = host?.clientHeight ?? window.innerHeight;
-        const minX = radius + 30;
-        const maxX = w - radius - 30;
-        const minY = radius + 110;
-        const maxY = h - radius - 170;
-        const x = Math.max(minX, Math.min(maxX, a.x));
-        const y = Math.max(minY, Math.min(maxY, a.y));
-        el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-        el.style.opacity = a.visible ? "1" : "0";
-        // ring would leave the visible world → pan the camera to the pet (UX §6.2), then it re-centers
-        if (!panned && (a.x < minX || a.x > maxX || a.y < minY || a.y > maxY)) {
-          panned = true;
-          void api?.panToPet(pet.id, 0.55);
-        }
+      if (root && stage && a) {
+        const l = layoutRing(a, worldBounds(stage));
+        l.buttons.forEach((b, i) => {
+          const el = btnRefs.current[i];
+          if (!el) return;
+          el.style.transform = `translate3d(${b.x - HALF}px, ${b.y - HALF}px, 0)`;
+          // labels go above buttons in the upper part of the ring so they never cover the pet
+          el.dataset.above = b.y < l.cy - l.r * 0.5 ? "1" : "0";
+        });
+        if (tagRef.current) tagRef.current.style.transform = `translate3d(${l.tag.x}px, ${l.tag.y}px, 0) translateX(-50%)`;
+        root.style.opacity = a.visible ? "1" : "0";
+        root.style.setProperty("--origin-x", `${a.x}px`);
+        root.style.setProperty("--origin-y", `${a.y}px`);
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [api, pet.id, radius]);
+  }, [api, pet.id]);
 
   const close = () => {
     setClosing(true);
@@ -130,23 +137,25 @@ export function ActionRing({
     <>
       <button type="button" className="rs-ring-scrim" aria-label="닫기" onClick={close} />
       <div
-        ref={ref}
+        ref={rootRef}
         className={`rs-aring ${closing ? "is-closing" : ""}`}
         style={{ "--pet-color": color } as React.CSSProperties}
         role="menu"
         aria-label={`${pet.name} 행동`}
       >
-        {actions.map((a, i) => {
-          const rad = (ANGLES[i] * Math.PI) / 180;
-          const dx = Math.sin(rad) * radius;
-          const dy = -Math.cos(rad) * radius;
-          return (
+        {actions.map((a, i) => (
+          <div
+            key={a.key}
+            ref={(el) => {
+              btnRefs.current[i] = el;
+            }}
+            className="rs-aring__slot"
+          >
             <button
-              key={a.key}
               type="button"
               role="menuitem"
-              className={`rs-aring__btn ${a.primary ? "is-primary" : ""} ${i === 0 ? "is-top" : ""}`}
-              style={{ "--dx": `${dx}px`, "--dy": `${dy}px`, animationDelay: `${i * 30}ms` } as React.CSSProperties}
+              className={`rs-aring__btn ${a.primary ? "is-primary" : ""}`}
+              style={{ animationDelay: `${i * 30}ms` }}
               onClick={() => {
                 haptic("tap");
                 onAction(a.key);
@@ -155,9 +164,9 @@ export function ActionRing({
               <Icon name={a.icon} size={22} stroke={2} />
               <span>{a.label}</span>
             </button>
-          );
-        })}
-        <div className="rs-aring__tag" style={{ "--dy": `${radius + 66}px` } as React.CSSProperties}>
+          </div>
+        ))}
+        <div ref={tagRef} className="rs-aring__tag">
           <strong className="rs-pixel">{pet.name}</strong>
           <span>{doingLine(life)}</span>
           {nextLine ? <em>{nextLine}</em> : null}
