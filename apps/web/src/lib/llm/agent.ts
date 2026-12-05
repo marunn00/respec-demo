@@ -20,6 +20,7 @@ import {
 } from "../tasks";
 import type { TimePeriod } from "../types";
 import { ApiError } from "../users";
+import type { AgentReasonFields } from "../contracts";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "./client";
 import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type MemoryFact } from "./judge";
 import type { MealDraft } from "../meal/ai";
@@ -298,7 +299,7 @@ export interface PetMemorySummary {
   updatedAt: string;
 }
 
-export interface ChatMessageSummary {
+export interface ChatMessageSummary extends AgentReasonFields {
   id: number;
   petId: number;
   role: string;
@@ -306,6 +307,8 @@ export interface ChatMessageSummary {
   factBadge: string | null;
   isProactive: boolean;
   createdAt: string;
+  /** Key for "이런 연락 줄이기" (POST /api/pets/[id]/quiet { intent }). */
+  agentIntent?: string | null;
 }
 
 export interface GoalPlanSummary {
@@ -361,6 +364,9 @@ export function serializeChatMessage(row: {
   factBadge: string | null;
   isProactive: boolean;
   createdAt: Date;
+  agentReason?: string | null;
+  agentSource?: string | null;
+  agentIntent?: string | null;
 }): ChatMessageSummary {
   return {
     id: row.id,
@@ -370,6 +376,9 @@ export function serializeChatMessage(row: {
     factBadge: row.factBadge,
     isProactive: row.isProactive,
     createdAt: row.createdAt.toISOString(),
+    agentReason: row.agentReason ?? null,
+    agentSource: row.agentSource === "agent" || row.agentSource === "rules" ? row.agentSource : null,
+    agentIntent: row.agentIntent ?? null,
   };
 }
 

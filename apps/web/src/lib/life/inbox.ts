@@ -25,7 +25,13 @@ export async function listInbox(userId: number): Promise<{ threads: InboxThreadD
         formStage: p.formStage,
         category: p.category as PetCategory,
         lastMessage: last
-          ? { id: last.id, content: last.content, isProactive: last.isProactive, createdAt: last.createdAt.toISOString() }
+          ? {
+              id: last.id,
+              content: last.content,
+              isProactive: last.isProactive,
+              createdAt: last.createdAt.toISOString(),
+              reason: last.agentReason ?? null,
+            }
           : null,
         unread,
       };

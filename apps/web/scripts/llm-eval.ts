@@ -165,6 +165,7 @@ function scenarioObservation(c: AgentCase): Observation {
     slot: routineSlotAt(c.category, at), quiet: h >= 23 || h < 7, mood: 70, energy: 70,
     contactsToday: c.contactsToday, userContactsToday: c.contactsToday, caps: { pet: 4, user: 6 },
     fired: f.eveningAsked ? { [`saju_evening_review:${EVAL_DATE}`]: at.toISOString() } : {},
+    mutedIntents: {},
     lastContactAt: null, lastAction: null,
     meal: c.category === "meal"
       ? {

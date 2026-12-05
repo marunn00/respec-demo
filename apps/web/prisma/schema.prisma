@@ -208,6 +208,10 @@ model ChatMessage {
   isProactive Boolean  @default(false)
   /// Why the pet reached out (agent reason, <=40 chars). Null for normal replies.
   agentReason String?
+  /// "agent" (LLM decided) | "rules" (deterministic fallback). Null for normal replies.
+  agentSource String?
+  /// Rule id or trigger kind ("meal_lunch_nudge", "agenda", "followup") — the key for "이런 연락 줄이기".
+  agentIntent String?
   /// Set when the user has seen this message (inbox unread = proactive && readAt null).
   readAt      DateTime?
   createdAt   DateTime @default(now())
@@ -356,6 +360,8 @@ model PetLifeState {
   firedRulesJson        String    @default("{}")
   /// { tool, reason, at, source: "agent" | "rules" }
   lastActionJson        String?
+  /// { "<intent>": untilISO } — intents the user muted ("이런 연락 줄이기"); "all" mutes every non-safety contact.
+  quietJson             String    @default("{}")
   moodUpdatedAt         DateTime?
   /// Reference instant for idle mood decay (advanced by whole 6 h windows).
   decayRefAt            DateTime?

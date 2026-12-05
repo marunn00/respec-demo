@@ -294,7 +294,7 @@ export async function getLifeStateDto(userId: number, petId: number, at: Date = 
     contactsToday: contactsTodayOf(state, at),
   };
   if (agendaRow) {
-    dto.agenda = parseAgendaItems(agendaRow.itemsJson).map((a) => ({ at: a.at, intent: a.intent, done: a.done }));
+    dto.agenda = parseAgendaItems(agendaRow.itemsJson).map((a) => ({ at: a.at, intent: a.intent, why: a.why, done: a.done }));
   }
   if (lastAction) dto.lastAction = lastAction;
   return dto;

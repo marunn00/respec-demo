@@ -1,5 +1,6 @@
 import type { PetLifeState } from "@prisma/client";
 import { prisma } from "../db";
+import { ApiError } from "../users";
 import { kstDateKey, shiftKstDate } from "./clock";
 
 export const MOOD_FLOOR = 10;
@@ -74,6 +75,35 @@ export function parseLastAction(raw: string | null | undefined): LastAction | nu
   } catch {
     return null;
   }
+}
+
+const QUIET_DAYS = [1, 3, 7] as const;
+
+/**
+ * "이런 연락 줄이기": mutes an intent (rule id, "agenda", "followup" or "all") for 1/3/7 days.
+ * The policy layer rejects matching contacts until then; safety copy is never muted.
+ */
+export async function setQuietIntent(
+  userId: number,
+  petId: number,
+  rawIntent: unknown,
+  rawDays: unknown,
+  at: Date
+): Promise<{ intent: string; until: string }> {
+  const pet = await prisma.pet.findFirst({ where: { id: petId, userId }, select: { id: true } });
+  if (!pet) throw new ApiError(404, "pet_not_found");
+  const intent = typeof rawIntent === "string" ? rawIntent.trim() : "";
+  if (!/^[a-z_]{2,40}$/.test(intent) || intent === "safety_checkin") throw new ApiError(400, "invalid_intent");
+  if (typeof rawDays !== "number" || !(QUIET_DAYS as readonly number[]).includes(rawDays)) {
+    throw new ApiError(400, "invalid_days");
+  }
+  const state = await ensureLifeState(petId);
+  const quiet = parseFired(state.quietJson);
+  const until = new Date(at.getTime() + rawDays * 86400_000).toISOString();
+  quiet[intent] = until;
+  for (const [k, v] of Object.entries(quiet)) if (Date.parse(v) <= at.getTime()) delete quiet[k];
+  await prisma.petLifeState.update({ where: { petId }, data: { quietJson: JSON.stringify(quiet) } });
+  return { intent, until };
 }
 
 /** Sum of today's contacts across all of a user's pets. */

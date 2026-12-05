@@ -9,7 +9,7 @@ import { sendPushToUser } from "../../push/send";
 import { createPetTask } from "../../tasks";
 import { kstDateKey } from "../clock";
 import { contactsTodayOf, parseFired, pruneFired, type LastAction } from "../state";
-import { consideredKey, type Trigger } from "../rules";
+import { consideredKey, intentOf, type Trigger } from "../rules";
 import { parseAgendaItems, type Observation } from "./observe";
 import { CONTACT_TOOLS, type ActionSource, type AgentAction } from "./tools";
 
@@ -100,6 +100,8 @@ export async function act(
         factBadge,
         isProactive: true,
         agentReason: action.reason,
+        agentSource: source,
+        agentIntent: intentOf(trigger),
         createdAt: at,
       },
     });
@@ -129,6 +131,7 @@ export async function act(
         tool: action.tool,
         reason: action.reason,
         source,
+        intent: intentOf(trigger),
         cta,
       },
       ts: iso,

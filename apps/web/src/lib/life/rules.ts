@@ -52,6 +52,21 @@ function isSajuCategory(c: string): boolean {
   return c === "saju" || c === "compat" || c === "love";
 }
 
+/** The mutable "intent" of a trigger: its rule id, else its kind ("agenda", "followup"). */
+export function intentOf(trigger: Trigger): string {
+  return trigger.rule ?? trigger.kind;
+}
+
+/** True when the user muted this intent (or "all") until a time after `atIso`. Safety is never muted. */
+export function isMuted(muted: Record<string, string>, trigger: Trigger, atIso: string): boolean {
+  if (trigger.rule === "safety_checkin") return false;
+  const at = Date.parse(atIso);
+  return [intentOf(trigger), "all"].some((k) => {
+    const until = muted[k];
+    return !!until && Date.parse(until) > at;
+  });
+}
+
 export function consideredKey(dedupeKey: string): string {
   return `considered|${dedupeKey}`;
 }
@@ -91,7 +106,7 @@ export function ruleTriggers(obs: Observation): Trigger[] {
   const m = obs.minutes;
   const d = obs.date;
   const add = (t: Trigger) => {
-    if (!blocked(obs, t.dedupeKey)) out.push(t);
+    if (!blocked(obs, t.dedupeKey) && !isMuted(obs.mutedIntents, t, obs.at)) out.push(t);
   };
 
   // Risk signal: the safety path is the only contact path for this pet today.

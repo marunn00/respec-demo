@@ -67,6 +67,8 @@ export interface Observation {
   userContactsToday: number;
   caps: { pet: number; user: number };
   fired: Record<string, string>;
+  /** Intents the user muted: { intent: untilISO } */
+  mutedIntents: Record<string, string>;
   lastContactAt: string | null;
   lastAction: LastAction | null;
   meal: MealFacts | null;
@@ -245,6 +247,7 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     userContactsToday: userCount,
     caps: { pet: PET_DAILY_CAP, user: USER_DAILY_CAP },
     fired: parseFired(state.firedRulesJson),
+    mutedIntents: parseFired(state.quietJson),
     lastContactAt: state.lastContactAt?.toISOString() ?? null,
     lastAction: parseLastAction(state.lastActionJson),
     meal,

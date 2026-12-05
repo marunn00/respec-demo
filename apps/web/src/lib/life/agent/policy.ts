@@ -5,7 +5,7 @@
  */
 import { checkRisk, sanitizeReply } from "../../safety";
 import { kstDateKey, kstInstant, shiftKstDate } from "../clock";
-import { GUILT_WORDS_RE, ruleTemplateText, SAFETY_CHECKIN_COPY, type Trigger } from "../rules";
+import { GUILT_WORDS_RE, isMuted, ruleTemplateText, SAFETY_CHECKIN_COPY, type Trigger } from "../rules";
 import type { Observation } from "./observe";
 import { CONTACT_TOOLS, type AgentAction } from "./tools";
 
@@ -82,6 +82,7 @@ export function checkAction(action: AgentAction, obs: Observation): PolicyResult
     }
     if (!trigger || trigger.kind === "activity") return { ok: false, reason: "contact_without_trigger" };
     if (obs.fired[trigger.dedupeKey]) return { ok: false, reason: "duplicate_same_day" };
+    if (isMuted(obs.mutedIntents, trigger, obs.at)) return { ok: false, reason: "muted_by_user" };
     if (obs.contactsToday >= obs.caps.pet) return { ok: false, reason: "pet_daily_cap" };
     if (obs.userContactsToday >= obs.caps.user) return { ok: false, reason: "user_daily_cap" };
 

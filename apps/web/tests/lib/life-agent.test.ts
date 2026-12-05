@@ -36,6 +36,7 @@ function obsAt(overrides: Partial<Observation> = {}): Observation {
     userContactsToday: 0,
     caps: { pet: 4, user: 6 },
     fired: {},
+    mutedIntents: {},
     lastContactAt: null,
     lastAction: null,
     meal: { hasProfile: true, breakfast: false, lunch: false, dinner: false, waterMl: 0, waterGoalMl: 1500, waterPct: 0, riskAlert: false },
