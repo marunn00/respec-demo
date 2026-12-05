@@ -83,10 +83,10 @@ interface LotSlot {
 /** Display order: the first four are always shown. */
 const LOT_SLOTS: readonly LotSlot[] = [
   { x: 3, z: 2, prefers: "saju" }, // plateau, next to the star deck
-  { x: 19, z: 6, prefers: "meal" }, // east bank, near the picnic kitchen
+  { x: 11, z: 4, prefers: "meal" }, // north of the plaza: close to the plateau so two homes share one phone frame
   { x: 3, z: 14, prefers: null },
   { x: 19, z: 14, prefers: null },
-  { x: 11, z: 4, prefers: null },
+  { x: 19, z: 6, prefers: null }, // east bank
   { x: 7, z: 14, prefers: null },
 ];
 

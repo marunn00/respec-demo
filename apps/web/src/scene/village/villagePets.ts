@@ -45,14 +45,57 @@ export const VILLAGE_BOUNDS: WanderBounds = {
   blockedTiles: new Set<string>(),
 };
 
-const PET_SCALE = 0.8;
-const WALK_SPEED = 1.5;
+/** Village pets are the heroes: 2.4-unit sprites (≈1.8× the first pass) so they read as characters next to houses. */
+export const PET_SCALE = 2.4 / 1.66;
+const WALK_SPEED = 1.7;
+const TAG_SHOW_SEC = 2.6;
+
+function paintNameTag(name: string): HTMLCanvasElement {
+  const cv = document.createElement("canvas");
+  const ctx = cv.getContext("2d")!;
+  const font = "bold 12px 'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+  ctx.font = font;
+  const w = Math.min(120, Math.ceil(ctx.measureText(name).width) + 14);
+  cv.width = w;
+  cv.height = 20;
+  ctx.imageSmoothingEnabled = false;
+  // soft cream pill with a dark pixel outline
+  ctx.fillStyle = "#2a2230";
+  ctx.fillRect(2, 0, w - 4, 20);
+  ctx.fillRect(0, 2, w, 16);
+  ctx.fillStyle = "#fffaf0";
+  ctx.fillRect(3, 1, w - 6, 18);
+  ctx.fillRect(1, 3, w - 2, 14);
+  ctx.font = font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#2a2230";
+  ctx.fillText(name, w / 2, 10.5);
+  // binarise glyph edges for a crisp pixel look
+  const img = ctx.getImageData(0, 0, w, 20);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] > 0x2a && d[i] < 0xf0) {
+      const ink = d[i] < 0x96;
+      d[i] = ink ? 0x2a : 0xff;
+      d[i + 1] = ink ? 0x22 : 0xfa;
+      d[i + 2] = ink ? 0x30 : 0xf0;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
 
 interface VillagePet {
   input: VillagePetInput;
   actor: PetActor;
   badge: THREE.Sprite;
   zzz: THREE.Sprite;
+  tag: THREE.Sprite;
+  tagName: string;
+  /** seconds the name tag stays visible (focus/tap); hover keeps it alive */
+  tagTimer: number;
+  tagAlpha: number;
   targetKey: string;
   slotIndex: number;
 }
@@ -105,10 +148,10 @@ export class VillagePets {
   private slotOffset(index: number): { x: number; z: number } {
     const ring = [
       { x: 0, z: 0.15 },
-      { x: 0.65, z: 0.25 },
-      { x: -0.65, z: 0.25 },
-      { x: 0.35, z: -0.4 },
-      { x: -0.35, z: -0.4 },
+      { x: 0.95, z: 0.25 },
+      { x: -0.95, z: 0.25 },
+      { x: 0.5, z: -0.55 },
+      { x: -0.5, z: -0.55 },
     ];
     return ring[index % ring.length];
   }
@@ -140,18 +183,26 @@ export class VillagePets {
         actor.group.scale.setScalar(PET_SCALE);
         actor.hitMesh.userData.petId = input.id;
         const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.badgeTex, alphaTest: 0.5 }));
-        badge.scale.set(0.42, 0.42, 1);
+        badge.scale.set(0.5, 0.5, 1);
         badge.userData.petId = input.id;
         const zzz = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.zzzTex, alphaTest: 0.5, transparent: true }));
         zzz.scale.set(0.42, 0.42, 1);
-        this.group.add(actor.group, badge, zzz);
-        pet = { input, actor, badge, zzz, targetKey: "", slotIndex };
+        const tag = this.makeTag(input.name);
+        this.group.add(actor.group, badge, zzz, tag);
+        pet = { input, actor, badge, zzz, tag, tagName: input.name, tagTimer: 0, tagAlpha: 0, targetKey: "", slotIndex };
         this.pets.set(input.id, pet);
         this.placeAt(pet, tile, slotIndex);
       } else {
         pet.actor.updateData(scenePet);
       }
       pet.input = input;
+      if (pet.tagName !== input.name) {
+        this.group.remove(pet.tag);
+        this.disposeTag(pet.tag);
+        pet.tag = this.makeTag(input.name);
+        pet.tagName = input.name;
+        this.group.add(pet.tag);
+      }
       const tkey = `${key}#${slotIndex}`;
       if (pet.targetKey !== tkey) {
         if (pet.targetKey && animate) this.walkTo(pet, tile, slotIndex);
@@ -167,6 +218,47 @@ export class VillagePets {
       this.removePet(pet);
       this.pets.delete(id);
     }
+  }
+
+  private makeTag(name: string): THREE.Sprite {
+    const tex = pixelTexture(paintNameTag(name));
+    const cv = tex.image as HTMLCanvasElement;
+    const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 });
+    const s = new THREE.Sprite(m);
+    // 20 px tall label ≈ 0.42 world units; keep the canvas aspect
+    s.scale.set((cv.width / 20) * 0.42, 0.42, 1);
+    s.renderOrder = 20;
+    s.visible = false;
+    return s;
+  }
+
+  private disposeTag(tag: THREE.Sprite): void {
+    tag.material.map?.dispose();
+    tag.material.dispose();
+  }
+
+  /** Show the name tag for a while (tap / focus). */
+  showTag(petId: number, sec = TAG_SHOW_SEC): void {
+    const p = this.pets.get(petId);
+    if (p) p.tagTimer = Math.max(p.tagTimer, sec);
+  }
+
+  /** Hover: keep exactly this pet's tag alive (null = none). */
+  hoverTag(petId: number | null): void {
+    this.hovered = petId;
+  }
+  private hovered: number | null = null;
+
+  /** World positions for screen-space hit testing: feet and visual centre. */
+  hitPoints(): { id: number; feet: THREE.Vector3; head: THREE.Vector3 }[] {
+    const out: { id: number; feet: THREE.Vector3; head: THREE.Vector3 }[] = [];
+    for (const p of this.pets.values()) {
+      const feet = p.actor.group.position.clone();
+      const top = p.actor.getTopWorldPosition();
+      const head = new THREE.Vector3(feet.x, feet.y + (top.y - feet.y) * PET_SCALE, feet.z);
+      out.push({ id: p.input.id, feet, head });
+    }
+    return out;
   }
 
   /** Re-snap everyone (after a layout rebuild moved houses). */
@@ -216,14 +308,22 @@ export class VillagePets {
       const top = pet.actor.getTopWorldPosition();
       const headY = p.y + (top.y - p.y) * PET_SCALE;
       const bob = reducedMotion ? 0 : Math.sin(this.time * 4 + pet.input.id) * 0.06;
-      pet.badge.position.set(p.x, headY + 0.32 + bob, p.z);
+      pet.badge.position.set(p.x, headY + 0.34 + bob, p.z);
+      // name tag: fade in while focused/hovered
+      if (pet.tagTimer > 0) pet.tagTimer = Math.max(0, pet.tagTimer - dt);
+      const want = pet.tagTimer > 0 || this.hovered === pet.input.id ? 1 : 0;
+      pet.tagAlpha += (want - pet.tagAlpha) * Math.min(1, reducedMotion ? 1 : dt * 10);
+      pet.tag.visible = pet.tagAlpha > 0.02;
+      pet.tag.material.opacity = pet.tagAlpha;
+      pet.tag.position.set(p.x, headY + (pet.badge.visible ? 0.72 : 0.3), p.z);
       pet.zzz.position.set(p.x + 0.35, headY + 0.1 + (reducedMotion ? 0 : (this.time * 0.4 + pet.input.id) % 1) * 0.3, p.z);
       (pet.zzz.material as THREE.SpriteMaterial).opacity = reducedMotion ? 1 : 1 - ((this.time * 0.4 + pet.input.id) % 1);
     }
   }
 
   removePet(pet: VillagePet): void {
-    this.group.remove(pet.actor.group, pet.badge, pet.zzz);
+    this.group.remove(pet.actor.group, pet.badge, pet.zzz, pet.tag);
+    this.disposeTag(pet.tag);
     pet.actor.dispose();
     pet.badge.material.dispose();
     pet.zzz.material.dispose();
