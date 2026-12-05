@@ -4,7 +4,10 @@ export function josa(
   pair: "이/가" | "을/를" | "은/는" | "와/과" | "아/야" | "이에요/예요" | "으로/로"
 ): string {
   if (pair === "으로/로") {
-    const c = word.trim().slice(-1).charCodeAt(0);
+    const last = word.trim().slice(-1);
+    // digits read aloud: 0 (…십/백/천/영), 3 삼, 6 육 end in a consonant other than ㄹ → 으로
+    if (/[0-9]/.test(last)) return `${word}${"036".includes(last) ? "으로" : "로"}`;
+    const c = last.charCodeAt(0);
     if (c < 0xac00 || c > 0xd7a3) return `${word}로`;
     const jong = (c - 0xac00) % 28;
     // no final consonant or ㄹ (jong 8) → 로

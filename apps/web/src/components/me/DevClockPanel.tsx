@@ -42,10 +42,16 @@ export function DevClockPanel() {
       <h3 className="rs-group__title">
         <Icon name="clock" size={14} /> 시간 앞당기기 <small>시연용</small>
       </h3>
-      <p className="rs-help">
-        지금 서버 시각 {formatKstClock(now)}
-        {clock.overridden ? " (이동 중)" : ""}. 바꾸면 펫이 그 시각에 맞춰 바로 판단해요.
-      </p>
+      {clock.overridden ? (
+        <p className="rs-help">
+          지금 서버 시각 {formatKstClock(now)} (이동 중). 바꾸면 펫이 그 시각에 맞춰 바로 판단해요.
+        </p>
+      ) : (
+        // with DEV_CLOCK=1 the server's life ticker waits until a time is chosen after each restart
+        <p className="rs-devclock__wait" role="status">
+          시간을 고르면 펫들이 움직이기 시작해요. 서버를 다시 켠 뒤에는 한 번 골라 주세요.
+        </p>
+      )}
       <div className="rs-chips rs-chips--wrap">
         {DEV_CLOCK_PRESETS.map((p) => (
           <button
