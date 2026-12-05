@@ -42,8 +42,8 @@ function mix(a: Rgba, b: Rgba, t: number): Rgba {
   ];
 }
 
-// Cocoa ink gives cream, pastel and orange coats a common contour.
-export const INK_OUTLINE: Rgba = hex("#382428");
+// Shared ink outline from repo pixel-art language (#222034)
+export const INK_OUTLINE: Rgba = hex("#222034");
 
 interface CoatRamp {
   bodyLight: Rgba;
@@ -60,92 +60,228 @@ interface CoatRamp {
   nose: Rgba;
 }
 
+// Chibi sticker style (v2): soft pastel coats, cream accents, warm shading
 const SPECIES_DEFAULT_RAMPS: Record<SpeciesId, CoatRamp> = {
+  panda: {
+    bodyLight: hex("#ffffff"),
+    bodyMain: hex("#fbfaf7"),
+    bodyShadow: hex("#e6e2dc"),
+    bodyDeep: hex("#cfc9c1"),
+    accentLight: hex("#7b7380"),
+    accentMain: hex("#5d5562"),
+    accentShadow: hex("#48414d"),
+    trimLight: hex("#c9ecaa"),
+    trimMain: hex("#9fd27f"),
+    trimShadow: hex("#76ad5c"),
+    eyeMain: hex("#241e28"),
+    nose: hex("#3e3743"),
+  },
+  deer: {
+    bodyLight: hex("#f8d2ab"),
+    bodyMain: hex("#eeb98b"),
+    bodyShadow: hex("#d99c6c"),
+    bodyDeep: hex("#b98057"),
+    accentLight: hex("#fffaf2"),
+    accentMain: hex("#fcf0df"),
+    accentShadow: hex("#ead8c0"),
+    trimLight: hex("#fff1d8"),
+    trimMain: hex("#f2d8b2"),
+    trimShadow: hex("#d2b387"),
+    eyeMain: hex("#3b2a28"),
+    nose: hex("#6a4538"),
+  },
+  penguin: {
+    bodyLight: hex("#c9d5e6"),
+    bodyMain: hex("#a9b8cf"),
+    bodyShadow: hex("#8d9db8"),
+    bodyDeep: hex("#7686a3"),
+    accentLight: hex("#ffffff"),
+    accentMain: hex("#fbfcfe"),
+    accentShadow: hex("#e3e9f2"),
+    trimLight: hex("#ffe08f"),
+    trimMain: hex("#f9b766"),
+    trimShadow: hex("#dc9247"),
+    eyeMain: hex("#2d2a36"),
+    nose: hex("#f9b766"),
+  },
+  koala: {
+    bodyLight: hex("#e4e6eb"),
+    bodyMain: hex("#cbced6"),
+    bodyShadow: hex("#adb1bc"),
+    bodyDeep: hex("#959aa6"),
+    accentLight: hex("#ffffff"),
+    accentMain: hex("#f8f8fa"),
+    accentShadow: hex("#e2e2e8"),
+    trimLight: hex("#d3efc9"),
+    trimMain: hex("#a8d8a0"),
+    trimShadow: hex("#7fb57a"),
+    eyeMain: hex("#2f2b36"),
+    nose: hex("#5c5664"),
+  },
+  axolotl: {
+    bodyLight: hex("#ffe3ea"),
+    bodyMain: hex("#ffc9d6"),
+    bodyShadow: hex("#f2a9bc"),
+    bodyDeep: hex("#de8ea4"),
+    accentLight: hex("#fffafb"),
+    accentMain: hex("#ffedf1"),
+    accentShadow: hex("#f6d2dc"),
+    trimLight: hex("#ffaebf"),
+    trimMain: hex("#f78aa3"),
+    trimShadow: hex("#db6d88"),
+    eyeMain: hex("#3a2a33"),
+    nose: hex("#e58aa2"),
+  },
+  redpanda: {
+    bodyLight: hex("#ffcaa4"),
+    bodyMain: hex("#f4a47a"),
+    bodyShadow: hex("#df875d"),
+    bodyDeep: hex("#bd6c47"),
+    accentLight: hex("#fffaf3"),
+    accentMain: hex("#fff3e6"),
+    accentShadow: hex("#ecdac6"),
+    trimLight: hex("#b27c66"),
+    trimMain: hex("#946150"),
+    trimShadow: hex("#784b3e"),
+    eyeMain: hex("#3a2827"),
+    nose: hex("#4e3530"),
+  },
+  tiger: {
+    bodyLight: hex("#ffe4b3"),
+    bodyMain: hex("#ffcf8c"),
+    bodyShadow: hex("#f0b06a"),
+    bodyDeep: hex("#d99554"),
+    accentLight: hex("#fffaf0"),
+    accentMain: hex("#fff3de"),
+    accentShadow: hex("#efdcbc"),
+    trimLight: hex("#c98a64"),
+    trimMain: hex("#b5785a"),
+    trimShadow: hex("#93604a"),
+    eyeMain: hex("#352826"),
+    nose: hex("#c9706c"),
+  },
+  puppy: {
+    bodyLight: hex("#fffdf8"),
+    bodyMain: hex("#fdf6ea"),
+    bodyShadow: hex("#eadcc8"),
+    bodyDeep: hex("#d6c4ac"),
+    accentLight: hex("#f5cfa6"),
+    accentMain: hex("#e8b585"),
+    accentShadow: hex("#cf9765"),
+    trimLight: hex("#c4e4f7"),
+    trimMain: hex("#97cbec"),
+    trimShadow: hex("#6fa9d1"),
+    eyeMain: hex("#2f2524"),
+    nose: hex("#3d2f2c"),
+  },
   fox: {
-    bodyLight: hex("#ffab62"),
-    bodyMain: hex("#f08643"),
-    bodyShadow: hex("#cc6641"),
-    bodyDeep: hex("#995047"),
-    accentLight: hex("#fff2d9"),
-    accentMain: hex("#f8dfbc"),
-    accentShadow: hex("#e7bd98"),
-    trimLight: hex("#ffe6a1"),
-    trimMain: hex("#e7b357"),
-    trimShadow: hex("#b17c42"),
-    eyeMain: hex("#443037"),
-    nose: hex("#482c30"),
+    bodyLight: hex("#ffcca4"),
+    bodyMain: hex("#f7a878"),
+    bodyShadow: hex("#e08a5e"),
+    bodyDeep: hex("#c4704b"),
+    accentLight: hex("#fffaf1"),
+    accentMain: hex("#fcefdc"),
+    accentShadow: hex("#ead6bb"),
+    trimLight: hex("#ffe7a3"),
+    trimMain: hex("#f4c463"),
+    trimShadow: hex("#cf9447"),
+    eyeMain: hex("#3d2c2c"),
+    nose: hex("#5a3b34"),
   },
   cat: {
-    bodyLight: hex("#aeb9df"),
-    bodyMain: hex("#8c98c2"),
-    bodyShadow: hex("#7380a8"),
-    bodyDeep: hex("#545c82"),
-    accentLight: hex("#fdf1e3"),
-    accentMain: hex("#eddfd9"),
-    accentShadow: hex("#c9bac4"),
-    trimLight: hex("#f28f82"),
-    trimMain: hex("#c75456"),
-    trimShadow: hex("#923c49"),
-    eyeMain: hex("#403042"),
-    nose: hex("#724450"),
+    bodyLight: hex("#fffdf8"),
+    bodyMain: hex("#f9f1e5"),
+    bodyShadow: hex("#e8d9c6"),
+    bodyDeep: hex("#d2bfa9"),
+    accentLight: hex("#fcdcbb"),
+    accentMain: hex("#f4c296"),
+    accentShadow: hex("#dea474"),
+    trimLight: hex("#ffe39c"),
+    trimMain: hex("#f2a0ae"),
+    trimShadow: hex("#cf7688"),
+    eyeMain: hex("#3d2c2c"),
+    nose: hex("#f4a2ae"),
   },
   owl: {
-    bodyLight: hex("#b8845c"),
-    bodyMain: hex("#8f5d42"),
-    bodyShadow: hex("#794d40"),
-    bodyDeep: hex("#5b3937"),
-    accentLight: hex("#fff0ce"),
-    accentMain: hex("#f5dcac"),
-    accentShadow: hex("#dbb789"),
-    trimLight: hex("#ffe699"),
-    trimMain: hex("#ecb955"),
-    trimShadow: hex("#c58448"),
-    eyeMain: hex("#40292d"),
-    nose: hex("#d79345"),
+    bodyLight: hex("#ece0da"),
+    bodyMain: hex("#d4c1b8"),
+    bodyShadow: hex("#b59f95"),
+    bodyDeep: hex("#98817a"),
+    accentLight: hex("#fffbf6"),
+    accentMain: hex("#f7eee5"),
+    accentShadow: hex("#e2d1c3"),
+    trimLight: hex("#ffe2a0"),
+    trimMain: hex("#f6bd6a"),
+    trimShadow: hex("#d0924a"),
+    eyeMain: hex("#3d2c2c"),
+    nose: hex("#f6bd6a"),
   },
   dragon: {
-    bodyLight: hex("#7ddbc6"),
-    bodyMain: hex("#54bfaa"),
-    bodyShadow: hex("#399c92"),
-    bodyDeep: hex("#28777b"),
-    accentLight: hex("#ffe99e"),
-    accentMain: hex("#f2cf77"),
-    accentShadow: hex("#d5a259"),
-    trimLight: hex("#ffeaa7"),
-    trimMain: hex("#e8bc6e"),
-    trimShadow: hex("#ba874b"),
-    eyeMain: hex("#413141"),
-    nose: hex("#3d4750"),
+    bodyLight: hex("#d8f5e5"),
+    bodyMain: hex("#b2e5cb"),
+    bodyShadow: hex("#89c9ac"),
+    bodyDeep: hex("#6aaf92"),
+    accentLight: hex("#fffce8"),
+    accentMain: hex("#fbf0c8"),
+    accentShadow: hex("#e6d6a2"),
+    trimLight: hex("#ffd9cf"),
+    trimMain: hex("#f8b2a7"),
+    trimShadow: hex("#dc8e84"),
+    eyeMain: hex("#3d2c2c"),
+    nose: hex("#6aa98d"),
   },
   shiba: {
-    bodyLight: hex("#f8be72"),
-    bodyMain: hex("#e89c4c"),
-    bodyShadow: hex("#cc7c44"),
-    bodyDeep: hex("#975f40"),
-    accentLight: hex("#fff4dd"),
-    accentMain: hex("#f7e3c4"),
-    accentShadow: hex("#e4c6a6"),
-    trimLight: hex("#ef856d"),
-    trimMain: hex("#be4c49"),
-    trimShadow: hex("#913945"),
-    eyeMain: hex("#443032"),
-    nose: hex("#4d3130"),
+    bodyLight: hex("#ffe2bd"),
+    bodyMain: hex("#f5c995"),
+    bodyShadow: hex("#e0a874"),
+    bodyDeep: hex("#c68b5a"),
+    accentLight: hex("#fffbf4"),
+    accentMain: hex("#fcf0e1"),
+    accentShadow: hex("#e8d5bd"),
+    trimLight: hex("#ffc2b8"),
+    trimMain: hex("#f2918a"),
+    trimShadow: hex("#cc6c67"),
+    eyeMain: hex("#3d2c2c"),
+    nose: hex("#5a3b34"),
   },
   spirit: {
-    bodyLight: hex("#bcf1ff"),
-    bodyMain: hex("#87ddf5"),
-    bodyShadow: hex("#65bdde"),
-    bodyDeep: hex("#5295b7"),
-    accentLight: hex("#edfcff"),
-    accentMain: hex("#d1f2f9"),
-    accentShadow: hex("#a2dae9"),
-    trimLight: hex("#fff1a0"),
-    trimMain: hex("#efc862"),
-    trimShadow: hex("#c89945"),
-    eyeMain: hex("#423445"),
-    nose: hex("#805566"),
+    bodyLight: hex("#e8f6ff"),
+    bodyMain: hex("#c5e5f8"),
+    bodyShadow: hex("#9cc8e6"),
+    bodyDeep: hex("#80aed2"),
+    accentLight: hex("#ffffff"),
+    accentMain: hex("#f0f9ff"),
+    accentShadow: hex("#d2e7f4"),
+    trimLight: hex("#fff2ad"),
+    trimMain: hex("#f7d56e"),
+    trimShadow: hex("#d2a94d"),
+    eyeMain: hex("#3a3550"),
+    nose: hex("#9cc8e6"),
   },
 };
+
+// Warm, species-tinted soft outlines (sticker look) instead of near-black ink
+const SPECIES_OUTLINE: Record<SpeciesId, Rgba> = {
+  panda: hex("#4f4652"),
+  deer: hex("#7a5240"),
+  penguin: hex("#4f5873"),
+  koala: hex("#5b5866"),
+  axolotl: hex("#a0566c"),
+  redpanda: hex("#7a4632"),
+  tiger: hex("#86583d"),
+  puppy: hex("#6e5244"),
+  fox: hex("#7d4a39"),
+  cat: hex("#7a5e50"),
+  owl: hex("#66504b"),
+  dragon: hex("#4a7466"),
+  shiba: hex("#7a4c35"),
+  spirit: hex("#55709a"),
+};
+
+/** Pulls a saturated override colour toward a warm cream so named coats match the pastel set. */
+function pastel(c: Rgba | undefined, t: number): Rgba | undefined {
+  return c ? mix(c, hex("#fff8ef"), t) : undefined;
+}
 
 // Evolution & Saju elemental palette overrides
 const NAMED_COAT_RAMPS: Record<string, Partial<CoatRamp>> = {
@@ -296,15 +432,15 @@ const RARITY_AURA: Record<Rarity, { light: Rgba; main: Rgba; shadow: Rgba }> = {
 
 const EYE_TRAIT_COLORS: Record<string, { main: Rgba; glow: Rgba }> = {
   default: { main: hex("#2c2a42"), glow: hex("#ffffff") },
-  bright: { main: hex("#524047"), glow: hex("#b8f0ff") },
-  mystic: { main: hex("#60415f"), glow: hex("#f5b8ff") },
-  radiant: { main: hex("#644438"), glow: hex("#fff6a3") },
-  sharp: { main: hex("#5e3841"), glow: hex("#ffd1b3") },
+  bright: { main: hex("#3e7cd6"), glow: hex("#b8f0ff") },
+  mystic: { main: hex("#8f52d9"), glow: hex("#f5b8ff") },
+  radiant: { main: hex("#e0982b"), glow: hex("#fff6a3") },
+  sharp: { main: hex("#c93e52"), glow: hex("#ffd1b3") },
 };
 
 /**
  * Resolves a harmonized 18-role pixel palette from genome species, paletteId, rarity, and eye traits.
- * Coat shadows retain their hue family and outlined details share a warm dark ink.
+ * All shadows shift cooler toward deep indigo; outlines use dark tinted ink instead of pure #000000.
  */
 export function resolvePetPalette(genome: PetGenome): PetPalette {
   const base = SPECIES_DEFAULT_RAMPS[genome.species];
@@ -313,9 +449,18 @@ export function resolvePetPalette(genome: PetGenome): PetPalette {
       ? NAMED_COAT_RAMPS[genome.paletteId]
       : undefined;
 
+  const softened: Partial<CoatRamp> | undefined = override
+    ? Object.fromEntries(
+        Object.entries(override).map(([k, v]) => [
+          k,
+          pastel(v as Rgba, k.endsWith("Deep") ? 0.25 : k.endsWith("Shadow") ? 0.3 : 0.38),
+        ])
+      )
+    : undefined;
+
   let ramp: CoatRamp = {
     ...base,
-    ...override,
+    ...softened,
   };
 
   // Shiny rarity adds a warm celestial pearl-gold shift so shiny is always visually distinct
@@ -341,7 +486,6 @@ export function resolvePetPalette(genome: PetGenome): PetPalette {
   } else if (genome.rarity === "rare") {
     ramp = {
       ...ramp,
-      bodyLight: mix(ramp.bodyLight, hex("#d4f3f6"), 0.30),
       trimLight: hex("#b3f6ff"),
       trimMain: hex("#57bce6"),
       trimShadow: hex("#2e73a3"),
@@ -356,10 +500,10 @@ export function resolvePetPalette(genome: PetGenome): PetPalette {
 
   const outline =
     genome.rarity === "shiny"
-      ? hex("#48303d")
+      ? hex("#382347")
       : genome.rarity === "epic"
-        ? hex("#3c2935")
-        : INK_OUTLINE;
+        ? hex("#291e3d")
+        : SPECIES_OUTLINE[genome.species] ?? INK_OUTLINE;
 
   return {
     outline,
@@ -373,11 +517,11 @@ export function resolvePetPalette(genome: PetGenome): PetPalette {
     trimLight: ramp.trimLight,
     trimMain: ramp.trimMain,
     trimShadow: ramp.trimShadow,
-    eyeWhite: hex("#fff9ee"),
+    eyeWhite: hex("#faf6eb"),
     eyeMain: eyeChoice ? eyeChoice.main : ramp.eyeMain,
     eyeGlow: eyeChoice ? eyeChoice.glow : hex("#ffffff"),
     nose: ramp.nose,
-    blush: hex("#f28d96"),
+    blush: hex("#f7a6b2"),
     auraLight: aura.light,
     auraMain: aura.main,
     auraShadow: aura.shadow,
@@ -396,7 +540,6 @@ export const FIXED_SWATCHES = {
   headsetMain: hex("#46556e"),
   headsetShadow: hex("#2c364a"),
   cyanGlow: hex("#72ebe0"),
-  kerchiefRed: hex("#b8424a"),
   capLight: hex("#f08065"),
   capMain: hex("#d4644e"),
   capShadow: hex("#943c35"),

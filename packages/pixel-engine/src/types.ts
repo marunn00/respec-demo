@@ -1,4 +1,18 @@
-export type SpeciesId = "fox" | "cat" | "owl" | "dragon" | "shiba" | "spirit";
+export type SpeciesId =
+  | "panda"
+  | "deer"
+  | "penguin"
+  | "koala"
+  | "axolotl"
+  | "fox"
+  | "cat"
+  | "redpanda"
+  | "tiger"
+  | "puppy"
+  | "spirit"
+  | "owl"
+  | "dragon"
+  | "shiba";
 export type FormStage = 1 | 2 | 3;
 export type Rarity = "common" | "rare" | "epic" | "shiny";
 export type AnimState = "idle" | "walk" | "talk" | "happy" | "rest";

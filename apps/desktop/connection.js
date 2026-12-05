@@ -1,5 +1,8 @@
-const DEFAULT_SERVER_URL = "http://localhost:3000";
+// Demo origin (tailnet only, served via `tailscale serve`). Overridable on the
+// connect screen (persisted in config.json) or with RESPEC_SERVER_URL for dev.
+const DEFAULT_SERVER_URL = "https://macbookair-1.tail0934b6.ts.net";
 const CHAT_TIMEOUT_MS = 10500;
+const ROUTINE_SLOTS = ["sleep", "wake", "morning", "meal", "rest", "evening"];
 
 function normalizeServerUrl(rawUrl) {
   const trimmed = typeof rawUrl === "string" ? rawUrl.trim() : "";
@@ -311,7 +314,7 @@ async function sendPetChatRequest({
       return {
         ok: true,
         timedOut: true,
-        reply: "응답이 조금 늦네! 천천히 같이 하자 💪",
+        reply: "응답이 조금 늦네! 천천히 같이 하자.",
       };
     }
     return {
@@ -325,10 +328,73 @@ async function sendPetChatRequest({
   }
 }
 
+/**
+ * Startup server URL: RESPEC_SERVER_URL (dev/testing, not persisted) wins over
+ * the URL saved from the connect screen, which wins over the demo default.
+ */
+function resolveInitialServerUrl({ envUrl, savedUrl } = {}) {
+  if (typeof envUrl === "string" && envUrl.trim()) return normalizeServerUrl(envUrl);
+  return normalizeServerUrl(savedUrl);
+}
+
+/**
+ * Loads chat history via GET /api/pets/[id]/chat and keeps the last `limit`
+ * messages (server returns oldest-first).
+ */
+async function fetchChatHistory({
+  serverUrl,
+  petId,
+  nickname,
+  limit = 5,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(
+      `${base}/api/pets/${petId}/chat?nickname=${encodeURIComponent(nickname || "")}`,
+      { cache: "no-store", signal: controller.signal }
+    );
+    const data = res ? await res.json().catch(() => null) : null;
+    if (!res || !res.ok || !data || data.ok === false || !Array.isArray(data.messages)) {
+      return { ok: false, messages: [], error: (data && data.error) || `http_${res ? res.status : 0}` };
+    }
+    const n = Math.max(1, Number(limit) || 5);
+    return { ok: true, messages: data.messages.slice(-n) };
+  } catch (err) {
+    return { ok: false, messages: [], error: err && err.message ? err.message : "network_error" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Pulls routineSlot out of a life_state_changed event (flat payload, nested
+ * PetLifeStateDto under payload.state, or a bare `{ state }`).
+ */
+function extractRoutineSlot(event) {
+  if (!event || typeof event !== "object") return null;
+  const payload = event.payload && typeof event.payload === "object" ? event.payload : event;
+  const candidates = [
+    payload.routineSlot,
+    payload.state && payload.state.routineSlot,
+    event.state && event.state.routineSlot,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && ROUTINE_SLOTS.includes(c)) return c;
+  }
+  return null;
+}
+
 module.exports = {
   DEFAULT_SERVER_URL,
   CHAT_TIMEOUT_MS,
   normalizeServerUrl,
+  resolveInitialServerUrl,
+  fetchChatHistory,
+  extractRoutineSlot,
   resolveStartupTarget,
   createSseClient,
   shouldRestorePetOnConnect,

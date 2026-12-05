@@ -31,6 +31,20 @@ function isNightHour(date = new Date()) {
   return hour >= 22 || hour < 6;
 }
 
+const DROWSY_ROUTINE_SLOTS = new Set(["sleep", "rest"]);
+const KNOWN_ROUTINE_SLOTS = new Set(["sleep", "wake", "morning", "meal", "rest", "evening"]);
+
+/**
+ * The life engine's routineSlot (sleep/rest) decides drowsiness when known;
+ * without a life state we fall back to the local night-hour heuristic.
+ */
+function isDrowsy(routineSlot, date = new Date()) {
+  if (typeof routineSlot === "string" && KNOWN_ROUTINE_SLOTS.has(routineSlot)) {
+    return DROWSY_ROUTINE_SLOTS.has(routineSlot);
+  }
+  return isNightHour(date);
+}
+
 /**
  * Creates a finite-state machine governing autonomous desktop pet movement,
  * hover/talk pausing, night drowsiness, drag clamping, and celebration jumps.
@@ -43,7 +57,14 @@ function createDesktopPetFsm(initialBounds) {
   const minY = () => bounds.y;
   const maxY = () => bounds.y + Math.max(0, bounds.height - bounds.petHeight);
 
-  let posX = clamp(maxX() - 24, minX(), maxX());
+  // Each extra desktop pet starts one body-width further left so they don't stack.
+  const slotIndex =
+    initialBounds && Number.isInteger(initialBounds.slotIndex) ? initialBounds.slotIndex : 0;
+  let posX = clamp(
+    maxX() - 24 - slotIndex * Math.round(bounds.petWidth * 0.9),
+    minX(),
+    maxX()
+  );
   let posY = maxY();
   let state = "IDLE";
   let direction = 1;
@@ -308,4 +329,5 @@ module.exports = {
   MAX_STEP_PX,
   createDesktopPetFsm,
   isNightHour,
+  isDrowsy,
 };

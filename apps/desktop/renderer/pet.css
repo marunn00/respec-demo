@@ -5,6 +5,7 @@
   --accent: #e07a3d;
   --sage: #3f7d58;
   --muted: #6f5d52;
+  --night: #465881;
 }
 
 * {
@@ -15,8 +16,8 @@ html,
 body {
   margin: 0;
   padding: 0;
-  width: 280px;
-  height: 310px;
+  width: 220px;
+  height: 250px;
   overflow: hidden;
   background: transparent;
   user-select: none;
@@ -32,205 +33,76 @@ body {
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
-  padding: 6px;
+  padding: 4px 6px 2px;
 }
 
-.bubble {
-  width: 268px;
+/* Speech bubble (proactive messages, event reactions) */
+.speech {
+  position: relative;
+  max-width: 206px;
+  min-width: 72px;
+  margin-bottom: 10px;
+  padding: 7px 10px 8px;
   background: var(--paper);
   border: 2px solid var(--ink);
+  border-radius: 10px;
   box-shadow: 3px 3px 0 var(--ink);
-  padding: 8px;
-  margin-bottom: 4px;
-  font-size: 12px;
   color: var(--ink);
+  cursor: pointer;
+  animation: bubble-pop 0.18s ease-out;
 }
 
-.bubble.hidden {
+.speech::after {
+  content: "";
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: var(--paper);
+  border-right: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  transform: rotate(45deg);
+}
+
+.speech.proactive {
+  background: #fff4d6;
+}
+
+.speech.proactive::after {
+  background: #fff4d6;
+}
+
+.speech-name {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+
+.speech-name:empty {
   display: none;
 }
 
-.bubble-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(42, 31, 26, 0.16);
-  margin-bottom: 6px;
-}
-
-.pet-meta {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.pet-name {
-  font-weight: 800;
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 82px;
-}
-
-.pet-level {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 5px;
-  background: #ffe8b8;
-  border: 1.5px solid var(--ink);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.mini-btn {
-  padding: 2px 6px;
-  font-size: 10px;
-  font-weight: 700;
-  border: 1.5px solid var(--ink);
-  background: var(--cream);
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.mini-btn:hover {
-  background: #ffe8b8;
-}
-
-.mini-btn.ghost {
-  background: #ffffff;
-}
-
-.icon-btn {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  line-height: 1;
-  font-size: 13px;
-  font-weight: 700;
-  border: 1.5px solid var(--ink);
-  background: #ffffff;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.bubble-message {
-  background: var(--cream);
-  border: 1.5px solid rgba(42, 31, 26, 0.25);
-  padding: 6px 8px;
-  line-height: 1.45;
-  max-height: 58px;
-  overflow-y: auto;
-  margin-bottom: 6px;
-  word-break: keep-all;
-}
-
-.tasks-section {
-  margin-bottom: 6px;
-}
-
-.section-label {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--muted);
-  margin-bottom: 3px;
-}
-
-.task-list {
-  list-style: none;
+.speech-text {
   margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.task-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  padding: 2px 4px;
-  background: #ffffff;
-  border: 1px solid rgba(42, 31, 26, 0.18);
-}
-
-.task-title {
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-}
-
-.task-done-btn {
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 700;
-  border: 1.5px solid var(--ink);
-  background: var(--sage);
-  color: #ffffff;
-  cursor: pointer;
-}
-
-.task-done-btn:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-
-.task-empty {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.chat-form {
-  display: flex;
-  gap: 4px;
-}
-
-.chat-form input {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 6px;
-  font-size: 11px;
-  border: 1.5px solid var(--ink);
-  background: #ffffff;
-  color: var(--ink);
-}
-
-.chat-form input:focus {
-  outline: none;
-  box-shadow: 2px 2px 0 var(--accent);
-}
-
-.send-btn {
-  padding: 4px 8px;
-  font-size: 11px;
-  font-weight: 700;
-  border: 1.5px solid var(--ink);
-  background: var(--accent);
-  color: #ffffff;
-  cursor: pointer;
-}
-
-.send-btn:disabled {
-  opacity: 0.6;
 }
 
 .pet-hitbox {
   position: relative;
   width: 128px;
   height: 128px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  flex: 0 0 auto;
   cursor: grab;
 }
 
@@ -239,20 +111,37 @@ body {
 }
 
 #pet-canvas {
+  position: relative;
+  z-index: 1;
   width: 128px;
   height: 128px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  transition: transform 0.08s linear;
+}
+
+.pet-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 64px;
+  height: 10px;
+  margin-left: -32px;
+  border-radius: 50%;
+  background: rgba(42, 31, 26, 0.18);
 }
 
 .pet-hitbox.celebrating #pet-canvas {
   animation: pet-jump 0.45s steps(2) infinite;
 }
 
+.pet-hitbox.drowsy #pet-canvas {
+  filter: saturate(0.85) brightness(0.92);
+}
+
 .celebrate-fx {
   position: absolute;
-  top: -16px;
+  z-index: 2;
+  top: -8px;
   left: 50%;
   transform: translateX(-50%);
   font-size: 13px;
@@ -265,29 +154,61 @@ body {
 
 .sleep-fx {
   position: absolute;
-  top: -10px;
-  right: 4px;
-  font-size: 11px;
+  z-index: 2;
+  top: 4px;
+  right: 8px;
+  font-size: 12px;
   font-weight: 800;
-  color: #465881;
+  color: var(--night);
   text-shadow: 1px 1px 0 #ffffff;
   pointer-events: none;
-  animation: float-up 1.4s ease-in-out infinite;
+  animation: drift 1.6s ease-in-out infinite;
+}
+
+@keyframes drift {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: translate(0, 2px);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(3px, -5px);
+  }
+}
+
+.sleep-fx span:first-child {
+  font-size: 15px;
+}
+
+.sleep-fx span:last-child {
+  font-size: 10px;
 }
 
 .hidden {
   display: none !important;
 }
 
+@keyframes bubble-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @keyframes pet-jump {
   0% {
-    margin-bottom: 0;
+    transform: translateY(0);
   }
   50% {
-    margin-bottom: 14px;
+    transform: translateY(-14px);
   }
   100% {
-    margin-bottom: 0;
+    transform: translateY(0);
   }
 }
 

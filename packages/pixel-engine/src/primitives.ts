@@ -56,15 +56,13 @@ function pickRampColor(
   ramp: ShadeRamp,
   dither = true
 ): Rgba {
-  // The forward-facing surface keeps a broad midtone. Only the curved rim falls into shadow.
-  const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-  const dot = 0.62 * (nx * LIGHT_X + ny * LIGHT_Y) + 0.66 * nz;
+  const dot = nx * LIGHT_X + ny * LIGHT_Y;
   const checker = ((px + py) & 1) === 0;
-  if (dot > 0.84) return ramp.light;
-  if (dither && dot > 0.81) return checker ? ramp.light : ramp.main;
-  if (dot > 0.05) return ramp.main;
-  if (dither && dot > 0.02) return checker ? ramp.main : ramp.shadow;
-  if (ramp.deep && dot < -0.48) return ramp.deep;
+  if (dot > 0.34) return ramp.light;
+  if (dither && dot > 0.22) return checker ? ramp.light : ramp.main;
+  if (dot > -0.24) return ramp.main;
+  if (dither && dot > -0.36) return checker ? ramp.main : ramp.shadow;
+  if (ramp.deep && dot < -0.64) return ramp.deep;
   return ramp.shadow;
 }
 
@@ -230,6 +228,45 @@ export class PixelGrid {
           const color = pickRampColor(nx, ny + biasY, x, y, ramp, dither);
           this.setPixel(x, y, color);
         }
+      }
+    }
+  }
+
+  /**
+   * Sticker-style soft fill: mostly the main tone, a thin shadow rim on the
+   * lower right and a small highlight crescent on the upper left. No dithering.
+   */
+  fillSoftEllipse(
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    ramp: ShadeRamp,
+    _opts?: unknown
+  ): void {
+    if (rx <= 0 || ry <= 0) return;
+    // highlight is a half step between main and light so the coat stays matte
+    const soft: Rgba = [
+      Math.round((ramp.main[0] + ramp.light[0]) / 2),
+      Math.round((ramp.main[1] + ramp.light[1]) / 2),
+      Math.round((ramp.main[2] + ramp.light[2]) / 2),
+      255,
+    ];
+    const minX = Math.max(0, Math.floor(cx - rx - 1));
+    const maxX = Math.min(this.size - 1, Math.ceil(cx + rx + 1));
+    const minY = Math.max(0, Math.floor(cy - ry - 1));
+    const maxY = Math.min(this.size - 1, Math.ceil(cy + ry + 1));
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const nx = (x - cx) / rx;
+        const ny = (y - cy) / ry;
+        const d = nx * nx + ny * ny;
+        if (d > 1.03) continue;
+        const dot = nx * LIGHT_X + ny * LIGHT_Y;
+        let color = ramp.main;
+        if (d > 0.52 && dot < -0.4) color = ramp.shadow;
+        else if (d > 0.36 && d < 0.66 && dot > 0.56) color = soft;
+        this.setPixel(x, y, color);
       }
     }
   }
