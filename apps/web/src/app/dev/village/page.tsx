@@ -45,6 +45,15 @@ export default function VillageDevPage() {
     const t = q.get("time");
     if (t === "morning" || t === "day" || t === "sunset" || t === "night") setPeriod(t);
     if (q.get("ui") === "0") setHideUi(true);
+    // ?sp=12:koala,11:spirit overrides mock species (designer v4 ids)
+    const sp = q.get("sp");
+    if (sp)
+      setPets((ps) =>
+        ps.map((p) => {
+          const hit = sp.split(",").map((x) => x.split(":")).find(([id]) => Number(id) === p.id);
+          return hit ? { ...p, species: hit[1] } : p;
+        })
+      );
   }, []);
 
   useEffect(() => {
@@ -54,7 +63,8 @@ export default function VillageDevPage() {
       const mod = await import("@/scene/village");
       if (disposed || !canvasRef.current) return;
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      api = mod.createVillageEngine(canvasRef.current, { reducedMotion, builtInWipe: true, onFps: (f) => setFps(Math.round(f)) });
+      const f8 = new URLSearchParams(window.location.search).get("f8") === "1";
+      api = mod.createVillageEngine(canvasRef.current, { reducedMotion, builtInWipe: true, facings8: f8, onFps: (f) => setFps(Math.round(f)) });
       apiRef.current = api;
       api.onPetTap((id) => setLog(`pet tap ${id}`));
       api.onHouseTap((id) => {

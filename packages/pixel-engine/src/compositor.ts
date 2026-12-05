@@ -2,6 +2,7 @@ import {
   ANIMATION_FRAME_COUNTS,
   GRID_SIZE,
   type AnimState,
+  type Facing8,
   type FacingDirection,
   type FacingView,
   type PetGenome,
@@ -20,7 +21,12 @@ import {
   drawTailBackTrait,
   resolveFrameMotion,
 } from "./parts";
-import { drawSpeciesLayers, isHoveringSpecies } from "./speciesSprites";
+import { drawSpeciesLayers, isHoveringSpecies, supportsDiagonalFacings } from "./speciesSprites";
+
+export interface ComposeOptions {
+  /** close the eyes for this frame (idle blink) */
+  blink?: boolean;
+}
 
 export function getAnimationFrameCount(state: AnimState): number {
   return ANIMATION_FRAME_COUNTS[state] ?? 2;
@@ -36,20 +42,33 @@ export function composePetFrame(
   wearables: PetWearables,
   state: AnimState,
   frameIndex: number,
-  facing: FacingDirection = "front"
+  facing: Facing8 = "front",
+  opts: ComposeOptions = {}
 ): Uint8ClampedArray {
   const palette = resolvePetPalette(genome);
   const hovering = isHoveringSpecies(genome.species);
-  const motion = resolveFrameMotion(state, frameIndex, hovering);
-  const view: FacingView =
-    facing === "left" || facing === "right" ? "side" : facing;
+  const baseMotion = resolveFrameMotion(state, frameIndex, hovering);
+  const motion = opts.blink && baseMotion.eyeMode === "open" ? { ...baseMotion, eyeMode: "blink" as const } : baseMotion;
+  // Diagonals: 3/4 views for species that have them (drawn turned right, mirrored for left);
+  // other species fall back to the nearest side view.
+  const diagonal = facing === "front_left" || facing === "front_right" || facing === "back_left" || facing === "back_right";
+  const hasQ = diagonal && supportsDiagonalFacings(genome.species);
+  const mirrored = facing === "left" || facing === "front_left" || facing === "back_left";
+  const view: FacingView = hasQ
+    ? facing.startsWith("back")
+      ? "back"
+      : "front"
+    : facing === "left" || facing === "right" || diagonal
+      ? "side"
+      : (facing as FacingView);
 
   const layers = drawSpeciesLayers(
     genome.species,
     genome.formStage,
     view,
     palette,
-    motion
+    motion,
+    hasQ ? 1 : 0
   );
   const { anchors } = layers;
 
@@ -122,8 +141,7 @@ export function composePetFrame(
     frameIndex
   );
 
-  const oriented =
-    facing === "left" ? finalGrid.mirrorHorizontal() : finalGrid;
+  const oriented = mirrored ? finalGrid.mirrorHorizontal() : finalGrid;
   return oriented.data;
 }
 

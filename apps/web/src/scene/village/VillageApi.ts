@@ -13,6 +13,7 @@ import { VillageWorld } from "./VillageScene";
 import { VillagePets } from "./villagePets";
 import { RoomWorld, type DecorDraft, type DecorGhost } from "./rooms";
 import { Bursts, type BurstKind } from "./effects";
+import { PixelPipeline, quantizeZoom } from "./pixelPipeline";
 
 export interface VillageEngineOptions {
   reducedMotion: boolean;
@@ -23,6 +24,8 @@ export interface VillageEngineOptions {
    * Default false: the app shell times its DOM wipe to enterRoom()/exitRoom() promises.
    */
   builtInWipe?: boolean;
+  /** 8-facing prototype (panda, spirit only). Default false. */
+  facings8?: boolean;
 }
 
 const FOV = 28;
@@ -30,6 +33,9 @@ const PITCH_WIDE = (48 * Math.PI) / 180;
 /** portrait looks a bit more top-down so the island fills the tall screen */
 const PITCH_TALL = (54 * Math.PI) / 180;
 const PET_TAP_RADIUS_PX = 34;
+/** RT px per world unit: village texels are 16 px/tile; rooms are drawn at 32 px/unit */
+const DENSITY_VILLAGE = 16;
+const DENSITY_ROOM = 32;
 const MAX_YAW = (25 * Math.PI) / 180;
 const TAP_SLOP = 7;
 const CAMERA_MS = 600;
@@ -68,7 +74,9 @@ export function createVillageEngine(canvas: HTMLCanvasElement, opts: VillageEngi
 
 class VillageEngine implements VillageEngineApi {
   private renderer: THREE.WebGLRenderer;
-  private camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 400);
+  /** pixel-art pipeline: low-res RT (1 RT px = 1 world texel), snapped ortho camera, outline blit */
+  private pipe = new PixelPipeline();
+  private camera = this.pipe.camera;
   private textures = new TextureRegistry();
   private world = new VillageWorld();
   private pets: VillagePets;
@@ -233,7 +241,7 @@ class VillageEngine implements VillageEngineApi {
     if (!target) return Promise.resolve();
     this.zoomStop = 1;
     this.pets.showTag(petId);
-    return this.animateCam({ x: target.x, y: target.y, z: target.z + 0.9, dist: this.nearDist() * 0.92, yaw: 0 }, CAMERA_MS);
+    return this.animateCam({ x: target.x, y: target.y, z: target.z + 0.9, dist: this.nearDist(), yaw: 0 }, CAMERA_MS);
   }
 
   /**
@@ -326,8 +334,7 @@ class VillageEngine implements VillageEngineApi {
     }
     if (!pos) return null;
     const v = this.anchorV.copy(pos).project(this.camera);
-    const x = ((v.x + 1) / 2) * this.width;
-    const y = ((1 - v.y) / 2) * this.height;
+    const { x, y } = this.pipe.ndcToCss(v.x, v.y, this.dpr);
     const visible = v.z < 1 && x >= 0 && y >= 0 && x <= this.width && y <= this.height;
     return { x, y, visible };
   }
@@ -459,6 +466,7 @@ class VillageEngine implements VillageEngineApi {
     this.villageVfx.dispose();
     this.villageBursts.dispose();
     this.world.dispose();
+    this.pipe.dispose();
     this.textures.dispose();
     this.wipe.mesh.geometry.dispose();
     this.wipe.mat.dispose();
@@ -485,16 +493,33 @@ class VillageEngine implements VillageEngineApi {
     return Math.max(w / (2 * t * this.aspect), minH / (2 * t));
   }
 
+  private get deviceH(): number {
+    return Math.max(1, Math.round(this.height * this.dpr));
+  }
+
+  /** Snap a camera distance so the visible half height is an exact integer upscale of the RT. */
+  private quantDist(d: number, density = this.mode === "room" ? DENSITY_ROOM : DENSITY_VILLAGE, prefer: "nearest" | "out" = "nearest"): number {
+    const t = Math.tan((FOV * Math.PI) / 360);
+    return quantizeZoom(d * t, this.deviceH, density, prefer).halfH / t;
+  }
+
   private farDist(): number {
-    return this.aspect >= 1 ? this.distForWidth(24, 19) : this.distForWidth(13.5, 0);
+    return this.quantDist(this.rawFarDist(), DENSITY_VILLAGE, "out");
   }
   private nearDist(): number {
+    return this.quantDist(this.rawNearDist(), DENSITY_VILLAGE);
+  }
+
+  private rawFarDist(): number {
+    return this.aspect >= 1 ? this.distForWidth(24, 21.5) : this.distForWidth(13.5, 0);
+  }
+  private rawNearDist(): number {
     return this.aspect >= 1 ? this.distForWidth(14, 8.5) : this.distForWidth(9, 0);
   }
 
   private homeCam(): CamState {
     // wide screens show the whole island; tall screens start between the user's pet houses
-    const f = this.aspect >= 1 ? { x: 0, z: -0.6 } : this.homeFocus;
+    const f = this.aspect >= 1 ? { x: 0, z: -3.4 } : this.homeFocus;
     return this.clampCam({ x: f.x, y: 0, z: f.z, dist: this.zoomStop ? this.nearDist() : this.farDist(), yaw: 0 });
   }
 
@@ -502,7 +527,8 @@ class VillageEngine implements VillageEngineApi {
     const t = Math.tan((FOV * Math.PI) / 360);
     // portrait: leave room for the header and the dock (spec 6.2/6.7)
     const dist = this.aspect >= 1 ? Math.max(11.6 / (2 * t * this.aspect), 11.2 / (2 * t)) : 10.2 / (2 * t * this.aspect);
-    return { x: decor ? 0 : 0.15, y: 0.7, z: -0.75, dist, yaw: decor ? 0 : 0.12 };
+    // ~18° yaw: the ortho camera then sees the left wall instead of meeting it edge-on
+    return { x: 0.2, y: 0.7, z: -0.75, dist: this.quantDist(dist, DENSITY_ROOM, "out"), yaw: decor ? 0 : 0.32 };
   }
 
   private clampCam(c: CamState): CamState {
@@ -549,15 +575,18 @@ class VillageEngine implements VillageEngineApi {
     });
   }
 
+  private camTarget = new THREE.Vector3();
+
   private applyCamera(): void {
     const c = this.cam;
-    const cp = Math.cos(this.pitch);
-    this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, c.y + Math.sin(this.pitch) * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
-    this.camera.lookAt(c.x, c.y, c.z);
-    this.camera.near = Math.max(0.5, c.dist * 0.3);
-    this.camera.far = c.dist * 4 + 200;
-    this.camera.updateProjectionMatrix();
+    const t = Math.tan((FOV * Math.PI) / 360);
+    const density = this.mode === "room" ? DENSITY_ROOM : DENSITY_VILLAGE;
+    const k = this.deviceH / (2 * c.dist * t * density);
+    this.pipe.configure(Math.max(1, Math.round(this.width * this.dpr)), this.deviceH, k);
+    this.pipe.placeCamera(this.camTarget.set(c.x, c.y, c.z), c.yaw, this.pitch, c.dist, c.dist * t);
     this.world.uniforms.uYaw.value = c.yaw;
+    // vertical billboards are foreshortened by cos(pitch): stretch them so sprite texels stay square
+    this.world.uniforms.uStretch.value = 1 / Math.cos(this.pitch);
     const fog = this.world.scene.fog as THREE.Fog;
     fog.near = c.dist * 1.05;
     fog.far = c.dist * 2.4;
@@ -655,7 +684,8 @@ class VillageEngine implements VillageEngineApi {
     if (this.wipeAnim) return;
     if (this.camAnim && !this.props()?.building) return;
     const rect = this.canvas.getBoundingClientRect();
-    this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const n = this.pipe.cssToNdc(clientX - rect.left, clientY - rect.top, this.dpr);
+    this.ndc.set(n.x, n.y);
     this.raycaster.setFromCamera(this.ndc, this.camera);
     if (this.mode === "room" && this.room) {
       const room = this.room;
@@ -705,10 +735,12 @@ class VillageEngine implements VillageEngineApi {
       a.copy(h.feet).project(this.camera);
       b.copy(h.head).project(this.camera);
       if (a.z > 1 || b.z > 1) continue;
-      const ax = ((a.x + 1) / 2) * this.width;
-      const ay = ((1 - a.y) / 2) * this.height;
-      const bx = ((b.x + 1) / 2) * this.width;
-      const by = ((1 - b.y) / 2) * this.height;
+      const A = this.pipe.ndcToCss(a.x, a.y, this.dpr);
+      const B = this.pipe.ndcToCss(b.x, b.y, this.dpr);
+      const ax = A.x;
+      const ay = A.y;
+      const bx = B.x;
+      const by = B.y;
       const len = Math.hypot(bx - ax, by - ay);
       const t = len > 0 ? Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / (len * len))) : 0;
       const d = Math.hypot(px - (ax + (bx - ax) * t), py - (ay + (by - ay) * t));
@@ -740,7 +772,6 @@ class VillageEngine implements VillageEngineApi {
     this.width = w;
     this.height = h;
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
     this.wipe.mat.uniforms.uAspect.value = w / h;
     if (this.mode === "room") this.cam = this.roomCam();
     else if (wasFar || this.zoomStop === 0) this.cam = this.clampCam({ ...this.cam, dist: this.farDist() });
@@ -789,19 +820,22 @@ class VillageEngine implements VillageEngineApi {
     this.world.uniforms.uWind.value = rm ? 0 : 1;
     let scene: THREE.Scene;
     if (this.mode === "room" && this.room) {
+      this.room.stretch = 1 / Math.cos(this.pitch);
+      this.room.facings8 = !!this.opts.facings8;
       this.room.update(dt, this.cam.yaw, this.lighting);
       this.roomVfx?.update(dt);
       this.roomBursts?.update(dt);
       scene = this.room.scene;
     } else {
       this.world.update(dt, rm ? 0 : this.elapsed, rm);
+      this.pets.stretch = 1 / Math.cos(this.pitch);
+      this.pets.facings8 = !!this.opts.facings8;
       this.pets.update(dt, this.cam.yaw, this.lighting.period, rm);
       this.villageVfx.update(dt);
       this.villageBursts.update(dt);
       scene = this.world.scene;
     }
-    this.renderer.clear();
-    this.renderer.render(scene, this.camera);
+    this.pipe.render(this.renderer, scene);
     const r = this.wipe.mat.uniforms.uR.value as number;
     if (this.wipeAnim || r < Math.hypot(this.aspect, 1) / 2) {
       this.renderer.clearDepth();

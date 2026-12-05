@@ -279,6 +279,7 @@ export class VillageWorld {
     (this.scene.fog as THREE.Fog).color.copy(p.fog);
     this.sun.color.copy(p.sun);
     this.sun.intensity = p.sunIntensity;
+    this.uniforms.uSunLum.value = (p.sun.r * 0.299 + p.sun.g * 0.587 + p.sun.b * 0.114) * p.sunIntensity;
     this.sun.position.copy(this.sunDir).multiplyScalar(40);
     this.sun.target.position.set(0, 0, 0);
     this.hemi.color.copy(p.hemiSky);
