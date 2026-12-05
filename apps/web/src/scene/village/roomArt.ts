@@ -1,0 +1,97 @@
+/** Pixel textures for the themed rooms (16 px per world unit). */
+import { Painter, PAL, rng } from "./pixelArt";
+
+
+export function paintConstellationWall(): HTMLCanvasElement {
+  const p = new Painter(32, 32);
+  const r = rng(77);
+  p.rect(0, 0, 32, 32, "#27305f");
+  for (let i = 0; i < 40; i++) p.px(Math.floor(r() * 32), Math.floor(r() * 32), r() < 0.5 ? "#2f3a70" : "#222a55");
+  // faint stars
+  for (let i = 0; i < 10; i++) p.px(Math.floor(r() * 32), Math.floor(r() * 32), "#6f7fc0");
+  // a little constellation (dipper-like, original arrangement)
+  const pts: [number, number][] = [
+    [4, 6],
+    [10, 4],
+    [15, 8],
+    [21, 7],
+    [24, 13],
+    [19, 17],
+  ];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[i + 1];
+    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    for (let k = 1; k < n; k += 2) p.px(x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, "#4d5aa0");
+  }
+  for (const [x, y] of pts) {
+    p.px(x, y, "#ffe9a0");
+    p.px(x - 1, y, "#8e9be0");
+    p.px(x + 1, y, "#8e9be0");
+    p.px(x, y - 1, "#8e9be0");
+    p.px(x, y + 1, "#8e9be0");
+  }
+  // crescent
+  p.disc(8, 24, 3, "#f4e7b0");
+  p.disc(9.5, 23, 2.6, "#27305f");
+  return p.toCanvas();
+}
+
+export function paintTileWall(): HTMLCanvasElement {
+  const p = new Painter(16, 16);
+  p.rect(0, 0, 16, 16, "#d9d2c2");
+  for (let ty = 0; ty < 4; ty++)
+    for (let tx = 0; tx < 4; tx++) {
+      const c = (tx + ty) % 3 === 0 ? "#bfe0d2" : "#f3efe6";
+      p.rect(tx * 4, ty * 4, 3, 3, c);
+      p.px(tx * 4, ty * 4, "#ffffff");
+    }
+  return p.toCanvas();
+}
+
+export function paintCreamWall(): HTMLCanvasElement {
+  const p = new Painter(16, 16);
+  const r = rng(9);
+  p.rect(0, 0, 16, 16, "#f3e4c4");
+  for (let i = 0; i < 14; i++) p.px(Math.floor(r() * 16), Math.floor(r() * 16), r() < 0.5 ? "#ead6b0" : "#f8ecd2");
+  // little lemon pattern
+  p.rect(4, 4, 2, 2, "#f2c94c");
+  p.px(6, 4, "#7fb36a");
+  p.rect(12, 12, 2, 2, "#f2c94c");
+  p.px(14, 12, "#7fb36a");
+  return p.toCanvas();
+}
+
+export function paintChecker(a: string, b: string): HTMLCanvasElement {
+  const p = new Painter(16, 16);
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) p.rect(x * 8, y * 8, 8, 8, (x + y) % 2 ? a : b);
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) p.rect(x * 8, y * 8, 8, 1, "#ffffff", 60);
+  return p.toCanvas();
+}
+
+export function paintPlanksTinted(base: string[]): HTMLCanvasElement {
+  const p = new Painter(16, 16);
+  const r = rng(3);
+  for (let row = 0; row < 4; row++) {
+    const y = row * 4;
+    p.rect(0, y, 16, 4, base[2]);
+    p.rect(0, y, 16, 1, base[3]);
+    p.rect(0, y + 3, 16, 1, base[0]);
+    const seam = (row * 7 + 3) % 16;
+    p.rect(seam, y, 1, 4, base[0]);
+    p.px(Math.floor(r() * 16), y + 2, base[1]);
+  }
+  return p.toCanvas();
+}
+
+export function paintDrawers(): HTMLCanvasElement {
+  const p = new Painter(16, 16);
+  p.rect(0, 0, 16, 16, "#8fbfa8");
+  p.rect(1, 1, 14, 6, "#a6d1bc");
+  p.rect(1, 9, 14, 6, "#a6d1bc");
+  p.rect(6, 3, 4, 1, PAL.brass[2]);
+  p.rect(6, 11, 4, 1, PAL.brass[2]);
+  p.rect(0, 8, 16, 1, "#6f9c86");
+  return p.toCanvas();
+}
+

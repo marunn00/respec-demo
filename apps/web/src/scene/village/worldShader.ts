@@ -1,0 +1,123 @@
+/**
+ * Shared uniforms + material patches for the village: billboard yaw, wind sway,
+ * drifting cloud shadows. One uniform object is shared by every patched material.
+ */
+import * as THREE from "three";
+
+export interface WorldUniforms {
+  uTime: { value: number };
+  uYaw: { value: number };
+  uWind: { value: number };
+  uCloud: { value: number };
+}
+
+export function createWorldUniforms(): WorldUniforms {
+  return {
+    uTime: { value: 0 },
+    uYaw: { value: 0 },
+    uWind: { value: 1 },
+    uCloud: { value: 0.22 },
+  };
+}
+
+const CLOUD_GLSL = /* glsl */ `
+  float vgHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+  float vgNoise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(vgHash(i), vgHash(i + vec2(1.0, 0.0)), f.x),
+               mix(vgHash(i + vec2(0.0, 1.0)), vgHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float vgCloudShadow(vec3 wp) {
+    // pixel-snap to 1/8 tile so shadows read as pixel art, drift slowly
+    vec2 p = floor(wp.xz * 8.0) / 8.0;
+    vec2 q = p * 0.085 + vec2(uTime * 0.018, uTime * 0.007);
+    float n = vgNoise(q) * 0.65 + vgNoise(q * 2.1 + 3.7) * 0.35;
+    return smoothstep(0.52, 0.66, n);
+  }
+`;
+
+export interface PatchOptions {
+  /** rotate the local geometry around Y by the camera yaw (cylindrical billboard) */
+  billboard?: boolean;
+  /** bend vertices above y=0 with the wind; value = strength multiplier */
+  sway?: number;
+  /** apply drifting cloud shadows */
+  cloud?: boolean;
+}
+
+/**
+ * Patches a Lambert/Standard/Basic/Depth material in place. Safe to call on
+ * instanced or regular meshes. Keep geometry origin at the base for sway.
+ */
+export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: WorldUniforms, opts: PatchOptions): T {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev?.call(mat, shader, renderer);
+    shader.uniforms.uTime = uniforms.uTime;
+    shader.uniforms.uYaw = uniforms.uYaw;
+    shader.uniforms.uWind = uniforms.uWind;
+    shader.uniforms.uCloud = uniforms.uCloud;
+    const sway = opts.sway ?? 0;
+    shader.vertexShader =
+      `uniform float uTime;\nuniform float uYaw;\nuniform float uWind;\nvarying vec3 vVgWorld;\n` +
+      shader.vertexShader;
+    const bb = opts.billboard
+      ? `{ float cy = cos(uYaw), sy = sin(uYaw);
+           transformed = vec3(transformed.x * cy + transformed.z * sy, transformed.y, -transformed.x * sy + transformed.z * cy); }`
+      : "";
+    const swayCode =
+      sway > 0
+        ? `{
+            #ifdef USE_INSTANCING
+              vec3 vgOrigin = vec3(instanceMatrix[3].x, 0.0, instanceMatrix[3].z);
+            #else
+              vec3 vgOrigin = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+            #endif
+            float vgPhase = vgOrigin.x * 0.61 + vgOrigin.z * 0.37;
+            float vgH = max(position.y, 0.0);
+            float vgS = (sin(uTime * 1.7 + vgPhase) * 0.6 + sin(uTime * 2.9 + vgPhase * 1.7) * 0.4) * uWind * ${sway.toFixed(3)};
+            transformed.x += vgS * vgH * vgH;
+            transformed.z += vgS * 0.35 * vgH * vgH;
+          }`
+        : "";
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>\n${bb}\n${swayCode}`
+    );
+    if (opts.billboard) {
+      // light the billboard as if it faced up-and-toward the camera (soft, readable sprites)
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <beginnormal_vertex>",
+        `vec3 objectNormal = normalize(vec3(sin(uYaw) * 0.55, 0.8, cos(uYaw) * 0.55));
+         #ifdef USE_TANGENT
+           vec3 objectTangent = vec3(1.0, 0.0, 0.0);
+         #endif`
+      );
+    }
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <worldpos_vertex>",
+      `#include <worldpos_vertex>
+       {
+         vec4 vgWp = vec4(transformed, 1.0);
+         #ifdef USE_INSTANCING
+           vgWp = instanceMatrix * vgWp;
+         #endif
+         vVgWorld = (modelMatrix * vgWp).xyz;
+       }`
+    );
+    if (opts.cloud && shader.fragmentShader.includes("#include <lights_fragment_end>")) {
+      shader.fragmentShader =
+        `uniform float uTime;\nuniform float uCloud;\nvarying vec3 vVgWorld;\n${CLOUD_GLSL}\n` + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+         reflectedLight.directDiffuse *= 1.0 - uCloud * vgCloudShadow(vVgWorld);`
+      );
+    } else {
+      shader.fragmentShader = `varying vec3 vVgWorld;\n` + shader.fragmentShader;
+    }
+  };
+  mat.customProgramCacheKey = () => `vg-${opts.billboard ? 1 : 0}-${opts.sway ?? 0}-${opts.cloud ? 1 : 0}`;
+  return mat;
+}
