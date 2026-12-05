@@ -189,6 +189,7 @@ export class RoomWorld {
   lift = 1;
   lean = 0;
   motion = true;
+  lit = true;
   aligner: ((p: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3) | null = null;
   facings8 = false;
 
@@ -938,6 +939,11 @@ export class RoomWorld {
       a.liftStretch = this.lift;
       a.lean = this.lean;
       a.motionVolume = this.motion;
+      a.setLit(this.lit);
+      a.lightWorld.copy(this.sun.position).normalize();
+      // the room's warm lamp light (desk lamp / hearth) at dusk and night
+      a.lampWorld = this.lampLight.position;
+      a.lampStrength = period === "night" ? 0.8 : period === "sunset" ? 0.35 : 0;
       if (!this.aligner) a.renderOffset.set(0, 0, 0);
       if (this.aligner) this.aligner(a.group.position, a.renderOffset);
       a.facings8 = this.facings8;

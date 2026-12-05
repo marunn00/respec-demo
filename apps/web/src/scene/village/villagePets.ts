@@ -469,6 +469,13 @@ export class VillagePets {
   lean = 0;
   /** whole-pixel motion volume on/off */
   motion = true;
+  /** lit sprites on/off */
+  lit = true;
+  /** world direction toward the key light (sun/moon) */
+  lightDir = new THREE.Vector3(-0.35, 0.8, 0.5).normalize();
+  /** warm light sources and how strongly they count now (0 by day) */
+  lamps: THREE.Vector3[] = [];
+  lampLevel = 0;
   /** pixel-grid aligner from the render pipeline */
   aligner: ((p: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3) | null = null;
   facings8 = false;
@@ -483,6 +490,21 @@ export class VillagePets {
       pet.actor.liftStretch = this.lift;
       pet.actor.lean = this.lean;
       pet.actor.motionVolume = this.motion;
+      pet.actor.setLit(this.lit);
+      pet.actor.lightWorld.copy(this.lightDir);
+      // nearest lantern within 3.5 tiles lights the pet's side warmly at dusk/night
+      let best: THREE.Vector3 | null = null;
+      let bd = 3.5;
+      if (this.lampLevel > 0)
+        for (const l of this.lamps) {
+          const d = Math.hypot(l.x - pet.actor.group.position.x, l.z - pet.actor.group.position.z);
+          if (d < bd) {
+            bd = d;
+            best = l;
+          }
+        }
+      pet.actor.lampWorld = best;
+      pet.actor.lampStrength = best ? this.lampLevel * (1 - bd / 3.5) * 1.6 : 0;
       if (!this.aligner) pet.actor.renderOffset.set(0, 0, 0);
       if (this.aligner) this.aligner(pet.actor.group.position, pet.actor.renderOffset);
       pet.actor.facings8 = this.facings8;

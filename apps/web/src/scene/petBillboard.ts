@@ -13,6 +13,25 @@ import {
 import type { TimePeriod } from "../lib/types";
 import { configurePixelTexture, type TextureRegistry } from "./textures";
 import { breathOffset, motionDeform, relativeYaw, resolveFacing8, toFacing4, turnScaleAt } from "./petMotion";
+import { getPetLitProvider, type PetLitProvider } from "./petLit";
+
+type LitUniforms = {
+  uLit: { value: number };
+  tLitA: { value: THREE.Texture | null };
+  tLitB: { value: THREE.Texture | null };
+  tRamp: { value: THREE.Texture | null };
+  uRampRows: { value: number };
+  uLight: { value: THREE.Vector3 };
+  uLamp: { value: THREE.Vector4 };
+  uLampCol: { value: THREE.Color };
+  uMinStep: { value: number };
+};
+
+/** Fill: the key light is nudged toward the viewer so the pet's front never sinks into deep shadow. */
+export const LIT_FILL = 0.45;
+
+/** Rim colour per period: soft sky by day, warm at sunset, cool moonlight at night. */
+const RIM_COLOR: Record<TimePeriod, string> = { morning: "#d8ecff", day: "#d8ecff", sunset: "#ffd2b0", night: "#b9cdf5" };
 
 /** Hard-edged pixel ground shadow (dithered rim) shared by every pet. */
 let pixelShadowTex: THREE.CanvasTexture | null = null;
@@ -336,6 +355,21 @@ export function createPetBillboardMaterial(
   // z = wobble x px, w = wobble y px; uBody: x = feet row, y = body height (sprite px)
   const deform = { value: new THREE.Vector4(0, 0, 0, 0) };
   const body = { value: new THREE.Vector2(5, 40) };
+  // lit sprites (W6 maps): see scene/petLit.ts for the texture layout
+  const lit = {
+    uLit: { value: 0 },
+    tLitA: { value: null as THREE.Texture | null },
+    tLitB: { value: null as THREE.Texture | null },
+    tRamp: { value: null as THREE.Texture | null },
+    uRampRows: { value: 1 },
+    /** light direction in sprite space (x right, y up, z toward the viewer), normalised */
+    uLight: { value: new THREE.Vector3(-0.45, 0.7, 0.55).normalize() },
+    /** nearest lantern: xyz direction in sprite space, w strength 0..1 */
+    uLamp: { value: new THREE.Vector4(0, 0, 1, 0) },
+    uLampCol: { value: new THREE.Color("#ffd29a") },
+    /** darkest ramp step allowed (night: 1 → never the deep step, keeps pets readable) */
+    uMinStep: { value: 0 },
+  };
   const mat = new THREE.MeshStandardMaterial({
     map: texture,
     alphaTest: 0.5,
@@ -347,20 +381,45 @@ export function createPetBillboardMaterial(
     emissiveMap: texture,
     emissiveIntensity: computePetEmissiveIntensity(period, mode),
   });
-  // Night rim light: sprite pixels whose upper-left neighbour is empty pick up moonlight.
   mat.userData.rim = rim;
+  mat.userData.rimColor = rimColor;
   mat.userData.deform = deform;
   mat.userData.body = body;
+  mat.userData.lit = lit;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uRim = rim;
     shader.uniforms.uRimColor = rimColor;
     shader.uniforms.uDeform = deform;
     shader.uniforms.uBody = body;
+    Object.assign(shader.uniforms, lit);
     shader.fragmentShader =
-      "uniform float uRim;\nuniform vec3 uRimColor;\nuniform vec4 uDeform;\nuniform vec2 uBody;\n" + shader.fragmentShader;
+      `uniform float uRim;
+       uniform vec3 uRimColor;
+       uniform vec4 uDeform;
+       uniform vec2 uBody;
+       uniform float uLit;
+       uniform sampler2D tLitA;
+       uniform sampler2D tLitB;
+       uniform sampler2D tRamp;
+       uniform float uRampRows;
+       uniform vec3 uLight;
+       uniform vec4 uLamp;
+       uniform vec3 uLampCol;
+       uniform float uMinStep;
+       float vgBayer(vec2 p) {
+         float x = mod(p.x, 2.0);
+         float y = mod(p.y, 2.0);
+         return (y < 1.0 ? (x < 1.0 ? 0.25 : 0.75) : (x < 1.0 ? 1.0 : 0.5)) - 0.5;
+       }
+       // whole-pixel offset (−1/0/1 per axis) of a 2-D direction
+       vec2 vgSide(vec2 d) {
+         return vec2(abs(d.x) > 0.38 ? sign(d.x) : 0.0, abs(d.y) > 0.38 ? sign(d.y) : 0.0);
+       }
+` + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
       `vec2 vgUv = vMapUv;
+       vec3 vgCol = vec3(1.0);
        #ifdef USE_MAP
        {
          // Remap the displayed sprite pixel to a source pixel in whole-pixel steps:
@@ -375,25 +434,55 @@ export function createPetBillboardMaterial(
          spx = clamp(spx, vec2(0.0), vec2(63.0));
          vgUv = (spx + 0.5) / 64.0;
          vec4 sampledDiffuseColor = texture2D(map, vgUv);
-         diffuseColor *= sampledDiffuseColor;
-       }
-       if (uRim > 0.001) {
-         float rimA = texture2D(map, vgUv + vec2(-1.0 / 64.0, 1.0 / 64.0)).a;
-         float rimEdge = step(0.5, diffuseColor.a) * (1.0 - step(0.5, rimA));
-         diffuseColor.rgb = mix(diffuseColor.rgb, uRimColor, rimEdge * uRim);
+         vgCol = sampledDiffuseColor.rgb;
+         if (uLit > 0.5 && sampledDiffuseColor.a > 0.5) {
+           vec4 la = texture2D(tLitA, vgUv);
+           vec4 lb = texture2D(tLitB, vgUv);
+           if (la.a > 0.75) {
+             vgCol = lb.rgb; // selective outline ring
+           } else if (la.a < 0.25) {
+             vec3 n = normalize(la.xyz * 2.0 - 1.0);
+             float v = dot(n, uLight);
+             // flat bands; a 2×2 ordered dither only in a thin strip around each band edge
+             float bay = vgBayer(spx);
+             if (abs(v + 0.1) < 0.02) v = -0.1 + bay * 0.04;
+             if (abs(v - 0.32) < 0.02) v = 0.32 + bay * 0.04;
+             if (abs(v - 0.88) < 0.02) v = 0.88 + bay * 0.04;
+             float st = max(uMinStep, v >= 0.88 ? 3.0 : (v >= 0.32 ? 2.0 : (v >= -0.1 ? 1.0 : 0.0)));
+             float prow = floor(lb.a * 255.0 + 0.5);
+             if (prow < 254.5) vgCol = texture2D(tRamp, vec2((st + 0.5) / 4.0, (prow + 0.5) / uRampRows)).rgb;
+             // a lantern nearby warms the side facing it (banded, never smooth)
+             // a lantern nearby warms the side facing it: a banded warm tint of the pet's own
+             // colour (multiplicative, so it never stains darker parts with orange)
+             if (uLamp.w > 0.0) vgCol = mix(vgCol, vgCol * vec3(1.22, 1.06, 0.86), min(1.0, uLamp.w) * 0.8 * step(0.3, dot(n, uLamp.xyz)));
+           }
+           // rims: cool/sky on the side away from the key light, warm on the lantern side
+           vec2 away = vgSide(-uLight.xy);
+           float awayEmpty = 1.0 - step(0.5, texture2D(map, (spx + away + 0.5) / 64.0).a);
+           vgCol = mix(vgCol, uRimColor, awayEmpty * uRim * step(0.5, dot(abs(away), vec2(1.0))));
+           if (uLamp.w > 0.0) {
+             vec2 lside = vgSide(uLamp.xy);
+             float lampEmpty = 1.0 - step(0.5, texture2D(map, (spx + lside + 0.5) / 64.0).a);
+             vgCol = mix(vgCol, uLampCol, min(1.0, lampEmpty * uLamp.w * 0.45) * step(0.5, dot(abs(lside), vec2(1.0))));
+           }
+         } else if (uRim > 0.001) {
+           float rimA = texture2D(map, vgUv + vec2(-1.0 / 64.0, 1.0 / 64.0)).a;
+           float rimEdge = step(0.5, sampledDiffuseColor.a) * (1.0 - step(0.5, rimA));
+           vgCol = mix(vgCol, uRimColor, rimEdge * uRim);
+         }
+         diffuseColor *= vec4(vgCol, sampledDiffuseColor.a);
        }
        #endif`
     );
-    // the emissive copy of the sprite must follow the same remap
+    // the emissive copy of the sprite uses the same (lit) colour
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <emissivemap_fragment>",
       `#ifdef USE_EMISSIVEMAP
-         vec4 emissiveColor = texture2D(emissiveMap, vgUv);
-         totalEmissiveRadiance *= emissiveColor.rgb;
+         totalEmissiveRadiance *= vgCol;
        #endif`
     );
   };
-  mat.customProgramCacheKey = () => "pet-rim-deform";
+  mat.customProgramCacheKey = () => "pet-lit-deform";
   return mat;
 }
 
@@ -460,6 +549,15 @@ export class PetActor {
   lean = 0;
   /** whole-pixel lean/squash/ear-lag deformations (off = flat sprite, old behaviour) */
   motionVolume = true;
+  /** world direction toward the key light (sun or moon); set by the engine */
+  lightWorld = new THREE.Vector3(-0.35, 0.8, 0.5).normalize();
+  /** nearest lantern (world position) and its strength 0..1; null = none */
+  lampWorld: THREE.Vector3 | null = null;
+  lampStrength = 0;
+  private litOn = false;
+  private litProvider: PetLitProvider | null = null;
+  private litTex: { a: THREE.DataTexture; b: THREE.DataTexture } | null = null;
+  private tmpV = new THREE.Vector3();
   /** world offset that aligns the sprite edges to RT pixel boundaries (set by the engine) */
   renderOffset = new THREE.Vector3();
   reducedMotion = false;
@@ -550,6 +648,10 @@ export class PetActor {
     if (nextSig !== this.visualSig) {
       this.visualSig = nextSig;
       this.frameCache.clear();
+      if (this.litOn) {
+        this.litOn = false;
+        this.setLit(true);
+      }
       this.lastUploadedKey = "";
       this.uploadFrame(this.currentState, this.frameIndex, this.displayFacing);
     }
@@ -652,6 +754,27 @@ export class PetActor {
     return Math.abs(Math.sin(sc.t * (sc.kind === "drink" ? 5 : 7))) * 0.06;
   }
 
+  /**
+   * Lit sprites (W6 height/normal maps + hue-shift ramps): per-pixel n·l in flat bands.
+   * Off = the designer sprite as drawn (flat).
+   */
+  setLit(on: boolean): void {
+    if (on === this.litOn) return;
+    this.litOn = on;
+    const u = this.material.userData.lit as LitUniforms;
+    if (on) {
+      this.litProvider = getPetLitProvider(this.data.genome, this.data.wearables);
+      this.litTex ??= this.litProvider.makeFrameTextures();
+      u.tLitA.value = this.litTex.a;
+      u.tLitB.value = this.litTex.b;
+      u.tRamp.value = this.litProvider.rampTexture;
+      u.uRampRows.value = this.litProvider.rampRows;
+    } else {
+      u.uLit.value = 0;
+    }
+    this.lastUploadedKey = "";
+  }
+
   /** Activity pose override (ActivityActor). null = autonomous behaviour. */
   private poseOverride: AnimState | null = null;
   /** true while an activity holds the facing (talk/happy no longer snap to the camera) */
@@ -749,6 +872,17 @@ export class PetActor {
 
     const cached = this.getOrComposeFrame(state, idx, facing, blink);
     this.topRatio = cached.topRatio;
+    if (this.litOn && this.litProvider && this.litTex) {
+      const f = this.litProvider.frame(state, idx, facing, blink);
+      const u = this.material.userData.lit as LitUniforms;
+      if (f) {
+        (this.litTex.a.image.data as Uint8Array).set(f.a);
+        (this.litTex.b.image.data as Uint8Array).set(f.b);
+        this.litTex.a.needsUpdate = true;
+        this.litTex.b.needsUpdate = true;
+        u.uLit.value = 1;
+      } else u.uLit.value = 0; // 3/4 diagonals have no maps yet → flat
+    }
     this.widthRatio = cached.widthRatio;
     this.bottomRatio = cached.bottomRatio;
     if (this.ctx && this.frameImageData) {
@@ -1057,6 +1191,7 @@ export class PetActor {
     // (presence + less clipping into what stands behind). Happy/script squash now lives in the
     // shader as whole pixels, so the mesh keeps an exact 1 sprite px = 1 RT px scale.
     this.hitMesh.rotation.set(-this.lean, cameraYaw, 0, "YXZ");
+    if (this.litOn) this.updateLitUniforms(period);
     this.hitMesh.scale.set(turnSX, this.stretchY, 1);
     void sx;
     void sy;
@@ -1069,7 +1204,41 @@ export class PetActor {
     );
   }
 
+  /** Key light + nearest lantern into sprite space (x right, y up along the leaned plane, z to viewer). */
+  private updateLitUniforms(period: TimePeriod): void {
+    const u = this.material.userData.lit as LitUniforms;
+    this.hitMesh.updateMatrixWorld(true);
+    const e = this.hitMesh.matrixWorld.elements;
+    const R = this.tmpV.set(e[0], e[1], e[2]).normalize();
+    const rx = R.x, ry = R.y, rz = R.z;
+    const U = this.tmpV.set(e[4], e[5], e[6]).normalize();
+    const ux = U.x, uy = U.y, uz = U.z;
+    const N = this.tmpV.set(e[8], e[9], e[10]).normalize();
+    const nx = N.x, ny = N.y, nz = N.z;
+    const toSprite = (v: THREE.Vector3, out: { set(x: number, y: number, z: number): unknown }) =>
+      out.set(v.x * rx + v.y * ry + v.z * rz, v.x * ux + v.y * uy + v.z * uz, v.x * nx + v.y * ny + v.z * nz);
+    toSprite(this.lightWorld, u.uLight.value);
+    u.uLight.value.normalize();
+    // full fill at night (hero stays readable); a lighter one by day keeps the shading contrast
+    u.uLight.value.z += period === "night" ? LIT_FILL : LIT_FILL * 0.45;
+    u.uLight.value.normalize();
+    u.uMinStep.value = period === "night" ? 1 : 0;
+    if (this.lampWorld && this.lampStrength > 0.01) {
+      const p = this.group.position;
+      const d = this.tmpV.set(this.lampWorld.x - p.x, this.lampWorld.y - (p.y + 0.6), this.lampWorld.z - p.z).normalize();
+      const v3 = new THREE.Vector3();
+      toSprite(d, v3);
+      v3.normalize();
+      u.uLamp.value.set(v3.x, v3.y, v3.z, this.lampStrength);
+    } else u.uLamp.value.w = 0;
+    (this.material.userData.rimColor as { value: THREE.Color }).value.set(RIM_COLOR[period]);
+    // keep pets warm and readable at night: a slightly warm emissive instead of a blue wash
+    this.material.emissive.set(period === "night" ? "#fff0dc" : "#ffffff");
+  }
+
   dispose(): void {
+    this.litTex?.a.dispose();
+    this.litTex?.b.dispose();
     this.hitMesh.geometry.dispose();
     this.material.dispose();
     this.texture.dispose();

@@ -120,7 +120,8 @@ export default function VillageDevPage() {
       const vdRaw = Number(qp.get("vd"));
       const villageDensity = vdRaw === 16 || vdRaw === 24 || vdRaw === 32 ? vdRaw : undefined;
       const petMotion = qp.get("pm") !== "0";
-      api = mod.createVillageEngine(canvasRef.current, { reducedMotion, builtInWipe: true, facings8: f8, villageDensity, petMotion, onFps: (f) => setFps(Math.round(f)) });
+      const litSprites = qp.get("lit") !== "0";
+      api = mod.createVillageEngine(canvasRef.current, { reducedMotion, builtInWipe: true, facings8: f8, villageDensity, petMotion, litSprites, onFps: (f) => setFps(Math.round(f)) });
       apiRef.current = api;
       api.onPetTap((id) => setLog(`pet tap ${id}`));
       api.onHouseTap((id) => {
