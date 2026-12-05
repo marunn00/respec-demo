@@ -20,11 +20,12 @@ export type OnboardingStep =
   | "age_blocked"
   | "type"
   | "species"
+  | "location"
   | "petName"
   | "birthday"
   | "done";
 
-export type AdoptType = "saju" | "meal";
+export type AdoptType = "saju" | "meal" | "weather";
 export type MealMode = MealProfileDto["mode"];
 
 export interface OnboardingState {
@@ -51,6 +52,8 @@ export type OnboardingAction =
   | { type: "pickType"; adopt: AdoptType }
   | { type: "pickSpecies"; species: SpeciesId; defaultName: string }
   | { type: "submitPetName" }
+  /** weather pets: location (and optional outing time) saved → name the pet */
+  | { type: "locationSaved" }
   | { type: "birthdaySaved"; birthDate: string }
   | { type: "petCreated"; petId: number }
   | { type: "back" }
@@ -119,6 +122,7 @@ const PREV: Partial<Record<OnboardingStep, OnboardingStep>> = {
   birth: "name",
   returning: "name",
   species: "type",
+  location: "species",
   petName: "species",
   birthday: "petName",
 };
@@ -163,9 +167,12 @@ export function onboardingReducer(state: OnboardingState, action: OnboardingActi
         ...state,
         species: action.species,
         petName: state.species === action.species && state.petName ? state.petName : action.defaultName,
-        step: "petName",
+        step: state.type === "weather" ? "location" : "petName",
         error: null,
       };
+
+    case "locationSaved":
+      return { ...state, step: "petName", error: null };
 
     case "submitPetName": {
       const v = state.petName.trim();
@@ -184,6 +191,7 @@ export function onboardingReducer(state: OnboardingState, action: OnboardingActi
       return initialOnboarding("name");
 
     case "back": {
+      if (state.step === "petName" && state.type === "weather") return { ...state, step: "location", error: null };
       const prev = PREV[state.step];
       return prev ? { ...state, step: prev, error: null } : state;
     }

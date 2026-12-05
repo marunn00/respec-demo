@@ -8,6 +8,7 @@ import { josa } from "@/components/shell/josa";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { Profile } from "@/components/me/Profile";
 import { NotificationSettings } from "@/components/me/NotificationSettings";
+import { WeatherSettings } from "@/components/me/WeatherSettings";
 import { DesktopSection } from "@/components/me/DesktopSection";
 import { DevClockPanel } from "@/components/me/DevClockPanel";
 
@@ -42,6 +43,7 @@ export default function MePage() {
       )}
 
       <NotificationSettings />
+      <WeatherSettings />
       <DesktopSection />
       <DevClockPanel />
 

@@ -2,13 +2,13 @@
  * Sheet ⇄ URL query (UX spec §5.1): `?chat=12`, `?pet=12`, `?today=1`, `?panel=meal&pet=12`, `?install=1`.
  * Opening a sheet pushes one history entry, so browser/Android Back closes the sheet first.
  */
-export type SheetKind = "chat" | "pet" | "today" | "panel" | "install" | "saju";
+export type SheetKind = "chat" | "pet" | "today" | "panel" | "install" | "saju" | "weather";
 
 /** `?saju=today|chart|daewoon|period|compat[&pet=12]` — the 사주 sheet and its tab. */
 export const SAJU_TABS = ["today", "chart", "daewoon", "period", "compat"] as const;
 export type SajuTab = (typeof SAJU_TABS)[number];
 
-const SHEET_KEYS = ["chat", "pet", "today", "panel", "install", "saju"] as const;
+const SHEET_KEYS = ["chat", "pet", "today", "panel", "install", "saju", "weather"] as const;
 
 export interface SheetState {
   kind: SheetKind;
@@ -33,6 +33,7 @@ export function parseSheetQuery(search: string): SheetState | null {
   if (q.has("pet")) return num(q.get("pet")) ? { kind: "pet", petId: num(q.get("pet")) } : null;
   if (q.get("today") === "1") return { kind: "today", petId: null };
   if (q.get("install") === "1") return { kind: "install", petId: null };
+  if (q.get("weather") === "1") return { kind: "weather", petId: null };
   return null;
 }
 

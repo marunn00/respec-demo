@@ -4,6 +4,7 @@ import type { ChatMessageSummary, PetDialogueResult } from "@/lib/llm/agent";
 import type { DailyFortuneSummary } from "@/lib/sajuMeta";
 import type { LastAction } from "@/components/home/homeModel";
 import { splitReplyParts } from "@/lib/llm/templates";
+import { parseWeatherCard, type WeatherCardData } from "@/components/weather/weatherModel";
 
 export type ChatAttachment =
   | { kind: "meal_draft"; draft: MealDraftDto; saved?: boolean }
@@ -16,7 +17,8 @@ export type ChatAttachment =
     }
   | { kind: "meal_profile" }
   | { kind: "birthday" }
-  | { kind: "meal_saved"; slot: string | null; names: string[] };
+  | { kind: "meal_saved"; slot: string | null; names: string[] }
+  | { kind: "weather"; data: WeatherCardData };
 
 export interface ChatItem {
   key: string;
@@ -58,6 +60,10 @@ export function cardFromServer(raw: unknown): ChatAttachment | undefined {
       summary: str(data.summary) || str(data.summaryText),
       fortune: fortune && typeof fortune === "object" ? fortune : null,
     };
+  }
+  if (kind === "weather") {
+    const w = parseWeatherCard(data);
+    return w ? { kind: "weather", data: w } : undefined;
   }
   if (kind === "meal_saved") {
     const items = Array.isArray(data.items) ? (data.items as Loose[]) : [];

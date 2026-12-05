@@ -38,7 +38,15 @@ import type {
   WearableSlot,
 } from "./types";
 import type { TodaySummary, UserSummary } from "./users";
-import type { DevClockDto, InboxThreadDto, PetDiaryEntryDto, PetLifeStateDto } from "./contracts";
+import type {
+  DevClockDto,
+  InboxThreadDto,
+  PetDiaryEntryDto,
+  PetLifeStateDto,
+  UserLocationDto,
+  WeatherForecastDto,
+  WeatherNowDto,
+} from "./contracts";
 
 export interface RespecDesktopBridge {
   popOutPet(nickname: string, petId: number): Promise<void> | void;
@@ -95,6 +103,9 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   pet_limit_reached: "활성 펫은 최대 8마리까지 키울 수 있어요.",
   invalid_pet_name: "펫 이름은 1~30자로 입력해 주세요.",
   invalid_category: "올바른 트랙/카테고리를 선택해 주세요.",
+  unknown_city: "목록에 있는 도시를 골라 주세요.",
+  location_out_of_range: "지금은 국내 위치만 쓸 수 있어요.",
+  invalid_outing_time: "외출 시각을 다시 골라 주세요.",
   invalid_species: "올바른 펫 종족을 선택해 주세요.",
   insufficient_points: "보유 포인트가 부족해요. 목표를 달성해 포인트를 모아 보세요!",
   item_not_owned: "보유하지 않은 아이템이에요.",
@@ -1074,6 +1085,59 @@ export async function getPetDiary(nickname: string, petId: number, limit = 20): 
     return res.entries ?? [];
   } catch (err) {
     if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Weather (W4). Each call degrades to null/false when the routes are not there yet.
+// ---------------------------------------------------------------------------
+
+export interface WeatherBundle {
+  now: WeatherNowDto | null;
+  forecast: WeatherForecastDto | null;
+  location: UserLocationDto | null;
+}
+
+export async function getWeather(nickname: string): Promise<WeatherBundle | null> {
+  try {
+    const res = await requestJson<{ ok: true } & Partial<WeatherBundle>>(`/api/weather?${q(nickname)}`);
+    return { now: res.now ?? null, forecast: res.forecast ?? null, location: res.location ?? null };
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+export interface WeatherCityDto {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export async function getWeatherCities(): Promise<WeatherCityDto[] | null> {
+  try {
+    const res = await requestJson<{ ok: true; cities: WeatherCityDto[] }>(`/api/weather/cities`);
+    return res.cities ?? [];
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+/** PUT /api/users/me/location { nickname, city } | { nickname, lat, lon } (+ outingTime). false when missing. */
+export async function saveUserLocation(
+  nickname: string,
+  input: { city?: string; lat?: number; lon?: number; outingTime?: string | null }
+): Promise<UserLocationDto | false> {
+  try {
+    const res = await requestJson<{ ok: true; location?: UserLocationDto }>(
+      `/api/users/me/location`,
+      jsonPost({ nickname, ...input }, "PUT")
+    );
+    return res.location ?? { name: input.city ?? "현재 위치", lat: input.lat ?? 0, lon: input.lon ?? 0, source: input.city ? "city" : "device", outingTime: input.outingTime ?? null };
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
     throw err;
   }
 }

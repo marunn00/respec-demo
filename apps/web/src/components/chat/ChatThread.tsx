@@ -43,6 +43,7 @@ import { guessSlot, MealDraftCard, type MealDraftSubmit } from "./MealDraftCard"
 import { BirthdayCard, MealProfileCard } from "./InlineCards";
 import { QuickChips, type QuickChip } from "./QuickChips";
 import { ReasonSheet } from "./ReasonSheet";
+import { WeatherCard } from "@/components/weather/WeatherCard";
 
 const SLOT_NAMES: Record<string, string> = { breakfast: "아침", lunch: "점심", dinner: "저녁", snack: "간식" };
 
@@ -450,6 +451,10 @@ export function ChatThread({
     chips.push({ key: "saju", label: "오늘 기운", icon: "sparkle", onClick: () => void askSaju(), disabled: Boolean(busyLabel) });
     chips.push({ key: "compat", label: "궁합 보기", icon: "heart", onClick: () => sheets.openSaju(petId, "compat") });
     chips.push({ key: "review", label: "하루 돌아보기", icon: "moon", onClick: () => void send("오늘 하루 같이 돌아보자") });
+  } else if (pet?.category === "weather") {
+    chips.push({ key: "wx", label: "오늘 날씨", icon: "umbrella", onClick: () => sheets.openWeather() });
+    chips.push({ key: "umbrella", label: "우산 필요해?", icon: "rain", onClick: () => void send("오늘 우산 챙겨야 해?") });
+    chips.push({ key: "outfit", label: "뭐 입을까", icon: "shirt", onClick: () => void send("오늘 뭐 입고 나가면 좋을까?") });
   } else {
     chips.push({ key: "goal", label: "오늘 할 일", icon: "list", onClick: () => sheets.openPanel("goal", petId) });
   }
@@ -511,6 +516,9 @@ export function ChatThread({
                 ) : null}
                 {item.attachment?.kind === "birthday" && user ? (
                   <BirthdayCard birthYear={user.birthYear} onSave={saveBirthday} />
+                ) : null}
+                {item.attachment?.kind === "weather" ? (
+                  <WeatherCard data={item.attachment.data} onMore={() => sheets.openWeather()} />
                 ) : null}
                 {item.attachment?.kind === "meal_saved" ? (
                   <div className="rs-draft is-saved">

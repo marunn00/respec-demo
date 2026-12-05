@@ -49,6 +49,9 @@ export const LOCATION_LABEL: Record<VillageLocation, string> = {
 export function isSajuCategory(c: PetCategory | string) {
   return c === "saju" || c === "compat" || c === "love" || c === "custom_life";
 }
+export function isWeatherCategory(c: PetCategory | string) {
+  return c === "weather";
+}
 export function isMealCategory(c: PetCategory | string) {
   return c === "meal";
 }

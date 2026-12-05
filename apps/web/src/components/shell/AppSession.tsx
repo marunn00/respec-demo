@@ -3,6 +3,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  getWeather,
+  type WeatherBundle,
   formatApiError,
   getDevClock,
   getInbox,
@@ -52,6 +54,10 @@ interface SessionValue {
   threadSeq: Record<number, number>;
   /** Bumps after a (debounced) life_state_changed for that pet; diary views refetch on it. */
   lifeSeq: Record<number, number>;
+  /** Real weather at the user's location (null until loaded or when the server has no weather yet). */
+  weather: WeatherBundle | null;
+  weatherAvailable: boolean;
+  refreshWeather: () => Promise<void>;
   lastEvent: UserEvent | null;
   refresh: () => Promise<void>;
   refreshInbox: () => Promise<void>;
@@ -106,6 +112,8 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
   const [notice, setNotice] = useState<InAppNotice | null>(null);
   const [threadSeq, setThreadSeq] = useState<Record<number, number>>({});
   const [lifeSeq, setLifeSeq] = useState<Record<number, number>>({});
+  const [weather, setWeather] = useState<WeatherBundle | null>(null);
+  const [weatherAvailable, setWeatherAvailable] = useState(true);
   const [lastEvent, setLastEvent] = useState<UserEvent | null>(null);
   const petsRef = useRef<PetSummary[]>([]);
   const activeThreadRef = useRef<number | null>(null);
@@ -255,6 +263,29 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
     return () => window.clearInterval(id);
   }, [nickname, refreshLife, refreshInbox]);
 
+  const refreshWeather = useCallback(async () => {
+    if (!nickname) return;
+    try {
+      const w = await getWeather(nickname);
+      if (w === null) {
+        setWeatherAvailable(false);
+        return;
+      }
+      setWeatherAvailable(true);
+      setWeather(w);
+    } catch {
+      // keep the last good weather
+    }
+  }, [nickname]);
+
+  // weather: on load and every 10 minutes (SSE weather_updated also refreshes)
+  useEffect(() => {
+    if (!nickname) return;
+    void refreshWeather();
+    const id = window.setInterval(() => void refreshWeather(), 10 * 60_000);
+    return () => window.clearInterval(id);
+  }, [nickname, refreshWeather]);
+
   const bumpThread = (petId: number) => setThreadSeq((prev) => ({ ...prev, [petId]: (prev[petId] ?? 0) + 1 }));
 
   const lifeTimers = useRef<Record<number, number>>({});
@@ -276,6 +307,10 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
   const onEvent = useCallback(
     (event: UserEvent) => {
       setLastEvent(event);
+      if (event.type === "weather_updated") {
+        void refreshWeather();
+        return;
+      }
       switch (event.type) {
         case "proactive_message":
         case "inbox_updated": {
@@ -312,7 +347,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
           break;
       }
     },
-    [refresh, refreshInbox, refreshLife, scheduleLife]
+    [refresh, refreshInbox, refreshLife, scheduleLife, refreshWeather]
   );
 
   useSseSync(nickname, onEvent);
@@ -386,6 +421,9 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
     notice,
     threadSeq,
     lifeSeq,
+    weather,
+    weatherAvailable,
+    refreshWeather,
     lastEvent,
     refresh,
     refreshInbox,

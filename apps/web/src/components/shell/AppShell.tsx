@@ -20,6 +20,7 @@ import { canViewTransition, navigate, settleViewTransition } from "./viewTransit
 import { Icon } from "./Icon";
 import { TABS } from "./TabBar";
 import { measureWorldInsets } from "@/components/home/worldInsets";
+import { isNightAt } from "@/components/weather/weatherModel";
 
 const COLLAPSE_KEY = "respec.panelCollapsed";
 import {
@@ -90,7 +91,7 @@ function RouteFade({ children }: { children: React.ReactNode }) {
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/home";
-  const { unread, now, ready, pets } = useSession();
+  const { unread, now, ready, pets, weather } = useSession();
   const village = useVillage();
   const { roomPetId, wipe } = village;
   const ringPet = pets.find((p) => p.id === village.selectedPetId) ?? null;
@@ -100,7 +101,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isThread = /^\/inbox\/\d+/.test(pathname);
   const isInbox = pathname.startsWith("/inbox");
   const h = kstHour(now);
-  const night = h >= 19 || h < 6;
+  // day/night follows the real sun at the user's location (weather sync); fixed 19–6 h until weather loads
+  const night = isNightAt(now, weather?.now);
   const desktop = useMedia(DESKTOP_QUERY);
   const wideInbox = useMedia(WIDE_INBOX_QUERY) && isInbox;
   const router = useRouter();
@@ -279,7 +281,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               else if (key === "room") void village.enterRoom(ringPet.id, categoryColor(ringPet.category));
               else if (key === "decor") village.setDecorOn(true);
               else if (key === "record") {
-                if (isMealCategory(ringPet.category)) sheets.openChat(ringPet.id, { action: "camera" });
+                if (ringPet.category === "weather") sheets.openWeather();
+                else if (isMealCategory(ringPet.category)) sheets.openChat(ringPet.id, { action: "camera" });
                 else if (isSajuCategory(ringPet.category)) sheets.openSaju(ringPet.id, "today");
                 else sheets.openPanel("goal", ringPet.id);
               }
