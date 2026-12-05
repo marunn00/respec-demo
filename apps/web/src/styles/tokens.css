@@ -70,7 +70,7 @@
   --dur-tab: 180ms;
 
   /* layout */
-  --tabbar-h: 60px;
+  --tabbar-h: 56px;
   --column-w: 480px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

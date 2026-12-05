@@ -1039,7 +1039,18 @@ export async function getDevClock(): Promise<DevClockDto> {
   }
 }
 
-export async function setDevClock(at: string | null): Promise<DevClockDto> {
-  const res = await requestJson<{ ok: true } & DevClockDto>(`/api/dev/clock`, jsonPost({ at }));
+export async function setDevClock(at: string | null, nickname?: string): Promise<DevClockDto> {
+  const res = await requestJson<{ ok: true } & DevClockDto>(`/api/dev/clock`, jsonPost({ at, nickname }));
   return { at: res.at, overridden: res.overridden, enabled: res.enabled };
+}
+
+/** "이런 연락 줄이기": the policy layer skips this intent for `days`. Returns false when the route is missing. */
+export async function quietPetIntent(nickname: string, petId: number, intent: string, days: 1 | 3 | 7): Promise<boolean> {
+  try {
+    await requestJson<{ ok: true }>(`/api/pets/${petId}/quiet`, jsonPost({ nickname, intent, days }));
+    return true;
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
+    throw err;
+  }
 }

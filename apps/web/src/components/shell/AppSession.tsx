@@ -324,7 +324,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
 
   const setClock = useCallback(
     async (at: string | null) => {
-      const c = await setDevClock(at);
+      const c = await setDevClock(at, nickname ?? undefined);
       setDevClockState(c);
       setClockFetchedAt(Date.now());
       setTick(Date.now());
@@ -334,7 +334,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
         void refreshLife();
       }, 600);
     },
-    [refreshInbox, refreshLife]
+    [refreshInbox, refreshLife, nickname]
   );
 
   const signOut = useCallback(() => {

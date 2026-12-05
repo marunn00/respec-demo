@@ -5,6 +5,7 @@ import "./globals.css";
 import "../styles/tokens.css";
 import "../styles/app.css";
 import "../styles/screens.css";
+import "../styles/hud.css";
 
 export const metadata: Metadata = {
   title: "re:spec",
