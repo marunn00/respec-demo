@@ -1,6 +1,14 @@
 # re:spec v3 시연 실행 순서 (맥북)
 
-## 1. 켜기 (터미널 3개)
+## 0. 한 번에 켜기 (권장)
+
+```bash
+cd ~/dev/SNUdev/damagochi && scripts/demo-up.sh --rebuild   # Raon :8000 + 웹 :3000(.next-demo) + tailscale serve
+```
+
+주의: `DEV_CLOCK=1`이면 서버를 켠 뒤 **나 탭에서 시간을 한 번 골라야** 펫 생활 엔진이 움직이기 시작합니다. 시연 중에는 apps/web에서 다른 `next dev`/`next build`를 돌리지 마세요(시연은 `.next-demo` 폴더를 씀).
+
+## 1. 켜기 (수동, 터미널 3개)
 
 ```bash
 # ① Raon 로컬 AI (KRAFTON llama.cpp, 127.0.0.1:8000)
@@ -28,6 +36,7 @@ npm run build && npx next start -H 127.0.0.1 -p 3000
 
 ```bash
 cd ~/dev/SNUdev/damagochi/apps/web && npx tsx prisma/seed.ts   # demo: 별이(사주) + 콩이(식단), 대화 비움
+# 그다음 앱 나 탭 → 시간 앞당기기 → 아침 8시 (펫들이 이 시각부터 움직임)
 ```
 
 ## 4. 시연 동선 (나 탭 → 시간 앞당기기)
