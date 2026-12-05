@@ -65,6 +65,13 @@ export default function Pets3dDevPage() {
   const [leanDeg, setLeanDeg] = useState(-1); // -1 = auto (pitch / 2)
   const [toon, setToon] = useState(true);
   const [hideUi, setHideUi] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const on = () => setNarrow(window.innerWidth < 700);
+    on();
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
   const [stats, setStats] = useState({ triangles: 0, calls: 0, fps: 0, buildMs: 0, petTriangles: 0 });
 
   // URL params
@@ -168,10 +175,14 @@ export default function Pets3dDevPage() {
       {!hideUi && (
         <div
           style={{
-            position: "absolute",
-            left: 8,
-            top: 8,
-            right: 8,
+            // phones: panel below the stage (never over the pet); desktop: floating panel
+            position: narrow ? "relative" : "absolute",
+            left: narrow ? 0 : 8,
+            top: narrow ? 0 : 8,
+            right: narrow ? 0 : 8,
+            margin: narrow ? 8 : 0,
+            maxHeight: narrow ? "46vh" : undefined,
+            overflowY: narrow ? "auto" : undefined,
             maxWidth: 560,
             padding: 10,
             borderRadius: 10,

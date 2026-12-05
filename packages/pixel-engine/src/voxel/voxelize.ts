@@ -461,6 +461,26 @@ export function buildPetVoxels(
     }
   }
 
+  // 2b. face features (eyes, nose, blush) must not sit recessed under the brow: a camera
+  // looking down would see only their bottom row (open eyes read as closed). Bring each
+  // feature pixel's column forward to the frontmost depth of the 3 rows above it.
+  {
+    const frontEyes = new Set(diffPixels(front, frontBlink));
+    const frontZ = (x: number, y: number) => {
+      for (let z = SZ - 1; z >= 0; z--) if (vox[idx(x, y, z)]) return z;
+      return -1;
+    };
+    for (let y = 0; y < G; y++)
+      for (let x = 0; x < G; x++) {
+        const pi = y * G + x;
+        if (!front[pi] || !(frontEyes.has(pi) || featureSet.has(front[pi]))) continue;
+        const cur = frontZ(x, y);
+        let want = cur;
+        for (let dy = 1; dy <= 3 && y - dy >= 0; dy++) want = Math.max(want, frontZ(x, y - dy));
+        for (let z = cur + 1; z <= want && side[y * G + z + sMin]; z++) vox[idx(x, y, z)] = 1;
+      }
+  }
+
   // 3. first-hit maps per view
   const frontHit = new Int16Array(G * G).fill(-1); // [y*G+x] → max z
   const backHit = new Int16Array(G * G).fill(-1); // min z

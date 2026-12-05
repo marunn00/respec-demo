@@ -104,7 +104,11 @@ export class PetPreview {
     if (opts.highlight !== undefined) this.pipe.setPost({ highlight: opts.highlight });
   }
 
+  private night = false;
+
   setTime(t: "day" | "night"): void {
+    this.night = t === "night";
+    for (const a of this.actors) a.actor.setGlow(this.night ? 0.45 : 0.12);
     const L = LOOKS[t];
     this.hemi.color.set(L.hemiSky);
     this.hemi.groundColor.set(L.hemiGround);
@@ -134,6 +138,7 @@ export class PetPreview {
         patchMaterial: (m) => patchWorldMaterial(m, this.uniforms, { cloud: true }),
       });
       actor.setFacingYaw(pet.yaw, true);
+      actor.setGlow(this.night ? 0.45 : 0.12);
       this.scene.add(actor.group);
       return { actor, pet };
     });

@@ -216,6 +216,7 @@ function createPetVoxelMaterial(
         "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uGlow;"
       );
   };
+  mat.userData.pvUniforms = uniforms;
   return mat;
 }
 
@@ -385,6 +386,16 @@ export class PetVoxelActor {
     this.viewTilt = Math.max(0, cameraPitch) * lean;
   }
 
+  /**
+   * Self-light so designer colours stay readable in dim light (0..1). Scenes raise it at
+   * night (≈0.45) like the sprite billboards' emissive; default from options (0.12).
+   */
+  setGlow(glow: number): void {
+    this.glow = glow;
+    (this.material.userData.pvUniforms as { uGlow: { value: number } }).uGlow.value = glow;
+  }
+  private glow: number | null = null;
+
   /* ── control ── */
 
   setPosition(x: number, y: number, z: number): void {
@@ -441,6 +452,7 @@ export class PetVoxelActor {
     const old = this.material;
     this.material = this.makeMaterial();
     this.mesh.material = this.material;
+    if (this.glow !== null) this.setGlow(this.glow);
     this.mesh.geometry = next.geometry;
     old.dispose();
     this.eyesClosed = false;
