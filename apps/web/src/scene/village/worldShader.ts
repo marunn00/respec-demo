@@ -62,6 +62,8 @@ export interface PatchOptions {
   sway?: number;
   /** apply drifting cloud shadows */
   cloud?: boolean;
+  /** apply 3-band toon diffuse quantization (defaults to `cloud`) */
+  bands?: boolean;
 }
 
 /**
@@ -70,6 +72,9 @@ export interface PatchOptions {
  */
 export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: WorldUniforms, opts: PatchOptions): T {
   const prev = mat.onBeforeCompile;
+  const doCloud = !!opts.cloud;
+  const doBands = opts.bands ?? doCloud;
+
   mat.onBeforeCompile = (shader, renderer) => {
     prev?.call(mat, shader, renderer);
     shader.uniforms.uTime = uniforms.uTime;
@@ -132,7 +137,8 @@ export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: W
          vVgWorld = (modelMatrix * vgWp).xyz;
        }`
     );
-    if (opts.cloud && shader.fragmentShader.includes("#include <lights_fragment_end>")) {
+    const hasLights = shader.fragmentShader.includes("#include <lights_fragment_end>");
+    if (doCloud && hasLights) {
       shader.fragmentShader =
         `uniform float uTime;\nuniform float uCloud;\nuniform float uSunLum;\nuniform float uBands;\nuniform float uWet;\nuniform float uSnowCover;\nuniform vec3 uSkyCol;\nuniform float uSnowLight;\nvarying vec3 vVgWorld;\n${CLOUD_GLSL}\n` + shader.fragmentShader;
       // weather on the final colour: wet darkening + puddle sheen, snow on upward faces, frost
@@ -166,8 +172,26 @@ export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: W
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
          reflectedLight.directDiffuse *= 1.0 - uCloud * vgCloudShadow(vVgWorld);
-         {
+         ${
+           doBands
+             ? `{
            // toon bands: lit / half / shadow, so faces and shadows read as flat pixel-art tones
+           vec3 vgDD = reflectedLight.directDiffuse;
+           float vgMax = uSunLum * dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) * RECIPROCAL_PI + 1e-4;
+           float vgR = clamp(dot(vgDD, vec3(0.299, 0.587, 0.114)) / vgMax, 0.0, 1.0);
+           float vgB = vgR < 0.14 ? 0.0 : (vgR < 0.62 ? 0.55 : 1.0);
+           reflectedLight.directDiffuse = mix(vgDD, vgDD * (vgB / max(vgR, 1e-3)), uBands);
+         }`
+             : ""
+         }`
+      );
+    } else if (doBands && hasLights) {
+      shader.fragmentShader =
+        `uniform float uSunLum;\nuniform float uBands;\nvarying vec3 vVgWorld;\n` + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+         {
            vec3 vgDD = reflectedLight.directDiffuse;
            float vgMax = uSunLum * dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) * RECIPROCAL_PI + 1e-4;
            float vgR = clamp(dot(vgDD, vec3(0.299, 0.587, 0.114)) / vgMax, 0.0, 1.0);
@@ -179,6 +203,12 @@ export function patchWorldMaterial<T extends THREE.Material>(mat: T, uniforms: W
       shader.fragmentShader = `varying vec3 vVgWorld;\n` + shader.fragmentShader;
     }
   };
-  mat.customProgramCacheKey = () => `vg-${opts.billboard ? 1 : 0}-${opts.sway ?? 0}-${opts.cloud ? 1 : 0}`;
+  mat.customProgramCacheKey = () =>
+    `vg-${opts.billboard ? 1 : 0}-${opts.sway ?? 0}-${doCloud ? 1 : 0}-${doBands ? 1 : 0}`;
   return mat;
+}
+
+/** Applies crisp 3-band pixel-art toon lighting to indoor room shell & furniture materials. */
+export function patchRoomMaterial<T extends THREE.Material>(mat: T, uniforms: WorldUniforms): T {
+  return patchWorldMaterial(mat, uniforms, { bands: true, cloud: false });
 }

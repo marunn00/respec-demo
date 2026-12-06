@@ -59,6 +59,11 @@ export function isMealCategory(c: PetCategory | string) {
 export function kstHour(now: Date): number {
   return (now.getUTCHours() + 9) % 24;
 }
+
+export function resolveTimeThemeForDate(now: Date): "day" | "night" {
+  const h = kstHour(now);
+  return h >= 19 || h < 6 ? "night" : "day";
+}
 function kstMinutes(now: Date): number {
   return kstHour(now) * 60 + now.getUTCMinutes();
 }
@@ -162,10 +167,10 @@ export function nextPlanLine(state: AgentLifeState | null | undefined, now: Date
   return null;
 }
 
-export function statusLine(name: string, state: AgentLifeState | null | undefined): string {
+export function statusLine(name: string, state: AgentLifeState | null | undefined, now: Date = new Date()): string {
   if (!state) return `${josa(name, "이/가")} 마을에 있어요`;
   // a live life-sim activity is more specific than the routine slot
-  if (state.activity?.label && new Date(state.activity.endsAt).getTime() > Date.now()) return state.activity.label;
+  if (state.activity?.label && new Date(state.activity.endsAt).getTime() > now.getTime()) return state.activity.label;
   const place = LOCATION_LABEL[state.location] ?? "마을";
   const doing: Record<RoutineSlot, string> = {
     sleep: "에서 자는 중",

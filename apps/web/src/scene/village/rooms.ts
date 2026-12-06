@@ -13,19 +13,24 @@ import type { PetCategory, TimePeriod } from "../../lib/types";
 import type { RoutineSlot, VillagePetInput } from "../../lib/contracts";
 import type { LightingState } from "../clock";
 import { applyFurnitureLighting, buildFurnitureMesh, type LampHandle } from "../furniture3d";
-import { PetActor, type WanderBounds } from "../petBillboard";
-import { MealSceneController } from "../mealScene";
+import { MAX_PET_LAMPS, PetActor, type WanderBounds } from "../petBillboard";
+import { MealSceneController, type WaterGaugeInfo } from "../mealScene";
 import type { TextureRegistry } from "../textures";
 import { getBuildTexture, paintIcon, pixelTexture, rng } from "./pixelArt";
 import { MeshBatcher, worldBox, scaleUv, type Tint } from "./batch";
-import { genomeFor } from "./villagePets";
+import { genomeFromInput, wearablesFromInput } from "./villagePets";
 import { ActivityPlayer, DEFAULT_EMOTE, EmoteBubble, toEmoteId } from "./activities";
 import type { Bursts } from "./effects";
+import type { PixelPipeline } from "./pixelPipeline";
+import { createWorldUniforms, patchRoomMaterial } from "./worldShader";
 import {
   paintChecker,
   paintConstellationWall,
   paintCreamWall,
   paintDrawers,
+  paintGreenhouseFloor,
+  paintGreenhouseWall,
+  paintKitchenWall,
   paintPlanksTinted,
   paintRainGlass,
   paintSkyWall,
@@ -36,6 +41,60 @@ import type { WeatherMix } from "./weatherState";
 
 export type RoomTheme = "saju" | "meal" | "weather" | "cozy";
 export type Rot = 0 | 90 | 180 | 270;
+
+export const SAJU_ELEMENT_COLORS: Record<string, string> = {
+  목: "#5ec47a",
+  wood: "#5ec47a",
+  화: "#f07654",
+  fire: "#f07654",
+  토: "#e8be5a",
+  earth: "#e8be5a",
+  금: "#dae6f7",
+  metal: "#dae6f7",
+  수: "#5ca4f0",
+  water: "#5ca4f0",
+};
+
+export function resolveSajuElementColor(element: string | null | undefined): string {
+  if (!element) return "#7b9be6";
+  const key = element.trim().toLowerCase();
+  return SAJU_ELEMENT_COLORS[key] ?? SAJU_ELEMENT_COLORS[element.trim()] ?? "#7b9be6";
+}
+
+const BACKDROP_BY_PERIOD: Record<TimePeriod, string> = {
+  morning: "#dceaf5",
+  day: "#cce3f2",
+  sunset: "#644b66",
+  night: "#11182c",
+};
+
+const _bgTmpA = new THREE.Color();
+const _bgTmpB = new THREE.Color();
+const _overcastDay = new THREE.Color("#9fb2c4");
+const _overcastNight = new THREE.Color("#141a2b");
+const STAR_UP_AXIS = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Resolves the room scene background color so daytime rooms match the sky instead of
+ * showing a dark void behind the diorama.
+ */
+export function roomBackdropColor(
+  period: TimePeriod,
+  opts: { skyHex?: string | null; cloud?: number; rain?: number } = {}
+): string {
+  _bgTmpA.set(BACKDROP_BY_PERIOD[period] ?? BACKDROP_BY_PERIOD.day);
+  if (opts.skyHex) {
+    _bgTmpB.set(opts.skyHex);
+    const skyMix = period === "night" ? 0.3 : 0.55;
+    _bgTmpA.lerp(_bgTmpB, skyMix);
+  }
+  const overcast = Math.max(opts.cloud ?? 0, opts.rain ?? 0);
+  if (overcast > 0.05) {
+    const oc = period === "night" ? _overcastNight : _overcastDay;
+    _bgTmpA.lerp(oc, Math.min(0.65, overcast * 0.55));
+  }
+  return `#${_bgTmpA.getHexString()}`;
+}
 
 export interface DecorItemInput {
   key: string;
@@ -71,8 +130,8 @@ const BACK_Z = -5.3;
 /** Starter themes that keep the category's hand-made shell. */
 const NATIVE_THEME: Record<RoomTheme, string[]> = {
   saju: ["theme_observatory"],
-  meal: ["theme_cozy_loft"],
-  weather: ["theme_observatory"], // the weather pet's starter room
+  meal: ["theme_cozy_loft", "theme_kitchen"],
+  weather: ["theme_observatory", "theme_rooftop", "theme_greenhouse"],
   cozy: [],
 };
 
@@ -125,7 +184,7 @@ const ROUTINE_TARGET: Partial<Record<RoutineSlot, { items: string[]; fallback: [
   evening: { items: ["bookshelf_tall", "books_stack", "desk_oak"], fallback: [3, 1] },
   morning: { items: ["rug_woven"], fallback: [4, 3] },
   wake: { items: ["rug_woven"], fallback: [4, 3] },
-  meal: { items: ["tea_table"], fallback: [3, 5] },
+  meal: { items: ["tea_table", "dining_table_wood"], fallback: [3, 5] },
 };
 const DECOR_WAIT_TILE: [number, number] = [7, 7];
 const ROOM_PET_SCALE = 2 / 1.66;
@@ -133,7 +192,7 @@ const ROOM_PET_SCALE = 2 / 1.66;
 /** room:* spot → furniture to stand next to (first found) and a fallback tile; centre stays free. */
 const ROOM_SPOTS: Record<string, { items: string[]; fallback: [number, number]; alcove?: Partial<Record<RoomTheme, [number, number]>> }> = {
   "room:bed": { items: ["bed_cozy", "cushion_cat"], fallback: [1, 2] },
-  "room:table": { items: ["tea_table", "desk_oak"], fallback: [3, 5] },
+  "room:table": { items: ["tea_table", "dining_table_wood", "desk_oak"], fallback: [3, 5] },
   "room:stove": { items: [], fallback: [1, 0], alcove: { meal: [1, 0], cozy: [2, 0], saju: [2, 0] } },
   "room:desk": { items: ["desk_oak", "bookshelf_tall", "books_stack"], fallback: [5, 1] },
   "room:center": { items: [], fallback: [3, 3] },
@@ -178,14 +237,19 @@ export class RoomWorld {
   private lampLight: THREE.PointLight;
   private fireLight: THREE.PointLight | null = null;
   private skyTex: THREE.CanvasTexture;
+  private readonly worldUniforms = createWorldUniforms();
   private disposables: { dispose(): void }[] = [];
   private shellDisposables: { dispose(): void }[] = [];
-  private stars: THREE.Points | null = null;
+  private stars: THREE.InstancedMesh | null = null;
   private starData: { a: number; e: number; sp: number }[] = [];
   private projectorPos = new THREE.Vector3();
+  private sajuDomeMat: THREE.MeshBasicMaterial | null = null;
+  private sajuElementColor = new THREE.Color("#7b9be6");
+  private sajuElementActive = false;
   private steam: { sprite: THREE.Sprite; age: number }[] = [];
   private steamOrigin = new THREE.Vector3();
   private lastPeriod: TimePeriod | null = null;
+  private sunSkyHex: string | null = null;
   private zzz: THREE.Sprite;
   private time = 0;
   private themeId: string | null = null;
@@ -215,7 +279,25 @@ export class RoomWorld {
   private bubble: EmoteBubble | null = null;
   private bursts: Bursts | null = null;
   private accent: THREE.Color;
-  private genome: ReturnType<typeof genomeFor>;
+  private genome: ReturnType<typeof genomeFromInput>;
+  private wearables: ReturnType<typeof wearablesFromInput>;
+  private bondLevel: number;
+  private recentFoods: string[] = [];
+  private savedWaterGauge: WaterGaugeInfo | null = null;
+  private readonly _starMat4 = new THREE.Matrix4();
+  private readonly _starPos = new THREE.Vector3();
+  private readonly _starQuat = new THREE.Quaternion();
+  private readonly _starScale = new THREE.Vector3(1, 1, 1);
+  private readonly _starCol = new THREE.Color();
+  private readonly _lampPos = new THREE.Vector3();
+  private readonly _lampBestIdx = new Int32Array(MAX_PET_LAMPS);
+  private readonly _lampBestDist = new Float32Array(MAX_PET_LAMPS);
+  private readonly _fireColor = new THREE.Color("#ff9a4a");
+  private readonly _alcoveLampColor = new THREE.Color("#ffc77a");
+  private readonly _hitFeet = new THREE.Vector3();
+  private readonly _hitHead = new THREE.Vector3();
+  private readonly _pickA = new THREE.Vector3();
+  private readonly _pickB = new THREE.Vector3();
   /** set by the engine each frame */
   stretch = 1;
   lift = 1;
@@ -230,9 +312,13 @@ export class RoomWorld {
     this.routine = input.routineSlot;
     this.accent = new THREE.Color(accent);
     this.theme = roomThemeFor(input.category);
-    this.genome = genomeFor(input.species, input.formStage, input.category);
+    this.genome = genomeFromInput(input);
+    this.wearables = wearablesFromInput(input);
+    this.bondLevel = input.bondLevel ?? 1;
+    this.worldUniforms.uCloud.value = 0;
+    this.worldUniforms.uBands.value = 1;
     this.scene.add(this.shell, this.env, this.furnitureGroup, this.decorGroup);
-    this.scene.background = new THREE.Color("#141826");
+    this.scene.background = new THREE.Color(roomBackdropColor(input.routineSlot === "sleep" ? "night" : "day"));
 
     this.hemi = new THREE.HemisphereLight("#fff4e4", "#3a3040", 1.5);
     this.scene.add(this.hemi);
@@ -252,7 +338,21 @@ export class RoomWorld {
     this.scene.add(this.lampLight);
 
     this.skyTex = opts.textures.getSkyWindowTexture();
-    this.bounds = { mode: "room", minX: -3.35, maxX: 3.35, minZ: -3.35, maxZ: 3.35, blockedTiles: this.blocked };
+    this.bounds = {
+      mode: "room",
+      minX: -3.35,
+      maxX: 3.35,
+      minZ: -3.35,
+      maxZ: 3.35,
+      blockedTiles: this.blocked,
+      canStand: (wx, wz) => {
+        if (Math.abs(wx) > 3.9 || Math.abs(wz) > 3.9) return false;
+        const gx = Math.max(0, Math.min(7, Math.floor(wx + 4)));
+        const gz = Math.max(0, Math.min(7, Math.floor(wz + 4)));
+        return !this.blocked.has(`${gx},${gz}`);
+      },
+    };
+    this.meal = new MealSceneController(this.scene, this.furnitureGroup, this.blocked);
 
     this.buildShell(null);
     this.buildBuiltIns();
@@ -276,7 +376,19 @@ export class RoomWorld {
     this.decorGroup.add(this.tileHighlight);
     this.disposables.push(gg, gm, hg, hm);
 
-    this.actor = new PetActor({ id: input.id, name: input.name, genome: this.genome, wearables: { head: null, face: null, back: null } }, opts.textures, 0, 1, this.bounds);
+    this.actor = new PetActor(
+      {
+        id: input.id,
+        name: input.name,
+        genome: this.genome,
+        wearables: this.wearables,
+        bondLevel: this.bondLevel,
+      },
+      opts.textures,
+      0,
+      1,
+      this.bounds
+    );
     this.actor.hitMesh.userData.petId = input.id;
     // rooms render at 32 RT px per unit: a 2-unit sprite keeps 1 sprite px = 1 RT px
     this.actor.group.scale.setScalar(ROOM_PET_SCALE);
@@ -294,7 +406,7 @@ export class RoomWorld {
 
   private buildShell(themeId: string | null): void {
     const native = themeId === null || NATIVE_THEME[this.theme].includes(themeId);
-    const key = native ? `native:${this.theme}` : `theme:${themeId}`;
+    const key = native ? `native:${this.theme}:${themeId ?? "default"}` : `theme:${themeId}`;
     if (key === this.shellKey) return;
     this.shellKey = key;
     for (const d of this.shellDisposables) d.dispose();
@@ -307,7 +419,19 @@ export class RoomWorld {
     let floorTex: THREE.Texture;
     let lowerTex: THREE.Texture;
     let wallScale = 1;
-    if (native) {
+    if (themeId === "theme_kitchen") {
+      wallTex = pixelTexture(paintKitchenWall(), true);
+      floorTex = pixelTexture(paintChecker("#efe2c8", "#dca487"), true);
+      lowerTex = pixelTexture(paintTileWall(), true);
+      wallScale = 1;
+      sd.push(wallTex, floorTex, lowerTex);
+    } else if (themeId === "theme_greenhouse") {
+      wallTex = pixelTexture(paintGreenhouseWall(), true);
+      floorTex = pixelTexture(paintGreenhouseFloor(), true);
+      lowerTex = pixelTexture(paintPlanksTinted(["#c8d6e0", "#d8e4ec", "#e8f0f5", "#f6fafc"]), true);
+      wallScale = 1;
+      sd.push(wallTex, floorTex, lowerTex);
+    } else if (native) {
       const wallCanvas = t === "saju" ? paintConstellationWall() : t === "weather" ? paintSkyWall() : paintCreamWall();
       wallScale = t === "saju" || t === "weather" ? 1 : 2; // rooms draw at 32 RT px per unit
       const floorCanvas =
@@ -344,13 +468,24 @@ export class RoomWorld {
       lowerTex = rep(this.opts.textures.getFloorTexture(themeId!));
       wallScale = 1;
     }
-    const trimColor = t === "saju" ? "#b8934a" : t === "meal" ? "#7fb39a" : t === "weather" ? "#6f8fa8" : "#8d6a4a";
+    const trimColor =
+      themeId === "theme_kitchen"
+        ? "#7fb39a"
+        : themeId === "theme_greenhouse"
+          ? "#5c8c7c"
+          : t === "saju"
+            ? "#b8934a"
+            : t === "meal"
+              ? "#7fb39a"
+              : t === "weather"
+                ? "#6f8fa8"
+                : "#8d6a4a";
     const mats = {
-      wall: new THREE.MeshLambertMaterial({ map: wallTex }),
-      floor: new THREE.MeshLambertMaterial({ map: floorTex }),
-      lower: new THREE.MeshLambertMaterial({ map: lowerTex, color: native ? "#ffffff" : "#c8c0b8" }),
-      trim: new THREE.MeshLambertMaterial({ color: trimColor }),
-      base: new THREE.MeshLambertMaterial({ color: t === "saju" ? "#141a30" : "#2b2320" }),
+      wall: patchRoomMaterial(new THREE.MeshLambertMaterial({ map: wallTex }), this.worldUniforms),
+      floor: patchRoomMaterial(new THREE.MeshLambertMaterial({ map: floorTex }), this.worldUniforms),
+      lower: patchRoomMaterial(new THREE.MeshLambertMaterial({ map: lowerTex, color: native ? "#ffffff" : "#c8c0b8" }), this.worldUniforms),
+      trim: patchRoomMaterial(new THREE.MeshLambertMaterial({ color: trimColor }), this.worldUniforms),
+      base: patchRoomMaterial(new THREE.MeshLambertMaterial({ color: t === "saju" ? "#141a30" : "#2b2320" }), this.worldUniforms),
     };
     Object.values(mats).forEach((m) => sd.push(m));
     const add = (geom: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, cast = true) => {
@@ -454,10 +589,10 @@ export class RoomWorld {
     const batch = new MeshBatcher((key) => {
       let m = mats.get(key);
       if (m) return m;
-      if (key === "drawers") m = new THREE.MeshLambertMaterial({ map: pixelTexture(paintDrawers(), true), vertexColors: true });
+      if (key === "drawers") m = patchRoomMaterial(new THREE.MeshLambertMaterial({ map: pixelTexture(paintDrawers(), true), vertexColors: true }), this.worldUniforms);
       else if (key === "emissive") m = new THREE.MeshBasicMaterial({ vertexColors: true });
-      else if (key === "stone") m = new THREE.MeshLambertMaterial({ map: getBuildTexture("stoneWall"), vertexColors: true });
-      else m = new THREE.MeshLambertMaterial({ vertexColors: true });
+      else if (key === "stone") m = patchRoomMaterial(new THREE.MeshLambertMaterial({ map: getBuildTexture("stoneWall"), vertexColors: true }), this.worldUniforms);
+      else m = patchRoomMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), this.worldUniforms);
       mats.set(key, m);
       return m;
     });
@@ -470,7 +605,7 @@ export class RoomWorld {
     };
     const Z = ALCOVE_Z;
     const shelf = (x: number) => {
-      const b = buildFurnitureMesh("bookshelf_tall", 0, this.opts.textures);
+      const b = buildFurnitureMesh("bookshelf_tall", 0, this.opts.textures, this.worldUniforms);
       b.group.position.set(x, 0, Z - 0.1);
       b.group.traverse((o) => {
         if (o instanceof THREE.Mesh) {
@@ -496,7 +631,12 @@ export class RoomWorld {
       const px = -1.2;
       cyl("flat", 0.3, 0.34, 0.7, 8, px, 0.35, Z, "#3e3560");
       cyl("flat", 0.24, 0.26, 0.08, 8, px, 0.74, Z, "#d1a645");
-      batch.add(new THREE.SphereGeometry(0.22, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), "emissive", { position: [px, 0.78, Z], tint: "#9fb0ff" });
+      const domeGeo = new THREE.SphereGeometry(0.22, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
+      const domeMat = new THREE.MeshBasicMaterial({ color: "#9fb0ff" });
+      const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+      domeMesh.position.set(px, 0.78, Z);
+      this.env.add(domeMesh);
+      this.sajuDomeMat = domeMat;
       this.projectorPos.set(px, 1.0, Z);
       // brass globe + star mobile
       cyl("flat", 0.06, 0.08, 0.4, 6, 3.3, 0.2, Z, "#6a4a32");
@@ -621,24 +761,26 @@ export class RoomWorld {
   private buildStarField(): void {
     const n = 90;
     const r = rng(5);
+    this.starData = [];
     for (let i = 0; i < n; i++) this.starData.push({ a: r() * Math.PI * 2, e: 0.15 + r() * 0.9, sp: 0.8 + r() * 0.4 });
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    const cv = document.createElement("canvas");
-    cv.width = cv.height = 8;
-    const ctx = cv.getContext("2d")!;
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(3, 1, 2, 6);
-    ctx.fillRect(1, 3, 6, 2);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.magFilter = tex.minFilter = THREE.NearestFilter;
-    tex.generateMipmaps = false;
-    const m = new THREE.PointsMaterial({ size: 7, sizeAttenuation: false, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.stars = new THREE.Points(g, m);
-    this.stars.frustumCulled = false;
-    this.scene.add(this.stars);
-    this.disposables.push(g, m, tex);
+    // Crisp 1-2 RT px star quads (~0.045 world units at 32 px/unit) replacing oversized PointsMaterial
+    const g = new THREE.PlaneGeometry(0.045, 0.045);
+    const m = new THREE.MeshBasicMaterial({
+      color: "#ffffff",
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const inst = new THREE.InstancedMesh(g, m, n);
+    inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const c = new THREE.Color("#d9e5ff");
+    for (let i = 0; i < n; i++) inst.setColorAt(i, c);
+    inst.frustumCulled = false;
+    inst.visible = false;
+    this.stars = inst;
+    this.scene.add(inst);
+    this.disposables.push(g, m);
   }
 
   /* ───────── furniture on the grid ───────── */
@@ -667,7 +809,7 @@ export class RoomWorld {
     for (const it of items) {
       const gx = Math.max(0, Math.min(7, Math.round(it.x)));
       const gz = Math.max(0, Math.min(7, Math.round(it.y)));
-      const built = buildFurnitureMesh(it.itemId, it.rotation, this.opts.textures);
+      const built = buildFurnitureMesh(it.itemId, it.rotation, this.opts.textures, this.worldUniforms);
       built.group.position.set(g2w(gx), 0, g2w(gz));
       built.group.userData.furnitureItemId = it.itemId;
       built.group.userData.furniturePlacementId = null;
@@ -684,8 +826,10 @@ export class RoomWorld {
       this.lamps.push(...built.lamps);
       this.placed.set(it.key, { key: it.key, itemId: it.itemId, gx, gz, group: built.group });
     }
-    this.meal?.dispose();
-    this.meal = new MealSceneController(this.scene, this.furnitureGroup, this.blocked);
+    this.meal?.onFurnitureRebuilt();
+    if (this.savedWaterGauge) this.meal?.setWaterGauge(this.savedWaterGauge);
+    if (this.recentFoods.length > 0) this.meal?.showStaticFoods(this.recentFoods);
+    if (this.sajuElementActive) this.applySajuCrystalTint();
     this.refreshSelection();
     // if the pet now stands inside furniture, its own escape logic walks it out
   }
@@ -835,7 +979,7 @@ export class RoomWorld {
     const a = this.actor;
     if (!p || !a || this.decorMode) return;
     if (p.itemId === "water_station" && this.meal?.playDrink(a)) return;
-    if (p.itemId === "tea_table" && this.meal?.playEat(a, ["밥", "국", "반찬"], undefined, { x: 0, z: 8 })) return;
+    if ((p.itemId === "tea_table" || p.itemId === "dining_table_wood") && this.meal?.playEat(a, this.mealFoodsForReaction(), undefined, { x: 0, z: 8 })) return;
     const spot = this.nearestFree(p.gx, p.gz);
     a.runScript({
       kind: "walk",
@@ -847,6 +991,124 @@ export class RoomWorld {
         else a.triggerHappy(1.2);
       },
     });
+  }
+
+  /** Sets continuous sun sky color & weather from VillageApi (falls back to period when unset). */
+  setSun(sun: { sky?: string | THREE.Color | null }, weather?: WeatherMix | null): void {
+    if (sun?.sky != null) {
+      this.sunSkyHex = typeof sun.sky === "string" ? sun.sky : `#${sun.sky.getHexString()}`;
+    }
+    if (weather) this.wx = weather;
+    this.lastPeriod = null; // force backdrop refresh on next update
+  }
+
+  /** Pushes real logged foods & today's water gauge into a meal room (auto-persists across furniture edits). */
+  setMealContext(ctx: { foods?: string[]; water?: WaterGaugeInfo | null }): void {
+    if (ctx.foods !== undefined) {
+      this.recentFoods = [...ctx.foods];
+      if (this.recentFoods.length > 0) this.meal?.showStaticFoods(this.recentFoods);
+    }
+    if (ctx.water !== undefined) {
+      this.setWaterGauge(ctx.water);
+    }
+  }
+
+  setWaterGauge(info: WaterGaugeInfo | null): void {
+    this.savedWaterGauge = info;
+    this.meal?.setWaterGauge(info);
+  }
+
+  /** Applies dominant 오행 (Five-Element) tint to saju room crystals & star projector. */
+  setSajuElement(element: string | null): void {
+    this.sajuElementActive = element !== null;
+    this.sajuElementColor.set(resolveSajuElementColor(element));
+    this.applySajuCrystalTint();
+  }
+
+  private applySajuCrystalTint(): void {
+    const colHex = `#${this.sajuElementColor.getHexString()}`;
+    this.furnitureGroup.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.userData.sajuCrystal) {
+        const mat = o.material as THREE.MeshStandardMaterial;
+        mat.color.copy(this.sajuElementColor);
+        mat.emissive.copy(this.sajuElementColor);
+      }
+    });
+    for (const l of this.lamps) {
+      if (l.emissiveMaterial && l.colorHex && (l.colorHex === "#7b9be6" || l.colorHex === "#738ce8" || this.sajuElementActive)) {
+        // Only retint lamps tied to a crystal orb / star globe
+        let isCrystal = false;
+        l.light.parent?.traverse((child) => {
+          if (child.userData.sajuCrystal) isCrystal = true;
+        });
+        if (isCrystal) {
+          l.colorHex = colHex;
+          l.light.color.copy(this.sajuElementColor);
+          l.emissiveMaterial.color.copy(this.sajuElementColor);
+          l.emissiveMaterial.emissive.copy(this.sajuElementColor);
+        }
+      }
+    }
+    if (this.sajuDomeMat) {
+      this.sajuDomeMat.color.copy(this.sajuElementColor);
+    }
+  }
+
+  /** Updates room pet genome, wearables & bondLevel to stay in parity with the village. */
+  setPetAppearance(next: Pick<VillagePetInput, "species" | "formStage" | "category" | "genome" | "wearables" | "bondLevel">): void {
+    this.genome = genomeFromInput(next);
+    this.wearables = wearablesFromInput(next);
+    this.bondLevel = next.bondLevel ?? 1;
+    this.actor?.updateData({
+      id: this.input.id,
+      name: this.input.name,
+      genome: this.genome,
+      wearables: this.wearables,
+      bondLevel: this.bondLevel,
+      animState: this.routine === "sleep" && !this.activity ? "rest" : undefined,
+    });
+  }
+
+  /** World positions of feet & top for the room pet (for screen-space segment hit-testing). */
+  getPetHitPoints(): { id: number; feet: THREE.Vector3; head: THREE.Vector3 } | null {
+    const a = this.actor;
+    if (!a) return null;
+    this._hitFeet.copy(a.group.position);
+    const top = a.getBodyWorld().top;
+    this._hitHead.copy(top);
+    return { id: a.id, feet: this._hitFeet, head: this._hitHead };
+  }
+
+  /** Screen-space capsule tap test (34 px min radius, identical to village tap targeting). */
+  pickPetScreen(
+    px: number,
+    py: number,
+    camera: THREE.Camera,
+    pipe: PixelPipeline,
+    dpr: number,
+    radiusPx = 34
+  ): number | null {
+    const pts = this.getPetHitPoints();
+    if (!pts) return null;
+    this._pickA.copy(pts.feet).project(camera);
+    this._pickB.copy(pts.head).project(camera);
+    if (this._pickA.z > 1 || this._pickB.z > 1) return null;
+    const A = pipe.ndcToCss(this._pickA.x, this._pickA.y, dpr);
+    const B = pipe.ndcToCss(this._pickB.x, this._pickB.y, dpr);
+    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    const t =
+      len > 0
+        ? Math.max(0, Math.min(1, ((px - A.x) * (B.x - A.x) + (py - A.y) * (B.y - A.y)) / (len * len)))
+        : 0;
+    const d = Math.hypot(px - (A.x + (B.x - A.x) * t), py - (A.y + (B.y - A.y) * t));
+    const radius = Math.max(radiusPx, len * 0.42);
+    return d <= radius ? pts.id : null;
+  }
+
+  private mealFoodsForReaction(foods?: string[]): string[] {
+    if (foods && foods.length > 0) return foods;
+    if (this.recentFoods.length > 0) return this.recentFoods;
+    return ["밥", "국", "반찬"];
   }
 
   private restTimer = 0;
@@ -882,6 +1144,15 @@ export class RoomWorld {
   setWeather(mix: WeatherMix, night: number): void {
     this.wx = mix;
     this.wxNight = night;
+    if (this.lastPeriod) {
+      (this.scene.background as THREE.Color).set(
+        roomBackdropColor(this.lastPeriod, {
+          skyHex: this.sunSkyHex,
+          cloud: mix.cloud,
+          rain: mix.rain,
+        })
+      );
+    }
   }
 
   private updateWeather(dt: number, rm: boolean): void {
@@ -978,7 +1249,8 @@ export class RoomWorld {
       id: this.input.id,
       name: this.input.name,
       genome: this.genome,
-      wearables: { head: null, face: null, back: null },
+      wearables: this.wearables,
+      bondLevel: this.bondLevel,
       animState: slot === "sleep" ? "rest" : undefined,
     });
     this.zzz.visible = slot === "sleep";
@@ -990,14 +1262,16 @@ export class RoomWorld {
       else a.group.position.copy(v);
     }
     if (slot === "wake") a.triggerHappy(2.2);
-    if (slot === "meal" && this.meal && animate) this.meal.playEat(a, ["밥", "국", "나물"], undefined, { x: 0, z: 8 });
+    if (slot === "meal" && this.meal && animate) {
+      this.meal.playEat(a, this.mealFoodsForReaction(), undefined, { x: 0, z: 8 });
+    }
   }
 
-  playReaction(kind: "happy" | "eat" | "drink" | "levelup"): boolean {
+  playReaction(kind: "happy" | "eat" | "drink" | "levelup", foods?: string[]): boolean {
     const a = this.actor;
     if (!a) return false;
     if (kind === "drink" && this.meal?.playDrink(a)) return true;
-    if (kind === "eat" && this.meal?.playEat(a, ["밥", "국", "반찬"], undefined, { x: 0, z: 8 })) return true;
+    if (kind === "eat" && this.meal?.playEat(a, this.mealFoodsForReaction(foods), undefined, { x: 0, z: 8 })) return true;
     a.triggerHappy(kind === "levelup" ? 2.6 : 1.6);
     return true;
   }
@@ -1014,10 +1288,18 @@ export class RoomWorld {
     const period = lighting.period;
     if (period !== this.lastPeriod) {
       this.lastPeriod = period;
-      this.opts.textures.updateSkyWindowTexture(this.skyTex, period, this.theme === "saju" ? "theme_observatory" : "theme_cozy_loft");
+      const winTheme =
+        this.themeId ??
+        (this.theme === "saju" ? "theme_observatory" : this.theme === "weather" ? "theme_rooftop" : "theme_cozy_loft");
+      this.opts.textures.updateSkyWindowTexture(this.skyTex, period, winTheme);
       const night = period === "night";
       const sunset = period === "sunset";
-      this.scene.background = new THREE.Color(night ? "#0b0f1e" : sunset ? "#2a1e2e" : "#1a1f2e");
+      const bgHex = roomBackdropColor(period, {
+        skyHex: this.sunSkyHex,
+        cloud: this.wx?.cloud ?? 0,
+        rain: this.wx?.rain ?? 0,
+      });
+      (this.scene.background as THREE.Color).set(bgHex);
       this.hemi.color.set(night ? "#8090d0" : sunset ? "#ffc8a8" : "#fff4e4");
       this.hemi.groundColor.set(night ? "#1a1830" : "#3a3040");
       this.hemi.intensity = night ? 0.85 : sunset ? 1.25 : 1.55;
@@ -1028,6 +1310,7 @@ export class RoomWorld {
       const shaft = this.shell.getObjectByName("shaft") as THREE.Mesh | undefined;
       if (shaft) (shaft.material as THREE.MeshBasicMaterial).opacity = night ? 0.0 : sunset ? 0.1 : 0.08;
     }
+    this.worldUniforms.uSunLum.value = Math.max(0.5, this.sun.intensity);
     applyFurnitureLighting(this.lamps, lighting);
     const night = period === "night" ? 1 : period === "sunset" ? 0.5 : 0;
     this.lampLight.intensity = night * 6;
@@ -1042,7 +1325,8 @@ export class RoomWorld {
           id: this.input.id,
           name: this.input.name,
           genome: this.genome,
-          wearables: { head: null, face: null, back: null },
+          wearables: this.wearables,
+          bondLevel: this.bondLevel,
           animState: this.restTimer > 0 || this.routine === "sleep" ? "rest" : undefined,
         });
       }
@@ -1052,9 +1336,57 @@ export class RoomWorld {
       a.motionVolume = this.motion;
       a.setLit(this.lit);
       a.lightWorld.copy(this.sun.position).normalize();
-      // the room's warm lamp light (desk lamp / hearth) at dusk and night
-      a.lampWorld = this.lampLight.position;
-      a.lampStrength = period === "night" ? 0.8 : period === "sunset" ? 0.35 : 0;
+
+      // Wire up to 4 active placed lamps (+ hearth fire / alcove ceiling lamp fallback) into pet shader
+      const px = a.group.position.x;
+      const pz = a.group.position.z;
+      const bIdx = this._lampBestIdx;
+      const bDist = this._lampBestDist;
+      bIdx[0] = bIdx[1] = bIdx[2] = bIdx[3] = -1;
+      bDist[0] = bDist[1] = bDist[2] = bDist[3] = 8.5;
+      for (let li = 0; li < this.lamps.length; li++) {
+        const l = this.lamps[li];
+        if (l.light.intensity <= 0.02) continue;
+        l.light.getWorldPosition(this._lampPos);
+        const d = Math.hypot(this._lampPos.x - px, this._lampPos.z - pz);
+        if (d >= bDist[3]) continue;
+        let slot = 3;
+        while (slot > 0 && d < bDist[slot - 1]) {
+          bDist[slot] = bDist[slot - 1];
+          bIdx[slot] = bIdx[slot - 1];
+          slot--;
+        }
+        bDist[slot] = d;
+        bIdx[slot] = li;
+      }
+      let lampCount = 0;
+      for (let k = 0; k < MAX_PET_LAMPS; k++) {
+        const idx = bIdx[k];
+        if (idx < 0) break;
+        const l = this.lamps[idx];
+        l.light.getWorldPosition(this._lampPos);
+        const inp = a.lampInputs[lampCount];
+        inp.pos.copy(this._lampPos);
+        inp.strength = Math.min(1.2, Math.max(0.2, (l.light.intensity / Math.max(0.5, l.baseIntensity)) * (1 - bDist[k] / 8.5) * 1.1));
+        inp.color.set(l.colorHex ?? "#ffd29a");
+        lampCount++;
+      }
+      if (this.fireLight && this.fireLight.intensity > 0.05 && lampCount < MAX_PET_LAMPS) {
+        const inp = a.lampInputs[lampCount];
+        inp.pos.copy(this.fireLight.position);
+        inp.strength = Math.min(0.95, 0.35 + night * 0.45);
+        inp.color.copy(this._fireColor);
+        lampCount++;
+      }
+      if (lampCount === 0 && night > 0.01) {
+        const inp = a.lampInputs[0];
+        inp.pos.copy(this.lampLight.position);
+        inp.strength = period === "night" ? 0.8 : 0.35;
+        inp.color.copy(this._alcoveLampColor);
+        lampCount = 1;
+      }
+      a.lampCount = lampCount;
+
       if (!this.aligner) a.renderOffset.set(0, 0, 0);
       if (this.aligner) this.aligner(a.group.position, a.renderOffset);
       a.facings8 = this.facings8;
@@ -1076,34 +1408,52 @@ export class RoomWorld {
       this.ghost.position.x = (this.ghost.userData.baseX as number) + Math.sin(this.ghostShake * 52) * 0.06 * (this.ghostShake / 0.24);
     }
 
-    // projector stars on the back and left walls
+    // Crisp 1-2px projector stars on back & left walls (dimmed/hidden in daytime)
     if (this.stars) {
-      const pos = this.stars.geometry.attributes.position.array as Float32Array;
-      const col = this.stars.geometry.attributes.color.array as Float32Array;
-      const strength = 0.35 + night * 0.65;
-      const o = this.projectorPos;
-      for (let i = 0; i < this.starData.length; i++) {
-        const s = this.starData[i];
-        const ang = s.a + (rm ? 0 : this.time * 0.12);
-        const dx = Math.cos(ang);
-        const dz = Math.sin(ang);
-        let tHit = Infinity;
-        if (dz < -0.05) tHit = Math.min(tHit, (BACK_Z + 0.02 - o.z) / dz);
-        if (dx < -0.05) tHit = Math.min(tHit, (-3.98 - o.x) / dx);
-        const y = o.y + s.e * tHit;
-        const visible = Number.isFinite(tHit) && y > 1.15 && y < 3.2;
-        // hidden stars park below the floor (never write Infinity/NaN into the buffer)
-        pos[i * 3] = visible ? o.x + dx * tHit : o.x;
-        pos[i * 3 + 1] = visible ? y : -10;
-        pos[i * 3 + 2] = visible ? o.z + dz * tHit : o.z;
-        const tw = rm ? 1 : 0.65 + 0.35 * Math.sin(this.time * 3 * s.sp + i);
-        const k = visible ? strength * tw : 0;
-        col[i * 3] = 0.85 * k;
-        col[i * 3 + 1] = 0.9 * k;
-        col[i * 3 + 2] = 1.0 * k;
+      const starStrength = period === "night" ? 1.0 : period === "sunset" ? 0.42 : 0.0;
+      this.stars.visible = starStrength > 0.04;
+      if (this.stars.visible) {
+        const o = this.projectorPos;
+        const baseR = this.sajuElementActive ? this.sajuElementColor.r : 0.85;
+        const baseG = this.sajuElementActive ? this.sajuElementColor.g : 0.9;
+        const baseB = this.sajuElementActive ? this.sajuElementColor.b : 1.0;
+        for (let i = 0; i < this.starData.length; i++) {
+          const s = this.starData[i];
+          const ang = s.a + (rm ? 0 : this.time * 0.12);
+          const dx = Math.cos(ang);
+          const dz = Math.sin(ang);
+          let tHit = Infinity;
+          let hitLeft = false;
+          if (dz < -0.05) {
+            tHit = (BACK_Z + 0.03 - o.z) / dz;
+          }
+          if (dx < -0.05) {
+            const tl = (-3.97 - o.x) / dx;
+            if (tl < tHit) {
+              tHit = tl;
+              hitLeft = true;
+            }
+          }
+          const y = o.y + s.e * tHit;
+          const visible = Number.isFinite(tHit) && tHit > 0 && y > 1.15 && y < 3.2;
+          if (visible) {
+            this._starPos.set(o.x + dx * tHit, y, o.z + dz * tHit);
+            this._starQuat.setFromAxisAngle(STAR_UP_AXIS, hitLeft ? Math.PI / 2 : 0);
+            this._starScale.set(1, 1, 1);
+          } else {
+            this._starPos.set(o.x, -10, o.z);
+            this._starScale.set(0, 0, 0);
+          }
+          this._starMat4.compose(this._starPos, this._starQuat, this._starScale);
+          this.stars.setMatrixAt(i, this._starMat4);
+          const tw = rm ? 1 : 0.65 + 0.35 * Math.sin(this.time * 3 * s.sp + i);
+          const k = visible ? starStrength * tw : 0;
+          this._starCol.setRGB(baseR * k, baseG * k, baseB * k);
+          this.stars.setColorAt(i, this._starCol);
+        }
+        this.stars.instanceMatrix.needsUpdate = true;
+        if (this.stars.instanceColor) this.stars.instanceColor.needsUpdate = true;
       }
-      this.stars.geometry.attributes.position.needsUpdate = true;
-      this.stars.geometry.attributes.color.needsUpdate = true;
     }
     for (const s of this.steam) {
       s.age = (s.age + (rm ? 0 : dt)) % 2;

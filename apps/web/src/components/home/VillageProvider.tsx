@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { VillageEngineApi } from "@/lib/contracts";
+import { GameProvider } from "@/components/game/GameProvider";
 
 type Reaction = "happy" | "eat" | "drink" | "levelup";
 
@@ -161,5 +162,9 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
     [api, setApi, roomPetId, selectedPetId, enterRoom, exitRoom, playReaction, wipe, decorOn, setDecorOn, speech, say]
   );
 
-  return <VillageContext.Provider value={value}>{children}</VillageContext.Provider>;
+  return (
+    <VillageContext.Provider value={value}>
+      <GameProvider>{children}</GameProvider>
+    </VillageContext.Provider>
+  );
 }

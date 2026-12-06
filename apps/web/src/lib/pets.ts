@@ -47,10 +47,20 @@ export interface PlacedFurnitureItem {
   rotation: number;
 }
 
+export interface PlacedYardItemSummary {
+  id: number;
+  itemId: string;
+  x: number;
+  z: number;
+  rotation: number;
+}
+
 export interface PetRoomSummary {
   id: number;
   themeId: string;
+  houseSkinId?: string;
   furniture: PlacedFurnitureItem[];
+  yard?: PlacedYardItemSummary[];
 }
 
 export interface PetSummary {
@@ -109,6 +119,7 @@ export const PET_WITH_ROOM_INCLUDE = {
   room: {
     include: {
       furniture: { orderBy: { id: "asc" as const } },
+      yardItems: { orderBy: { id: "asc" as const } },
     },
   },
 } as const;
@@ -151,11 +162,19 @@ export function serializePet(pet: {
   room?: {
     id: number;
     themeId: string;
+    houseSkinId?: string;
     furniture: {
       id: number;
       itemId: string;
       x: number;
       y: number;
+      rotation: number;
+    }[];
+    yardItems?: {
+      id: number;
+      itemId: string;
+      x: number;
+      z: number;
       rotation: number;
     }[];
   } | null;
@@ -194,12 +213,20 @@ export function serializePet(pet: {
       ? {
           id: pet.room.id,
           themeId: pet.room.themeId,
+          houseSkinId: pet.room.houseSkinId ?? "skin_default",
           furniture: pet.room.furniture.map((f) => ({
             id: f.id,
             itemId: f.itemId,
             x: f.x,
             y: f.y,
             rotation: f.rotation,
+          })),
+          yard: (pet.room.yardItems ?? []).map((y) => ({
+            id: y.id,
+            itemId: y.itemId,
+            x: y.x,
+            z: y.z,
+            rotation: y.rotation,
           })),
         }
       : null,

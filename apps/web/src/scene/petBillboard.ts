@@ -1,5 +1,9 @@
 import * as THREE from "three";
 import {
+  ATLAS_H,
+  ATLAS_W,
+  atlasCellIndex,
+  atlasCellRect,
   composePetFrame,
   getAnimationFrameCount,
   supportsDiagonalFacings,
@@ -7,13 +11,29 @@ import {
   GRID_SIZE,
   type AnimState,
   type FacingDirection,
+  type LitFacing,
   type PetGenome,
   type PetWearables,
 } from "@respec/pixel-engine";
 import type { TimePeriod } from "../lib/types";
 import { configurePixelTexture, type TextureRegistry } from "./textures";
-import { breathOffset, motionDeform, relativeYaw, resolveFacing8, toFacing4, turnScaleAt } from "./petMotion";
-import { getPetLitProvider, type PetLitProvider } from "./petLit";
+import {
+  breathOffset,
+  relativeYaw,
+  resolveFacing8,
+  toFacing4,
+  turnScaleAt,
+  writeMotionDeform,
+  type MotionDeform,
+} from "./petMotion";
+import {
+  buildPetLitAtlasSync,
+  recordFrameSwitch,
+  requestPetLitAtlas,
+  type PetLitAtlas,
+} from "./petLit";
+
+export const MAX_PET_LAMPS = 4;
 
 type LitUniforms = {
   uLit: { value: number };
@@ -27,18 +47,74 @@ type LitUniforms = {
   uMinStep: { value: number };
 };
 
+export interface UnlitPetUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  tAtlasColor: { value: THREE.Texture | null };
+  tAtlasA: { value: THREE.Texture | null };
+  tAtlasB: { value: THREE.Texture | null };
+  tRamp: { value: THREE.Texture | null };
+  uRampRows: { value: number };
+  uAtlasSize: { value: THREE.Vector2 };
+  uFrameRect: { value: THREE.Vector4 };
+  uMirror: { value: number };
+  uLit: { value: number };
+  uDeform: { value: THREE.Vector4 };
+  uBody: { value: THREE.Vector2 };
+  uSunDir: { value: THREE.Vector3 };
+  uSunWeight: { value: number };
+  uAmbientLift: { value: number };
+  uSceneTint: { value: THREE.Color };
+  uMinStep: { value: number };
+  uLampDir: { value: THREE.Vector4[] };
+  uLampCol: { value: THREE.Color[] };
+  uRim: { value: number };
+  uRimColor: { value: THREE.Color };
+  uBondGlow: { value: number };
+}
+
 /** Fill: the key light is nudged toward the viewer so the pet's front never sinks into deep shadow. */
 export const LIT_FILL = 0.45;
 
 /** Rim colour per period: soft sky by day, warm at sunset, cool moonlight at night. */
-const RIM_COLOR: Record<TimePeriod, string> = { morning: "#d8ecff", day: "#d8ecff", sunset: "#ffd2b0", night: "#b9cdf5" };
+const RIM_COLOR: Record<TimePeriod, string> = {
+  morning: "#d8ecff",
+  day: "#d8ecff",
+  sunset: "#ffd2b0",
+  night: "#b9cdf5",
+};
+
+/** Single-pass atmospheric tint in hex (converted to linear by Three.js Color); keeps ramps unwashed. */
+const SCENE_TINT: Record<TimePeriod, string> = {
+  morning: "#fff5eb",
+  day: "#fafcff",
+  sunset: "#ffd1c2",
+  night: "#c5d6f5",
+};
 
 /** Hard-edged pixel ground shadow (dithered rim) shared by every pet. */
-let pixelShadowTex: THREE.CanvasTexture | null = null;
-function getPixelShadowTexture(): THREE.CanvasTexture {
+let pixelShadowTex: THREE.Texture | null = null;
+function getPixelShadowTexture(): THREE.Texture {
   if (pixelShadowTex) return pixelShadowTex;
   const w = 32;
   const h = 12;
+  if (typeof document === "undefined") {
+    const data = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = (x + 0.5 - w / 2) / (w / 2);
+        const dy = (y + 0.5 - h / 2) / (h / 2);
+        const r = dx * dx + dy * dy;
+        if (r > 1) continue;
+        if (r > 0.62 && (x + y) % 2) continue;
+        const i = (y * w + x) * 4;
+        data[i + 3] = 255;
+      }
+    }
+    const dt = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
+    dt.needsUpdate = true;
+    pixelShadowTex = configurePixelTexture(dt);
+    return pixelShadowTex;
+  }
   const cv = document.createElement("canvas");
   cv.width = w;
   cv.height = h;
@@ -69,6 +145,13 @@ export interface ScenePetInput {
   wearables: PetWearables;
   mood?: string;
   animState?: AnimState;
+  bondLevel?: number;
+}
+
+export interface PetLampInput {
+  pos: THREE.Vector3;
+  strength: number;
+  color: THREE.Color;
 }
 
 export interface WanderBounds {
@@ -78,6 +161,8 @@ export interface WanderBounds {
   minZ: number;
   maxZ: number;
   blockedTiles: Set<string>;
+  /** Optional world-space walkability check for village/room peer separation. */
+  canStand?: (wx: number, wz: number) => boolean;
 }
 
 const SPRITE_WORLD_SIZE = 1.66;
@@ -497,6 +582,243 @@ export function createPetBillboardMaterial(
   return mat;
 }
 
+/**
+ * Creates a single-pass unlit ShaderMaterial for 2D pixel pets.
+ * Evaluates directional sun + up to 4 lamp lights through the calibrated hue-shift ramp LUT
+ * with zero PBR double-lighting and zero per-frame texture uploads via atlas UV selection.
+ */
+export function createUnlitPetMaterial(initialTex: THREE.Texture): THREE.ShaderMaterial {
+  const uniforms: UnlitPetUniforms = {
+    tAtlasColor: { value: initialTex },
+    tAtlasA: { value: null },
+    tAtlasB: { value: null },
+    tRamp: { value: null },
+    uRampRows: { value: 1 },
+    uAtlasSize: { value: new THREE.Vector2(GRID_SIZE, GRID_SIZE) },
+    uFrameRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uMirror: { value: 0 },
+    uLit: { value: 0 },
+    uDeform: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uBody: { value: new THREE.Vector2(5, 40) },
+    uSunDir: { value: new THREE.Vector3(-0.45, 0.7, 0.55).normalize() },
+    uSunWeight: { value: 1 },
+    uAmbientLift: { value: 0 },
+    uSceneTint: { value: new THREE.Color(SCENE_TINT.day) },
+    uMinStep: { value: 0 },
+    uLampDir: { value: Array.from({ length: MAX_PET_LAMPS }, () => new THREE.Vector4(0, 0, 1, 0)) },
+    uLampCol: { value: Array.from({ length: MAX_PET_LAMPS }, () => new THREE.Color("#ffd29a")) },
+    uRim: { value: 0 },
+    uRimColor: { value: new THREE.Color("#b9cdf5") },
+    uBondGlow: { value: 0 },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: false,
+    depthWrite: true,
+    depthTest: true,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vPetUv;
+      void main() {
+        vPetUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tAtlasColor;
+      uniform sampler2D tAtlasA;
+      uniform sampler2D tAtlasB;
+      uniform sampler2D tRamp;
+      uniform float uRampRows;
+      uniform vec2 uAtlasSize;
+      uniform vec4 uFrameRect;
+      uniform float uMirror;
+      uniform float uLit;
+      uniform vec4 uDeform;
+      uniform vec2 uBody;
+      uniform vec3 uSunDir;
+      uniform float uSunWeight;
+      uniform float uAmbientLift;
+      uniform vec3 uSceneTint;
+      uniform float uMinStep;
+      uniform vec4 uLampDir[4];
+      uniform vec3 uLampCol[4];
+      uniform float uRim;
+      uniform vec3 uRimColor;
+      uniform float uBondGlow;
+      varying vec2 vPetUv;
+
+      float vgBayer(vec2 p) {
+        float x = mod(p.x, 2.0);
+        float y = mod(p.y, 2.0);
+        return (y < 1.0 ? (x < 1.0 ? 0.25 : 0.75) : (x < 1.0 ? 1.0 : 0.5)) - 0.5;
+      }
+
+      vec2 vgSide(vec2 d) {
+        return vec2(abs(d.x) > 0.38 ? sign(d.x) : 0.0, abs(d.y) > 0.38 ? sign(d.y) : 0.0);
+      }
+
+      vec2 cellUv(vec2 px) {
+        vec2 c = clamp(px, vec2(0.0), vec2(63.0));
+        if (uMirror > 0.5) c.x = 63.0 - c.x;
+        return uFrameRect.xy + (c + 0.5) / uAtlasSize;
+      }
+
+      float cellAlpha(vec2 px) {
+        if (px.x < 0.0 || px.x > 63.0 || px.y < 0.0 || px.y > 63.0) return 0.0;
+        return texture2D(tAtlasColor, cellUv(px)).a;
+      }
+
+      float cellKind(vec2 px) {
+        if (px.x < 0.0 || px.x > 63.0 || px.y < 0.0 || px.y > 63.0) return 0.0;
+        return texture2D(tAtlasA, cellUv(px)).a;
+      }
+
+      void main() {
+        vec2 dpx = floor(vPetUv * 64.0);
+        float row = dpx.y - uBody.x;
+        float h = max(uBody.y, 1.0);
+        float srcRow = row >= 0.0 ? floor(row * h / max(h + uDeform.y, 1.0)) : row;
+        float shift = floor(clamp(srcRow / h, 0.0, 1.0) * uDeform.x + 0.5);
+        float top = step(h * 0.72, srcRow);
+        vec2 spx = clamp(
+          vec2(dpx.x - shift - top * uDeform.z, srcRow + uBody.x - top * uDeform.w),
+          vec2(0.0),
+          vec2(63.0)
+        );
+        vec2 uv = cellUv(spx);
+        vec4 sampled = texture2D(tAtlasColor, uv);
+        if (sampled.a < 0.5) discard;
+
+        vec3 vgCol = sampled.rgb;
+        if (uLit > 0.5) {
+          vec4 la = texture2D(tAtlasA, uv);
+          vec4 lb = texture2D(tAtlasB, uv);
+
+          float lampWeightSum = 0.0;
+          vec3 lampAccum = vec3(0.0);
+          float lampLift = 0.0;
+
+          if (la.a < 0.25) {
+            vec3 n = la.xyz * 2.0 - 1.0;
+            if (uMirror > 0.5) n.x = -n.x;
+            n = normalize(n);
+
+            for (int i = 0; i < 4; i++) {
+              float str = uLampDir[i].w;
+              if (str > 0.001) {
+                float ldot = max(0.0, dot(n, uLampDir[i].xyz));
+                lampLift = max(lampLift, str * ldot);
+                float lw = str * smoothstep(0.1, 0.65, ldot);
+                lampAccum += uLampCol[i] * lw;
+                lampWeightSum += lw;
+              }
+            }
+
+            float v = max(dot(n, uSunDir) * uSunWeight + uAmbientLift, -0.22 + lampLift * 1.18);
+            float pale = step(0.52, dot(sampled.rgb, vec3(0.2126, 0.7152, 0.0722)));
+            float nearFeature = 0.0;
+            for (int k = 0; k < 4; k++) {
+              vec2 o = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0);
+              float ka = cellKind(spx + o);
+              nearFeature = max(nearFeature, step(0.25, ka) * step(ka, 0.75));
+            }
+            if (pale < 0.5 && nearFeature < 0.5) {
+              float bay = vgBayer(spx);
+              if (abs(v + 0.1) < 0.008) v = -0.1 + bay * 0.016;
+              if (abs(v - 0.32) < 0.008) v = 0.32 + bay * 0.016;
+            }
+            float st = max(uMinStep, v >= 0.88 ? 3.0 : (v >= 0.32 ? 2.0 : (v >= -0.1 ? 1.0 : 0.0)));
+            float prow = floor(lb.a * 255.0 + 0.5);
+            if (prow < 254.5) {
+              vgCol = texture2D(tRamp, vec2((st + 0.5) / 4.0, (prow + 0.5) / uRampRows)).rgb;
+            }
+            if (lampWeightSum > 0.001) {
+              vec3 lampAvg = lampAccum / lampWeightSum;
+              vgCol = mix(vgCol, vgCol * mix(vec3(1.0), lampAvg * 1.35, 0.65), min(1.0, lampWeightSum) * 0.8);
+            }
+            vec3 tint = lampWeightSum > 0.001
+              ? mix(uSceneTint, (lampAccum / lampWeightSum) * 1.15, clamp(lampWeightSum * 0.55, 0.0, 0.8))
+              : uSceneTint;
+            vgCol *= tint;
+          } else if (la.a > 0.75) {
+            vgCol = lb.rgb * mix(vec3(1.0), uSceneTint, 0.45);
+          } else {
+            vgCol = sampled.rgb * mix(vec3(1.0), uSceneTint, 0.4);
+          }
+
+          vec2 away = vgSide(-uSunDir.xy);
+          float awayEmpty = 1.0 - step(0.5, cellAlpha(spx + away));
+          vgCol = mix(vgCol, uRimColor, awayEmpty * uRim * step(0.5, dot(abs(away), vec2(1.0))));
+          if (uLampDir[0].w > 0.01) {
+            vec2 lside = vgSide(uLampDir[0].xy);
+            float lampEmpty = 1.0 - step(0.5, cellAlpha(spx + lside));
+            vgCol = mix(vgCol, uLampCol[0], min(1.0, lampEmpty * uLampDir[0].w * 0.45) * step(0.5, dot(abs(lside), vec2(1.0))));
+          }
+        } else {
+          vgCol = sampled.rgb * uSceneTint;
+          if (uRim > 0.001) {
+            float rimA = cellAlpha(spx + vec2(-1.0, 1.0));
+            float rimEdge = 1.0 - step(0.5, rimA);
+            vgCol = mix(vgCol, uRimColor, rimEdge * uRim);
+          }
+        }
+
+        if (uBondGlow > 0.001) {
+          float topEmpty = 1.0 - step(0.5, cellAlpha(spx + vec2(0.0, 1.0)));
+          vgCol = mix(vgCol, vec3(1.0, 0.90, 0.45), topEmpty * uBondGlow);
+        }
+
+        gl_FragColor = vec4(vgCol, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  mat.customProgramCacheKey = () => "pet-unlit-atlas-v1";
+  return mat;
+}
+
+/** Alpha-tested depth material sharing the pet's atlas & deform uniforms so cast shadows match silhouettes. */
+export function createPetDepthMaterial(petUniforms: UnlitPetUniforms): THREE.MeshDepthMaterial {
+  const depthMat = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
+    side: THREE.DoubleSide,
+  });
+  depthMat.onBeforeCompile = (shader) => {
+    shader.uniforms.tAtlasColor = petUniforms.tAtlasColor;
+    shader.uniforms.uAtlasSize = petUniforms.uAtlasSize;
+    shader.uniforms.uFrameRect = petUniforms.uFrameRect;
+    shader.uniforms.uMirror = petUniforms.uMirror;
+    shader.uniforms.uDeform = petUniforms.uDeform;
+    shader.uniforms.uBody = petUniforms.uBody;
+
+    shader.vertexShader =
+      `varying vec2 vPetDepthUv;\n` +
+      shader.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>\nvPetDepthUv = uv;`);
+
+    shader.fragmentShader =
+      `uniform sampler2D tAtlasColor;\nuniform vec2 uAtlasSize;\nuniform vec4 uFrameRect;\nuniform float uMirror;\nuniform vec4 uDeform;\nuniform vec2 uBody;\nvarying vec2 vPetDepthUv;\n` +
+      shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `{
+          vec2 dpx = floor(vPetDepthUv * 64.0);
+          float row = dpx.y - uBody.x;
+          float h = max(uBody.y, 1.0);
+          float srcRow = row >= 0.0 ? floor(row * h / max(h + uDeform.y, 1.0)) : row;
+          float shift = floor(clamp(srcRow / h, 0.0, 1.0) * uDeform.x + 0.5);
+          float top = step(h * 0.72, srcRow);
+          vec2 spx = clamp(vec2(dpx.x - shift - top * uDeform.z, srcRow + uBody.x - top * uDeform.w), vec2(0.0), vec2(63.0));
+          if (uMirror > 0.5) spx.x = 63.0 - spx.x;
+          vec2 depthUv = uFrameRect.xy + (spx + 0.5) / uAtlasSize;
+          if (texture2D(tAtlasColor, depthUv).a < 0.5) discard;
+        }`
+      );
+  };
+  depthMat.customProgramCacheKey = () => "pet-atlas-depth-v1";
+  return depthMat;
+}
+
 export interface PetScript {
   /** "walk": follow waypoints then finish immediately (village routine moves). */
   kind: "eat" | "drink" | "walk";
@@ -519,15 +841,21 @@ export class PetActor {
   readonly hitMesh: THREE.Mesh;
   readonly shadowMesh: THREE.Mesh;
 
-  private canvas: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D | null;
-  private texture: THREE.CanvasTexture;
-  private material: THREE.MeshStandardMaterial;
+  private material: THREE.ShaderMaterial;
+  private depthMaterial: THREE.MeshDepthMaterial;
+  private uniforms: UnlitPetUniforms;
+  private initialColorData: Uint8Array;
+  private initialColorTex: THREE.DataTexture;
+  private fallbackData: Uint8Array | null = null;
+  private fallbackTex: THREE.DataTexture | null = null;
+  private atlas: PetLitAtlas | null = null;
+  private atlasRequestToken = 0;
+  private disposed = false;
   private frameCache = new Map<string, CachedFrame>();
 
   private data: ScenePetInput;
   private visualSig: string;
-  private frameImageData: ImageData | null = null;
+  private lookKey: string;
 
   private currentState: AnimState = "idle";
   private frameIndex = 0;
@@ -560,15 +888,29 @@ export class PetActor {
   lean = 0;
   /** whole-pixel lean/squash/ear-lag deformations (off = flat sprite, old behaviour) */
   motionVolume = true;
+  /** rain/snow overcast damping 0..1 */
+  rain = 0;
   /** world direction toward the key light (sun or moon); set by the engine */
   lightWorld = new THREE.Vector3(-0.35, 0.8, 0.5).normalize();
-  /** nearest lantern (world position) and its strength 0..1; null = none */
+  /** legacy nearest lantern (world position) and its strength 0..1; null = none */
   lampWorld: THREE.Vector3 | null = null;
   lampStrength = 0;
+  /** up to 4 pre-allocated lamp inputs (world pos, strength, linear color) */
+  readonly lampInputs: PetLampInput[] = Array.from({ length: MAX_PET_LAMPS }, () => ({
+    pos: new THREE.Vector3(),
+    strength: 0,
+    color: new THREE.Color("#ffd29a"),
+  }));
+  lampCount = 0;
+
   private litOn = false;
-  private litProvider: PetLitProvider | null = null;
-  private litTex: { a: THREE.DataTexture; b: THREE.DataTexture } | null = null;
-  private tmpV = new THREE.Vector3();
+  private readonly _bodyOut = {
+    top: new THREE.Vector3(),
+    center: new THREE.Vector3(),
+    bottom: new THREE.Vector3(),
+  };
+  private readonly _deformOut: MotionDeform = { shear: 0, squash: 0, wobX: 0, wobY: 0 };
+  private readonly tmpColorRain = new THREE.Color("#dbe5f4");
   /** world offset that aligns the sprite edges to RT pixel boundaries (set by the engine) */
   renderOffset = new THREE.Vector3();
   reducedMotion = false;
@@ -582,7 +924,7 @@ export class PetActor {
 
   constructor(
     pet: ScenePetInput,
-    textures: TextureRegistry,
+    _textures: TextureRegistry,
     spawnIndex: number,
     totalCount: number,
     bounds: WanderBounds
@@ -590,26 +932,32 @@ export class PetActor {
     this.id = pet.id;
     this.data = pet;
     this.visualSig = signatureForPet(pet);
+    this.lookKey = JSON.stringify([pet.genome, pet.wearables]);
 
     this.group = new THREE.Group();
-    this.canvas = document.createElement("canvas");
-    this.canvas.width = GRID_SIZE;
-    this.canvas.height = GRID_SIZE;
-    this.ctx = this.canvas.getContext("2d");
-    if (this.ctx) {
-      this.ctx.imageSmoothingEnabled = false;
-      this.frameImageData = this.ctx.createImageData(GRID_SIZE, GRID_SIZE);
-    }
-
-    this.texture = configurePixelTexture(new THREE.CanvasTexture(this.canvas));
+    this.initialColorData = new Uint8Array(GRID_SIZE * GRID_SIZE * 4);
+    const frame0 = this.getOrComposeFrame("idle", 0, "front", false);
+    this.copyBottomUp(frame0.rgba, this.initialColorData);
+    this.initialColorTex = new THREE.DataTexture(
+      this.initialColorData,
+      GRID_SIZE,
+      GRID_SIZE,
+      THREE.RGBAFormat,
+      THREE.UnsignedByteType
+    );
+    configurePixelTexture(this.initialColorTex);
+    this.initialColorTex.needsUpdate = true;
 
     // Binary alpha from @respec/pixel-engine allows alphaTest without depth sorting artifacts
     const geom = new THREE.PlaneGeometry(SPRITE_WORLD_SIZE, SPRITE_WORLD_SIZE);
     geom.translate(0, SPRITE_WORLD_SIZE / 2, 0);
 
-    this.material = createPetBillboardMaterial(this.texture, "day", bounds.mode);
+    this.material = createUnlitPetMaterial(this.initialColorTex);
+    this.uniforms = this.material.uniforms as UnlitPetUniforms;
+    this.depthMaterial = createPetDepthMaterial(this.uniforms);
 
     this.hitMesh = new THREE.Mesh(geom, this.material);
+    this.hitMesh.customDepthMaterial = this.depthMaterial;
     this.hitMesh.castShadow = true;
     this.hitMesh.receiveShadow = false;
     this.hitMesh.userData.petId = pet.id;
@@ -629,7 +977,52 @@ export class PetActor {
 
     this.placeInitial(spawnIndex, totalCount, bounds);
     this.stateTimer = 1.2 + deterministicSeed(pet.id) * 2.5;
-    this.uploadFrame("idle", 0, "front");
+    this.topRatio = frame0.topRatio;
+    this.widthRatio = frame0.widthRatio;
+    this.bottomRatio = frame0.bottomRatio;
+    this.lastUploadedKey = `idle:0:front:0:${this.visualSig}:init`;
+    this.ensureAtlas();
+  }
+
+  private copyBottomUp(rgba: Uint8ClampedArray, dst: Uint8Array): void {
+    const stride = GRID_SIZE * 4;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      const srcOff = y * stride;
+      const dstOff = (GRID_SIZE - 1 - y) * stride;
+      dst.set(rgba.subarray(srcOff, srcOff + stride), dstOff);
+    }
+  }
+
+  private bindAtlas(atlas: PetLitAtlas): void {
+    if (this.disposed) return;
+    this.atlas = atlas;
+    this.uniforms.tAtlasColor.value = atlas.colorTexture;
+    this.uniforms.tAtlasA.value = atlas.litATexture;
+    this.uniforms.tAtlasB.value = atlas.litBTexture;
+    this.uniforms.tRamp.value = atlas.rampTexture;
+    this.uniforms.uRampRows.value = atlas.rampRows;
+    this.uniforms.uAtlasSize.value.set(atlas.width, atlas.height);
+    this.lastUploadedKey = "";
+    this.uploadFrame(this.currentState, this.frameIndex, this.displayFacing, this.blinkLeft > 0);
+  }
+
+  private ensureAtlas(): void {
+    const token = ++this.atlasRequestToken;
+    const expectedLook = this.lookKey;
+    const ready = requestPetLitAtlas(this.data.genome, this.data.wearables, (built) => {
+      if (this.disposed || token !== this.atlasRequestToken || this.lookKey !== expectedLook) return;
+      this.bindAtlas(built);
+    });
+    if (ready) {
+      this.bindAtlas(ready);
+    }
+  }
+
+  /** Synchronous atlas build helper for deterministic tests. */
+  buildLitAtlasNow(): PetLitAtlas {
+    const atlas = buildPetLitAtlasSync(this.data.genome, this.data.wearables);
+    this.bindAtlas(atlas);
+    return atlas;
   }
 
   private placeInitial(
@@ -658,13 +1051,20 @@ export class PetActor {
     const nextSig = signatureForPet(pet);
     if (nextSig !== this.visualSig) {
       this.visualSig = nextSig;
+      this.lookKey = JSON.stringify([pet.genome, pet.wearables]);
       this.frameCache.clear();
-      if (this.litOn) {
-        this.litOn = false;
-        this.setLit(true);
-      }
+      this.atlas = null;
+      this.uniforms.uLit.value = 0;
+      const frame0 = this.getOrComposeFrame(this.currentState, this.frameIndex, this.displayFacing, false);
+      this.copyBottomUp(frame0.rgba, this.initialColorData);
+      this.initialColorTex.needsUpdate = true;
+      this.uniforms.tAtlasColor.value = this.initialColorTex;
+      this.uniforms.uAtlasSize.value.set(GRID_SIZE, GRID_SIZE);
+      this.uniforms.uFrameRect.value.set(0, 0, 1, 1);
+      this.uniforms.uMirror.value = 0;
       this.lastUploadedKey = "";
-      this.uploadFrame(this.currentState, this.frameIndex, this.displayFacing);
+      this.ensureAtlas();
+      this.uploadFrame(this.currentState, this.frameIndex, this.displayFacing, this.blinkLeft > 0);
     }
   }
 
@@ -762,7 +1162,7 @@ export class PetActor {
   private scriptNod(): number {
     const sc = this.script;
     if (!sc || sc.phase !== "act") return 0;
-    return Math.abs(Math.sin(sc.t * (sc.kind === "drink" ? 5 : 7))) * 0.06;
+    return Math.abs(Math.sin(sc.t * (sc.kind === "drink" ? 5 : 7)));
   }
 
   /**
@@ -772,18 +1172,15 @@ export class PetActor {
   setLit(on: boolean): void {
     if (on === this.litOn) return;
     this.litOn = on;
-    const u = this.material.userData.lit as LitUniforms;
-    if (on) {
-      this.litProvider = getPetLitProvider(this.data.genome, this.data.wearables);
-      this.litTex ??= this.litProvider.makeFrameTextures();
-      u.tLitA.value = this.litTex.a;
-      u.tLitB.value = this.litTex.b;
-      u.tRamp.value = this.litProvider.rampTexture;
-      u.uRampRows.value = this.litProvider.rampRows;
-    } else {
-      u.uLit.value = 0;
+    if (on && !this.atlas) {
+      this.ensureAtlas();
     }
-    this.lastUploadedKey = "";
+    if (!on) {
+      this.uniforms.uLit.value = 0;
+    } else if (this.atlas) {
+      this.lastUploadedKey = "";
+      this.uploadFrame(this.currentState, this.frameIndex, this.displayFacing, this.blinkLeft > 0);
+    }
   }
 
   /** Activity pose override (ActivityActor). null = autonomous behaviour. */
@@ -814,7 +1211,7 @@ export class PetActor {
 
   /**
    * World-space top / centre / bottom of the visible (opaque) sprite body, including group
-   * scale, vertical stretch and hop. Used for UI anchors (action ring) and camera framing.
+   * scale, vertical stretch and hop. Reuses internal vector container to avoid per-frame allocations.
    */
   getBodyWorld(): { top: THREE.Vector3; center: THREE.Vector3; bottom: THREE.Vector3 } {
     const g = this.group;
@@ -825,11 +1222,10 @@ export class PetActor {
     const botY = base + SPRITE_WORLD_SIZE * this.bottomRatio * sy * s;
     const x = g.position.x;
     const z = g.position.z;
-    return {
-      top: new THREE.Vector3(x, topY, z),
-      center: new THREE.Vector3(x, (topY + botY) / 2, z),
-      bottom: new THREE.Vector3(x, botY, z),
-    };
+    this._bodyOut.top.set(x, topY, z);
+    this._bodyOut.center.set(x, (topY + botY) * 0.5, z);
+    this._bodyOut.bottom.set(x, botY, z);
+    return this._bodyOut;
   }
 
   getTopWorldPosition(target = new THREE.Vector3()): THREE.Vector3 {
@@ -871,39 +1267,80 @@ export class PetActor {
     return frame;
   }
 
+  private ensureFallbackTexture(): THREE.DataTexture {
+    if (this.fallbackTex) return this.fallbackTex;
+    this.fallbackData = new Uint8Array(GRID_SIZE * GRID_SIZE * 4);
+    const tex = new THREE.DataTexture(
+      this.fallbackData,
+      GRID_SIZE,
+      GRID_SIZE,
+      THREE.RGBAFormat,
+      THREE.UnsignedByteType
+    );
+    configurePixelTexture(tex);
+    this.fallbackTex = tex;
+    return tex;
+  }
+
   private uploadFrame(
     state: AnimState,
     idx: number,
     facing: Facing8 = this.displayFacing,
     blink = false
   ): void {
-    const key = `${state}:${idx}:${facing}:${blink ? 1 : 0}:${this.visualSig}`;
+    const effectiveBlink = blink && state === "idle";
+    const key = `${state}:${idx}:${facing}:${effectiveBlink ? 1 : 0}:${this.atlas ? 1 : 0}:${this.litOn ? 1 : 0}:${this.visualSig}`;
     if (key === this.lastUploadedKey) return;
     this.lastUploadedKey = key;
 
-    const cached = this.getOrComposeFrame(state, idx, facing, blink);
-    this.topRatio = cached.topRatio;
-    if (this.litOn && this.litProvider && this.litTex) {
-      const f = this.litProvider.frame(state, idx, facing, blink);
-      const u = this.material.userData.lit as LitUniforms;
-      if (f) {
-        (this.litTex.a.image.data as Uint8Array).set(f.a);
-        (this.litTex.b.image.data as Uint8Array).set(f.b);
-        this.litTex.a.needsUpdate = true;
-        this.litTex.b.needsUpdate = true;
-        u.uLit.value = 1;
-      } else u.uLit.value = 0; // 3/4 diagonals have no maps yet → flat
+    const mirror = facing === "left";
+    const litFacing = mirror ? "right" : facing;
+    const isLitFacing = litFacing === "front" || litFacing === "back" || litFacing === "right";
+
+    if (this.atlas && isLitFacing) {
+      const cellIdx = atlasCellIndex(state, idx, litFacing as LitFacing, effectiveBlink);
+      const rect = atlasCellRect(cellIdx);
+      this.uniforms.tAtlasColor.value = this.atlas.colorTexture;
+      this.uniforms.uAtlasSize.value.set(this.atlas.width, this.atlas.height);
+      this.uniforms.uFrameRect.value.set(rect[0], rect[1], rect[2], rect[3]);
+      this.uniforms.uMirror.value = mirror ? 1 : 0;
+      this.uniforms.uLit.value = this.litOn ? 1 : 0;
+      this.topRatio = this.atlas.topRatios[cellIdx];
+      this.widthRatio = this.atlas.widthRatios[cellIdx];
+      this.bottomRatio = this.atlas.bottomRatios[cellIdx];
+      recordFrameSwitch(false);
+      return;
     }
+
+    const cached = this.getOrComposeFrame(state, idx, facing, effectiveBlink);
+    this.topRatio = cached.topRatio;
     this.widthRatio = cached.widthRatio;
     this.bottomRatio = cached.bottomRatio;
-    if (this.ctx && this.frameImageData) {
-      this.frameImageData.data.set(cached.rgba);
-      this.ctx.putImageData(this.frameImageData, 0, 0);
-      this.texture.needsUpdate = true;
+
+    if (!this.atlas && state === "idle" && idx === 0 && facing === "front" && !effectiveBlink) {
+      this.uniforms.tAtlasColor.value = this.initialColorTex;
+      this.uniforms.uAtlasSize.value.set(GRID_SIZE, GRID_SIZE);
+      this.uniforms.uFrameRect.value.set(0, 0, 1, 1);
+      this.uniforms.uMirror.value = 0;
+      this.uniforms.uLit.value = 0;
+      recordFrameSwitch(false);
+      return;
     }
+
+    const fbTex = this.ensureFallbackTexture();
+    if (this.fallbackData) {
+      this.copyBottomUp(cached.rgba, this.fallbackData);
+      fbTex.needsUpdate = true;
+    }
+    this.uniforms.tAtlasColor.value = fbTex;
+    this.uniforms.uAtlasSize.value.set(GRID_SIZE, GRID_SIZE);
+    this.uniforms.uFrameRect.value.set(0, 0, 1, 1);
+    this.uniforms.uMirror.value = 0;
+    this.uniforms.uLit.value = 0;
+    recordFrameSwitch(true);
   }
 
-  private findWalkablePoint(bounds: WanderBounds): THREE.Vector3 {
+  private setWalkableTarget(bounds: WanderBounds): void {
     if (bounds.mode === "hub") {
       for (let attempt = 0; attempt < 10; attempt++) {
         const angle = Math.random() * Math.PI * 2;
@@ -913,15 +1350,17 @@ export class PetActor {
           Math.random() * (Math.min(bounds.maxX, bounds.maxZ) - HUB_SHRINE_AVOID_RADIUS - 0.5);
         const x = Math.max(bounds.minX, Math.min(bounds.maxX, Math.cos(angle) * radius));
         const z = Math.max(bounds.minZ, Math.min(bounds.maxZ, Math.sin(angle) * radius));
-        if (Math.hypot(x, z) >= HUB_SHRINE_AVOID_RADIUS) {
-          return new THREE.Vector3(x, 0, z);
+        if (Math.hypot(x, z) >= HUB_SHRINE_AVOID_RADIUS && (!bounds.canStand || bounds.canStand(x, z))) {
+          this.targetPos.set(x, 0, z);
+          return;
         }
       }
-      return new THREE.Vector3(2.1, 0, 1.8);
+      this.targetPos.set(2.1, 0, 1.8);
+      return;
     }
 
     const pt = pickWalkableRoomPoint(bounds);
-    return new THREE.Vector3(pt.x, 0, pt.z);
+    this.targetPos.set(pt.x, 0, pt.z);
   }
 
   private pickNextAutonomousBehavior(
@@ -941,7 +1380,7 @@ export class PetActor {
       } else if (this.wander) {
         this.currentState = "walk";
         this.stateTimer = 2.5 + Math.random() * 1.8;
-        this.targetPos.copy(this.findWalkablePoint(bounds));
+        this.setWalkableTarget(bounds);
         this.hasTarget = true;
       } else {
         this.currentState = "rest";
@@ -961,7 +1400,7 @@ export class PetActor {
     if (roll < 0.48) {
       this.currentState = "walk";
       this.stateTimer = 2.2 + Math.random() * 2.4;
-      this.targetPos.copy(this.findWalkablePoint(bounds));
+      this.setWalkableTarget(bounds);
       this.hasTarget = true;
     } else if (roll < 0.88) {
       this.currentState = "idle";
@@ -1053,23 +1492,32 @@ export class PetActor {
       }
     }
 
-    // Soft separation between pets in Hub / multi-pet spaces
+    // Soft separation between pets in Hub / multi-pet spaces, respecting blocked tiles & furniture
     if (peers.length > 1) {
-      for (const peer of peers) {
+      const canStand = (wx: number, wz: number): boolean => {
+        if (bounds.mode === "room" && isRoomTileBlocked(wx, wz, bounds)) return false;
+        return !bounds.canStand || bounds.canStand(wx, wz);
+      };
+      for (let i = 0; i < peers.length; i++) {
+        const peer = peers[i];
         if (peer.id === this.id) continue;
         const dx = this.group.position.x - peer.group.position.x;
         const dz = this.group.position.z - peer.group.position.z;
         const dist = Math.hypot(dx, dz);
         if (dist > 0.001 && dist < 1.05) {
-          const push = ((1.05 - dist) * 0.7) * clampedDt;
-          this.group.position.x = Math.max(
-            bounds.minX,
-            Math.min(bounds.maxX, this.group.position.x + (dx / dist) * push)
-          );
-          this.group.position.z = Math.max(
-            bounds.minZ,
-            Math.min(bounds.maxZ, this.group.position.z + (dz / dist) * push)
-          );
+          const push = (1.05 - dist) * 0.7 * clampedDt;
+          const cx = this.group.position.x;
+          const cz = this.group.position.z;
+          const nx = Math.max(bounds.minX, Math.min(bounds.maxX, cx + (dx / dist) * push));
+          const nz = Math.max(bounds.minZ, Math.min(bounds.maxZ, cz + (dz / dist) * push));
+          if (canStand(nx, nz)) {
+            this.group.position.x = nx;
+            this.group.position.z = nz;
+          } else if (canStand(nx, cz)) {
+            this.group.position.x = nx;
+          } else if (canStand(cx, nz)) {
+            this.group.position.z = nz;
+          }
         }
       }
     }
@@ -1147,24 +1595,17 @@ export class PetActor {
     this.blinkLeft = Math.max(0, this.blinkLeft - clampedDt);
     this.uploadFrame(this.currentState, this.frameIndex, this.displayFacing, this.blinkLeft > 0);
 
-    // Subtle vertical hop during happy / celebration + gentle elastic squash-stretch
+    // Subtle vertical hop during happy / celebration + whole-pixel nod/squash
     let hop = 0;
-    let sx = 1;
-    let sy = 1;
     if (this.currentState === "happy") {
-      this.bouncePhase += clampedDt * 8.5;
-      hop = Math.abs(Math.sin(this.bouncePhase)) * 0.22;
-      sx = 1 - hop * 0.22;
-      sy = 1 + hop * 0.34;
+      this.bouncePhase += clampedDt * ((this.data.bondLevel ?? 1) >= 5 ? 9.2 : 8.5);
+      hop = Math.abs(Math.sin(this.bouncePhase)) * ((this.data.bondLevel ?? 1) >= 5 ? 0.25 : 0.22);
     } else {
       this.bouncePhase = 0;
     }
-    if (scripted) {
-      const nod = this.scriptNod();
-      hop = 0;
-      sy = 1 - nod * 0.8;
-      sx = 1 + nod * 0.4;
-    }
+    const nod = scripted ? this.scriptNod() : 0;
+    if (scripted) hop = 0;
+
     // Pixel-quantised motion: hop, 1-px walk bob, 1-px idle breathing. Vertical world offsets
     // are scaled by 1/cos(pitch) so they project to whole screen pixels.
     const px = SPRITE_WORLD_SIZE / GRID_SIZE;
@@ -1180,18 +1621,22 @@ export class PetActor {
       (Math.round(hop / px) + bob) * px * this.liftStretch + this.renderOffset.y / s,
       this.renderOffset.z / s
     );
-    // Motion volume: lean, step/hop squash, lagging ears — whole-pixel remaps in the shader
-    const d = motionDeform({
-      state: this.currentState,
-      frameIndex: this.frameIndex,
-      hopPhase: this.bouncePhase,
-      rel: relativeYaw(this.facingYaw, cameraYaw),
-      t: this.breathT,
-      reducedMotion: this.reducedMotion || !this.motionVolume,
-    });
-    (this.material.userData.deform as { value: THREE.Vector4 }).value.set(d.shear, d.squash, d.wobX, d.wobY);
+    // Motion volume: lean, step/hop/nod squash, lagging ears — whole-pixel remaps in the shader
+    const d = writeMotionDeform(
+      {
+        state: this.currentState,
+        frameIndex: this.frameIndex,
+        hopPhase: this.bouncePhase,
+        rel: relativeYaw(this.facingYaw, cameraYaw),
+        t: this.breathT,
+        reducedMotion: this.reducedMotion || !this.motionVolume,
+        nod,
+      },
+      this._deformOut
+    );
+    this.uniforms.uDeform.value.set(d.shear, d.squash, d.wobX, d.wobY);
     const bodyH = Math.max(8, Math.round((this.topRatio - this.bottomRatio) * GRID_SIZE));
-    (this.material.userData.body as { value: THREE.Vector2 }).value.set(Math.round(this.bottomRatio * GRID_SIZE), bodyH);
+    this.uniforms.uBody.value.set(Math.round(this.bottomRatio * GRID_SIZE), bodyH);
 
     // Ground shadow: sized to the sprite's opaque width, shrinks while hopping
     const shadowScale = Math.max(0.68, 1 - hop * 1.1);
@@ -1199,60 +1644,120 @@ export class PetActor {
     this.shadowMesh.scale.set(shadowScale * sw, 1, shadowScale * Math.max(0.7, sw * 0.8));
 
     // Y-cylindrical billboard facing camera yaw, leaned back a little toward the camera pitch
-    // (presence + less clipping into what stands behind). Happy/script squash now lives in the
-    // shader as whole pixels, so the mesh keeps an exact 1 sprite px = 1 RT px scale.
     this.hitMesh.rotation.set(-this.lean, cameraYaw, 0, "YXZ");
-    if (this.litOn) this.updateLitUniforms(period);
     this.hitMesh.scale.set(turnSX, this.stretchY, 1);
-    void sx;
-    void sy;
-    (this.material.userData.rim as { value: number }).value = this.rim;
-
-    // Preserve sprite colors in night mode & hub while catching warm lamp light
-    this.material.emissiveIntensity = computePetEmissiveIntensity(
-      period,
-      bounds.mode
-    );
+    this.updateLighting(cameraYaw, period);
   }
 
-  /** Key light + nearest lantern into sprite space (x right, y up along the leaned plane, z to viewer). */
-  private updateLitUniforms(period: TimePeriod): void {
-    const u = this.material.userData.lit as LitUniforms;
-    this.hitMesh.updateMatrixWorld(true);
-    const e = this.hitMesh.matrixWorld.elements;
-    const R = this.tmpV.set(e[0], e[1], e[2]).normalize();
-    const rx = R.x, ry = R.y, rz = R.z;
-    const U = this.tmpV.set(e[4], e[5], e[6]).normalize();
-    const ux = U.x, uy = U.y, uz = U.z;
-    const N = this.tmpV.set(e[8], e[9], e[10]).normalize();
-    const nx = N.x, ny = N.y, nz = N.z;
-    const toSprite = (v: THREE.Vector3, out: { set(x: number, y: number, z: number): unknown }) =>
-      out.set(v.x * rx + v.y * ry + v.z * rz, v.x * ux + v.y * uy + v.z * uz, v.x * nx + v.y * ny + v.z * nz);
-    toSprite(this.lightWorld, u.uLight.value);
-    u.uLight.value.normalize();
-    // full fill at night (hero stays readable); a lighter one by day keeps the shading contrast
-    u.uLight.value.z += period === "night" ? LIT_FILL : LIT_FILL * 0.45;
-    u.uLight.value.normalize();
+  /**
+   * Projects key light + up to 4 lamps analytically into sprite space (R, U, N) without
+   * matrixWorld updates or allocations, and configures single-pass unlit shading uniforms.
+   */
+  private updateLighting(cameraYaw: number, period: TimePeriod): void {
+    const cy = Math.cos(cameraYaw);
+    const sy = Math.sin(cameraYaw);
+    const cl = Math.cos(this.lean);
+    const sl = Math.sin(this.lean);
+    // Orthonormal columns of R_y(cameraYaw) * R_x(-lean)
+    const rx = cy;
+    const ry = 0;
+    const rz = -sy;
+    const ux = -sy * sl;
+    const uy = cl;
+    const uz = -cy * sl;
+    const nx = sy * cl;
+    const ny = sl;
+    const nz = cy * cl;
+
+    const u = this.uniforms;
+    const l = this.lightWorld;
+    let lx = l.x * rx + l.y * ry + l.z * rz;
+    let ly = l.x * ux + l.y * uy + l.z * uz;
+    let lz = l.x * nx + l.y * ny + l.z * nz;
+    const lLen = Math.hypot(lx, ly, lz) || 1;
+    lx /= lLen;
+    ly /= lLen;
+    lz = lz / lLen + (period === "night" ? LIT_FILL : LIT_FILL * 0.45);
+    const filledLen = Math.hypot(lx, ly, lz) || 1;
+    u.uSunDir.value.set(lx / filledLen, ly / filledLen, lz / filledLen);
+
     u.uMinStep.value = period === "night" ? 1 : 0;
-    if (this.lampWorld && this.lampStrength > 0.01) {
-      const p = this.group.position;
-      const d = this.tmpV.set(this.lampWorld.x - p.x, this.lampWorld.y - (p.y + 0.6), this.lampWorld.z - p.z).normalize();
-      const v3 = new THREE.Vector3();
-      toSprite(d, v3);
-      v3.normalize();
-      u.uLamp.value.set(v3.x, v3.y, v3.z, this.lampStrength);
-    } else u.uLamp.value.w = 0;
-    (this.material.userData.rimColor as { value: THREE.Color }).value.set(RIM_COLOR[period]);
-    // keep pets warm and readable at night: a slightly warm emissive instead of a blue wash
-    this.material.emissive.set(period === "night" ? "#fff0dc" : "#ffffff");
+    u.uSunWeight.value =
+      (period === "night" ? 0.5 : period === "sunset" ? 0.9 : 1.0) * (1 - Math.min(0.45, this.rain * 0.35));
+    u.uAmbientLift.value = period === "night" ? -0.1 : period === "sunset" ? -0.04 : 0;
+    u.uSceneTint.value.set(SCENE_TINT[period]);
+    if (this.rain > 0.05) {
+      const rMix = Math.min(0.45, this.rain * 0.35);
+      u.uSceneTint.value.lerp(this.tmpColorRain, rMix);
+    }
+
+    const p = this.group.position;
+    const count = this.lampCount > 0 ? Math.min(MAX_PET_LAMPS, this.lampCount) : 0;
+    if (count > 0) {
+      for (let i = 0; i < MAX_PET_LAMPS; i++) {
+        const outDir = u.uLampDir.value[i];
+        if (i < count && this.lampInputs[i].strength > 0.01) {
+          const inp = this.lampInputs[i];
+          const dx = inp.pos.x - p.x;
+          const dy = inp.pos.y - (p.y + 0.6);
+          const dz = inp.pos.z - p.z;
+          const dl = Math.hypot(dx, dy, dz) || 1;
+          const vx = dx / dl;
+          const vy = dy / dl;
+          const vz = dz / dl;
+          outDir.set(
+            vx * rx + vy * ry + vz * rz,
+            vx * ux + vy * uy + vz * uz,
+            vx * nx + vy * ny + vz * nz,
+            inp.strength
+          );
+          u.uLampCol.value[i].copy(inp.color);
+        } else {
+          outDir.set(0, 0, 1, 0);
+        }
+      }
+    } else if (this.lampWorld && this.lampStrength > 0.01) {
+      const dx = this.lampWorld.x - p.x;
+      const dy = this.lampWorld.y - (p.y + 0.6);
+      const dz = this.lampWorld.z - p.z;
+      const dl = Math.hypot(dx, dy, dz) || 1;
+      const vx = dx / dl;
+      const vy = dy / dl;
+      const vz = dz / dl;
+      u.uLampDir.value[0].set(
+        vx * rx + vy * ry + vz * rz,
+        vx * ux + vy * uy + vz * uz,
+        vx * nx + vy * ny + vz * nz,
+        this.lampStrength
+      );
+      u.uLampCol.value[0].set("#ffd29a");
+      for (let i = 1; i < MAX_PET_LAMPS; i++) u.uLampDir.value[i].set(0, 0, 1, 0);
+    } else {
+      for (let i = 0; i < MAX_PET_LAMPS; i++) u.uLampDir.value[i].set(0, 0, 1, 0);
+    }
+
+    u.uRim.value = this.rim;
+    u.uRimColor.value.set(RIM_COLOR[period]);
+
+    const bond = this.data.bondLevel ?? 1;
+    if (bond >= 8 && !this.reducedMotion) {
+      const pulse = 0.25 + 0.15 * Math.sin(this.breathT * 2.5);
+      u.uBondGlow.value = this.currentState === "happy" ? 0.65 : pulse;
+    } else if (bond >= 8) {
+      u.uBondGlow.value = 0.28;
+    } else {
+      u.uBondGlow.value = 0;
+    }
   }
 
   dispose(): void {
-    this.litTex?.a.dispose();
-    this.litTex?.b.dispose();
+    this.disposed = true;
+    this.atlasRequestToken++;
     this.hitMesh.geometry.dispose();
     this.material.dispose();
-    this.texture.dispose();
+    this.depthMaterial.dispose();
+    this.initialColorTex.dispose();
+    this.fallbackTex?.dispose();
     this.shadowMesh.geometry.dispose();
     (this.shadowMesh.material as THREE.Material).dispose();
   }

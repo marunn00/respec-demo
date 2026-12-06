@@ -8,6 +8,7 @@ export function BirthStep({
   birthYear,
   error,
   busy,
+  progress,
   onChange,
   onSubmit,
   onBack,
@@ -15,6 +16,7 @@ export function BirthStep({
   birthYear: string;
   error: string | null;
   busy: boolean;
+  progress?: { index: number; total: number };
   onChange: (v: string) => void;
   onSubmit: () => void;
   onBack: () => void;
@@ -24,7 +26,7 @@ export function BirthStep({
       title="태어난 해를 알려 주세요"
       subtitle="만 14세 이상부터 쓸 수 있어요"
       onBack={onBack}
-      progress={{ index: 1, total: 4 }}
+      progress={progress ?? { index: 1, total: 5 }}
       cta={
         <button type="button" className="rs-btn rs-btn--primary rs-btn--block" disabled={busy || birthYear.trim().length !== 4} onClick={onSubmit}>
           {busy ? <span className="rs-btn-spinner" aria-label="확인하는 중…" /> : "다음"}
@@ -42,7 +44,7 @@ export function BirthStep({
           inputMode="numeric"
           pattern="[0-9]*"
           maxLength={4}
-          placeholder="2004…"
+          placeholder="2004"
           name="birthYear"
           autoComplete="bday-year"
           value={birthYear}
@@ -77,6 +79,7 @@ export function BirthdayStep({
   birthYear,
   busy,
   error,
+  progress,
   onSave,
   onSkip,
   onBack,
@@ -84,12 +87,14 @@ export function BirthdayStep({
   birthYear: number;
   busy: boolean;
   error: string | null;
+  progress?: { index: number; total: number };
   onSave: (
     date: string,
     hour: number | null,
     minute: number | null,
     calendar: "solar" | "lunar",
-    gender: "female" | "male" | null
+    gender: "female" | "male" | null,
+    isLeapMonth?: boolean
   ) => void;
   onSkip: () => void;
   onBack: () => void;
@@ -97,6 +102,7 @@ export function BirthdayStep({
   const [date, setDate] = useState("");
   const [showTime, setShowTime] = useState(false);
   const [calendar, setCalendar] = useState<"solar" | "lunar">("solar");
+  const [isLeapMonth, setIsLeapMonth] = useState(false);
   const [hour, setHour] = useState("");
   const [minute, setMinute] = useState("");
   const [gender, setGender] = useState<"female" | "male" | null>(null);
@@ -104,7 +110,7 @@ export function BirthdayStep({
     <StepFrame
       title="생일을 알려 주면 오늘 기운을 봐 줄게요"
       onBack={onBack}
-      progress={{ index: 3, total: 4 }}
+      progress={progress ?? { index: 3, total: 4 }}
       cta={
         <>
           <button
@@ -112,7 +118,14 @@ export function BirthdayStep({
             className="rs-btn rs-btn--primary rs-btn--block"
             disabled={busy || !date}
             onClick={() =>
-              onSave(date, hour === "" ? null : Number(hour), hour === "" ? null : minute === "" ? 0 : Number(minute), calendar, gender)
+              onSave(
+                date,
+                hour === "" ? null : Number(hour),
+                hour === "" ? null : minute === "" ? 0 : Number(minute),
+                calendar,
+                gender,
+                calendar === "lunar" ? isLeapMonth : false
+              )
             }
           >
             {busy ? <span className="rs-btn-spinner" aria-label="저장하는 중…" /> : "다음"}
@@ -137,11 +150,42 @@ export function BirthdayStep({
           <div className="rs-card rs-card--soft rs-stack">
             <div className="rs-seg rs-seg--block" role="radiogroup" aria-label="양력 음력">
               {(["solar", "lunar"] as const).map((c) => (
-                <button key={c} type="button" role="radio" aria-checked={calendar === c} className={calendar === c ? "is-on" : ""} onClick={() => setCalendar(c)}>
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={calendar === c}
+                  className={calendar === c ? "is-on" : ""}
+                  onClick={() => {
+                    setCalendar(c);
+                    if (c === "solar") setIsLeapMonth(false);
+                  }}
+                >
                   {c === "solar" ? "양력" : "음력"}
                 </button>
               ))}
             </div>
+            {calendar === "lunar" ? (
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  minHeight: "44px",
+                  fontSize: "var(--fs-13)",
+                  color: "var(--ink-2)",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={isLeapMonth}
+                  onChange={(e) => setIsLeapMonth(e.target.checked)}
+                  style={{ width: "18px", height: "18px" }}
+                />
+                <span>윤달이에요</span>
+              </label>
+            ) : null}
             <div className="rs-time-row">
               <select className="rs-input" value={hour} onChange={(e) => setHour(e.target.value)} aria-label="시">
                 <option value="">시간 몰라요</option>

@@ -3,14 +3,14 @@
  * spots, keep a little distance from each other, and show a bobbing "!" when unread.
  */
 import * as THREE from "three";
-import type { FormStage, PetGenome, SpeciesId, TimePeriod } from "../../lib/types";
+import type { FormStage, PetGenome, PetTraits, PetWearables, Rarity, SpeciesId, TimePeriod } from "../../lib/types";
 import type { VillageLocation, VillagePetInput } from "../../lib/contracts";
 import { composePetFrame } from "@respec/pixel-engine";
 import { PetActor, type WanderBounds } from "../petBillboard";
 import type { TextureRegistry } from "../textures";
 import { findPath, isRoomSpot, isWalkable, resolveVillageSpot, type TilePoint, type VillageLayout } from "./layout";
 import { getBuildTexture } from "./pixelArt";
-import { nearestTexture, paintUmbrella } from "./activityArt";
+import { nearestTexture } from "./activityArt";
 import { ActivityPlayer, DEFAULT_EMOTE, EmoteBubble, toEmoteId } from "./activities";
 import type { Bursts } from "./effects";
 import { WATER_Y } from "./terrain";
@@ -18,6 +18,55 @@ import { surfaceY, tileToWorld, worldToTile } from "./terrain";
 import { paintIcon, pixelTexture } from "./pixelArt";
 
 const FALLBACK_SPECIES: Record<string, SpeciesId> = { saju: "spirit", meal: "shiba" };
+const VALID_RARITIES = new Set<Rarity>(["common", "rare", "epic", "shiny"]);
+const HEAD_GEAR_IDS = new Set(["band_1", "crown_band", "horn_1", "horn_2", "halo_crown", "none"]);
+const TAIL_BACK_IDS = new Set(["tail_1", "tail_2", "tail_3", "ribbon_1", "ribbon_2", "ribbon_3", "none"]);
+const AURA_WING_IDS = new Set(["wing_1", "wing_2", "wing_3", "none"]);
+const EYE_TRAIT_IDS = new Set(["default", "sharp", "bright", "mystic", "radiant"]);
+const EFFECT_TRAIT_IDS = new Set(["none", "ember", "spark", "starlight", "aurora", "constellation"]);
+
+/** Maps `contracts.ts` `VillagePetInput.genome` traits (`string[]` or object) into engine `PetTraits`. */
+export function parseTraitsFromInput(
+  raw: string[] | Partial<PetTraits> | null | undefined
+): PetTraits {
+  const traits: PetTraits = {
+    headGear: "none",
+    tailBack: "tail_1",
+    auraWing: "none",
+    eyes: "default",
+    effect: "none",
+  };
+  if (!raw) return traits;
+  if (!Array.isArray(raw)) {
+    return {
+      headGear: typeof raw.headGear === "string" ? raw.headGear : traits.headGear,
+      tailBack: typeof raw.tailBack === "string" ? raw.tailBack : traits.tailBack,
+      auraWing: typeof raw.auraWing === "string" ? raw.auraWing : traits.auraWing,
+      eyes: typeof raw.eyes === "string" ? raw.eyes : traits.eyes,
+      effect: typeof raw.effect === "string" ? raw.effect : traits.effect,
+    };
+  }
+  for (const entry of raw) {
+    if (typeof entry !== "string" || !entry) continue;
+    const colon = entry.indexOf(":");
+    if (colon > 0) {
+      const slot = entry.slice(0, colon);
+      const val = entry.slice(colon + 1);
+      if (slot === "headGear" && HEAD_GEAR_IDS.has(val)) traits.headGear = val;
+      else if (slot === "tailBack" && TAIL_BACK_IDS.has(val)) traits.tailBack = val;
+      else if (slot === "auraWing" && AURA_WING_IDS.has(val)) traits.auraWing = val;
+      else if (slot === "eyes" && EYE_TRAIT_IDS.has(val)) traits.eyes = val;
+      else if (slot === "effect" && EFFECT_TRAIT_IDS.has(val)) traits.effect = val;
+      continue;
+    }
+    if (HEAD_GEAR_IDS.has(entry) && entry !== "none") traits.headGear = entry;
+    else if (TAIL_BACK_IDS.has(entry) && entry !== "none") traits.tailBack = entry;
+    else if (AURA_WING_IDS.has(entry) && entry !== "none") traits.auraWing = entry;
+    else if (EYE_TRAIT_IDS.has(entry)) traits.eyes = entry;
+    else if (EFFECT_TRAIT_IDS.has(entry)) traits.effect = entry;
+  }
+  return traits;
+}
 
 /** Species id is passed through untouched; only if the engine cannot draw it do we fall back. */
 export function genomeFor(species: string, formStage: number, category: string): PetGenome {
@@ -39,6 +88,73 @@ export function genomeFor(species: string, formStage: number, category: string):
     /* fall through */
   }
   return { ...g, species: FALLBACK_SPECIES[category] ?? ("fox" as SpeciesId) };
+}
+
+/** Resolves full `PetGenome` parity from `VillagePetInput` (species, stage, paletteId, rarity, traits). */
+export function genomeFromInput(input: Pick<VillagePetInput, "species" | "formStage" | "category" | "genome">): PetGenome {
+  const base = genomeFor(input.species, input.formStage, input.category);
+  const g = input.genome;
+  if (!g) return base;
+  const rarity: Rarity = VALID_RARITIES.has(g.rarity as Rarity) ? (g.rarity as Rarity) : "common";
+  const paletteId = typeof g.paletteId === "string" && g.paletteId.length > 0 ? g.paletteId : "default";
+  const traits = parseTraitsFromInput(g.traits as string[] | Partial<PetTraits> | null | undefined);
+  return {
+    ...base,
+    paletteId,
+    rarity,
+    traits,
+  };
+}
+
+/** Resolves equipped wearables from `VillagePetInput`. */
+export function wearablesFromInput(input: Pick<VillagePetInput, "wearables">): PetWearables {
+  const w = input.wearables;
+  return {
+    head: w?.head ?? null,
+    face: w?.face ?? null,
+    back: w?.back ?? null,
+  };
+}
+
+const SLOT_OFFSET_RING: readonly { x: number; z: number }[] = [
+  { x: 0, z: 0.15 },
+  { x: 1.0, z: 0.3 },
+  { x: -1.0, z: 0.3 },
+  { x: 0.55, z: -0.6 },
+  { x: -0.55, z: -0.6 },
+];
+
+/**
+ * Picks a guaranteed walkable world position for a pet at `tile` + `slotIndex`.
+ * Prevents slot offsets from dropping pets into the plaza fountain, water, or solid props.
+ */
+export function findWalkableSlotPos(
+  layout: VillageLayout,
+  tile: TilePoint,
+  slotIndex: number
+): { x: number; z: number } {
+  const base = tileToWorld(tile.x, tile.z);
+  const isOk = (wx: number, wz: number) => {
+    const t = worldToTile(wx, wz);
+    return isWalkable(layout, t.x, t.z);
+  };
+
+  for (let i = 0; i < SLOT_OFFSET_RING.length; i++) {
+    const off = SLOT_OFFSET_RING[(slotIndex + i) % SLOT_OFFSET_RING.length];
+    const wx = base.x + off.x;
+    const wz = base.z + off.z;
+    if (isOk(wx, wz)) return { x: wx, z: wz };
+  }
+
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dz === 0) continue;
+      if (isWalkable(layout, tile.x + dx, tile.z + dz)) {
+        return tileToWorld(tile.x + dx, tile.z + dz);
+      }
+    }
+  }
+  return base;
 }
 
 export const VILLAGE_BOUNDS: WanderBounds = {
@@ -66,6 +182,9 @@ const WALK_SPEED = 1.7;
 const TAG_SHOW_SEC = 2.6;
 
 function paintNameTag(name: string): HTMLCanvasElement {
+  if (typeof document === "undefined") {
+    return { width: 28, height: 20 } as unknown as HTMLCanvasElement;
+  }
   const cv = document.createElement("canvas");
   const ctx = cv.getContext("2d")!;
   const font = "bold 12px 'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
@@ -138,6 +257,67 @@ export function isInsideActivity(activity: VillagePetInput["activity"], hasHouse
   return !!activity && hasHouse && isRoomSpot(activity.spot);
 }
 
+function paintLargeUmbrella(tint: "red" | "yellow" | "teal"): HTMLCanvasElement {
+  const W = 28;
+  const H = 20;
+  if (typeof document === "undefined") {
+    return { width: 28, height: 20 } as unknown as HTMLCanvasElement;
+  }
+  const cv = document.createElement("canvas");
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return cv;
+  const INK = "#1c1626";
+  const pal =
+    tint === "red"
+      ? ["#f28068", "#db5d48", "#a83d2e"]
+      : tint === "yellow"
+        ? ["#ffe482", "#edb947", "#ba8324"]
+        : ["#7fe0d4", "#4db3a8", "#2d7d76"];
+  const put = (x: number, y: number, w: number, h: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x, y, w, h);
+  };
+  // Handle shaft & hooked tip
+  put(13, 0, 2, 2, "#8c6239");
+  put(13, 9, 2, 10, "#9c6f44");
+  put(11, 17, 4, 2, "#754c29");
+  put(11, 15, 2, 3, "#754c29");
+  // Canopy silhouette + faceted pixel dome
+  const rows: [number, number, number][] = [
+    [1, 10, 8],
+    [2, 7, 14],
+    [3, 4, 20],
+    [4, 2, 24],
+    [5, 1, 26],
+    [6, 1, 26],
+    [7, 1, 26],
+    [8, 1, 26],
+  ];
+  // Outer ink outline
+  for (const [y, x0, w] of rows) {
+    put(x0 - 1, y, w + 2, 1, INK);
+  }
+  put(9, 0, 10, 1, INK);
+  put(1, 9, 26, 1, INK);
+  // Dome ribs (left bright, middle mid, right shaded)
+  for (const [y, x0, w] of rows) {
+    const x1 = x0 + w;
+    for (let x = x0; x < x1; x++) {
+      const band = x < 9 ? 0 : x < 19 ? 1 : 2;
+      put(x, y, 1, 1, pal[band]);
+    }
+  }
+  // Highlight spec on upper-left dome & scalloped bottom rim
+  put(7, 3, 5, 1, "#fff6d8");
+  put(5, 4, 3, 1, "#fff6d8");
+  for (let x = 2; x < 26; x += 4) {
+    put(x, 8, 2, 1, INK);
+  }
+  return cv;
+}
+
 export class VillagePets {
   readonly group = new THREE.Group();
   private pets = new Map<number, VillagePet>();
@@ -147,6 +327,10 @@ export class VillagePets {
   private zzzTex = pixelTexture(paintIcon("zzz"), false, { village: true });
   private petScale: number;
   private time = 0;
+  private readonly bounds: WanderBounds;
+  private readonly _outdoorActors: PetActor[] = [];
+  private readonly _lampBestIdx = new Int32Array(4);
+  private readonly _lampBestDist = new Float32Array(4);
 
   constructor(
     private readonly textures: TextureRegistry,
@@ -155,10 +339,29 @@ export class VillagePets {
   ) {
     this.petScale = petScaleFor(density);
     this.group.name = "village-pets";
+    this.bounds = {
+      ...VILLAGE_BOUNDS,
+      canStand: (wx, wz) => this.isWorldWalkable(wx, wz),
+    };
+    if (process.env.NODE_ENV === "development" && typeof window !== "undefined") {
+      (window as unknown as Record<string, unknown>).__fe2aVillagePets = this;
+      void import("./itemThumbnailer");
+    }
   }
 
+  private isWorldWalkable(wx: number, wz: number): boolean {
+    if (!this.layout) return true;
+    const t = worldToTile(wx, wz);
+    return isWalkable(this.layout, t.x, t.z);
+  }
+
+  /** Only outdoor pets participate in village separation & tap/render actor lists. */
   get actors(): PetActor[] {
-    return [...this.pets.values()].map((p) => p.actor);
+    const out: PetActor[] = [];
+    for (const p of this.pets.values()) {
+      if (!p.inside) out.push(p.actor);
+    }
+    return out;
   }
 
   get(petId: number): PetActor | null {
@@ -212,18 +415,6 @@ export class VillagePets {
     return L.spots[loc] ?? L.spots.plaza;
   }
 
-  /** Small offsets so pets sharing a spot stand 0.6+ tiles apart. */
-  private slotOffset(index: number): { x: number; z: number } {
-    const ring = [
-      { x: 0, z: 0.15 },
-      { x: 1.0, z: 0.3 },
-      { x: -1.0, z: 0.3 },
-      { x: 0.55, z: -0.6 },
-      { x: -0.55, z: -0.6 },
-    ];
-    return ring[index % ring.length];
-  }
-
   setPets(list: VillagePetInput[], animate: boolean): void {
     if (!this.layout) return;
     const seen = new Set<number>();
@@ -237,16 +428,18 @@ export class VillagePets {
       const slotIndex = slotCount.get(key) ?? 0;
       slotCount.set(key, slotIndex + 1);
       let pet = this.pets.get(input.id);
-      const genome = genomeFor(input.species, input.formStage, input.category);
+      const genome = genomeFromInput(input);
+      const wearables = wearablesFromInput(input);
       const scenePet = {
         id: input.id,
         name: input.name,
         genome,
-        wearables: { head: null, face: null, back: null },
+        wearables,
+        bondLevel: input.bondLevel ?? 1,
         animState: input.routineSlot === "sleep" ? ("rest" as const) : undefined,
       };
       if (!pet) {
-        const actor = new PetActor(scenePet, this.textures, 0, 1, VILLAGE_BOUNDS);
+        const actor = new PetActor(scenePet, this.textures, 0, 1, this.bounds);
         actor.wander = false;
         actor.group.scale.setScalar(this.petScale);
         actor.hitMesh.userData.petId = input.id;
@@ -310,7 +503,6 @@ export class VillagePets {
         this.startActivity(pet);
       }
       pet.badge.visible = input.hasUnread;
-      if (input.activity) pet.zzz.visible = false;
       pet.inside = isInsideActivity(input.activity, this.homes.doorOf(input.id) !== null);
       pet.actor.group.visible = !pet.inside;
       if (pet.inside) {
@@ -318,7 +510,7 @@ export class VillagePets {
         pet.player = null;
         pet.badge.visible = false; // the "!" moves to the roof via the bubble offset below
       }
-      pet.zzz.visible = input.routineSlot === "sleep";
+      pet.zzz.visible = input.routineSlot === "sleep" && !input.activity && !pet.inside;
     }
     for (const [id, pet] of this.pets) {
       if (seen.has(id)) continue;
@@ -385,9 +577,8 @@ export class VillagePets {
   }
 
   private placeAt(pet: VillagePet, tile: TilePoint, slot: number): void {
-    const w = tileToWorld(tile.x, tile.z);
-    const o = this.slotOffset(slot);
-    pet.actor.group.position.set(w.x + o.x, surfaceY(this.layout!, w.x + o.x, w.z + o.z), w.z + o.z);
+    const pos = findWalkableSlotPos(this.layout!, tile, slot);
+    pet.actor.group.position.set(pos.x, surfaceY(this.layout!, pos.x, pos.z), pos.z);
     pet.actor.cancelScript();
     this.startActivity(pet);
   }
@@ -444,13 +635,12 @@ export class VillagePets {
       this.placeAt(pet, tile, slot);
       return;
     }
-    const o = this.slotOffset(slot);
+    const end = findWalkableSlotPos(L, tile, slot);
     const waypoints = path.slice(1).map((p) => {
       const w = tileToWorld(p.x, p.z);
       return new THREE.Vector3(w.x, 0, w.z);
     });
-    const end = tileToWorld(tile.x, tile.z);
-    waypoints.push(new THREE.Vector3(end.x + o.x, 0, end.z + o.z));
+    waypoints.push(new THREE.Vector3(end.x, 0, end.z));
     pet.actor.setPose(null);
     pet.actor.runScript({
       kind: "walk",
@@ -476,7 +666,7 @@ export class VillagePets {
   lit = true;
   /** rain/snow amount 0..1: outdoor pets carry a little umbrella above 0.25 */
   rain = 0;
-  private umbrellaTex = (["red", "yellow", "teal"] as const).map((c) => nearestTexture(paintUmbrella(c)));
+  private umbrellaTex = (["red", "yellow", "teal"] as const).map((c) => nearestTexture(paintLargeUmbrella(c)));
   /** world direction toward the key light (sun/moon) */
   lightDir = new THREE.Vector3(-0.35, 0.8, 0.5).normalize();
   /** warm light sources and how strongly they count now (0 by day) */
@@ -490,36 +680,71 @@ export class VillagePets {
     if (!this.layout) return;
     this.time += dt;
     this.reducedMotion = reducedMotion;
-    const actors = this.actors;
+
+    this._outdoorActors.length = 0;
     for (const pet of this.pets.values()) {
-      pet.actor.stretchY = this.stretch;
-      pet.actor.liftStretch = this.lift;
-      pet.actor.lean = this.lean;
-      pet.actor.motionVolume = this.motion;
-      pet.actor.setLit(this.lit);
-      pet.actor.lightWorld.copy(this.lightDir);
-      // nearest lantern within 3.5 tiles lights the pet's side warmly at dusk/night
-      let best: THREE.Vector3 | null = null;
-      let bd = 3.5;
-      if (this.lampLevel > 0)
-        for (const l of this.lamps) {
-          const d = Math.hypot(l.x - pet.actor.group.position.x, l.z - pet.actor.group.position.z);
-          if (d < bd) {
-            bd = d;
-            best = l;
+      if (!pet.inside) this._outdoorActors.push(pet.actor);
+    }
+
+    for (const pet of this.pets.values()) {
+      const actor = pet.actor;
+      actor.stretchY = this.stretch;
+      actor.liftStretch = this.lift;
+      actor.lean = this.lean;
+      actor.motionVolume = this.motion;
+      actor.rain = this.rain;
+      actor.setLit(this.lit);
+      actor.lightWorld.copy(this.lightDir);
+
+      // Up to 4 nearest lanterns within 4.8 tiles illuminate the pet warmly at dusk/night
+      actor.lampCount = 0;
+      if (this.lampLevel > 0 && this.lamps.length > 0) {
+        const px = actor.group.position.x;
+        const pz = actor.group.position.z;
+        const maxD = 4.8;
+        const bIdx = this._lampBestIdx;
+        const bDist = this._lampBestDist;
+        bIdx[0] = bIdx[1] = bIdx[2] = bIdx[3] = -1;
+        bDist[0] = bDist[1] = bDist[2] = bDist[3] = maxD;
+        for (let li = 0; li < this.lamps.length; li++) {
+          const l = this.lamps[li];
+          const d = Math.hypot(l.x - px, l.z - pz);
+          if (d >= bDist[3]) continue;
+          let slot = 3;
+          while (slot > 0 && d < bDist[slot - 1]) {
+            bDist[slot] = bDist[slot - 1];
+            bIdx[slot] = bIdx[slot - 1];
+            slot--;
           }
+          bDist[slot] = d;
+          bIdx[slot] = li;
         }
-      pet.actor.lampWorld = best;
-      pet.actor.lampStrength = best ? this.lampLevel * (1 - bd / 3.5) * 1.6 : 0;
-      if (!this.aligner) pet.actor.renderOffset.set(0, 0, 0);
-      if (this.aligner) this.aligner(pet.actor.group.position, pet.actor.renderOffset);
-      pet.actor.facings8 = this.facings8;
-      pet.actor.reducedMotion = reducedMotion;
-      pet.actor.rim = period === "night" ? 0.7 : period === "sunset" ? 0.3 : 0;
-      pet.actor.update(dt, cameraYaw, VILLAGE_BOUNDS, period, actors);
-      const p = pet.actor.group.position;
+        let count = 0;
+        for (let k = 0; k < 4; k++) {
+          const idx = bIdx[k];
+          if (idx < 0) break;
+          const inp = actor.lampInputs[count];
+          inp.pos.copy(this.lamps[idx]);
+          inp.strength = Math.min(1.4, this.lampLevel * (1 - bDist[k] / maxD) * 1.65);
+          inp.color.set("#ffd29a");
+          count++;
+        }
+        actor.lampCount = count;
+      }
+
+      if (!this.aligner) actor.renderOffset.set(0, 0, 0);
+      else this.aligner(actor.group.position, actor.renderOffset);
+      actor.facings8 = this.facings8;
+      actor.reducedMotion = reducedMotion;
+      actor.rim = period === "night" ? 0.7 : period === "sunset" ? 0.3 : 0;
+
+      if (!pet.inside) {
+        actor.update(dt, cameraYaw, this.bounds, period, this._outdoorActors);
+      }
+
+      const p = actor.group.position;
       p.y = surfaceY(this.layout, p.x, p.z);
-      const top = pet.actor.getTopWorldPosition();
+      const top = actor.getTopWorldPosition();
       const headY = p.y + (top.y - p.y) * this.petScale * this.stretch;
       const bob = reducedMotion ? 0 : Math.sin(this.time * 4 + pet.input.id) * 0.06;
       pet.badge.position.set(p.x, headY + 0.6 + bob, p.z);
@@ -530,8 +755,16 @@ export class VillagePets {
       pet.tag.visible = pet.tagAlpha > 0.02;
       pet.tag.material.opacity = pet.tagAlpha;
       pet.tag.position.set(p.x, headY + (pet.badge.visible ? 1.5 : 0.6), p.z);
+
+      const prevX = p.x;
+      const prevZ = p.z;
       pet.player?.update(dt);
-      // rain: a tiny umbrella over pets that are outdoors (inside pets stay dry)
+      if (pet.input.activity?.kind === "stroll" && !this.isWorldWalkable(p.x, p.z)) {
+        p.x = prevX;
+        p.z = prevZ;
+      }
+
+      // rain: a sturdy pixel umbrella held clearly above ears for outdoor pets
       const wantUmbrella = this.rain > 0.25 && !pet.inside;
       if (wantUmbrella && !pet.umbrella) {
         const tex = this.umbrellaTex[pet.input.id % this.umbrellaTex.length];
@@ -544,13 +777,13 @@ export class VillagePets {
       if (pet.umbrella) {
         pet.umbrella.visible = wantUmbrella;
         if (wantUmbrella) {
-          const top = pet.actor.getBodyWorld().top;
-          pet.umbrella.position.set(top.x + 3 / this.density, top.y - 4 / this.density, top.z + 0.05);
+          const bodyTop = actor.getBodyWorld().top;
+          pet.umbrella.position.set(bodyTop.x + 2 / this.density, bodyTop.y - 1 / this.density, bodyTop.z + 0.08);
         }
       }
       const roof = pet.inside ? this.homes.roofOf?.(pet.input.id) ?? null : null;
       // with an unread "!" on top of the head, the emote floats beside it instead of over it
-      pet.bubble.update(dt, roof ?? pet.actor.getBodyWorld().top, reducedMotion, 0, pet.badge.visible ? 22 : 0);
+      pet.bubble.update(dt, roof ?? actor.getBodyWorld().top, reducedMotion, 0, pet.badge.visible ? 22 : 0);
       // lit window while the pet is home (stronger at night)
       const front = pet.inside ? this.homes.frontOf?.(pet.input.id) ?? null : null;
       pet.glow.visible = !!front;
@@ -559,6 +792,7 @@ export class VillagePets {
         const flick = reducedMotion ? 1 : 0.92 + Math.sin(this.time * 3 + pet.input.id) * 0.08;
         pet.glow.material.opacity = (period === "night" ? 0.75 : period === "sunset" ? 0.5 : 0.28) * flick;
       }
+      pet.zzz.visible = pet.input.routineSlot === "sleep" && !pet.input.activity && !pet.inside;
       pet.zzz.position.set(p.x + 0.8, headY + 0.2 + (reducedMotion ? 0 : (this.time * 0.4 + pet.input.id) % 1) * 0.5, p.z);
       (pet.zzz.material as THREE.SpriteMaterial).opacity = reducedMotion ? 1 : 1 - ((this.time * 0.4 + pet.input.id) % 1);
     }
@@ -584,5 +818,6 @@ export class VillagePets {
     this.pets.clear();
     this.badgeTex.dispose();
     this.zzzTex.dispose();
+    for (const t of this.umbrellaTex) t.dispose();
   }
 }

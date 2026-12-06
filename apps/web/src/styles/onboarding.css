@@ -174,7 +174,8 @@
   }
 }
 .rs-carousel__nav {
-  top: 66px;
+  top: auto;
+  bottom: -46px;
   width: 44px;
   height: 44px;
 }
@@ -194,6 +195,12 @@
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
+.rs-root[data-time="night"] .rs-adopt {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+.rs-root[data-time="night"] .rs-backdrop__veil {
+  background: linear-gradient(180deg, rgba(8, 17, 31, 0.14) 0%, rgba(11, 22, 38, 0.56) 55%, rgba(11, 22, 38, 0.9) 100%);
+}
 @media (min-width: 560px) {
   .rs-adopt .rs-step {
     width: min(480px, 100%);
@@ -202,5 +209,6 @@
 }
 
 .rs-root .rs-input:focus-visible {
-  outline: none;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }

@@ -13,6 +13,7 @@ export function NameStep({
   demoLink,
   onChange,
   onSubmit,
+  progress,
 }: {
   value: string;
   error: string | null;
@@ -21,6 +22,7 @@ export function NameStep({
   demoLink?: React.ReactNode;
   onChange: (v: string) => void;
   onSubmit: () => void;
+  progress?: { index: number; total: number };
 }) {
   const ref = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
@@ -31,7 +33,7 @@ export function NameStep({
     <StepFrame
       title={resume ? "다시 이름만 알려 주세요" : "별숲 섬에 온 걸 환영해요"}
       subtitle={resume ? "홈 화면 앱은 이름으로 이어져요. 펫들은 그대로 있어요." : "펫과 같이 사는 마을이에요. 이름부터 알려 주세요."}
-      progress={resume ? undefined : { index: 0, total: 4 }}
+      progress={resume ? undefined : (progress ?? { index: 0, total: 5 })}
       cta={
         <>
           <button type="button" className="rs-btn rs-btn--primary rs-btn--block" disabled={!value.trim() || busy} onClick={onSubmit}>

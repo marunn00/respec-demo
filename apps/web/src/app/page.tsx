@@ -4,13 +4,16 @@ import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { OnboardingFlow } from "@/components/onboarding/OnboardingFlow";
 import { getVillageEngine } from "@/components/home/getVillageEngine";
+import { resolveTimeThemeForDate } from "@/components/home/homeModel";
+import { getDevClock } from "@/lib/apiClient";
 import { isStandalone } from "@/lib/pwa/installPrompt";
 
 const NICKNAME_KEY = "respec.nickname";
 
 /** The real island (empty lots only), blurred 8px behind the welcome card (UX §3 0s). */
-function VillageBackdrop() {
+function VillageBackdrop({ clockIso }: { clockIso: string | null }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
+  const apiRef = useRef<ReturnType<typeof getVillageEngine> | null>(null);
   const [shown, setShown] = useState(false);
   useEffect(() => {
     const canvas = ref.current;
@@ -19,16 +22,24 @@ function VillageBackdrop() {
     try {
       const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
       api = getVillageEngine(canvas, { reducedMotion });
+      apiRef.current = api;
       api.setVillagePets([]);
+      if (clockIso) api.setClockTime?.(clockIso);
     } catch {
       return;
     }
     const t = window.setTimeout(() => setShown(true), 200);
     return () => {
       window.clearTimeout(t);
+      apiRef.current = null;
       api?.dispose();
     };
   }, []);
+
+  useEffect(() => {
+    apiRef.current?.setClockTime?.(clockIso);
+  }, [clockIso]);
+
   return (
     <div className={`rs-backdrop ${shown ? "is-shown" : ""}`} aria-hidden>
       <div className="rs-backdrop__sky" />
@@ -43,6 +54,32 @@ export default function EntryPage() {
   const [ready, setReady] = useState(false);
   const [resume, setResume] = useState(false);
   const [demo, setDemo] = useState(false);
+  const [timeTheme, setTimeTheme] = useState<"day" | "night">(() => resolveTimeThemeForDate(new Date()));
+  const [clockIso, setClockIso] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getDevClock()
+      .then((clk) => {
+        if (cancelled || !clk?.at) return;
+        const parsed = new Date(clk.at);
+        if (!Number.isNaN(parsed.getTime())) {
+          setTimeTheme(resolveTimeThemeForDate(parsed));
+          setClockIso(clk.overridden ? clk.at : null);
+        }
+      })
+      .catch(() => {
+        /* fallback to client KST */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const color = timeTheme === "night" ? "#0b1626" : "#eef3f1";
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", color));
+  }, [timeTheme]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -63,8 +100,8 @@ export default function EntryPage() {
   }, [router]);
 
   return (
-    <main className="rs-root rs-entry" data-time="day">
-      <VillageBackdrop />
+    <main className="rs-root rs-entry" data-time={timeTheme}>
+      <VillageBackdrop clockIso={clockIso} />
       <div className="rs-entry__column">
         <div className="rs-entry__brand">
           <span className="rs-entry__logo">re:spec</span>

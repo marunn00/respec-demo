@@ -560,6 +560,9 @@
 .rs-type-card--meal .rs-type-card__text strong {
   color: var(--meal);
 }
+.rs-type-card--weather .rs-type-card__text strong {
+  color: var(--weather);
+}
 .rs-type-card__text > span {
   font-size: var(--fs-15);
   color: var(--ink-2);
@@ -653,12 +656,13 @@
 }
 .rs-carousel__nav {
   position: absolute;
-  top: 92px;
+  bottom: -46px;
+  top: auto;
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 50%;
   background: var(--surface);
@@ -2166,10 +2170,12 @@
 .rs-prompt-card__text strong {
   font-size: var(--fs-15);
   font-weight: 700;
+  word-break: keep-all;
 }
 .rs-prompt-card__text span {
   font-size: var(--fs-12);
   color: var(--muted);
+  word-break: keep-all;
 }
 .rs-prompt-card__actions {
   display: flex;

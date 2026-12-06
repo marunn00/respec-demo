@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
-import { resolveSnapAfterDrag, sheetOffsetPx, springStep } from "./sheetSnap";
+import { isSideSheetViewport, resolveInitialSnap, resolveSnapAfterDrag, sheetOffsetPx, springStep } from "./sheetSnap";
 
 export interface BottomSheetProps {
   open: boolean;
@@ -140,9 +140,11 @@ export function BottomSheet({
     hostHRef.current = host === document.body ? window.innerHeight : host.clientHeight || window.innerHeight;
     if (open) {
       apply(sheetH() + 24);
-      // ≥1024px the sheet is a full-height side panel (UX §6.8): always the top snap.
-      const side = window.matchMedia?.("(min-width: 1024px)").matches;
-      snapRef.current = side ? maxSnap : (initialSnap ?? sorted[0]);
+      snapRef.current = resolveInitialSnap({
+        viewportWidth: window.innerWidth,
+        snaps: sorted,
+        initialSnap,
+      });
       settleAt(snapRef.current);
     } else {
       animateTo(sheetH() + 24, () => {
@@ -164,22 +166,81 @@ export function BottomSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestSnap?.seq]);
 
-  // Escape closes
+  // Escape closes, focus moves into sheet, Tab traps inside, close restores focus
   useEffect(() => {
     if (!open) return;
+    const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusablesSelector =
+      'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+    const getFocusables = () => {
+      const sheet = sheetRef.current;
+      if (!sheet) return [];
+      return Array.from(sheet.querySelectorAll<HTMLElement>(focusablesSelector)).filter(
+        (el) => el.offsetParent !== null || el.getClientRects().length > 0
+      );
+    };
+
+    const rafFocus = requestAnimationFrame(() => {
+      const sheet = sheetRef.current;
+      if (!sheet) return;
+      if (sheet.contains(document.activeElement)) return;
+      const auto = sheet.querySelector<HTMLElement>("[data-autofocus]");
+      const first = auto ?? getFocusables()[0] ?? sheet;
+      first.focus({ preventScroll: true });
+    });
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
+      if (e.key === "Escape") {
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const sheet = sheetRef.current;
+      if (!sheet) return;
+      const list = getFocusables();
+      if (list.length === 0) {
+        e.preventDefault();
+        sheet.focus({ preventScroll: true });
+        return;
+      }
+      const first = list[0];
+      const last = list[list.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!active || active === first || !sheet.contains(active)) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        }
+      } else if (active === last || !sheet.contains(active)) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      cancelAnimationFrame(rafFocus);
+      window.removeEventListener("keydown", onKey);
+      const sheet = sheetRef.current;
+      const focusInsideOrBody =
+        !document.activeElement ||
+        document.activeElement === document.body ||
+        Boolean(sheet && sheet.contains(document.activeElement));
+      if (prevFocused && prevFocused.isConnected && focusInsideOrBody) {
+        prevFocused.focus({ preventScroll: true });
+      }
+    };
   }, [open]);
 
-  // Resize keeps the current snap
+  // Resize keeps the current snap (and switches cleanly to side-panel snap >= 600px)
   useEffect(() => {
     if (!mounted || !host) return;
     const onResize = () => {
       hostHRef.current = host === document.body ? window.innerHeight : host.clientHeight || window.innerHeight;
       if (open) {
+        if (isSideSheetViewport(window.innerWidth)) {
+          snapRef.current = maxSnap;
+        }
         const offset = sheetOffsetPx(snapRef.current, maxSnap, hostHRef.current);
         sheetRef.current?.style.setProperty("--rest-offset", `${offset}px`);
         apply(offset);
@@ -200,6 +261,7 @@ export function BottomSheet({
   } | null>(null);
 
   const beginDrag = (e: React.PointerEvent, fromBody: boolean) => {
+    if (isSideSheetViewport(window.innerWidth)) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     // controls inside the grab area keep their own taps
     if ((e.target as HTMLElement).closest?.("button, a, input, textarea, select, [data-no-drag]")) return;
@@ -271,6 +333,7 @@ export function BottomSheet({
         ref={sheetRef}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-label={ariaLabel ?? (typeof title === "string" ? title : undefined)}
         className={`rs-sheet ${className ?? ""}`}
         style={{ height: `${maxSnap * 100}%`, transform: `translate3d(0, 120%, 0)` }}

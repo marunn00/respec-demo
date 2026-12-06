@@ -18,11 +18,13 @@ export function PickTypeStep({
   onPick,
   onBack,
   progressIndex,
+  progress,
   existing,
 }: {
   onPick: (t: AdoptType) => void;
   onBack?: () => void;
   progressIndex?: number;
+  progress?: { index: number; total: number };
   /** Names of pets the user already has per type ("별이가 이미 있어요"). */
   existing?: Partial<Record<AdoptType, string>>;
 }) {
@@ -31,7 +33,7 @@ export function PickTypeStep({
       title="어떤 도움이 필요해요?"
       onBack={onBack}
       backIsClose
-      progress={progressIndex !== undefined ? { index: progressIndex, total: 4 } : undefined}
+      progress={progress ?? (progressIndex !== undefined ? { index: progressIndex, total: 4 } : undefined)}
     >
       <div className="rs-type-list">
         {OPTIONS.map((o) => (
