@@ -17,6 +17,7 @@ import { VillageWorld } from "./VillageScene";
 import { VillagePets } from "./villagePets";
 import { RoomWorld, type DecorDraft, type DecorGhost } from "./rooms";
 import { Bursts, type BurstKind } from "./effects";
+import { WorldPickups } from "./collectibles";
 import { insetShift, panTargetFor, PixelPipeline, quantizeZoom } from "./pixelPipeline";
 import { setVillageTexScale } from "./pixelArt";
 import { ROOM_DENSITY, VILLAGE_DENSITY } from "./density";
@@ -104,6 +105,7 @@ class VillageEngine implements VillageEngineApi {
   private roomVfx: VfxPool | null = null;
   private villageBursts: Bursts;
   private roomBursts: Bursts | null = null;
+  private pickups = new WorldPickups();
 
   private override: TimePeriod | null = null;
   private lighting: LightingState;
@@ -130,6 +132,9 @@ class VillageEngine implements VillageEngineApi {
   private petTapCbs = new Set<(id: number) => void>();
   private houseTapCbs = new Set<(id: number) => void>();
   private emptyTapCbs = new Set<() => void>();
+  private giftTapCbs = new Set<(giftId: number) => void>();
+  private collectibleTapCbs = new Set<(id: number) => void>();
+  private boardTapCbs = new Set<() => void>();
   private decorTileCbs = new Set<(x: number, y: number) => void>();
   private decorItemCbs = new Set<(key: string) => void>();
   /** latest decor draft; owner = pet whose room it belongs to ("next" = the next room entered) */
@@ -195,7 +200,7 @@ class VillageEngine implements VillageEngineApi {
     },
       this.densityVillage
     );
-    this.world.scene.add(this.pets.group, this.villageVfx.root);
+    this.world.scene.add(this.pets.group, this.villageVfx.root, this.pickups.group);
     this.villageBursts = new Bursts(this.world.scene);
     this.pets.setBursts(this.villageBursts);
 
@@ -263,6 +268,11 @@ class VillageEngine implements VillageEngineApi {
       this.world.build(layout);
       this.pets.setLayout(layout);
       this.pets.relayout();
+      const doors = new Map<number, THREE.Vector3>();
+      this.world.props?.houses.forEach((h) => {
+        if (h.petId !== null) doors.set(h.petId, h.door);
+      });
+      this.pickups.setLayout(layout, doors);
     }
     this.pets.setPets(this.petInputs, !first);
     this.updateHomeFocus();
@@ -509,6 +519,29 @@ class VillageEngine implements VillageEngineApi {
     this.world.setSeason(this.seasonInfo);
   }
 
+  setGifts(gifts: { id: number; petId: number; itemKey: string }[]): void {
+    if (!this.disposed) this.pickups.setGifts(gifts);
+  }
+
+  onGiftTap(cb: (giftId: number) => void): () => void {
+    this.giftTapCbs.add(cb);
+    return () => this.giftTapCbs.delete(cb);
+  }
+
+  setCollectibles(items: { id: number; itemKey: string; tileX: number; tileZ: number }[]): void {
+    if (!this.disposed) this.pickups.setCollectibles(items);
+  }
+
+  onCollectibleTap(cb: (id: number) => void): () => void {
+    this.collectibleTapCbs.add(cb);
+    return () => this.collectibleTapCbs.delete(cb);
+  }
+
+  onBoardTap(cb: () => void): () => void {
+    this.boardTapCbs.add(cb);
+    return () => this.boardTapCbs.delete(cb);
+  }
+
   /* ───────── real time · real sun · real weather ───────── */
 
   /** Real-world weather at the user's location; the scene eases into it over ~3 s. */
@@ -603,6 +636,7 @@ class VillageEngine implements VillageEngineApi {
     this.ro?.disconnect();
     this.disposeRoom();
     this.pets.dispose();
+    this.pickups.dispose();
     this.villageVfx.dispose();
     this.villageBursts.dispose();
     this.world.dispose();
@@ -614,6 +648,9 @@ class VillageEngine implements VillageEngineApi {
     this.petTapCbs.clear();
     this.houseTapCbs.clear();
     this.emptyTapCbs.clear();
+    this.giftTapCbs.clear();
+    this.collectibleTapCbs.clear();
+    this.boardTapCbs.clear();
     this.decorTileCbs.clear();
     this.decorItemCbs.clear();
   }
@@ -868,7 +905,9 @@ class VillageEngine implements VillageEngineApi {
     if (this.wipeAnim) return;
     if (this.camAnim && !this.props()?.building) return;
     const rect = this.canvas.getBoundingClientRect();
-    const n = this.pipe.cssToNdc(clientX - rect.left, clientY - rect.top, this.dpr);
+    const cssX = clientX - rect.left;
+    const cssY = clientY - rect.top;
+    const n = this.pipe.cssToNdc(cssX, cssY, this.dpr);
     this.ndc.set(n.x, n.y);
     this.raycaster.setFromCamera(this.ndc, this.camera);
     if (this.mode === "room" && this.room) {
@@ -880,10 +919,13 @@ class VillageEngine implements VillageEngineApi {
         return;
       }
       const a = room.actor;
-      if (a && this.raycaster.intersectObject(a.hitMesh, false).length) {
-        a.triggerHappy(1.2);
-        this.petTapCbs.forEach((cb) => cb(a.id));
-        return;
+      if (a) {
+        const body = a.getBodyWorld();
+        if (this.segmentDistCss(cssX, cssY, body.bottom, body.top) <= PET_TAP_RADIUS_PX) {
+          a.triggerHappy(1.2);
+          this.petTapCbs.forEach((cb) => cb(a.id));
+          return;
+        }
       }
       const hit = room.pick(this.raycaster);
       if (hit && "key" in hit) room.useFurniture(hit.key);
@@ -893,12 +935,29 @@ class VillageEngine implements VillageEngineApi {
       this.props()?.skipBuild();
       return;
     }
+    const pickupHit = this.pickPickup(cssX, cssY);
+    const petHit = this.pickPetHit(cssX, cssY);
+    if (pickupHit && (!petHit || pickupHit.dist - 4 <= petHit.dist)) {
+      if (pickupHit.kind === "gift") {
+        this.villageBursts.spawn(pickupHit.world.clone().add(new THREE.Vector3(0, 0.25, 0)), "heart", this.opts.reducedMotion);
+        this.villageBursts.spawn(pickupHit.world.clone().add(new THREE.Vector3(0, 0.35, 0)), "star", this.opts.reducedMotion);
+        this.giftTapCbs.forEach((cb) => cb(pickupHit.id));
+      } else {
+        this.villageBursts.spawn(pickupHit.world.clone().add(new THREE.Vector3(0, 0.25, 0)), "star", this.opts.reducedMotion);
+        this.collectibleTapCbs.forEach((cb) => cb(pickupHit.id));
+      }
+      return;
+    }
     // Pets win over houses: generous screen-space target around the whole sprite.
-    const petId = this.pickPet(clientX - rect.left, clientY - rect.top);
-    if (petId !== null) {
-      this.pets.get(petId)?.triggerHappy(1.0);
-      this.pets.showTag(petId);
-      this.petTapCbs.forEach((cb) => cb(petId));
+    if (petHit !== null) {
+      this.pets.get(petHit.id)?.triggerHappy(1.0);
+      this.pets.showTag(petHit.id);
+      this.petTapCbs.forEach((cb) => cb(petHit.id));
+      return;
+    }
+    const board = this.world.props?.boardTarget;
+    if (board && this.raycaster.intersectObject(board, false).length > 0) {
+      this.boardTapCbs.forEach((cb) => cb());
       return;
     }
     const houseHit = this.raycaster.intersectObjects(this.world.props?.hitTargets ?? [], false)[0];
@@ -909,41 +968,78 @@ class VillageEngine implements VillageEngineApi {
     }
   }
 
-  /** Nearest pet whose feet→head segment lies within the tap radius (CSS px, canvas-relative). */
-  private pickPet(px: number, py: number): number | null {
-    let best: number | null = null;
-    let bestD = Infinity;
-    const a = new THREE.Vector3();
-    const b = new THREE.Vector3();
-    for (const h of this.pets.hitPoints()) {
-      a.copy(h.feet).project(this.camera);
-      b.copy(h.head).project(this.camera);
-      if (a.z > 1 || b.z > 1) continue;
-      const A = this.pipe.ndcToCss(a.x, a.y, this.dpr);
-      const B = this.pipe.ndcToCss(b.x, b.y, this.dpr);
-      const ax = A.x;
-      const ay = A.y;
-      const bx = B.x;
-      const by = B.y;
-      const len = Math.hypot(bx - ax, by - ay);
-      const t = len > 0 ? Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / (len * len))) : 0;
-      const d = Math.hypot(px - (ax + (bx - ax) * t), py - (ay + (by - ay) * t));
-      const radius = Math.max(PET_TAP_RADIUS_PX, len * 0.42);
-      if (d <= radius && d < bestD) {
-        bestD = d;
-        best = h.id;
+  private segmentDistCss(px: number, py: number, p0: THREE.Vector3, p1: THREE.Vector3): number {
+    const a = this.tmpA.copy(p0).project(this.camera);
+    const b = this.tmpB.copy(p1).project(this.camera);
+    if (a.z > 1 || b.z > 1) return Infinity;
+    const A = this.pipe.ndcToCss(a.x, a.y, this.dpr);
+    const B = this.pipe.ndcToCss(b.x, b.y, this.dpr);
+    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    const t = len > 0 ? Math.max(0, Math.min(1, ((px - A.x) * (B.x - A.x) + (py - A.y) * (B.y - A.y)) / (len * len))) : 0;
+    return Math.hypot(px - (A.x + (B.x - A.x) * t), py - (A.y + (B.y - A.y) * t));
+  }
+
+  private tmpA = new THREE.Vector3();
+  private tmpB = new THREE.Vector3();
+
+  private pickPickup(px: number, py: number): { kind: "gift" | "collectible"; id: number; world: THREE.Vector3; dist: number } | null {
+    let best: { kind: "gift" | "collectible"; id: number; world: THREE.Vector3; dist: number } | null = null;
+    for (const h of this.pickups.getHitPoints()) {
+      const p = this.tmpA.copy(h.world).project(this.camera);
+      if (p.z > 1) continue;
+      const css = this.pipe.ndcToCss(p.x, p.y, this.dpr);
+      const d = Math.hypot(px - css.x, py - css.y);
+      if (d <= 30 && (!best || d < best.dist)) {
+        best = { kind: h.kind, id: h.id, world: h.world, dist: d };
       }
     }
     return best;
   }
 
+  /** Nearest pet whose feet→head segment lies within the tap radius (CSS px, canvas-relative). */
+  private pickPetHit(px: number, py: number): { id: number; dist: number } | null {
+    let best: { id: number; dist: number } | null = null;
+    for (const h of this.pets.hitPoints()) {
+      const a = this.tmpA.copy(h.feet).project(this.camera);
+      const b = this.tmpB.copy(h.head).project(this.camera);
+      if (a.z > 1 || b.z > 1) continue;
+      const A = this.pipe.ndcToCss(a.x, a.y, this.dpr);
+      const B = this.pipe.ndcToCss(b.x, b.y, this.dpr);
+      const len = Math.hypot(B.x - A.x, B.y - A.y);
+      const t = len > 0 ? Math.max(0, Math.min(1, ((px - A.x) * (B.x - A.x) + (py - A.y) * (B.y - A.y)) / (len * len))) : 0;
+      const d = Math.hypot(px - (A.x + (B.x - A.x) * t), py - (A.y + (B.y - A.y) * t));
+      const radius = Math.max(PET_TAP_RADIUS_PX, len * 0.42);
+      if (d <= radius && (!best || d < best.dist)) {
+        best = { id: h.id, dist: d };
+      }
+    }
+    return best;
+  }
+
+  private pickPet(px: number, py: number): number | null {
+    return this.pickPetHit(px, py)?.id ?? null;
+  }
+
   private updateHover(clientX: number, clientY: number): void {
     const rect = this.canvas.getBoundingClientRect();
-    const id = this.pickPet(clientX - rect.left, clientY - rect.top);
-    if (id === this.hoverPetId) return;
-    this.hoverPetId = id;
-    this.pets.hoverTag(id);
-    this.canvas.style.cursor = id !== null ? "pointer" : "";
+    const cssX = clientX - rect.left;
+    const cssY = clientY - rect.top;
+    const pickup = this.pickPickup(cssX, cssY);
+    const id = this.pickPet(cssX, cssY);
+    let onBoard = false;
+    const board = this.world.props?.boardTarget;
+    if (!pickup && id === null && board) {
+      const n = this.pipe.cssToNdc(cssX, cssY, this.dpr);
+      this.ndc.set(n.x, n.y);
+      this.raycaster.setFromCamera(this.ndc, this.camera);
+      onBoard = this.raycaster.intersectObject(board, false).length > 0;
+    }
+    const hoverId = pickup ? null : id;
+    if (hoverId !== this.hoverPetId) {
+      this.hoverPetId = hoverId;
+      this.pets.hoverTag(hoverId);
+    }
+    this.canvas.style.cursor = pickup || id !== null || onBoard ? "pointer" : "";
   }
 
   /* ───────────────────────── frame ───────────────────────── */
@@ -1037,6 +1133,7 @@ class VillageEngine implements VillageEngineApi {
       this.world.props?.setWind(wx.wind);
       this.pets.facings8 = !!this.opts.facings8;
       this.pets.update(dt, this.cam.yaw, this.lighting.period, rm);
+      this.pickups.update(rm ? 0 : this.elapsed, rm, px);
       this.villageVfx.update(dt);
       this.villageBursts.update(dt);
       scene = this.world.scene;
