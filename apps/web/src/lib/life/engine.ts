@@ -321,18 +321,19 @@ export async function getLifeStateDto(userId: number, petId: number, at: Date = 
     contactsToday: contactsTodayOf(state, at),
   };
   if (agendaRow) {
-    // Items more than 90 min overdue are over: shown as done, never as an open circle (QA P1-6).
     const { minutes } = kstTime(at);
     dto.agenda = parseAgendaItems(agendaRow.itemsJson).map((a) => {
       const [h, m] = a.at.split(":").map(Number);
       const over = minutes - (h * 60 + m) > 90;
-      return { at: a.at, intent: a.intent, why: a.why, done: a.done || over };
+      const status = a.status === "planned" && over ? "missed" : (a.status ?? (a.done ? "done" : "planned"));
+      return { at: a.at, intent: a.intent, why: a.why, status, done: status === "done", commitmentId: a.commitmentId };
     });
   }
   if (lastAction) dto.lastAction = lastAction;
   const view = await getActivityView(petId, at);
   dto.activity = view.activity;
   dto.needs = view.needs;
+  dto.energy = view.needs.energy;
   // Real weather for the owner's cell so every client can sync the village (cache only).
   dto.weather = await cachedNowForUser(pet.user);
   return dto;

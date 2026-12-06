@@ -45,6 +45,7 @@ async function markAgendaDone(petId: number, date: string, trigger: Trigger | nu
     if (item.done) return;
     if ((trigger.agendaIndex !== undefined && trigger.agendaIndex === idx) || (trigger.rule && item.rule === trigger.rule)) {
       item.done = true;
+      item.status = "done";
       changed = true;
     }
   });
@@ -221,8 +222,7 @@ export async function act(
       break;
   }
 
-  // Agenda items considered without contact are closed so they don't nag every tick.
-  if (trigger?.kind === "agenda") await markAgendaDone(obs.petId, obs.date, trigger);
+  // Considering an item is not evidence that it was executed.
   await recordDecision(obs, at, {
     considered: opts.considered,
     fired: firedKeys,

@@ -96,7 +96,7 @@ export async function getActivityView(
   const row = await prisma.petActivity.findUnique({ where: { petId } });
   if (!row) return { activity: null, needs: { ...DEFAULT_NEEDS } };
   const needs = decayNeeds(needsOf(row), at.getTime() - (row.needsAt ?? at).getTime(), row.kind as PetActivityKind);
-  return { activity: toActivityDto(row), needs };
+  return { activity: at >= row.endsAt || at < row.startedAt ? null : toActivityDto(row), needs };
 }
 
 /** Plans a forced activity (from a user event) with a default spot/duration. */

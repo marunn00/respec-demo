@@ -3,7 +3,7 @@
  * deterministic rules) may look at for one decision. No side effects except lazily creating
  * the PetLifeState row.
  */
-import type { RoutineSlot } from "../../contracts";
+import type { AgendaStatus, RoutineSlot } from "../../contracts";
 import { prisma } from "../../db";
 import { ageFromBirthYear, isMealMinor, mealTargets, type MealMode, type MealSex } from "../../meal/targets";
 import { computeDailyFortune, computeFourPillars } from "../../saju";
@@ -29,6 +29,8 @@ export interface AgendaItem {
   why: string;
   rule: string | null;
   done: boolean;
+  status?: AgendaStatus;
+  commitmentId?: number | null;
 }
 
 export interface MealFacts {
@@ -103,7 +105,10 @@ export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
         intent: typeof x.intent === "string" ? x.intent : "",
         why: typeof x.why === "string" ? x.why : "",
         rule: typeof x.rule === "string" ? x.rule : null,
-        done: x.done === true,
+        status: (["planned", "waiting", "done", "missed", "skipped"] as unknown[]).includes(x.status)
+          ? x.status as AgendaStatus : x.done === true ? "done" : "planned",
+        done: x.status ? x.status === "done" : x.done === true,
+        commitmentId: typeof x.commitmentId === "number" ? x.commitmentId : null,
       }));
   } catch {
     return [];
