@@ -24,6 +24,11 @@ export const VALID_COMPONENT_TYPES = [
   "Stepper",
   "TextField",
   "Divider",
+  "DateField",
+  "TimeField",
+  "SearchSelect",
+  "Cups",
+  "Slots",
 ] as const;
 
 const VALID_TYPE_SET = new Set<string>(VALID_COMPONENT_TYPES);
@@ -220,7 +225,14 @@ export function hasVisibleSurfaceContent(
       case "Stepper":
         return typeof comp.label === "string" && comp.label.trim().length > 0;
       case "TextField":
+      case "DateField":
+      case "TimeField":
+      case "SearchSelect":
         return typeof comp.bind === "string" && comp.bind.trim().length > 0;
+      case "Cups":
+        return Number.isFinite(comp.total) && comp.total > 0;
+      case "Slots":
+        return Array.isArray(comp.items) && comp.items.length > 0;
       case "Divider":
       default:
         return false;
@@ -294,6 +306,20 @@ export function initSurfaceData(surface: ChatSurfaceDto): SurfaceDataMap {
       if (typeof next[c.bind] !== "string") {
         next[c.bind] = "";
       }
+    } else if (c.type === "DateField" && c.bind) {
+      if (typeof next[c.bind] !== "string") {
+        next[c.bind] = c.min ?? "";
+      }
+    } else if (c.type === "TimeField" && c.bind) {
+      const raw = typeof next[c.bind] === "string" ? String(next[c.bind]).trim() : "";
+      next[c.bind] = /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(raw) ? raw.padStart(5, "0") : "08:30";
+    } else if (c.type === "SearchSelect" && c.bind) {
+      const existing = next[c.bind];
+      if (c.multiple) {
+        next[c.bind] = Array.isArray(existing) ? existing.map(String) : [];
+      } else if (typeof existing !== "string") {
+        next[c.bind] = "";
+      }
     }
   }
   return next;
@@ -363,11 +389,46 @@ export function deriveActionUserEcho(
     }
     case "log_water":
       return "물 한 잔 마셨어";
-    case "submit": {
+    case "submit":
+    case "quick_meal": {
       const slot = typeof data?.slot === "string" ? data.slot : "";
       const slotKo = MEAL_SLOT_KO[slot];
       if (slotKo) return `${slotKo} 기록 저장`;
       return (buttonLabel ?? "").trim() || "저장";
+    }
+    case "log_meal_quick": {
+      if (ctx.stage === "draft") return "먹은 음식 골랐어";
+      const slot = typeof data?.slot === "string" ? data.slot : "";
+      const slotKo = MEAL_SLOT_KO[slot];
+      if (slotKo) return `${slotKo} 기록 저장`;
+      return (buttonLabel ?? "").trim() || "저장";
+    }
+    case "show_day": {
+      const dateStr = typeof data?.date === "string" ? data.date : typeof ctx.date === "string" ? ctx.date : "";
+      if (dateStr) return `${dateStr} 기운 보기`;
+      return (buttonLabel ?? "").trim() || null;
+    }
+    case "date_fortune": {
+      const dateStr = typeof data?.date === "string" ? data.date.trim() : "";
+      return dateStr ? `${dateStr} 기운 보기` : (buttonLabel ?? "").trim() || "날짜 기운";
+    }
+    case "compat_reading": {
+      const partner = typeof data?.target_name === "string" ? data.target_name.trim() : "";
+      return partner ? `${partner}님과 궁합 보기` : (buttonLabel ?? "").trim() || "궁합 보기";
+    }
+    case "worry_topic": {
+      const topicMap: Record<string, string> = {
+        work: "일",
+        study: "공부",
+        relation: "관계",
+        money: "돈",
+      };
+      const topic = typeof data?.topic === "string" ? topicMap[data.topic] ?? data.topic : "";
+      return topic ? `${topic} 고민 이야기해 줘` : (buttonLabel ?? "").trim() || null;
+    }
+    case "set_city": {
+      const city = typeof data?.city === "string" ? data.city.trim() : "";
+      return city ? `${city} 날씨로 바꾸기` : (buttonLabel ?? "").trim() || "지역 바꾸기";
     }
     default:
       return (buttonLabel ?? "").trim() || null;
@@ -379,7 +440,13 @@ export function isResolvingAction(action: ChatActionDto): boolean {
     action.name === "submit" ||
     action.name === "commitment" ||
     action.name === "set_outing_time" ||
-    action.name === "log_water"
+    action.name === "log_water" ||
+    action.name === "quick_meal" ||
+    action.name === "log_meal_quick" ||
+    action.name === "date_fortune" ||
+    action.name === "compat_reading" ||
+    action.name === "worry_topic" ||
+    action.name === "set_city"
   );
 }
 
@@ -393,7 +460,12 @@ export function defaultResolvedLabel(action: ChatActionDto, buttonLabel?: string
   }
   if (action.name === "set_outing_time") return "알림을 맞췄어요";
   if (action.name === "log_water") return "물 한 잔 기록했어요";
-  if (action.name === "submit") return "저장했어요";
+  if (action.name === "submit" || action.name === "quick_meal" || action.name === "log_meal_quick") {
+    return action.context?.stage === "draft" ? "초안을 만들었어요" : "저장했어요";
+  }
+  if (action.name === "date_fortune" || action.name === "compat_reading") return "살펴봤어요";
+  if (action.name === "worry_topic") return "이야기를 남겼어요";
+  if (action.name === "set_city") return "지역을 바꿨어요";
   return buttonLabel ? `${buttonLabel} 완료` : "처리했어요";
 }
 

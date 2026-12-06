@@ -17,7 +17,7 @@ import {
   type MealDraftDto,
   type MealProfileDto,
 } from "@/lib/apiClient";
-import type { ChatActionDto, ChatSuggestionDto, CommitmentDto } from "@/lib/contracts";
+import type { ChatActionDto, ChatRoomHomeDto, ChatSuggestionDto, ChatSurfaceDto, CommitmentDto } from "@/lib/contracts";
 import type { ChatMessageSummary } from "@/lib/llm/agent";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets, type ChatAutoAction } from "@/components/shell/sheetsContext";
@@ -53,11 +53,23 @@ import { QuickChips, type QuickChip } from "./QuickChips";
 import { ReasonSheet } from "./ReasonSheet";
 import { actOnCommitment, fetchPetCommitments } from "./v4AgentApi";
 import styles from "./agentUi.module.css";
+import roomStyles from "./room.module.css";
+import { ChatRoomBoard } from "./ChatRoomBoard";
+import { ToolTray, type RoomToolItem } from "./ToolTray";
+import { ToolSurfaceHost } from "./ToolSurfaceHost";
 import { WeatherCard } from "@/components/weather/WeatherCard";
 import { SurfaceRenderer } from "./surface/SurfaceRenderer";
 import { SuggestionBar } from "./surface/SuggestionBar";
 import surfaceStyles from "./surface/surface.module.css";
 import { sendChatAction } from "./surface/surfaceApi";
+import { fetchChatRoomHome, normalizeRoomHome } from "./surface/roomHomeApi";
+import {
+  BOARD_REFRESH_EVENTS,
+  boardCollapseStorageKey,
+  isCameraAction,
+  isTallToolSurface,
+  resolveRoomTheme,
+} from "./surface/roomTheme";
 import { buildPreviewThreadItems } from "./surface/surfaceFixtures";
 import {
   defaultResolvedLabel,
@@ -128,6 +140,26 @@ export function ChatThread({
   const [previewMode] = useState(() =>
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("a2uiPreview") === "1"
   );
+  const [roomHome, setRoomHome] = useState<ChatRoomHomeDto | null>(null);
+  const [homeSource, setHomeSource] = useState<"live" | "wire_fixture">("wire_fixture");
+  const [homeLoading, setHomeLoading] = useState(true);
+  const [homeError, setHomeError] = useState<string | null>(null);
+  const [boardCollapsed, setBoardCollapsed] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem(boardCollapseStorageKey(petId)) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [activeToolId, setActiveToolId] = useState<string | null>(null);
+  const [toolSeedData, setToolSeedData] = useState<SurfaceDataMap | null>(null);
+  const [stageSurfaceOverride, setStageSurfaceOverride] = useState<ChatSurfaceDto | null>(null);
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 640px)").matches
+      : false
+  );
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const photos = useRef<Record<string, File>>({});
@@ -155,7 +187,7 @@ export function ChatThread({
 
   const load = useCallback(async () => {
     if (previewMode) {
-      const preview = buildPreviewThreadItems(now);
+      const preview = buildPreviewThreadItems(now, pet?.category);
       setItems(preview.items);
       setLiveSuggestions(preview.suggestions);
       setLoaded(true);
@@ -184,7 +216,59 @@ export function ChatThread({
     } finally {
       setLoaded(true);
     }
-  }, [nickname, petId, previewMode, toast]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [nickname, petId, pet?.category, previewMode, toast]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadRoomHome = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      if (!nickname && !previewMode) return;
+      if (!silent) {
+        setHomeLoading(true);
+        setHomeError(null);
+      }
+      try {
+        const res = await fetchChatRoomHome(nickname || "preview", petId, {
+          previewMode,
+          pet,
+          minor: mealPrefs?.minor ?? true,
+          weather: session.weather,
+          now,
+        });
+        setRoomHome(res.home);
+        setHomeSource(res.source);
+        setHomeError(null);
+      } catch (err) {
+        if (!silent) setHomeError(formatApiError(err));
+      } finally {
+        if (!silent) setHomeLoading(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [nickname, petId, previewMode, pet?.category, mealPrefs?.minor]
+  );
+
+  useEffect(() => {
+    void loadRoomHome();
+  }, [loadRoomHome]);
+
+  useEffect(() => {
+    try {
+      setBoardCollapsed(window.localStorage.getItem(boardCollapseStorageKey(petId)) === "1");
+    } catch {
+      setBoardCollapsed(false);
+    }
+    setActiveToolId(null);
+    setToolSeedData(null);
+    setStageSurfaceOverride(null);
+  }, [petId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(max-width: 640px)");
+    const update = () => setIsNarrow(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -244,7 +328,14 @@ export function ChatThread({
     if (ev?.type === "commitment_updated" && (!ev.petId || ev.petId === petId)) {
       void loadCommitments();
     }
-  }, [session.lastEvent, loadCommitments, petId]);
+    if (
+      ev &&
+      BOARD_REFRESH_EVENTS.has(ev.type) &&
+      (!ev.petId || ev.petId === petId || ev.type === "weather_updated")
+    ) {
+      void loadRoomHome({ silent: true });
+    }
+  }, [session.lastEvent, loadCommitments, loadRoomHome, petId]);
 
   const handleCommitmentAction = async (commitmentId: number, action: "accept" | "snooze" | "cancel") => {
     if (!nickname) return;
@@ -367,11 +458,191 @@ export function ChatThread({
 
   const executeClientAction = (clientAction: ChatActionDto | null | undefined) => {
     if (!clientAction) return;
+    if (isCameraAction(clientAction)) {
+      void startPhoto();
+      return;
+    }
     if (clientAction.name === "open_sheet") {
       openSheetFromContext(sheets, (href) => router.push(href), petId, clientAction.context);
     } else if (clientAction.name === "send_message") {
       const text = typeof clientAction.context?.text === "string" ? clientAction.context.text.trim() : "";
       if (text) void send(text);
+    }
+  };
+
+  const openRoomTool = (toolId: string, seedContext?: Record<string, unknown>) => {
+    const matched = roomHome?.tools.find((t) => t.id === toolId) ?? null;
+    if (!matched || !matched.surface) return false;
+    const seed: SurfaceDataMap = { ...(matched.surface.data ?? {}) };
+    if (typeof seedContext?.slot === "string") seed.slot = seedContext.slot;
+    if (typeof seedContext?.date === "string") seed.date = seedContext.date;
+    setStageSurfaceOverride(null);
+    setToolSeedData(seed);
+    setActiveToolId(matched.id);
+    return true;
+  };
+
+  const handleRoomAction = async (
+    action: ChatActionDto,
+    payload: { surfaceId?: string; label?: string; data?: SurfaceDataMap } = {}
+  ) => {
+    if (action.name === "open_tool") {
+      const tid = typeof action.context?.toolId === "string" ? action.context.toolId : "";
+      if (tid) openRoomTool(tid, action.context);
+      return;
+    }
+    if (isCameraAction(action)) {
+      const photoSid =
+        typeof action.context?.surfaceId === "string" ? action.context.surfaceId.trim() : "";
+      if (!photoSid || previewMode || homeSource === "wire_fixture") {
+        void startPhoto();
+        return;
+      }
+      // be1 live wire: photo tool carries context.surfaceId and returns open_sheet { sheet: "meal", mode: "photo" }
+      setSending(true);
+      try {
+        const res = await sendChatAction(petId, {
+          nickname: nickname || "",
+          surfaceId: photoSid,
+          action,
+        });
+        if (res.home) {
+          const parsedHome = normalizeRoomHome(res.home);
+          if (parsedHome) setRoomHome(parsedHome);
+        }
+        if (res.clientAction) executeClientAction(res.clientAction);
+        else void startPhoto();
+      } catch (err) {
+        toast.show(formatApiError(err), "error");
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    if (action.name === "open_sheet") {
+      haptic("tap");
+      openSheetFromContext(sheets, (href) => router.push(href), petId, action.context);
+      return;
+    }
+    if (action.name === "send_message") {
+      setActiveToolId(null);
+      setStageSurfaceOverride(null);
+      const text = typeof action.context?.text === "string" ? action.context.text.trim() : payload.label ?? "";
+      if (text) void send(text);
+      return;
+    }
+
+    const surfaceId = payload.surfaceId?.trim() || roomHome?.board.surfaceId || "";
+    if ((!nickname && !previewMode) || sending) return;
+    if (surfaceId && pendingSurfaces[surfaceId]) return;
+
+    stickToBottom.current = true;
+    haptic("tap");
+    const echo = deriveActionUserEcho(action, payload.label, payload.data);
+    if (echo) {
+      setLiveSuggestions([]);
+      setItems((prev) => [...prev, userItem(echo)]);
+    }
+    if (surfaceId) setPendingSurfaces((prev) => ({ ...prev, [surfaceId]: true }));
+    setSending(true);
+    const slowTimer = window.setTimeout(() => setSlow(true), 8000);
+    try {
+      const res = await sendChatAction(
+        petId,
+        {
+          nickname: nickname || "preview",
+          surfaceId: surfaceId || undefined,
+          action,
+          data: payload.data,
+        },
+        {
+          previewMode,
+          useWireFallback: homeSource === "wire_fixture",
+          sourceSurface: stageSurfaceOverride ?? activeToolObj?.surface ?? roomHome?.board ?? null,
+        }
+      );
+
+      // Two-stage meal quick log (`stage: "draft"`): keep tool open showing returned per-food Stepper card!
+      const isMealQuickDraft =
+        action.name === "log_meal_quick" &&
+        action.context?.stage === "draft" &&
+        res.surface;
+      if (isMealQuickDraft && activeToolId) {
+        setStageSurfaceOverride(res.surface!);
+      } else {
+        setActiveToolId(null);
+        setStageSurfaceOverride(null);
+      }
+
+      if (res.home) {
+        const parsedHome = normalizeRoomHome(res.home);
+        if (parsedHome) setRoomHome(parsedHome);
+      } else if (!isMealQuickDraft) {
+        void loadRoomHome({ silent: true });
+      }
+
+      const nextSuggestions = suggestionsFromServer(res.suggestions);
+      setItems((prev) => {
+        const hasReplyOrSurface = Boolean(
+          (res.reply && res.reply.trim()) ||
+            (res.replyParts && res.replyParts.some((p) => p && p.trim())) ||
+            (res.surface && !isMealQuickDraft)
+        );
+        if (hasReplyOrSurface) {
+          return appendDialogueResult(prev, isMealQuickDraft ? { ...res, surface: null } : res);
+        }
+        return prev.map((it) => ({ ...it, pending: false }));
+      });
+      setLiveSuggestions(nextSuggestions);
+      executeClientAction(res.clientAction);
+      haptic("success");
+      if (!previewMode) {
+        void session.refreshInbox();
+        void loadCommitments();
+        if (
+          action.name === "submit" ||
+          action.name === "quick_meal" ||
+          action.name === "log_meal_quick" ||
+          action.name === "log_water" ||
+          action.name === "set_outing_time"
+        ) {
+          void refresh();
+          void session.refreshLife(petId);
+        }
+      }
+    } catch (err) {
+      setItems((prev) => prev.map((it) => ({ ...it, pending: false })));
+      toast.show(formatApiError(err), "error");
+    } finally {
+      window.clearTimeout(slowTimer);
+      setSlow(false);
+      setSending(false);
+      if (surfaceId) {
+        setPendingSurfaces((prev) => {
+          const next = { ...prev };
+          delete next[surfaceId];
+          return next;
+        });
+      }
+    }
+  };
+
+  const handleToolSelect = (tool: RoomToolItem) => {
+    if (tool.surface) {
+      haptic("tap");
+      setStageSurfaceOverride(null);
+      setToolSeedData(null);
+      setActiveToolId((prev) => (prev === tool.id ? null : tool.id));
+      return;
+    }
+    if (tool.action) {
+      void handleRoomAction(tool.action, {
+        surfaceId:
+          typeof tool.action.context?.surfaceId === "string"
+            ? tool.action.context.surfaceId
+            : undefined,
+        label: tool.label,
+      });
     }
   };
 
@@ -713,6 +984,38 @@ export function ChatThread({
     chips.push({ key: "growth", label: "성장", icon: "star", onClick: () => sheets.openPanel("evolution", petId) });
   }
 
+  const toggleBoardCollapse = () => {
+    setBoardCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(boardCollapseStorageKey(petId), next ? "1" : "0");
+      } catch {
+        // storage unavailable
+      }
+      return next;
+    });
+  };
+
+  const hourKst = kstHour(now);
+  const isNight = session.weather?.now ? !session.weather.now.isDay : hourKst >= 19 || hourKst < 6;
+  const themeMeta = resolveRoomTheme(pet?.category, session.weather?.now?.condition, isNight);
+
+  const activeToolObj = useMemo(() => {
+    if (!activeToolId || !roomHome) return null;
+    const baseTool = roomHome.tools.find((t) => t.id === activeToolId) ?? null;
+    if (!baseTool) return null;
+    if (stageSurfaceOverride) {
+      return { ...baseTool, surface: stageSurfaceOverride };
+    }
+    if (baseTool.surface && toolSeedData) {
+      return {
+        ...baseTool,
+        surface: { ...baseTool.surface, data: { ...(baseTool.surface.data ?? {}), ...toolSeedData } },
+      };
+    }
+    return baseTool;
+  }, [activeToolId, roomHome, stageSurfaceOverride, toolSeedData]);
+
   const defaultSlot = guessSlot(kstHour(now));
   const greeting = pet ? `${josa(pet.name, "와/과")} 이야기해 보세요` : "이야기해 보세요";
   const lastIdx = shown.length - 1;
@@ -724,7 +1027,31 @@ export function ChatThread({
     : [];
 
   return (
-    <div className="rs-thread">
+    <div
+      className={`rs-thread ${roomStyles.roomShell}`}
+      data-room-theme={themeMeta.theme}
+      data-weather-sky={themeMeta.weatherSky}
+      data-tool-open={
+        activeToolObj?.surface && !(isNarrow && isTallToolSurface(activeToolObj.surface))
+          ? "true"
+          : undefined
+      }
+    >
+      <ChatRoomBoard
+        themeMeta={themeMeta}
+        board={roomHome?.board ?? null}
+        loading={homeLoading}
+        error={homeError}
+        collapsed={boardCollapsed}
+        pending={Boolean(roomHome?.board.surfaceId && pendingSurfaces[roomHome.board.surfaceId])}
+        nickname={nickname}
+        petId={petId}
+        previewMode={previewMode}
+        onToggleCollapse={toggleBoardCollapse}
+        onRetry={() => void loadRoomHome()}
+        onAction={(action, payload) => void handleRoomAction(action, payload)}
+      />
+
       <div className="rs-thread__list" ref={listRef} onScroll={onScroll}>
         {!loaded ? (
           <div className="rs-thread__skeleton">
@@ -758,6 +1085,14 @@ export function ChatThread({
                     <SurfaceRenderer
                       surface={item.surface}
                       pending={Boolean(pendingSurfaces[item.surface.surfaceId])}
+                      nickname={nickname}
+                      petId={petId}
+                      previewMode={previewMode}
+                      onOpenCustomFood={() => {
+                        setActiveToolId(null);
+                        setStageSurfaceOverride(null);
+                        sheets.openPanel("meal", petId);
+                      }}
                       onAction={(action, payload) => void handleSurfaceAction(item, action, payload)}
                     />
                   ) : null}
@@ -865,8 +1200,37 @@ export function ChatThread({
         </div>
       ) : null}
 
+      <ToolSurfaceHost
+        tool={activeToolObj}
+        isNarrow={isNarrow}
+        roomTheme={themeMeta.theme}
+        pending={Boolean(activeToolObj?.surface?.surfaceId && pendingSurfaces[activeToolObj.surface.surfaceId])}
+        nickname={nickname}
+        petId={petId}
+        previewMode={previewMode}
+        onClose={() => {
+          setActiveToolId(null);
+          setStageSurfaceOverride(null);
+        }}
+        onOpenCustomFood={() => {
+          setActiveToolId(null);
+          setStageSurfaceOverride(null);
+          sheets.openPanel("meal", petId);
+        }}
+        onAction={(action, payload) => void handleRoomAction(action, payload)}
+      />
+
       <div className="rs-composer-wrap">
-        <QuickChips chips={chips} />
+        {roomHome && roomHome.tools.length > 0 ? (
+          <ToolTray
+            tools={roomHome.tools}
+            activeToolId={activeToolId}
+            disabled={sending}
+            onSelect={handleToolSelect}
+          />
+        ) : (
+          <QuickChips chips={chips} />
+        )}
         <form
           className="rs-composer"
           onSubmit={(e) => {

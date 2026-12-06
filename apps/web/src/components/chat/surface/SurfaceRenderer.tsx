@@ -17,6 +17,13 @@ import {
   toggleChoiceValue,
   type SurfaceDataMap,
 } from "./surfaceModel";
+import {
+  CupsControl,
+  DateFieldControl,
+  SearchSelectControl,
+  SlotsControl,
+  TimeFieldControl,
+} from "./RoomInputs";
 import styles from "./surface.module.css";
 
 export interface SurfaceActionPayload {
@@ -29,6 +36,11 @@ export interface SurfaceRendererProps {
   surface: ChatSurfaceDto;
   pending?: boolean;
   disabled?: boolean;
+  nickname?: string | null;
+  petId?: number;
+  previewMode?: boolean;
+  variant?: "message" | "board" | "tool";
+  onOpenCustomFood?: (query: string) => void;
   onAction: (action: ChatActionDto, payload: SurfaceActionPayload) => void;
 }
 
@@ -274,6 +286,11 @@ export function SurfaceRenderer({
   surface,
   pending = false,
   disabled = false,
+  nickname,
+  petId,
+  previewMode = false,
+  variant = "message",
+  onOpenCustomFood,
   onAction,
 }: SurfaceRendererProps) {
   const [data, setData] = useState<SurfaceDataMap>(() => initSurfaceData(surface));
@@ -325,13 +342,14 @@ export function SurfaceRenderer({
         if (children.length === 0) return null;
         return (
           <section
-            className={styles.card}
+            className={`${styles.card} ${variant === "board" ? styles.cardBoard : variant === "tool" ? styles.cardTool : ""}`}
             role="region"
-            aria-label="대화 카드"
+            aria-label={variant === "board" ? "오늘 판" : variant === "tool" ? "도구 카드" : "대화 카드"}
             aria-busy={pending || undefined}
             aria-disabled={isResolved || undefined}
             data-surface-id={surface.surfaceId}
             data-tone={comp.tone ?? "neutral"}
+            data-variant={variant}
             data-resolved={isResolved ? "true" : undefined}
           >
             {pending ? <div className={styles.pendingBar} aria-hidden /> : null}
@@ -515,6 +533,73 @@ export function SurfaceRenderer({
                 [comp.bind]: nextVal,
               }))
             }
+          />
+        );
+
+      case "DateField":
+        return (
+          <DateFieldControl
+            comp={comp}
+            value={typeof data[comp.bind] === "string" ? String(data[comp.bind]) : ""}
+            locked={isLocked}
+            onChange={(nextVal) =>
+              setData((prev) => ({
+                ...prev,
+                [comp.bind]: nextVal,
+              }))
+            }
+          />
+        );
+
+      case "TimeField":
+        return (
+          <TimeFieldControl
+            comp={comp}
+            value={typeof data[comp.bind] === "string" ? String(data[comp.bind]) : "08:30"}
+            locked={isLocked}
+            onChange={(nextVal) =>
+              setData((prev) => ({
+                ...prev,
+                [comp.bind]: nextVal,
+              }))
+            }
+          />
+        );
+
+      case "SearchSelect":
+        return (
+          <SearchSelectControl
+            comp={comp}
+            currentValue={data[comp.bind]}
+            locked={isLocked}
+            nickname={nickname}
+            petId={petId}
+            previewMode={previewMode}
+            onOpenCustomFood={onOpenCustomFood}
+            onChange={(nextVal) =>
+              setData((prev) => ({
+                ...prev,
+                [comp.bind]: nextVal,
+              }))
+            }
+          />
+        );
+
+      case "Cups":
+        return (
+          <CupsControl
+            comp={comp}
+            locked={isLocked}
+            onAction={fireAction}
+          />
+        );
+
+      case "Slots":
+        return (
+          <SlotsControl
+            comp={comp}
+            locked={isLocked}
+            onAction={fireAction}
           />
         );
 

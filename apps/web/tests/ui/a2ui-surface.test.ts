@@ -9,6 +9,7 @@ import { SurfaceRenderer } from "@/components/chat/surface/SurfaceRenderer";
 import { SuggestionBar } from "@/components/chat/surface/SuggestionBar";
 import { sendChatAction } from "@/components/chat/surface/surfaceApi";
 import {
+  buildPreviewRoomHome,
   buildPreviewThreadItems,
   COMMITMENT_PREVIEW_SURFACE,
   MEAL_DRAFT_PREVIEW_SURFACE,
@@ -45,12 +46,19 @@ import {
 function noop() {}
 
 describe("A2UI-lite web SurfaceRenderer & catalog coverage", () => {
-  it("renders all 13 catalog component types with semantic markup and ARIA attributes", () => {
-    const surfaces = [
+  it("renders all 18 catalog component types with semantic markup and ARIA attributes", () => {
+    const mealHome = buildPreviewRoomHome({ category: "meal", minor: true });
+    const weatherHome = buildPreviewRoomHome({ category: "weather" });
+    const sajuHome = buildPreviewRoomHome({ category: "saju" });
+    const surfaces: ChatSurfaceDto[] = [
       SAJU_PREVIEW_SURFACE,
       WEATHER_PREVIEW_SURFACE,
       MEAL_DRAFT_PREVIEW_SURFACE,
       COMMITMENT_PREVIEW_SURFACE,
+      mealHome.board,
+      ...mealHome.tools.flatMap((t) => (t.surface ? [t.surface] : [])),
+      ...weatherHome.tools.flatMap((t) => (t.surface ? [t.surface] : [])),
+      ...sajuHome.tools.flatMap((t) => (t.surface ? [t.surface] : [])),
     ];
     const html = surfaces
       .map((surface) =>
@@ -63,7 +71,7 @@ describe("A2UI-lite web SurfaceRenderer & catalog coverage", () => {
       )
       .join("\n");
 
-    // Verify fixture coverage of all 13 catalog types
+    // Verify fixture coverage of all 18 catalog types
     const seenTypes = new Set(surfaces.flatMap((s) => s.components.map((c) => c.type)));
     for (const expectedType of VALID_COMPONENT_TYPES) {
       expect(seenTypes.has(expectedType)).toBe(true);

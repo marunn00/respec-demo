@@ -6,16 +6,23 @@ import {
   resolveRenderableGenome,
 } from "./pet-helpers.mjs";
 import {
+  boardCollapseStorageKey,
   createDesktopPreviewState,
+  createSvgIcon,
   defaultResolvedLabel,
   deriveActionUserEcho,
+  extractBoardSummary,
   findLastPetSuggestions,
   hasVisibleSurfaceContent,
+  isCameraAction,
   isResolvingAction,
   normalizeResolved,
+  normalizeRoomHome,
   normalizeSuggestions,
   normalizeSurface,
   renderSurfaceElement,
+  resolveRoomTheme,
+  searchWireFoods,
   simulateDesktopPreviewAction,
 } from "./surface.mjs";
 
@@ -40,20 +47,29 @@ async function loadPixelEngine() {
   }
 }
 
+const cardEl = document.querySelector(".card");
 const nameEl = document.getElementById("pet-name");
 const levelEl = document.getElementById("pet-level");
 const avatarEl = document.getElementById("avatar");
+const boardEl = document.getElementById("board");
+const boardToggleEl = document.getElementById("board-toggle");
+const boardTitleEl = document.getElementById("board-title");
+const boardSummaryEl = document.getElementById("board-summary");
+const boardChevronEl = document.getElementById("board-chevron");
+const boardPanelEl = document.getElementById("board-panel");
+const boardSurfaceEl = document.getElementById("board-surface");
 const messagesEl = document.getElementById("messages");
 const tasksEl = document.getElementById("tasks");
 const taskListEl = document.getElementById("task-list");
+const toolCardEl = document.getElementById("tool-card");
+const toolTrayEl = document.getElementById("tool-tray");
 const quickChipsEl = document.getElementById("quick-chips");
 const formEl = document.getElementById("chat-form");
 const inputEl = document.getElementById("chat-input");
 const sendBtn = document.getElementById("send-btn");
 
-const isPreview =
-  typeof window !== "undefined" &&
-  new URLSearchParams(window.location.search).get("preview") === "1";
+const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+const isPreview = Boolean(urlParams && urlParams.get("preview") === "1");
 
 let petId = null;
 let pet = null;
@@ -61,15 +77,49 @@ let messages = [];
 let pending = false;
 const pendingSurfaceIds = new Set();
 let serverSuggestions = [];
+let roomHome = null;
+let boardExpanded = false; // Mac collapses the pinned board by default to a 1-line summary.
+let activeTool = null;
+let isNightState = isNightHourKst();
+
+function readBoardExpandedPref(id) {
+  const override = urlParams ? urlParams.get("board") : null;
+  if (override === "open") return true;
+  if (override === "closed") return false;
+  if (!id) return false;
+  try {
+    return window.localStorage?.getItem(boardCollapseStorageKey(id)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeBoardExpandedPref(id, expanded) {
+  if (!id) return;
+  try {
+    window.localStorage?.setItem(boardCollapseStorageKey(id), expanded ? "1" : "0");
+  } catch {
+    // Ignore storage errors in sandboxed renderers.
+  }
+}
+
+function applyRoomThemeAttr() {
+  if (!cardEl) return;
+  const meta = resolveRoomTheme(pet?.category, pet?.weatherCondition, isNightState);
+  cardEl.dataset.roomTheme = meta.theme;
+  if (meta.weatherSky) cardEl.dataset.weatherSky = meta.weatherSky;
+  else delete cardEl.dataset.weatherSky;
+}
 
 function applyTheme(explicitNight) {
-  const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-  const timeParam = params ? params.get("time") : null;
+  const timeParam = urlParams ? urlParams.get("time") : null;
   let night = isNightHourKst();
   if (typeof explicitNight === "boolean") night = explicitNight;
   else if (timeParam === "night") night = true;
   else if (timeParam === "day") night = false;
+  isNightState = night;
   document.documentElement.dataset.time = night ? "night" : "day";
+  applyRoomThemeAttr();
 }
 
 function renderAvatar() {
@@ -110,6 +160,11 @@ function lastPetMessage() {
  */
 function renderQuickChips() {
   if (!quickChipsEl) return;
+  if (activeTool) {
+    quickChipsEl.classList.add("hidden");
+    return;
+  }
+  quickChipsEl.classList.remove("hidden");
   const lastMsg = messages[messages.length - 1];
   const lastIsPet = !lastMsg || lastMsg.role !== "user";
   const activeSuggestions =
@@ -155,10 +210,177 @@ function renderQuickChips() {
 }
 
 function renderHeader() {
+  applyRoomThemeAttr();
   renderQuickChips();
+  renderBoard();
+  renderToolTray();
+  renderToolCard();
   nameEl.textContent = pet && pet.name ? pet.name : "내 펫";
   levelEl.textContent = pet ? `Lv.${pet.level || 1}` : "Lv.-";
   renderAvatar();
+}
+
+async function searchFoodsForTool(query) {
+  if (window.respecPet?.searchFoods) {
+    try {
+      const res = await window.respecPet.searchFoods(query);
+      const list = Array.isArray(res?.items) ? res.items : Array.isArray(res?.foods) ? res.foods : null;
+      if (res && res.ok && list) return list;
+    } catch {
+      // Fallback to local wire catalog.
+    }
+  }
+  return searchWireFoods(query);
+}
+
+function openToolById(toolId, seedData) {
+  const tool = roomHome?.tools?.find((t) => t.id === toolId && t.surface);
+  if (!tool || !tool.surface) return;
+  const nextSurface = seedData
+    ? { ...tool.surface, data: { ...(tool.surface.data || {}), ...seedData } }
+    : tool.surface;
+  activeTool = { id: tool.id, label: tool.label, surface: nextSurface };
+  renderToolTray();
+  renderToolCard();
+}
+
+function renderBoard() {
+  if (!boardEl || !boardSurfaceEl || !boardPanelEl || !boardToggleEl) return;
+  const board = roomHome?.board;
+  if (!board || !hasVisibleSurfaceContent(board)) {
+    boardEl.classList.add("hidden");
+    boardSurfaceEl.innerHTML = "";
+    return;
+  }
+  boardEl.classList.remove("hidden");
+  const themeMeta = resolveRoomTheme(pet?.category, pet?.weatherCondition, isNightState);
+  if (boardTitleEl) boardTitleEl.textContent = themeMeta.boardTitle;
+  if (boardSummaryEl) {
+    const sum = extractBoardSummary(board);
+    boardSummaryEl.textContent = sum || "요약 보기";
+  }
+  if (boardChevronEl && !boardChevronEl.firstChild) {
+    const chev = createSvgIcon(document, "chevron", 14);
+    if (chev) boardChevronEl.appendChild(chev);
+  }
+  boardEl.classList.toggle("is-expanded", boardExpanded);
+  boardPanelEl.classList.toggle("is-expanded", boardExpanded);
+  boardToggleEl.setAttribute("aria-expanded", String(boardExpanded));
+
+  const rendered = renderSurfaceElement(board, {
+    variant: "board",
+    pending: pendingSurfaceIds.has(board.surfaceId),
+    disabled: pending && !pendingSurfaceIds.has(board.surfaceId),
+    onAction: (action, payload) => {
+      void handleRoomAction(action, payload, board);
+    },
+    searchFoods: searchFoodsForTool,
+    onOpenCustomFood: () => void window.respecPet?.openSheet?.({ sheet: "meal" }),
+  });
+  boardSurfaceEl.replaceChildren(rendered || "");
+}
+
+function renderToolTray() {
+  if (!toolTrayEl) return;
+  const tools = roomHome?.tools || [];
+  if (tools.length === 0) {
+    toolTrayEl.classList.add("hidden");
+    toolTrayEl.replaceChildren();
+    return;
+  }
+  toolTrayEl.classList.remove("hidden");
+  toolTrayEl.replaceChildren(
+    ...tools.map((tool) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isActive = Boolean(activeTool && activeTool.id === tool.id);
+      btn.className = `tool-btn${isActive ? " is-active" : ""}`;
+      btn.disabled = pending;
+      btn.setAttribute("aria-label", tool.label);
+      if (tool.surface) btn.setAttribute("aria-expanded", String(isActive));
+
+      const icon = createSvgIcon(document, tool.icon, 18);
+      if (icon) btn.appendChild(icon);
+
+      const lbl = document.createElement("span");
+      lbl.className = "tool-label";
+      lbl.textContent = tool.label;
+      btn.appendChild(lbl);
+
+      btn.addEventListener("click", () => {
+        if (pending) return;
+        if (tool.surface) {
+          activeTool =
+            activeTool && activeTool.id === tool.id
+              ? null
+              : { id: tool.id, label: tool.label, surface: tool.surface };
+          renderToolTray();
+          renderToolCard();
+          return;
+        }
+        const toolAct = tool.action;
+        if (!toolAct) return;
+        if (isCameraAction(toolAct)) {
+          const photoSid = toolAct.context?.surfaceId;
+          if (photoSid && window.respecPet?.sendChatAction) {
+            void handleRoomAction(toolAct, { label: tool.label, surfaceId: photoSid }, null);
+          } else {
+            void window.respecPet?.openSheet?.({ sheet: "meal", mode: "photo" });
+          }
+          return;
+        }
+        void handleRoomAction(
+          toolAct,
+          { label: tool.label, surfaceId: toolAct.context?.surfaceId },
+          null
+        );
+      });
+      return btn;
+    })
+  );
+}
+
+function renderToolCard() {
+  if (!toolCardEl) return;
+  if (!activeTool || !hasVisibleSurfaceContent(activeTool.surface)) {
+    toolCardEl.classList.add("hidden");
+    toolCardEl.replaceChildren();
+    renderQuickChips();
+    return;
+  }
+  toolCardEl.classList.remove("hidden");
+
+  const head = document.createElement("div");
+  head.className = "tool-card-head";
+  const title = document.createElement("span");
+  title.className = "tool-card-title";
+  title.textContent = activeTool.label;
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "tool-card-close";
+  closeBtn.setAttribute("aria-label", `${activeTool.label} 닫기`);
+  const closeIcon = createSvgIcon(document, "close", 14);
+  if (closeIcon) closeBtn.appendChild(closeIcon);
+  else closeBtn.textContent = "×";
+  closeBtn.addEventListener("click", () => {
+    activeTool = null;
+    renderToolTray();
+    renderToolCard();
+  });
+  head.append(title, closeBtn);
+
+  const rendered = renderSurfaceElement(activeTool.surface, {
+    variant: "tool",
+    pending: pendingSurfaceIds.has(activeTool.surface.surfaceId),
+    disabled: pending && !pendingSurfaceIds.has(activeTool.surface.surfaceId),
+    onAction: (action, payload) => {
+      void handleRoomAction(action, payload, activeTool.surface);
+    },
+    searchFoods: searchFoodsForTool,
+    onOpenCustomFood: () => void window.respecPet?.openSheet?.({ sheet: "meal" }),
+  });
+  toolCardEl.replaceChildren(head, rendered || "");
+  renderQuickChips();
 }
 
 function appendReplyToMessages(res) {
@@ -295,8 +517,119 @@ function renderTasks(tasks) {
   }
 }
 
+async function handleRoomAction(action, payload = {}, sourceSurface = null) {
+  if (!action || !action.name) return;
+  if (action.name === "open_tool") {
+    const tid = typeof action.context?.toolId === "string" ? action.context.toolId : "";
+    const seed = typeof action.context?.slot === "string" ? { slot: action.context.slot } : null;
+    if (tid) openToolById(tid, seed);
+    return;
+  }
+  if (action.name === "open_sheet" && !(isCameraAction(action) && payload.surfaceId && window.respecPet?.sendChatAction)) {
+    await window.respecPet?.openSheet?.(action.context || {});
+    return;
+  }
+  if (action.name === "send_message") {
+    const text =
+      typeof action.context?.text === "string" ? action.context.text.trim() : payload.label || "";
+    if (text) await sendMessage(text);
+    return;
+  }
+
+  const cardSurfaceId =
+    typeof payload.surfaceId === "string" && payload.surfaceId.trim()
+      ? payload.surfaceId.trim()
+      : sourceSurface?.surfaceId || "";
+  if (pending || (cardSurfaceId && pendingSurfaceIds.has(cardSurfaceId))) return;
+
+  const forPet = petId;
+  const echo = deriveActionUserEcho(action, payload.label, payload.data);
+  if (echo) {
+    serverSuggestions = [];
+    messages = [...messages, { role: "user", content: echo }];
+  }
+  if (cardSurfaceId) pendingSurfaceIds.add(cardSurfaceId);
+  pending = true;
+  sendBtn.disabled = true;
+  renderBoard();
+  renderToolCard();
+  renderMessages();
+
+  try {
+    let res;
+    if (window.respecPet?.sendChatAction) {
+      res = await window.respecPet.sendChatAction({
+        ...(cardSurfaceId ? { surfaceId: cardSurfaceId } : {}),
+        action,
+        data: payload.data,
+      });
+    } else if (isPreview) {
+      await new Promise((r) => setTimeout(r, 120));
+      res = simulateDesktopPreviewAction(
+        {
+          action,
+          data: payload.data,
+          surface: sourceSurface,
+          surfaceId: cardSurfaceId || undefined,
+          petCategory: pet?.category,
+        },
+        payload.label
+      );
+    } else {
+      res = { ok: false, reply: "지금은 연결되지 않았어." };
+    }
+
+    if (forPet !== petId) return;
+
+    if (res?.home) {
+      const parsedHome = normalizeRoomHome(res.home);
+      if (parsedHome) roomHome = parsedHome;
+    }
+
+    const isTwoStageDraft =
+      action.name === "log_meal_quick" &&
+      action.context?.stage === "draft" &&
+      hasVisibleSurfaceContent(res?.surface);
+
+    if (isTwoStageDraft) {
+      activeTool = {
+        id: activeTool?.id || "quick_meal",
+        label: "양 맞추기",
+        surface: normalizeSurface(res.surface),
+      };
+    } else {
+      if (activeTool && sourceSurface && activeTool.surface?.surfaceId === sourceSurface.surfaceId) {
+        activeTool = null;
+      }
+      if (res?.reply || (Array.isArray(res?.replyParts) && res.replyParts.length) || res?.surface) {
+        appendReplyToMessages(res);
+      } else {
+        serverSuggestions = normalizeSuggestions(res?.suggestions);
+      }
+    }
+
+    if (res?.pet) pet = res.pet;
+    if (res?.clientAction?.name === "open_sheet") {
+      await window.respecPet?.openSheet?.(res.clientAction.context || {});
+    }
+  } finally {
+    if (cardSurfaceId) pendingSurfaceIds.delete(cardSurfaceId);
+    pending = false;
+    sendBtn.disabled = false;
+    renderHeader();
+    renderMessages();
+    inputEl.focus();
+  }
+}
+
 async function handleSurfaceAction(sourceMsg, action, payload = {}) {
   if (!action || !action.name) return;
+  if (action.name === "open_tool") {
+    const tid = typeof action.context?.toolId === "string" ? action.context.toolId : "";
+    const seed = typeof action.context?.slot === "string" ? { slot: action.context.slot } : null;
+    if (tid) openToolById(tid, seed);
+    return;
+  }
   if (action.name === "open_sheet") {
     await window.respecPet?.openSheet?.(action.context || {});
     return;
@@ -400,8 +733,14 @@ async function handleSurfaceAction(sourceMsg, action, payload = {}) {
       serverSuggestions = normalizeSuggestions(res?.suggestions);
     }
 
+    if (res?.home) {
+      const parsedHome = normalizeRoomHome(res.home);
+      if (parsedHome) roomHome = parsedHome;
+    }
     if (res?.pet) {
       pet = res.pet;
+    }
+    if (res?.home || res?.pet) {
       renderHeader();
     }
     if (res?.clientAction?.name === "open_sheet") {
@@ -411,6 +750,9 @@ async function handleSurfaceAction(sourceMsg, action, payload = {}) {
     if (cardSurfaceId) pendingSurfaceIds.delete(cardSurfaceId);
     pending = false;
     sendBtn.disabled = false;
+    renderBoard();
+    renderToolTray();
+    renderToolCard();
     renderMessages();
     inputEl.focus();
   }
@@ -464,6 +806,23 @@ if (window.respecPet) {
     if (typeof ctx.isNight === "boolean") applyTheme(ctx.isNight);
     if (ctx.pet) pet = ctx.pet;
     else if (switched) pet = null;
+    if (ctx.home) {
+      roomHome = normalizeRoomHome(ctx.home);
+    } else if (switched) {
+      roomHome = null;
+      if (window.respecPet.getChatHome) {
+        const expectedPet = petId;
+        void window.respecPet.getChatHome().then((hRes) => {
+          if (expectedPet !== petId || !hRes?.ok || !hRes.home) return;
+          roomHome = normalizeRoomHome(hRes.home);
+          renderHeader();
+        });
+      }
+    }
+    if (switched) {
+      boardExpanded = readBoardExpandedPref(petId);
+      activeTool = null;
+    }
     if (Array.isArray(ctx.messages)) {
       messages = ctx.messages.map((m) => {
         const surface = normalizeSurface(m.surface, m.resolved);
@@ -492,6 +851,25 @@ if (window.respecPet) {
     renderTasks(ctx.tasks);
     inputEl.focus();
   });
+
+  if (window.respecPet.onChatHomeUpdate) {
+    window.respecPet.onChatHomeUpdate((payload) => {
+      if (!payload || payload.petId !== petId || !payload.home) return;
+      const parsedHome = normalizeRoomHome(payload.home);
+      if (!parsedHome) return;
+      roomHome = parsedHome;
+      renderBoard();
+      renderToolTray();
+    });
+  }
+}
+
+if (boardToggleEl) {
+  boardToggleEl.addEventListener("click", () => {
+    boardExpanded = !boardExpanded;
+    writeBoardExpandedPref(petId, boardExpanded);
+    renderBoard();
+  });
 }
 
 formEl.addEventListener("submit", async (e) => {
@@ -512,14 +890,24 @@ document.getElementById("recall-btn").addEventListener("click", () => {
   window.respecPet?.recallPet();
 });
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") window.respecPet?.closeChat();
+  if (e.key === "Escape") {
+    if (activeTool) {
+      activeTool = null;
+      renderToolTray();
+      renderToolCard();
+      return;
+    }
+    window.respecPet?.closeChat();
+  }
 });
 
 applyTheme();
 if (!window.respecPet && isPreview) {
-  const prev = createDesktopPreviewState();
+  const prev = createDesktopPreviewState(urlParams?.get("pet") || "weather");
   petId = prev.pet.id;
   pet = prev.pet;
+  roomHome = prev.home;
+  boardExpanded = readBoardExpandedPref(petId);
   messages = prev.messages;
   serverSuggestions = prev.suggestions;
 }
