@@ -141,8 +141,9 @@ html[data-shell="electron"][data-titlebar="hidden"] .rs-titlebar {
     background: transparent;
   }
 
-  /* sheets on the world become a floating side sheet */
-  .rs-shell[data-route="home"] .rs-overlay {
+  /* sheets on the world become a floating side sheet on tablet and desktop routes */
+  .rs-shell[data-route="home"] .rs-overlay,
+  .rs-shell[data-route="page"] .rs-overlay {
     left: auto;
     right: calc(var(--float) + var(--safe-right));
     top: calc(var(--float) + var(--safe-top) + var(--titlebar-h));
@@ -189,6 +190,11 @@ html[data-shell="electron"][data-titlebar="hidden"] .rs-titlebar {
     color: var(--muted);
     transform: translateY(-50%);
     transition: color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out);
+  }
+  .rs-panel-handle::before {
+    content: "";
+    position: absolute;
+    inset: -6px -8px;
   }
   .rs-panel-handle:hover {
     color: var(--ink);
@@ -351,7 +357,8 @@ html[data-shell="electron"][data-titlebar="hidden"] .rs-titlebar {
   .rs-shell[data-collapsed] .rs-panel-pill {
     display: inline-flex;
   }
-  .rs-shell[data-route="home"] .rs-overlay {
+  .rs-shell[data-route="home"] .rs-overlay,
+  .rs-shell[data-route="page"] .rs-overlay {
     inset: 0;
     width: auto;
   }

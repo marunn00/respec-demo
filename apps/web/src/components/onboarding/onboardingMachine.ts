@@ -28,6 +28,30 @@ export type OnboardingStep =
 export type AdoptType = "saju" | "meal" | "weather";
 export type MealMode = MealProfileDto["mode"];
 
+export function buildOnboardingSteps(opts: {
+  mode: "first" | "adopt";
+  adoptType: AdoptType | null;
+  needsBirthday: boolean;
+}): OnboardingStep[] {
+  const base: OnboardingStep[] = opts.mode === "first" ? ["name", "birth", "type", "species"] : ["type", "species"];
+  if (opts.adoptType === "weather") {
+    return [...base, "location", "petName"];
+  }
+  if (opts.adoptType === "saju" && opts.needsBirthday) {
+    return [...base, "petName", "birthday"];
+  }
+  return [...base, "petName"];
+}
+
+export function progressForStep(
+  steps: readonly OnboardingStep[],
+  step: OnboardingStep
+): { index: number; total: number } | undefined {
+  const index = steps.indexOf(step);
+  if (index < 0) return undefined;
+  return { index, total: steps.length };
+}
+
 export interface OnboardingState {
   step: OnboardingStep;
   nickname: string;

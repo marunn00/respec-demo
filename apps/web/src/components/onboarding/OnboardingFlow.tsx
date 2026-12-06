@@ -10,10 +10,12 @@ import { NameYourPet } from "./NameYourPet";
 import { PickTypeStep } from "./PickTypeStep";
 import { SpeciesCarousel } from "./SpeciesCarousel";
 import {
+  buildOnboardingSteps,
   initialOnboarding,
   isUnderMinAge,
   needsBirthday,
   onboardingReducer,
+  progressForStep,
   validateBirthYear,
   validateNickname,
   type AdoptType,
@@ -58,8 +60,11 @@ export function OnboardingFlow({
   );
   const [busy, setBusy] = useState(false);
   const nickname = knownNickname ?? state.nickname.trim();
-  const first = mode === "first";
-  const prog = (i: number) => (first ? i : undefined);
+  const steps = buildOnboardingSteps({
+    mode,
+    adoptType: state.type,
+    needsBirthday: state.type === "saju" && !state.userBirthDate,
+  });
 
   const fail = (err: unknown) =>
     dispatch({ type: "serverError", code: err instanceof ApiClientError ? err.code : "network_error", message: formatApiError(err) });
@@ -148,7 +153,8 @@ export function OnboardingFlow({
     hour: number | null,
     minute: number | null,
     calendar: "solar" | "lunar",
-    gender: "female" | "male" | null
+    gender: "female" | "male" | null,
+    isLeapMonth?: boolean
   ) => {
     setBusy(true);
     try {
@@ -158,6 +164,7 @@ export function OnboardingFlow({
         birthHour: hour,
         birthMinute: minute,
         birthCalendar: calendar,
+        birthIsLeapMonth: calendar === "lunar" ? Boolean(isLeapMonth) : false,
         ...(gender ? { gender } : {}),
       });
       dispatch({ type: "birthdaySaved", birthDate: date });
@@ -180,6 +187,7 @@ export function OnboardingFlow({
           busy={busy}
           resume={resume}
           demoLink={demoLink}
+          progress={progressForStep(steps, "name")}
           onChange={(v) => dispatch({ type: "set", field: "nickname", value: v })}
           onSubmit={() => void submitName()}
         />
@@ -203,6 +211,7 @@ export function OnboardingFlow({
           birthYear={state.birthYear}
           error={state.error}
           busy={busy}
+          progress={progressForStep(steps, "birth")}
           onChange={(value) => dispatch({ type: "set", field: "birthYear", value })}
           onSubmit={() => void submitBirth()}
           onBack={() => dispatch({ type: "back" })}
@@ -216,8 +225,8 @@ export function OnboardingFlow({
       content = (
         <PickTypeStep
           onPick={(t) => dispatch({ type: "pickType", adopt: t })}
-          onBack={first ? undefined : onExit}
-          progressIndex={prog(2)}
+          onBack={mode === "first" ? undefined : onExit}
+          progress={progressForStep(steps, "type")}
           existing={existing}
         />
       );
@@ -228,7 +237,7 @@ export function OnboardingFlow({
           type={state.type}
           onPick={(s, defaultName) => dispatch({ type: "pickSpecies", species: s, defaultName })}
           onBack={() => dispatch({ type: "back" })}
-          progressIndex={prog(2)}
+          progress={progressForStep(steps, "species")}
         />
       ) : null;
       break;
@@ -238,7 +247,7 @@ export function OnboardingFlow({
           title="어디 날씨를 챙겨 줄까요?"
           subtitle="비 소식과 옷차림을 이 위치 기준으로 알려 줘요"
           onBack={() => dispatch({ type: "back" })}
-          progress={first ? { index: 3, total: 4 } : undefined}
+          progress={progressForStep(steps, "location")}
         >
           <LocationPicker
             busy={busy}
@@ -262,7 +271,7 @@ export function OnboardingFlow({
             onChange={(v) => dispatch({ type: "set", field: "petName", value: v })}
             onSubmit={submitPetName}
             onBack={() => dispatch({ type: "back" })}
-            progressIndex={prog(3)}
+            progress={progressForStep(steps, "petName")}
           />
         ) : null;
       break;
@@ -272,7 +281,8 @@ export function OnboardingFlow({
           birthYear={state.userBirthYear ?? new Date().getFullYear() - 20}
           busy={busy}
           error={state.error}
-          onSave={(d, h, m, c, g) => void saveBirthday(d, h, m, c, g)}
+          progress={progressForStep(steps, "birthday")}
+          onSave={(d, h, m, c, g, leap) => void saveBirthday(d, h, m, c, g, leap)}
           onSkip={() => void adopt(state)}
           onBack={() => dispatch({ type: "back" })}
         />

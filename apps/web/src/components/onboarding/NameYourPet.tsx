@@ -18,6 +18,7 @@ export function NameYourPet({
   onSubmit,
   onBack,
   progressIndex,
+  progress,
 }: {
   type: AdoptType;
   species: SpeciesId;
@@ -29,13 +30,14 @@ export function NameYourPet({
   onSubmit: () => void;
   onBack: () => void;
   progressIndex?: number;
+  progress?: { index: number; total: number };
 }) {
   const name = value.trim();
   return (
     <StepFrame
       title="이름을 지어 주세요"
       onBack={onBack}
-      progress={progressIndex !== undefined ? { index: progressIndex, total: 4 } : undefined}
+      progress={progress ?? (progressIndex !== undefined ? { index: progressIndex, total: 4 } : undefined)}
       cta={
         <button type="button" className="rs-btn rs-btn--primary rs-btn--block" disabled={busy || !name} onClick={onSubmit}>
           {busy ? <span className="rs-btn-spinner" aria-label="데려오는 중…" /> : ctaLabel}

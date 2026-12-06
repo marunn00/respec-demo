@@ -16,6 +16,7 @@ import {
 } from "@/lib/apiClient";
 import type { DevClockDto, InboxThreadDto } from "@/lib/contracts";
 import type { ChatMessageSummary } from "@/lib/llm/agent";
+import { createNoticeQueue, dismissActiveNotice, enqueueNotice, type NoticeQueue } from "./noticeQueue";
 import type { PetSummary } from "@/lib/pets";
 import type { UserEvent } from "@/lib/types";
 import type { TodaySummary, UserSummary } from "@/lib/users";
@@ -109,7 +110,8 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
   const [devClock, setDevClockState] = useState<DevClockDto>({ at: new Date().toISOString(), overridden: false, enabled: false });
   const [clockFetchedAt, setClockFetchedAt] = useState(() => Date.now());
   const [tick, setTick] = useState(() => Date.now());
-  const [notice, setNotice] = useState<InAppNotice | null>(null);
+  const [noticeQueue, setNoticeQueue] = useState<NoticeQueue<InAppNotice>>(() => createNoticeQueue());
+  const notice = noticeQueue.active;
   const [threadSeq, setThreadSeq] = useState<Record<number, number>>({});
   const [lifeSeq, setLifeSeq] = useState<Record<number, number>>({});
   const [weather, setWeather] = useState<WeatherBundle | null>(null);
@@ -326,7 +328,11 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
                 (payload.message as { content: string }).content) ||
               "새 소식이 왔어요";
             noticeSeq.current += 1;
-            setNotice({ seq: noticeSeq.current, petId: event.petId, petName: pet?.name ?? "펫", text });
+            const seq = noticeSeq.current;
+            const petId = event.petId;
+            setNoticeQueue((prev) =>
+              enqueueNotice(prev, { seq, petId, petName: pet?.name ?? "펫", text })
+            );
           }
           break;
         }
@@ -430,7 +436,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
     refreshLife,
     markRead,
     setClock,
-    dismissNotice: () => setNotice(null),
+    dismissNotice: () => setNoticeQueue((prev) => dismissActiveNotice(prev)),
     signOut,
     setActiveThread: (petId) => {
       activeThreadRef.current = petId;

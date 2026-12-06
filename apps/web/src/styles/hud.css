@@ -12,10 +12,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  height: 52px;
+  gap: 8px;
+  height: 40px;
   margin: 0;
-  padding: var(--safe-top) 16px 0;
+  padding: var(--safe-top) 14px 0;
   box-sizing: content-box;
   background: none;
   box-shadow: none;
@@ -38,17 +38,26 @@
 .rs-home-head__when {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 15px;
+  gap: 5px;
+  min-width: 0;
+  max-width: calc(100% - 54px);
+  overflow: hidden;
+  min-height: 32px;
+  padding: 2px 9px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--surface) 64%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow: var(--glass-edge);
+  font-size: var(--fs-13);
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--ink);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 12px color-mix(in srgb, var(--bg) 80%, transparent);
   flex-direction: row;
 }
 .rs-root[data-time="night"] .rs-home-head__when {
-  color: #fff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--ink);
 }
 .rs-home-head .rs-icon-btn {
   width: 44px;
@@ -58,15 +67,23 @@
 
 /* ---------- today card (§6.2: 64pt, 88% surface + blur 12, radius 20) ---------- */
 .rs-home__dock {
-  padding: 0 16px 12px;
+  padding: 0 14px 4px;
+}
+.rs-todaycard-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rs-bento__today .rs-todaycard__ritual {
+  display: none;
 }
 .rs-todaycard {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  min-height: 64px;
-  padding: 10px 12px 10px 12px;
+  min-height: 46px;
+  padding: 5px 12px;
   border: 0;
   border-radius: 20px;
   background: color-mix(in srgb, var(--surface) 88%, transparent);
@@ -479,11 +496,6 @@
   min-height: 32px;
 }
 
-/* result toasts sit just under the arrival banner's slot so the two never overlap */
-.rs-toast-stack {
-  top: calc(env(safe-area-inset-top, 0px) + 84px);
-}
-
 .rs-softask {
   display: flex;
   flex-direction: column;
@@ -499,11 +511,6 @@
 .rs-shell[data-chrome="bare"] .rs-tabbar,
 .rs-shell[data-room] .rs-tabbar {
   display: none;
-}
-
-/* tabbar badge: amber per §6.4 */
-.rs-tab__badge {
-  background: var(--accent);
 }
 
 /* room bar title per §6.3 */

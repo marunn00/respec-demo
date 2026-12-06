@@ -76,7 +76,15 @@ self.addEventListener("push", (event) => {
     badge: "/icons/icon-192.png",
     data: { url: data.url || (data.petId ? `/inbox/${data.petId}` : "/inbox") },
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      const hasFocused = clients.some(
+        (c) => new URL(c.url).origin === self.location.origin && c.focused && c.visibilityState === "visible"
+      );
+      if (hasFocused) return;
+      return self.registration.showNotification(title, options);
+    })
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {
