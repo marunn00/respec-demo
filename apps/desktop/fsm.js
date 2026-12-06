@@ -31,14 +31,17 @@ function isNightHour(date = new Date()) {
   return hour >= 22 || hour < 6;
 }
 
-const DROWSY_ROUTINE_SLOTS = new Set(["sleep", "rest"]);
+const DROWSY_ROUTINE_SLOTS = new Set(["sleep"]);
+const DROWSY_ACTIVITIES = new Set(["sleep", "nap"]);
 const KNOWN_ROUTINE_SLOTS = new Set(["sleep", "wake", "morning", "meal", "rest", "evening"]);
 
 /**
  * The life engine's routineSlot (sleep/rest) decides drowsiness when known;
  * without a life state we fall back to the local night-hour heuristic.
  */
-function isDrowsy(routineSlot, date = new Date()) {
+function isDrowsy(routineSlot, date = new Date(), activityKind = null) {
+  // The pet's actual activity wins: reading in the "rest" slot is awake, a nap at noon is asleep.
+  if (typeof activityKind === "string" && activityKind) return DROWSY_ACTIVITIES.has(activityKind);
   if (typeof routineSlot === "string" && KNOWN_ROUTINE_SLOTS.has(routineSlot)) {
     return DROWSY_ROUTINE_SLOTS.has(routineSlot);
   }

@@ -262,9 +262,24 @@ async function refreshLifeState(entry) {
   ).catch(() => null);
   // Endpoint comes from the life engine (W4); absent → night-hour fallback.
   const slot = res && res.ok && res.data ? extractRoutineSlot({ payload: res.data }) : null;
-  if (slot) {
-    entry.routineSlot = slot;
-    emitFsmState(entry, true);
+  if (slot) entry.routineSlot = slot;
+  const state = res && res.ok && res.data && res.data.state ? res.data.state : null;
+  if (state) applyActivity(entry, state.activity || null);
+  if (slot || state) emitFsmState(entry, true);
+}
+
+/** Tracks the pet's real life-sim activity; a new activity shows one short bubble on the desktop. */
+function applyActivity(entry, activity) {
+  const kind = activity && activity.kind ? activity.kind : null;
+  const changed = kind !== entry.activityKind;
+  entry.activityKind = kind;
+  entry.activity = activity;
+  if (changed && activity && (activity.thought || activity.label)) {
+    sendToPet(entry, "pet:server-event", {
+      type: "activity",
+      text: activity.thought || activity.label,
+      label: activity.label || null,
+    });
   }
 }
 
@@ -318,7 +333,7 @@ function petBoundsFor(entry, extra = {}) {
 }
 
 function entryDrowsy(entry) {
-  return isDrowsy(entry.routineSlot);
+  return isDrowsy(entry.routineSlot, new Date(), entry.activityKind || null);
 }
 
 function emitFsmState(entry, force = false) {
@@ -342,6 +357,11 @@ function startFsmLoop() {
     if (isScreenLocked) return;
     for (const entry of petEntries.values()) {
       if (!isLiveWindow(entry.win)) continue;
+      // Follow the pet's real life every 90 s (activity, sleep) even when an SSE nudge is missed.
+      if (!entry.lastLifeAt || now - entry.lastLifeAt > 90_000) {
+        entry.lastLifeAt = now;
+        refreshLifeState(entry).catch(() => {});
+      }
       const result = entry.fsm.step(dt, { isNight: entryDrowsy(entry) });
       if (result.dx !== 0 || result.dy !== 0) {
         entry.win.setPosition(Math.round(result.x), Math.round(result.y));
@@ -396,6 +416,8 @@ function openPetWindow(petId) {
     pet: null,
     tasks: [],
     routineSlot: null,
+    activityKind: null,
+    activity: null,
     dragAnchor: null,
     lastKey: "",
   };
@@ -554,10 +576,10 @@ async function handleServerEvent(event) {
 
     case "life_state_changed": {
       const slot = extractRoutineSlot(event);
-      if (entry && slot) {
-        entry.routineSlot = slot;
-        emitFsmState(entry, true);
-      }
+      if (entry && slot) entry.routineSlot = slot;
+      // The event is a nudge; read the full state (activity included) from the server.
+      if (entry) refreshLifeState(entry).catch(() => {});
+      else if (slot) return;
       return;
     }
 

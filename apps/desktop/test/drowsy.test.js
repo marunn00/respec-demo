@@ -2,11 +2,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createDesktopPetFsm, isDrowsy } = require("../fsm.js");
 
-test("isDrowsy follows routineSlot sleep/rest and falls back to night hours", () => {
+test("isDrowsy follows the real activity, then the sleep slot, then night hours", () => {
   const noon = new Date(2026, 11, 5, 12, 0, 0);
   const lateNight = new Date(2026, 11, 5, 23, 30, 0);
   assert.equal(isDrowsy("sleep", noon), true);
-  assert.equal(isDrowsy("rest", noon), true);
+  // "rest" is a quiet slot, not sleep: a pet reading a book stays awake.
+  assert.equal(isDrowsy("rest", noon), false);
+  assert.equal(isDrowsy("rest", noon, "read"), false);
+  assert.equal(isDrowsy("rest", noon, "nap"), true);
+  assert.equal(isDrowsy("sleep", noon, "stroll"), false);
   assert.equal(isDrowsy("morning", lateNight), false);
   assert.equal(isDrowsy(null, lateNight), true);
   assert.equal(isDrowsy(undefined, noon), false);

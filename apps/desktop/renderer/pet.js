@@ -179,14 +179,30 @@ function showBubble(text, { durationMs = EVENT_BUBBLE_MS, proactive = false } = 
   scheduleHide(durationMs);
 }
 
+// What the pet is doing right now (from the life engine), shown on hover and in idle chatter.
+let currentActivity = null;
+let hoverTimer = null;
+let lastIdleLineAt = Date.now();
+
 petHitboxEl.addEventListener("mouseenter", () => {
   hoverPet = true;
+  if (hoverTimer) clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(() => {
+    hoverTimer = null;
+    if (hoverPet && !isDragging && !isBubbleOpen() && currentActivity) {
+      showBubble(isNight ? "쿨… 자는 중이야" : currentActivity, { durationMs: 2500 });
+    }
+  }, 700);
   window.respecPet?.setHover(true);
   syncMouseIgnore();
 });
 
 petHitboxEl.addEventListener("mouseleave", () => {
   hoverPet = false;
+  if (hoverTimer) {
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+  }
   window.respecPet?.setHover(false);
   syncMouseIgnore();
 });
@@ -240,6 +256,15 @@ window.addEventListener("mouseup", () => {
   dragMoved = false;
   syncMouseIgnore();
 });
+
+/** Every 4–7 minutes an awake pet mentions what it is doing (no network, no LLM). */
+setInterval(() => {
+  const now = Date.now();
+  if (isNight || isBubbleOpen() || !currentActivity || hoverPet || isDragging) return;
+  if (now - lastIdleLineAt < 240_000 + Math.random() * 180_000) return;
+  lastIdleLineAt = now;
+  showBubble(currentActivity, { durationMs: 4000 });
+}, 30_000);
 
 function animationLoop(ts) {
   if (ts - lastFrameSwitch >= getFrameIntervalMs(fsmState)) {
@@ -302,6 +327,11 @@ async function init() {
     window.respecPet.onServerEvent((payload) => {
       if (!payload) return;
       if (payload.pet) petData = payload.pet;
+      if (payload.type === "activity") {
+        currentActivity = payload.label || payload.text || null;
+        if (!isBubbleOpen() && !isNight) showBubble(payload.text, { durationMs: 5000 });
+        return;
+      }
       if (payload.type === "proactive_message") {
         showBubble(extractProactiveMessage(payload), {
           durationMs: PROACTIVE_BUBBLE_MS,
