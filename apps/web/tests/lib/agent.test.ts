@@ -172,7 +172,7 @@ describe("living pet AI agent", () => {
     expect(result.ok).toBe(true);
     expect(result.intent).toBe("complete_task");
     expect(result.source).toBe("raon");
-    expect(result.factBadge).toBe("+20P · XP +40");
+    expect(result.factBadge).toBe("+20P");
     expect(result.reply).not.toContain("+100P");
     expect(result.reply).not.toContain("50점");
     expect(result.reply).not.toContain("complete_task");
