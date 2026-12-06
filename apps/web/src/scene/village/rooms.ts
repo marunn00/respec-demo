@@ -29,6 +29,7 @@ import { getBuildTexture, paintIcon, pixelTexture, rng } from "./pixelArt";
 import { MeshBatcher, worldBox, scaleUv, type Tint } from "./batch";
 import { genomeFromInput, wearablesFromInput } from "./villagePets";
 import { ActivityPlayer, DEFAULT_EMOTE, EmoteBubble, toEmoteId } from "./activities";
+import { ensurePixelFontLoaded } from "./activityArt";
 import type { Bursts } from "./effects";
 import type { PixelPipeline } from "./pixelPipeline";
 import { createWorldUniforms, patchRoomMaterial } from "./worldShader";
@@ -374,6 +375,7 @@ export class RoomWorld {
 
   constructor(private readonly input: VillagePetInput, private readonly opts: RoomWorldOptions, accent: string) {
     this.petId = input.id;
+    void ensurePixelFontLoaded();
     this.routine = input.routineSlot;
     this.accent = new THREE.Color(accent);
     this.theme = roomThemeFor(input.category);
@@ -1465,6 +1467,7 @@ export class RoomWorld {
 
   /** Play (or clear) a life-sim activity in the room. Village spots play in place. */
   setActivity(a: RoomActivity | null): void {
+    void ensurePixelFontLoaded();
     const key = a ? `${a.kind}|${a.spot}` : "";
     if (!this.bubble) this.bubble = new EmoteBubble(this.scene, 1 / 32);
     this.bubble.set(a ? toEmoteId(a.emote) ?? DEFAULT_EMOTE[a.kind] : null, a?.thought ?? null);

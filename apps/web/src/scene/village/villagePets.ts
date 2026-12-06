@@ -10,7 +10,17 @@ import { PetActor, type WanderBounds } from "../petBillboard";
 import type { TextureRegistry } from "../textures";
 import { findPath, isRoomSpot, isWalkable, resolveVillageSpot, type TilePoint, type VillageLayout } from "./layout";
 import { getBuildTexture } from "./pixelArt";
-import { nearestTexture } from "./activityArt";
+import {
+  BUBBLE_FONT_PX,
+  BUBBLE_GLYPH_ASCENT,
+  BUBBLE_LINE_HEIGHT,
+  BUBBLE_PAD_X,
+  buildBubbleFont,
+  ensurePixelFontLoaded,
+  getPixelFontVersion,
+  nearestTexture,
+  wrapBubbleLines,
+} from "./activityArt";
 import { ActivityPlayer, DEFAULT_EMOTE, EmoteBubble, toEmoteId } from "./activities";
 import type { Bursts } from "./effects";
 import { WATER_Y } from "./terrain";
@@ -181,42 +191,102 @@ const ICON_UNIT = 1 / 16;
 const WALK_SPEED = 1.7;
 const TAG_SHOW_SEC = 2.6;
 
-function paintNameTag(name: string): HTMLCanvasElement {
+export const NAME_TAG_FONT_PX = BUBBLE_FONT_PX;
+export const NAME_TAG_LINE_HEIGHT = BUBBLE_LINE_HEIGHT;
+export const NAME_TAG_GLYPH_ASCENT = BUBBLE_GLYPH_ASCENT;
+export const NAME_TAG_PAD_X = BUBBLE_PAD_X;
+export const NAME_TAG_PAD_TOP = 5;
+export const NAME_TAG_PAD_BOTTOM = 6;
+export const NAME_TAG_MAX_LINE_PX = 168;
+
+/**
+ * Paints a crisp even-dimension pet name tag aligned to Galmuri11 integer baselines,
+ * matching the bubble text pipeline so tall/compound Hangul glyphs never clip or smear.
+ */
+export function paintNameTag(name: string): HTMLCanvasElement {
+  void ensurePixelFontLoaded();
   if (typeof document === "undefined") {
-    return { width: 28, height: 20 } as unknown as HTMLCanvasElement;
+    return { width: 28, height: 22 } as unknown as HTMLCanvasElement;
   }
   const cv = document.createElement("canvas");
   const ctx = cv.getContext("2d")!;
-  const font = "bold 12px 'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+  const font = buildBubbleFont(NAME_TAG_FONT_PX);
   ctx.font = font;
-  const w = Math.min(120, Math.ceil(ctx.measureText(name).width) + 14);
+  const measureWidth = (s: string): number => {
+    if (typeof ctx.measureText === "function") {
+      const m = ctx.measureText(s)?.width;
+      if (typeof m === "number" && Number.isFinite(m)) return m;
+    }
+    return [...s].length * NAME_TAG_FONT_PX;
+  };
+  const label = name.trim() || "펫";
+  const lines = wrapBubbleLines(label, measureWidth, NAME_TAG_MAX_LINE_PX, 2);
+  const lineWidths = lines.map((line) => Math.max(1, Math.ceil(measureWidth(line))));
+  const maxLineW = Math.max(20, ...lineWidths);
+  const rawW = maxLineW + NAME_TAG_PAD_X * 2 + 2;
+  const w = rawW % 2 === 0 ? rawW : rawW + 1;
+  const rawH =
+    NAME_TAG_PAD_TOP +
+    NAME_TAG_GLYPH_ASCENT +
+    (lines.length - 1) * NAME_TAG_LINE_HEIGHT +
+    NAME_TAG_PAD_BOTTOM;
+  const h = rawH % 2 === 0 ? rawH : rawH + 1;
+
   cv.width = w;
-  cv.height = 20;
+  cv.height = h;
   ctx.imageSmoothingEnabled = false;
-  // soft cream pill with a dark pixel outline
+
+  // Airtight 1px dark outline + warm cream pill + subtle lower bevel strictly below descenders
   ctx.fillStyle = "#2a2230";
-  ctx.fillRect(2, 0, w - 4, 20);
-  ctx.fillRect(0, 2, w, 16);
+  ctx.fillRect(2, 0, w - 4, h);
+  ctx.fillRect(1, 1, w - 2, h - 2);
+  ctx.fillRect(0, 2, w, h - 4);
   ctx.fillStyle = "#fffaf0";
-  ctx.fillRect(3, 1, w - 6, 18);
-  ctx.fillRect(1, 3, w - 2, 14);
-  ctx.font = font;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#2a2230";
-  ctx.fillText(name, w / 2, 10.5);
-  // binarise glyph edges for a crisp pixel look
-  const img = ctx.getImageData(0, 0, w, 20);
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i] > 0x2a && d[i] < 0xf0) {
-      const ink = d[i] < 0x96;
-      d[i] = ink ? 0x2a : 0xff;
-      d[i + 1] = ink ? 0x22 : 0xfa;
-      d[i + 2] = ink ? 0x30 : 0xf0;
+  ctx.fillRect(2, 1, w - 4, h - 2);
+  ctx.fillRect(1, 2, w - 2, h - 4);
+  ctx.fillStyle = "#f2e7d2";
+  ctx.fillRect(2, h - 3, w - 4, 2);
+
+  const baseline0 = NAME_TAG_PAD_TOP + NAME_TAG_GLYPH_ASCENT;
+  const textCv = document.createElement("canvas");
+  textCv.width = w;
+  textCv.height = h;
+  const tctx = textCv.getContext("2d");
+  if (!tctx || typeof tctx.getImageData !== "function" || typeof ctx.getImageData !== "function") {
+    ctx.font = font;
+    ctx.fillStyle = "#2a2230";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    for (let i = 0; i < lines.length; i++) {
+      const lx = Math.max(NAME_TAG_PAD_X, Math.floor((w - lineWidths[i]) / 2));
+      const ly = baseline0 + i * NAME_TAG_LINE_HEIGHT;
+      ctx.fillText(lines[i], lx, ly);
+    }
+    return cv;
+  }
+
+  tctx.imageSmoothingEnabled = false;
+  tctx.font = font;
+  tctx.fillStyle = "#2a2230";
+  tctx.textAlign = "left";
+  tctx.textBaseline = "alphabetic";
+  for (let i = 0; i < lines.length; i++) {
+    const lx = Math.max(NAME_TAG_PAD_X, Math.floor((w - lineWidths[i]) / 2));
+    const ly = baseline0 + i * NAME_TAG_LINE_HEIGHT;
+    tctx.fillText(lines[i], lx, ly);
+  }
+  const src = tctx.getImageData(0, 0, w, h).data;
+  const dstImg = ctx.getImageData(0, 0, w, h);
+  const dst = dstImg.data;
+  for (let i = 0; i < dst.length; i += 4) {
+    if (src[i + 3] >= 96) {
+      dst[i] = 0x2a;
+      dst[i + 1] = 0x22;
+      dst[i + 2] = 0x30;
+      dst[i + 3] = 0xff;
     }
   }
-  ctx.putImageData(img, 0, 0);
+  ctx.putImageData(dstImg, 0, 0);
   return cv;
 }
 
@@ -227,6 +297,7 @@ interface VillagePet {
   zzz: THREE.Sprite;
   tag: THREE.Sprite;
   tagName: string;
+  tagFontVer: number;
   /** seconds the name tag stays visible (focus/tap); hover keeps it alive */
   tagTimer: number;
   tagAlpha: number;
@@ -333,6 +404,7 @@ export class VillagePets {
   private readonly _outdoorActors: PetActor[] = [];
   private readonly _lampBestIdx = new Int32Array(4);
   private readonly _lampBestDist = new Float32Array(4);
+  private readonly _tagAlign = new THREE.Vector3();
 
   constructor(
     private readonly textures: TextureRegistry,
@@ -345,6 +417,7 @@ export class VillagePets {
       ...VILLAGE_BOUNDS,
       canStand: (wx, wz) => this.isWorldWalkable(wx, wz),
     };
+    void ensurePixelFontLoaded();
     if (process.env.NODE_ENV === "development" && typeof window !== "undefined") {
       (window as unknown as Record<string, unknown>).__fe2aVillagePets = this;
       void import("./itemThumbnailer");
@@ -478,6 +551,7 @@ export class VillagePets {
           zzz,
           tag,
           tagName: input.name,
+          tagFontVer: getPixelFontVersion(),
           tagTimer: 0,
           tagAlpha: 0,
           targetKey: "",
@@ -501,12 +575,8 @@ export class VillagePets {
         pet.actor.updateData(scenePet);
       }
       pet.input = input;
-      if (pet.tagName !== input.name) {
-        this.group.remove(pet.tag);
-        this.disposeTag(pet.tag);
-        pet.tag = this.makeTag(input.name);
-        pet.tagName = input.name;
-        this.group.add(pet.tag);
+      if (pet.tagName !== input.name || pet.tagFontVer !== getPixelFontVersion()) {
+        this.repaintTag(pet, input.name);
       }
       const a = input.activity;
       const actKey = a ? `${a.kind}|${a.spot}|${a.withPetId ?? ""}` : "";
@@ -548,14 +618,41 @@ export class VillagePets {
   private makeTag(name: string): THREE.Sprite {
     const tex = pixelTexture(paintNameTag(name));
     const cv = tex.image as HTMLCanvasElement;
-    const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 });
+    const m = new THREE.SpriteMaterial({
+      map: tex,
+      alphaTest: 0.05,
+      depthTest: true,
+      depthFunc: THREE.AlwaysDepth,
+      depthWrite: true,
+      transparent: true,
+      fog: false,
+      opacity: 0,
+    });
     const s = new THREE.Sprite(m);
-    // 20 px tall label ≈ 0.42 world units; keep the canvas aspect
-    // text stays unscaled so it is crisp: 1 canvas px = 1 RT px
-    s.scale.set(cv.width / this.density, 20 / this.density, 1);
+    // Text stays unscaled on the RT pixel grid: 1 canvas px = 1 RT px
+    s.scale.set(cv.width / this.density, cv.height / this.density, 1);
+    s.center.set(0.5, 0);
     s.renderOrder = 20;
     s.visible = false;
     return s;
+  }
+
+  private repaintTag(pet: VillagePet, name: string): void {
+    const prevPos = pet.tag.position.clone();
+    const wasVisible = pet.tag.visible;
+    const prevOpacity = (pet.tag.material as THREE.SpriteMaterial).opacity;
+    this.group.remove(pet.tag);
+    this.disposeTag(pet.tag);
+    const next = this.makeTag(name);
+    next.position.copy(prevPos);
+    next.visible = wasVisible;
+    const mat = next.material as THREE.SpriteMaterial;
+    mat.opacity = prevOpacity;
+    mat.depthWrite = pet.tagAlpha > 0.5;
+    pet.tag = next;
+    pet.tagName = name;
+    pet.tagFontVer = getPixelFontVersion();
+    this.group.add(next);
   }
 
   private disposeTag(tag: THREE.Sprite): void {
@@ -793,13 +890,22 @@ export class VillagePets {
       const headY = p.y + (top.y - p.y) * this.petScale * this.stretch;
       const bob = rm ? 0 : Math.sin(this.time * 4 + pet.input.id) * 0.06;
       pet.badge.position.set(p.x, headY + 0.6 + bob, p.z);
-      // name tag: fade in while focused/hovered
+      // name tag: repaint if Galmuri11 finished loading, then align to the RT pixel grid
+      if (pet.tagFontVer !== getPixelFontVersion()) {
+        this.repaintTag(pet, pet.tagName);
+      }
       if (pet.tagTimer > 0) pet.tagTimer = Math.max(0, pet.tagTimer - dt);
       const want = this.focused !== pet.input.id && (pet.tagTimer > 0 || this.hovered === pet.input.id) ? 1 : 0;
       pet.tagAlpha += (want - pet.tagAlpha) * Math.min(1, rm ? 1 : dt * 10);
       pet.tag.visible = pet.tagAlpha > 0.02;
-      pet.tag.material.opacity = pet.tagAlpha;
-      pet.tag.position.set(p.x, headY + (pet.badge.visible ? 1.5 : 0.6), p.z);
+      const tagMat = pet.tag.material as THREE.SpriteMaterial;
+      tagMat.opacity = pet.tagAlpha;
+      tagMat.depthWrite = pet.tagAlpha > 0.5;
+      pet.tag.position.set(p.x, headY + (pet.badge.visible ? 1.25 : 0.35), p.z);
+      if (this.aligner) {
+        this.aligner(pet.tag.position, this._tagAlign);
+        pet.tag.position.add(this._tagAlign);
+      }
 
       const prevX = p.x;
       const prevZ = p.z;
