@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SajuV2Payload } from "@/lib/saju/view";
 import { fetchSajuView, postSajuCompat, SAJU_ERROR_KO, type SajuViewKind } from "./api";
+import { parseCompatBirthDate } from "./compatDate";
 import { CompatReport } from "./CompatReport";
 import { DaewoonTimeline } from "./DaewoonTimeline";
 import { SajuChartCard } from "./SajuChartCard";
@@ -98,18 +99,42 @@ export function SajuProPanel({
     if (!shell) setGender(readGender());
   }, [shell]);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [nickname, petId]);
+
   const load = useCallback(
     async (kind: SajuViewKind, params: Record<string, string | number | undefined> = {}) => {
       setLoading(true);
       setError(null);
       try {
-        const v = await fetchSajuView(nickname, petId, kind, { ...(kind === "today" ? { narrate: 1 } : {}), ...params });
+        if (kind === "today") {
+          const fast = await fetchSajuView(nickname, petId, "today", params);
+          if (!mountedRef.current) return;
+          setViews((prev) => ({ ...prev, today: fast }));
+          setLoading(false);
+          void fetchSajuView(nickname, petId, "today", { narrate: 1, ...params })
+            .then((rich) => {
+              if (mountedRef.current) setViews((prev) => ({ ...prev, today: rich }));
+            })
+            .catch(() => {
+              /* keep fast reading if Raon narration is slow/unavailable */
+            });
+          return;
+        }
+        const v = await fetchSajuView(nickname, petId, kind, params);
+        if (!mountedRef.current) return;
         setViews((prev) => ({ ...prev, [kind]: v }));
       } catch (e) {
+        if (!mountedRef.current) return;
         const code = e instanceof Error ? e.message : "error";
         setError(SAJU_ERROR_KO[code] ?? "사주를 불러오지 못했어요. 생일 정보를 확인해 주세요.");
       } finally {
-        setLoading(false);
+        if (mountedRef.current) setLoading(false);
       }
     },
     [nickname, petId]
@@ -140,8 +165,9 @@ export function SajuProPanel({
 
   const submitCompat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(target.date)) {
-      setError("상대 생년월일을 YYYY-MM-DD로 입력해 주세요.");
+    const parsed = parseCompatBirthDate(target.date);
+    if (!parsed.ok) {
+      setError(parsed.error);
       return;
     }
     setLoading(true);
@@ -149,7 +175,7 @@ export function SajuProPanel({
     try {
       const v = await postSajuCompat(nickname, petId, {
         targetName: target.name || undefined,
-        targetBirthDate: target.date,
+        targetBirthDate: parsed.iso,
         targetBirthHour: target.hour === "" ? null : Number(target.hour),
         narrate: true,
       });
@@ -304,10 +330,10 @@ export function SajuProPanel({
             <label>
               생년월일
               <input
+                type="date"
                 className={s.input}
-                inputMode="numeric"
-                placeholder="1999-09-21"
-                pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}"
+                min="1900-01-01"
+                max={new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)}
                 required
                 value={target.date}
                 onChange={(e) => setTarget({ ...target, date: e.target.value })}

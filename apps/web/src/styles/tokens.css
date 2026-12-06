@@ -25,6 +25,10 @@
   --saju-soft: #e2e8fa;
   --meal: #e8603a;
   --meal-soft: #fde7df;
+  --weather: #1e7c96;
+  --weather-soft: #dff2f8;
+  --lantern: #d9822b;
+  --lantern-soft: #fdf0db;
   --water: #2d8ccb;
   --water-soft: #ddeefa;
   --danger: #d0452a;
@@ -37,14 +41,14 @@
   --font-ui: var(--font-pretendard), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
     "Noto Sans KR", system-ui, sans-serif;
   --font-pixel: var(--font-galmuri11), "Galmuri11", monospace;
-  --fs-11: 11px;
-  --fs-12: 12px;
-  --fs-13: 13px;
-  --fs-15: 15px;
-  --fs-17: 17px;
-  --fs-20: 20px;
-  --fs-24: 24px;
-  --fs-28: 30px;
+  --fs-11: 0.6875rem;
+  --fs-12: 0.75rem;
+  --fs-13: 0.8125rem;
+  --fs-15: 0.9375rem;
+  --fs-17: 1.0625rem;
+  --fs-20: 1.25rem;
+  --fs-24: 1.5rem;
+  --fs-28: 1.875rem;
 
   /* space (4px scale) */
   --s1: 4px;
@@ -105,6 +109,10 @@
   --saju-soft: rgba(142, 162, 242, 0.16);
   --meal: #ff8b66;
   --meal-soft: rgba(255, 139, 102, 0.16);
+  --weather: #5cc8e8;
+  --weather-soft: rgba(92, 200, 232, 0.16);
+  --lantern: #f6b962;
+  --lantern-soft: rgba(246, 185, 98, 0.18);
   --water: #7ab8ec;
   --water-soft: rgba(122, 184, 236, 0.16);
   --danger: #ff8b66;

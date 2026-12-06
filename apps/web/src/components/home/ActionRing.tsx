@@ -36,9 +36,12 @@ export function ringActions(pet: Pick<PetSummary, "category">, inRoom: boolean):
   ];
 }
 
-/** "하늘 보는 중" style doing-line for the name tag. */
-export function doingLine(state: AgentLifeState | null): string {
+/** "텃밭에 물 주는 중" or fallback routine doing-line for the name tag. */
+export function doingLine(state: AgentLifeState | null, now: Date = new Date()): string {
   if (!state) return "";
+  if (state.activity?.label && new Date(state.activity.endsAt).getTime() > now.getTime()) {
+    return state.activity.label;
+  }
   const map: Record<string, string> = {
     sleep: "쿨쿨 자는 중",
     wake: "기지개 켜는 중",
@@ -169,7 +172,7 @@ export function ActionRing({
         ))}
         <div ref={tagRef} className="rs-aring__tag">
           <strong className="rs-pixel">{pet.name}</strong>
-          <span>{doingLine(life)}</span>
+          <span>{doingLine(life, now)}</span>
           {nextLine ? <em>{nextLine}</em> : null}
         </div>
       </div>

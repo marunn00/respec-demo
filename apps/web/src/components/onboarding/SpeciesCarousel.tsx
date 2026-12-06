@@ -21,11 +21,13 @@ export function SpeciesCarousel({
   onPick,
   onBack,
   progressIndex,
+  progress,
 }: {
   type: AdoptType;
   onPick: (s: SpeciesId, defaultName: string) => void;
   onBack: () => void;
   progressIndex?: number;
+  progress?: { index: number; total: number };
 }) {
   const list = speciesForCategory(type);
   const recommended = new Set(RECOMMENDED_SPECIES[type] ?? []);
@@ -65,7 +67,7 @@ export function SpeciesCarousel({
     <StepFrame
       title="어떤 친구랑 살까요?"
       onBack={onBack}
-      progress={progressIndex !== undefined ? { index: progressIndex, total: 4 } : undefined}
+      progress={progress ?? (progressIndex !== undefined ? { index: progressIndex, total: 4 } : undefined)}
       wide
       cta={
         <button type="button" className="rs-btn rs-btn--primary rs-btn--block" onClick={() => onPick(current, copy.name)}>
@@ -81,6 +83,15 @@ export function SpeciesCarousel({
           ref={scroller}
           className="rs-carousel__track"
           onScroll={onScroll}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              go(index - 1);
+            } else if (e.key === "ArrowRight") {
+              e.preventDefault();
+              go(index + 1);
+            }
+          }}
           role="listbox"
           aria-label="펫 종류"
           style={{ "--item-w": `${ITEM_W}px` } as React.CSSProperties}

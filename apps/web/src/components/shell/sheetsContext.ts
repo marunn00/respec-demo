@@ -29,6 +29,10 @@ export interface SheetsApi {
   openSaju: (petId: number, tab?: SajuTab) => void;
   /** 날씨 시트 (?weather=1): now, next 24 h, 3 days, sun, location & outing time. */
   openWeather: () => void;
+  /** 별숲 도감 시트 (?collection=1) */
+  openCollection?: () => void;
+  /** 펫 선물 시트 (?gift=1 or gift id) */
+  openGift?: (giftId?: number) => void;
   confirm: (opts: ConfirmOptions) => Promise<"confirm" | "alt" | "cancel">;
   closeAll: () => void;
 }

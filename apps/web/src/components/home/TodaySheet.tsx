@@ -7,12 +7,14 @@ import { josa } from "@/components/shell/josa";
 import { Icon } from "@/components/shell/Icon";
 import { fallbackLifeState, formatKstTime, SLOT_LABEL } from "./homeModel";
 import { categoryLabel } from "./petColors";
+import { RitualCard } from "@/components/game/RitualCard";
 
-/** H4 오늘 시트: every pet's plan for today, grouped by pet. */
+/** H4 오늘 시트: daily rituals + every pet's plan for today, grouped by pet. */
 export function TodaySheetBody({ onPick }: { onPick: (petId: number) => void }) {
   const { pets, lifeStates, now } = useSession();
   return (
     <div className="rs-today-sheet">
+      <RitualCard compact />
       {pets.map((pet) => {
         const state = lifeStates[pet.id] ?? fallbackLifeState(pet, now);
         const agenda = state.agenda ?? [];

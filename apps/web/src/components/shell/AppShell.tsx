@@ -21,6 +21,7 @@ import { Icon } from "./Icon";
 import { TABS } from "./TabBar";
 import { measureWorldInsets } from "@/components/home/worldInsets";
 import { isNightAt } from "@/components/weather/weatherModel";
+import { GameSheetsOverlay } from "@/components/game/GameSheetsOverlay";
 
 const COLLAPSE_KEY = "respec.panelCollapsed";
 import {
@@ -59,7 +60,7 @@ function NoticeBanner() {
         dismissNotice();
         sheets.openChat(notice.petId);
       }}
-      aria-live="assertive"
+      aria-live="polite"
     >
       {pet ? <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={40} /> : null}
       <span className="rs-notice__text">
@@ -91,7 +92,7 @@ function RouteFade({ children }: { children: React.ReactNode }) {
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/home";
-  const { unread, now, ready, pets, weather } = useSession();
+  const { unread, now, ready, pets, weather, notice } = useSession();
   const village = useVillage();
   const { roomPetId, wipe } = village;
   const ringPet = pets.find((p) => p.id === village.selectedPetId) ?? null;
@@ -189,11 +190,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => push()) : null;
     const col = document.querySelector(".rs-column");
     if (ro && col) ro.observe(col);
+    const overlay = document.getElementById("rs-overlay");
+    const mo = typeof MutationObserver !== "undefined" && overlay
+      ? new MutationObserver(() => push())
+      : null;
+    if (mo && overlay) mo.observe(overlay, { childList: true, subtree: true });
     window.addEventListener("resize", push);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       ro?.disconnect();
+      mo?.disconnect();
       window.removeEventListener("resize", push);
     };
   }, [village.api, pathname, collapsed, roomPetId, village.decorOn, ready]);
@@ -247,9 +254,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", night ? "#0b1626" : "#eef3f1");
+    const color = night ? "#0b1626" : "#eef3f1";
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", color));
   }, [night]);
+
+  useEffect(() => {
+    if (!isHome) return;
+    const onReselect = () => {
+      village.selectPet(null);
+      sheets.closeAll();
+    };
+    window.addEventListener("respec:tab-reselect", onReselect);
+    return () => window.removeEventListener("respec:tab-reselect", onReselect);
+  }, [isHome, village, sheets]);
 
   return (
     <div
@@ -261,14 +278,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       data-inbox-wide={wideInbox ? "" : undefined}
       data-vt={vt ? "" : undefined}
       data-collapsed={collapsed ? "" : undefined}
+      data-notice={notice ? "1" : undefined}
     >
       <div className="rs-titlebar" aria-hidden />
       <a className="rs-skip" href="#rs-main">
         본문으로 건너뛰기
       </a>
-      <div className="rs-stage" aria-hidden={!isHome}>
-        <VillageCanvas />
-        <div className="rs-stage__vignette" />
+      <div className="rs-stage">
+        <div className="rs-stage__world" aria-hidden={!isHome}>
+          <VillageCanvas />
+          <div className="rs-stage__vignette" />
+        </div>
+        {pets.length > 0 && (isHome || desktop) ? (
+          <nav className="sr-only" aria-label="마을 펫 목록">
+            {pets.map((p) => (
+              <button key={p.id} type="button" onClick={() => village.selectPet(p.id)}>
+                {p.name} 행동 메뉴 열기
+              </button>
+            ))}
+          </nav>
+        ) : null}
         {ringPet && (isHome || desktop) && !village.decorOn ? (
           <ActionRing
             pet={ringPet}
@@ -319,6 +348,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </button>
       {/* bottom pill on phones, floating dock on tablets, floating rail on desktop */}
       <TabBar unread={unread} />
+      <GameSheetsOverlay />
 
       {wipe.phase !== "idle" ? (
         <div

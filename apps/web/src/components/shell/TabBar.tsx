@@ -38,7 +38,12 @@ export function TabBar({ unread }: { unread: number }) {
               haptic("tap");
               if (!isPlainClick(e)) return;
               e.preventDefault();
-              if (pathname !== t.href) navigate(() => router.push(t.href));
+              if (pathname === t.href) {
+                document.querySelector(".rs-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
+                window.dispatchEvent(new CustomEvent("respec:tab-reselect", { detail: { href: t.href } }));
+                return;
+              }
+              navigate(() => router.push(t.href));
             }}
             prefetch
           >

@@ -47,6 +47,7 @@ model User {
   collections           CollectionEntry[]
   gifts                 PetGift[]
   worldCollectibles     WorldCollectible[]
+  cardMatches           CardMatch[]
 }
 
 model Friendship {
@@ -168,13 +169,28 @@ model LifeReading {
 }
 
 model PetRoom {
-  id        Int               @id @default(autoincrement())
-  petId     Int               @unique
-  pet       Pet               @relation(fields: [petId], references: [id], onDelete: Cascade)
-  themeId   String
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
-  furniture PlacedFurniture[]
+  id          Int               @id @default(autoincrement())
+  petId       Int               @unique
+  pet         Pet               @relation(fields: [petId], references: [id], onDelete: Cascade)
+  themeId     String
+  houseSkinId String            @default("skin_default")
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  furniture   PlacedFurniture[]
+  yardItems   PlacedYardItem[]
+}
+
+model PlacedYardItem {
+  id        Int      @id @default(autoincrement())
+  roomId    Int
+  room      PetRoom  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  itemId    String
+  x         Int
+  z         Int
+  rotation  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([roomId])
 }
 
 model PlacedFurniture {
@@ -579,4 +595,21 @@ model WorldCollectible {
 
   @@unique([userId, date, slotIndex])
   @@index([userId, date, collected])
+}
+
+model CardMatch {
+  id               Int      @id @default(autoincrement())
+  userId           Int
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date             String
+  seed             String
+  challengerPillar String
+  ownerTotal       Int
+  challengerTotal  Int
+  outcome          String
+  resultJson       String
+  createdAt        DateTime @default(now())
+
+  @@unique([userId, date])
+  @@index([userId, createdAt])
 }

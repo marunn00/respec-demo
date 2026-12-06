@@ -6,13 +6,16 @@ import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { Icon } from "@/components/shell/Icon";
 import { WeatherChip } from "@/components/weather/WeatherChip";
+import { isNightAt } from "@/components/weather/weatherModel";
+import { SeasonBadge } from "@/components/game/SeasonBadge";
+import { RitualCard } from "@/components/game/RitualCard";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { relativeTimeKo, sortThreads } from "@/components/inbox/inboxModel";
 import { useLifeState } from "@/hooks/useLifeState";
 import type { PetSummary } from "@/lib/pets";
 import { formatKstClock } from "./HomeHeader";
-import { kstHour, nextPlanLine, statusLine } from "./homeModel";
+import { nextPlanLine, statusLine } from "./homeModel";
 import { NeedsBars } from "./LifeWidgets";
 import { activityLine } from "./lifeModel";
 import { categoryColor, categoryLabel } from "./petColors";
@@ -42,7 +45,7 @@ function PetTile({ pet }: { pet: PetSummary }) {
                 {doing.left ? <em> · {doing.left}</em> : null}
               </>
             ) : (
-              statusLine(pet.name, life)
+              statusLine(pet.name, life, now)
             )}
           </span>
         </span>
@@ -69,9 +72,9 @@ function PetTile({ pet }: { pet: PetSummary }) {
  * date & time, one tile per pet (지금 하는 일, needs, next plan), latest news, adopt slot.
  */
 export function HomePanel({ todayCard }: { todayCard: React.ReactNode }) {
-  const { pets, threads, now, loading, devClock } = useSession();
+  const { pets, threads, now, loading, devClock, weather } = useSession();
   const k = new Date(now.getTime() + 9 * 3600_000);
-  const h = kstHour(now);
+  const night = isNightAt(now, weather?.now);
   const news = sortThreads(threads).filter((t) => t.lastMessage).slice(0, 3);
 
   return (
@@ -82,8 +85,9 @@ export function HomePanel({ todayCard }: { todayCard: React.ReactNode }) {
             {k.getUTCMonth() + 1}월 {k.getUTCDate()}일 {DOW[k.getUTCDay()]}
           </h1>
           <p>
-            <Icon name={h >= 19 || h < 6 ? "moon" : "sun"} size={15} stroke={2} /> {formatKstClock(now)}
+            <Icon name={night ? "moon" : "sun"} size={15} stroke={2} /> {formatKstClock(now)}
             <WeatherChip />
+            <SeasonBadge />
             {devClock.overridden ? <em className="rs-dev-pill">개발 시각</em> : null}
           </p>
         </div>
@@ -95,6 +99,7 @@ export function HomePanel({ todayCard }: { todayCard: React.ReactNode }) {
       </header>
 
       <div className="rs-bento__today">{todayCard}</div>
+      <RitualCard />
 
       {loading ? (
         <div className="rs-bento__pets">

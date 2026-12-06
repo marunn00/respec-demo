@@ -70,17 +70,23 @@ export function measureWorldInsets(fresh = false): Insets {
   return value;
 }
 
+/** True when a fixed overlay occupies a side slice rather than full viewport width. */
+export function isPartialWidthBox(box: Box | null, viewportWidth: number): box is Box {
+  return Boolean(box && box.width < viewportWidth * 0.9);
+}
+
 function readInsets(): Insets {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const desktopOrPanel = (el: Element | null) => {
     const b = visibleBox(el);
     // the column is chrome only when it floats as a panel (not full-screen on phones)
-    return b && b.width < w * 0.9 ? b : null;
+    return isPartialWidthBox(b, w) ? b : null;
   };
   const boxes = [
     visibleBox(document.querySelector(".rs-tabbar")),
     desktopOrPanel(document.querySelector(".rs-column")),
+    desktopOrPanel(document.querySelector(".rs-overlay .rs-sheet")),
     visibleBox(document.querySelector(".rs-home__hud .rs-home-head")),
     visibleBox(document.querySelector(".rs-home__hud .rs-home__dock .rs-todaycard")),
     visibleBox(document.querySelector(".rs-room__bar")),

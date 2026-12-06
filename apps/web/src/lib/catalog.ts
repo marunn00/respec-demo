@@ -76,6 +76,47 @@ export const CATALOG_ITEMS: readonly CatalogItem[] = [
     description: "비와 햇살이 유리창 너머로 스며드는 온실 방 테마",
     paletteHex: "#76b09c",
   },
+  // House Skins (type: "room_theme", zone: "yard", single-unlock)
+  {
+    id: "skin_starlight_roof",
+    name: "별빛 지붕 외관",
+    type: "room_theme",
+    price: 150,
+    category: "saju",
+    description: "남색 별자리 기와와 은빛 풍경이 달린 집 외관",
+    paletteHex: "#445c9e",
+    zone: "yard",
+  },
+  {
+    id: "skin_herb_cottage",
+    name: "허브 오두막 외관",
+    type: "room_theme",
+    price: 140,
+    category: "meal",
+    description: "따뜻한 벽돌 굴뚝과 창가 화분이 달린 부엌 외관",
+    paletteHex: "#c97b55",
+    zone: "yard",
+  },
+  {
+    id: "skin_raindrop_glass",
+    name: "물방울 온실 외관",
+    type: "room_theme",
+    price: 150,
+    category: "weather",
+    description: "투명한 유리 지붕 위로 구름이 비치는 집 외관",
+    paletteHex: "#6ba8a1",
+    zone: "yard",
+  },
+  {
+    id: "skin_hanok_tile",
+    name: "고즈넉한 한옥 기와",
+    type: "room_theme",
+    price: 180,
+    category: "all",
+    description: "곡선이 아름다운 처마와 한지 창살이 돋보이는 외관",
+    paletteHex: "#7a6354",
+    zone: "yard",
+  },
 
   // Furniture (20 >= 18)
   {
@@ -334,6 +375,27 @@ export const CATALOG_ITEMS: readonly CatalogItem[] = [
     category: "weather",
     description: "계절 꽃이 피어나는 아담한 마당 아치",
     paletteHex: "#e0849c",
+    zone: "yard",
+  },
+  {
+    id: "yard_mailbox",
+    name: "별숲 우체통",
+    type: "furniture",
+    price: 50,
+    category: "all",
+    description: "펫의 편지와 선물을 기다리는 빨간 나무 우체통",
+    paletteHex: "#cf5b4e",
+    zone: "yard",
+  },
+  {
+    id: "yard_pinwheel",
+    name: "바람개비 화단",
+    type: "furniture",
+    price: 65,
+    category: "weather",
+    description: "바람 부는 날 빙글빙글 도는 작은 화단 소품",
+    paletteHex: "#69b8d4",
+    zone: "yard",
   },
   {
     id: "clover_star_globe",
@@ -612,7 +674,17 @@ const YARD_ITEM_IDS = new Set([
   "yard_bench",
   "yard_lantern",
   "yard_flower_arch",
+  "yard_mailbox",
+  "yard_pinwheel",
+  "skin_starlight_roof",
+  "skin_herb_cottage",
+  "skin_raindrop_glass",
+  "skin_hanok_tile",
 ]);
+
+export function isHouseSkinId(itemId: string): boolean {
+  return itemId === "skin_default" || itemId.startsWith("skin_");
+}
 
 export function getCatalogItemMeta(itemId: string): CatalogItemMeta {
   const item = getCatalogItem(itemId);

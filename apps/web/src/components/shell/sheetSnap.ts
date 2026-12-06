@@ -65,3 +65,22 @@ export function springStep(
   const v = s.v + a * dt;
   return { x: s.x + v * dt, v };
 }
+
+/** Width breakpoint (px) where overlay sheets switch from mobile bottom sheets to side panels (matches layout.css). */
+export const SIDE_SHEET_MIN_WIDTH = 600;
+
+export function isSideSheetViewport(width: number): boolean {
+  return width >= SIDE_SHEET_MIN_WIDTH;
+}
+
+export function resolveInitialSnap(input: {
+  viewportWidth: number;
+  snaps?: readonly number[];
+  initialSnap?: number;
+}): number {
+  const sorted = [...(input.snaps ?? DEFAULT_SNAPS)].sort((a, b) => a - b);
+  if (isSideSheetViewport(input.viewportWidth)) {
+    return sorted[sorted.length - 1];
+  }
+  return input.initialSnap ?? sorted[0];
+}
