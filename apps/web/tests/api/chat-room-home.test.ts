@@ -49,7 +49,7 @@ it("weather board and tools use cached facts and TimeField, curated cities, and 
   await cacheSeoul(makeBundle()); const { user, pet } = await setup("weather"); const h = await home(pet.id, user.nickname);
   expect(h.board.components.some(c => c.type === "Timeline")).toBe(true);
   expect(tool(h, "weather_outing").components.some(c => c.type === "TimeField")).toBe(true);
-  expect(JSON.stringify(tool(h, "weather_city"))).toContain("부산");
+  expect(tool(h, "weather_city").components.find(c => c.type === "Chips")).toMatchObject({ layout: "tiles", options: expect.arrayContaining([expect.objectContaining({ label: "서울" })]) });
   expect(JSON.stringify(tool(h, "weather_air"))).toContain("미세먼지");
   await prisma.weatherCache.deleteMany(); const empty = await home(pet.id, user.nickname);
   expect(JSON.stringify(empty.board)).not.toMatch(/0%|NaN|undefined/);
@@ -58,7 +58,7 @@ it("saju board has a real day strip and ready date/compat/worry/week tools", asy
   const { user, pet } = await setup("saju"); const h = await home(pet.id, user.nickname);
   const slots = h.board.components.find(c => c.type === "Slots");
   expect(slots?.type === "Slots" && slots.items.map(s => s.label)).toEqual(["어제", "오늘", "내일"]);
-  expect(tool(h, "saju_date").components.some(c => c.type === "DateField")).toBe(true);
+  expect(tool(h, "saju_date").components.filter(c => c.type === "Slots" && c.layout === "strip")).toHaveLength(2);
   expect(tool(h, "saju_compat").components.some(c => c.type === "TextField")).toBe(true);
   expect(tool(h, "saju_week").components.find(c => c.type === "Slots")).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ state: "now" })]) });
 });

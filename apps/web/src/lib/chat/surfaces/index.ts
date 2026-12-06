@@ -46,19 +46,16 @@ export function weatherSurface(id: string, f: WeatherFacts, at: Date): ChatSurfa
   if (hours.length) parts.push({ id: "hours", type: "Timeline", items: hours.map(h => ({ time: kstHHMM(new Date(h.at)), label: `${h.temperatureC}도에 비 ${h.precipitationProbability}%`, emphasis: h.precipitationProbability >= 60 })) });
   if (day) parts.push({ id: "range", type: "Stat", label: "최저/최고", value: `${day.minC}~${day.maxC}°` });
   parts.push({ id: "outfit", type: "Stat", label: "옷차림", value: shortOutfit(day?.minC ?? b.current.temperatureC, day?.maxC ?? b.current.temperatureC) });
-  if (f.stale) parts.push({ id: "stale", type: "Text", style: "caption", text: "조금 전에 받아 온 예보예요" });
-  parts.push(...buttons([{ id: "outing", label: "외출 시간 우산 알림", action: { name: "set_outing_time" } }]));
+  if (f.stale) parts.push({ id: "stale", type: "Text", style: "caption", text: "지난 예보예요" });
+  parts.push(...buttons([{ id: "outing", label: "외출 시간", action: { name: "set_outing_time" } }]));
   return makeSurface(id, "weather", parts);
 }
 
-export function outingSurface(id: string, f: WeatherFacts | null, at: Date): ChatSurfaceDto {
-  const values = f ? hoursBetween(f.bundle, at, new Date(at.getTime() + 24 * 3600_000)).map(h => kstHHMM(new Date(h.at))) : [];
-  if (f?.outingTime) values.unshift(f.outingTime);
-  const times = [...new Set(values)];
-  const input: ChatComponentDto = times.length
-    ? { id: "time", type: "ChoicePicker", bind: "outing_time", label: "외출 시간", options: times.map(time => ({ value: time, label: time })) }
-    : { id: "time", type: "TextField", bind: "outing_time", label: "외출 시간", placeholder: "HH:MM" };
-  return makeSurface(id, "weather", [{ id: "title", type: "Text", style: "title", text: "언제 나가세요?" }, input, ...buttons([{ id: "save", label: "알림 시간 저장", primary: true, action: { name: "set_outing_time" } }])], { outing_time: f?.outingTime ?? times[0] ?? null });
+export function outingSurface(id: string, f: WeatherFacts | null, _at: Date): ChatSurfaceDto {
+  return makeSurface(id, "weather", [
+    { id: "time", type: "TimeField", bind: "outing_time", label: "외출 시간", stepMinutes: 10 },
+    { id: "save", type: "Button", label: "시간 저장", variant: "primary", action: { name: "set_outing_time" } },
+  ], { outing_time: f?.outingTime ?? null });
 }
 
 export function mealDraftSurface(id: string, draft: MealDraft, opts: { minor: boolean; showKcal: boolean; petId: number; defaultSlot?: string }): ChatSurfaceDto {
@@ -81,7 +78,7 @@ export function mealDraftSurface(id: string, draft: MealDraft, opts: { minor: bo
 }
 
 export function mealEntrySurface(id: string, petId: number, slot?: string): ChatSurfaceDto {
-  return makeSurface(id, "meal", [{ id: "title", type: "Text", style: "title", text: "먹은 걸 같이 남겨요" }, ...buttons([{ id: "entry", label: "식사 남기기", primary: true, action: { name: "open_sheet", context: { sheet: "meal", petId, mode: "record", slot: slot ?? null } } }, { id: "water", label: "+1잔", action: { name: "log_water" } }])]);
+  return makeSurface(id, "meal", [{ id: "title", type: "Text", style: "title", text: "식사 기록" }, ...buttons([{ id: "entry", label: "식사 남기기", primary: true, action: { name: "open_sheet", context: { sheet: "meal", petId, mode: "record", slot: slot ?? null } } }, { id: "water", label: "+1잔", action: { name: "log_water" } }])]);
 }
 
 export function commitmentSurface(id: string, c: CommitmentDto): ChatSurfaceDto {

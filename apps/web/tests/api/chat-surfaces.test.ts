@@ -46,7 +46,7 @@ it("the outing form saves the owner time and confirms the actual rain chance in 
   await cacheSeoul(makeBundle({ popAt: h => h === 8 ? 80 : 10 })); const { user, pet } = await setup();
   const source = await chat(pet.id, user.nickname, "비 와?");
   const form = await (await act(pet.id, user.nickname, source, "set_outing_time")).json();
-  expect(form.surface.components.some((c: { type: string }) => c.type === "ChoicePicker")).toBe(true);
+  expect(form.surface.components.some((c: { type: string }) => c.type === "TimeField")).toBe(true);
   const response = await act(pet.id, user.nickname, form, "set_outing_time", { outing_time: "08:30" });
   expect(response.status).toBe(200); const saved = await response.json(); expect(saved.reply).toContain("80%");
   expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).outingTime).toBe("08:30");

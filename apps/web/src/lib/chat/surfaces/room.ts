@@ -7,12 +7,13 @@ import type { FullSajuProfile } from "../../sajuMeta";
 import { MEAL_SLOTS, MEAL_SLOT_LABEL } from "../../meal/service";
 import { makeSurface, weatherSurface } from ".";
 import { shortOutfit, surfaceDate, surfaceKeyword } from "./format";
+import { sajuSurfaceGuidance } from "../../life/sajuVoice";
+import { themeIcon, weekStart, weekStrip } from "./tools";
 
 export function quickMealSurface(id: string, slot: string): ChatSurfaceDto {
   return makeSurface(id, "meal", [
-    { id: "title", type: "Text", style: "title", text: "먹은 음식 고르기" },
-    { id: "foods", type: "SearchSelect", bind: "foods", source: "foods", multiple: true, placeholder: "음식 이름으로 찾아요" },
-    { id: "next", type: "Button", label: "양 확인하기", variant: "primary", action: { name: "log_meal_quick", context: { stage: "draft" } } },
+    { id: "foods", type: "SearchSelect", bind: "foods", label: "음식", source: "foods", multiple: true, placeholder: "음식 이름으로 찾아요" },
+    { id: "next", type: "Button", label: "양 고르기", variant: "primary", action: { name: "log_meal_quick", context: { stage: "draft" } } },
   ], { foods: [], slot });
 }
 
@@ -26,7 +27,7 @@ export function mealSlots(logs: { slot: string; items: { name: string }[] }[], c
 export function roomWeatherSurface(id: string, facts: WeatherFacts | null, at: Date): ChatSurfaceDto {
   if (!facts) return makeSurface(id, "weather", [
     { id: "title", type: "Text", style: "title", text: "오늘 날씨" },
-    { id: "empty", type: "Text", text: "아직 예보를 받지 못했어요. 잠시 후 다시 확인해 주세요." },
+    { id: "empty", type: "Text", text: "아직 예보가 없어요" },
   ]);
   const surface = weatherSurface(id, facts, at);
   const today = facts.bundle.daily.find(d => d.date === kstDateKey(at));
@@ -46,7 +47,7 @@ export function airSurface(id: string, facts: WeatherFacts | null): ChatSurfaceD
     ...(air?.pm10 != null ? [{ id: "pm10", type: "Stat" as const, label: "미세먼지", value: `${air.pm10} μg/m³` }] : []),
     ...(air?.pm25 != null ? [{ id: "pm25", type: "Stat" as const, label: "초미세먼지", value: `${air.pm25} μg/m³` }] : []),
     { id: "grade", type: "Text", text: grade ? `지금 공기는 ${grade}이에요` : "아직 공기 정보를 받지 못했어요" },
-    { id: "ask", type: "Button", label: "바깥 활동은 어때?", action: { name: "send_message", context: { text: "미세먼지는 어때?" } } },
+    { id: "ask", type: "Button", label: "외출 조언", variant: "primary", action: { name: "send_message", context: { text: "미세먼지는 어때?" } } },
   ]);
 }
 
@@ -82,14 +83,13 @@ export function futureWeatherSurface(id: string, facts: WeatherFacts | null, at:
 
 export function weekSurface(id: string, saju: FullSajuProfile, at: Date): ChatSurfaceDto {
   const today = kstDateKey(at);
-  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
-  const start = shiftKstDate(today, -((weekday + 6) % 7));
+  const start = weekStart(at);
+  const strip = weekStrip("days", start, today);
+  strip.items = strip.items.map((item, i) => ({ ...item, icon: themeIcon(computeDailyFortune(saju, shiftKstDate(start, i)).theme) }));
+  const fortune = computeDailyFortune(saju, today);
+  const { focus } = sajuSurfaceGuidance(saju, fortune, at);
   return makeSurface(id, "saju", [
-    { id: "title", type: "Text", style: "title", text: "이번 주의 흐름" },
-    { id: "days", type: "Slots", items: Array.from({ length: 7 }, (_, i) => {
-      const date = shiftKstDate(start, i); const f = computeDailyFortune(saju, date);
-      return { label: surfaceDate(date, "short"), state: date === today ? "now" : "empty", caption: surfaceKeyword(f.theme), action: { name: "show_date", context: { date } } };
-    }) },
-    { id: "caption", type: "Text", style: "caption", text: "날짜를 골라 그날의 풀이를 볼 수 있어요" },
+    strip,
+    { id: "reading", type: "Text", style: "body", text: `오늘은 ${surfaceKeyword(fortune.theme)}, ${focus}가 잘 맞아요` },
   ]);
 }
