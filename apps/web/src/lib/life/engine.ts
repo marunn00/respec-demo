@@ -10,7 +10,7 @@ import { publishUserEvent } from "../events";
 import type { LlmCallConfig } from "../llm/client";
 import { ApiError } from "../users";
 import { isDevClockEnabled, isDevClockOverridden, kstDateKey, kstTime, now } from "./clock";
-import { energyFor, locationFor, nextRoutineEvent, routineSlotAt } from "./routine";
+import { locationFor, nextRoutineEvent, routineSlotAt } from "./routine";
 import { fallbackAction, fallbackAgenda } from "./rules";
 import {
   contactsTodayOf,
@@ -26,7 +26,7 @@ import { act, recordDecision } from "./agent/act";
 import { getActivityView, runActivityTick } from "./activity/engine";
 import { cachedNowForUser, refreshAllUserCells } from "../weather/service";
 import { observe, parseAgendaItems, reflectDateFor, type Observation } from "./agent/observe";
-import { dropPastItems, mergeAgenda, planAction, planAgenda } from "./agent/plan";
+import { dropPastItems, planAction } from "./agent/plan";
 import { checkAction } from "./agent/policy";
 import { reflectDay } from "./agent/reflect";
 import { DO_NOTHING, type ActionSource, type AgentAction } from "./agent/tools";
@@ -110,10 +110,7 @@ export async function updateLifeState(petId: number, at: Date): Promise<void> {
 
 /* ───────── agenda ───────── */
 
-const MAX_REPLANS_PER_DAY = 3;
-const REPLAN_MIN_GAP_MS = 30 * 60_000;
-
-/** Creates today's agenda (LLM, else rules) from 06:00 KST; re-plans after significant events. */
+/** Today's view is derived from persistent commitments and deterministic routines. */
 export async function ensureAgenda(obs: Observation, at: Date, _opts: LifeTickOptions): Promise<boolean> {
   if (kstTime(at).hour < 6) return false;
   const row = await prisma.petAgenda.findUnique({ where: { petId_date: { petId: obs.petId, date: obs.date } } });
@@ -294,11 +291,12 @@ export async function getLifeStateDto(userId: number, petId: number, at: Date = 
   const next = nextRoutineEvent(pet.category, at);
   const agendaRow = await prisma.petAgenda.findUnique({ where: { petId_date: { petId, date: kstDateKey(at) } } });
   const lastAction = parseLastAction(state.lastActionJson);
+  const view = await getActivityView(petId, at);
 
   const dto: PetLifeStateDto = {
     petId,
     mood: state.mood,
-    energy: energyFor(slot, state.mood),
+    energy: view.needs.energy,
     routineSlot: slot,
     location,
     nextEvent: { slot: next.slot, at: next.at.toISOString() },
@@ -315,10 +313,8 @@ export async function getLifeStateDto(userId: number, petId: number, at: Date = 
     });
   }
   if (lastAction) dto.lastAction = lastAction;
-  const view = await getActivityView(petId, at);
   dto.activity = view.activity;
   dto.needs = view.needs;
-  dto.energy = view.needs.energy;
   // Real weather for the owner's cell so every client can sync the village (cache only).
   dto.weather = await cachedNowForUser(pet.user);
   return dto;

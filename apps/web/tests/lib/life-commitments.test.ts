@@ -57,3 +57,14 @@ it("derives today's agenda from an accepted commitment", async () => {
   await evaluatePet(p.id, at("2026-12-07", "08:00"), { useLlm: false });
   expect((await getLifeStateDto(p.userId, p.id, at("2026-12-07", "08:00"))).agenda).toEqual(expect.arrayContaining([expect.objectContaining({ commitmentId: c!.id, status: "waiting", done: false })]));
 });
+
+it("removes a cancelled commitment from the current agenda", async () => {
+  const mod = await import("@/lib/life/commitments");
+  const p = await pet();
+  const c = await mod.extractCommitment(p.userId, p.id, "내일 점심 기록할게", 104, at("2026-12-06"));
+  await mod.changeCommitment(p.userId, p.id, c!.id, "accept", at("2026-12-06"));
+  await evaluatePet(p.id, at("2026-12-07", "08:00"), { useLlm: false });
+  await mod.changeCommitment(p.userId, p.id, c!.id, "cancel", at("2026-12-07", "08:05"));
+  await evaluatePet(p.id, at("2026-12-07", "08:06"), { useLlm: false });
+  expect((await getLifeStateDto(p.userId, p.id, at("2026-12-07", "08:06"))).agenda?.some(a => a.commitmentId === c!.id)).toBe(false);
+});

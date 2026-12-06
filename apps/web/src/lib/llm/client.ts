@@ -133,7 +133,6 @@ export function getLocalSemaphore(): AsyncSemaphore {
   return globalForLlm.__respecLocalSemaphore;
 }
 
-
 /**
  * Redacts API keys and Bearer/sk- tokens from strings before logging or throwing.
  */

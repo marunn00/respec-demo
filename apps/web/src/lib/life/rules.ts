@@ -291,10 +291,15 @@ export function collectTriggers(obs: Observation): Trigger[] {
   const out = [...rules];
   (obs.agenda ?? []).forEach((item, idx) => {
     if (item.done || item.status === "missed" || item.status === "skipped") return;
+    if (item.dueAt && item.dueAt > obs.at) return;
     // Rule-linked items are covered by their rule trigger (which also closes the item when it fires).
     if (item.rule) return;
     const atMin = hhmmToMinutes(item.at);
     if (atMin < 0 || atMin > obs.minutes || obs.minutes - atMin > 180) return;
+    if (item.commitmentId && /(점심|물)/.test(item.intent)) {
+      const matching = out.find(t => t.rule === (/물/.test(item.intent) ? "water_nudge" : "meal_lunch_nudge"));
+      if (matching) { matching.commitmentId = item.commitmentId; return; }
+    }
     const dedupeKey = item.commitmentId ? `commitment:${item.commitmentId}:${obs.date}` : `agenda:${idx}:${obs.date}`;
     if (blocked(obs, dedupeKey)) return;
     out.push({

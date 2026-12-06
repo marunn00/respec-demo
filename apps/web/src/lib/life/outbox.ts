@@ -20,6 +20,7 @@ export function flushOutbox(petId?: number): Promise<number> {
         if (row.kind === "push") {
           const result = await sendPushToUser(row.userId, JSON.parse(row.payloadJson) as PushPayload);
           pushed += result.sent;
+          if (result.failed) throw new Error("push_temporarily_unavailable");
         } else publishUserEvent(JSON.parse(row.payloadJson) as UserEvent);
         await prisma.agentOutbox.update({ where: { id: row.id }, data: { deliveredAt: now(), attempts: { increment: 1 }, lastError: null } });
       } catch (error) {

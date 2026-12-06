@@ -8,13 +8,13 @@ import { queueDelivery, flushOutbox } from "../outbox";
 import { computeFourPillars, computeDailyFortune } from "../../saju";
 import { splitReplyParts } from "../../llm/templates";
 import { sajuCard, sajuMorningLine, type ChatCard } from "../sajuVoice";
-import type { DailyFortuneSummary } from "../../sajuMeta";
 import { weatherCard } from "../../weather/petCopy";
 import { kstDateKey } from "../clock";
 import { contactsTodayOf, parseFired, pruneFired, type LastAction } from "../state";
 import { consideredKey, intentOf, type Trigger } from "../rules";
 import { parseAgendaItems, type Observation } from "./observe";
 import { CONTACT_TOOLS, type ActionSource, type AgentAction } from "./tools";
+import { chooseInitiative } from "../initiative";
 
 export interface ActResult {
   tool: AgentAction["tool"];
@@ -44,6 +44,16 @@ export async function act(
     const userCount = peers.reduce((n, p) => n + p.contactsToday, 0);
     if (contact && (parseFired(state.firedRulesJson)[trigger!.dedupeKey] || petCount >= obs.caps.pet || userCount >= obs.caps.user)) return;
 
+    const latest = contact ? await tx.chatMessage.findFirst({ where: { pet: { userId: obs.userId }, isProactive: true, createdAt: { lte: at } }, orderBy: { createdAt: "desc" } }) : null;
+    const duplicate = contact && trigger?.kind === "rule" ? await tx.chatMessage.findFirst({ where: { pet: { userId: obs.userId }, petId: { not: obs.petId }, isProactive: true, agentIntent: intentOf(trigger!), readAt: null, createdAt: { gte: new Date(at.getTime() - 90 * 60_000), lte: at } } }) : null;
+    const initiative = chooseInitiative({ quiet: obs.quiet || !opts.push, autonomy: obs.preferences?.autonomyLevel ?? "balanced", petContacts: petCount, userContacts: userCount, petCap: obs.caps.pet, userCap: obs.caps.user, lastOwnerContact: latest?.createdAt ?? null, sameIntentUnread: !!duplicate, safety: trigger?.rule === "safety_checkin", timeSensitive: !!trigger?.commitmentId || trigger?.rule === "umbrella_alert" || trigger?.rule === "rain_soon" }, at);
+    if (contact && ["coalesce", "defer", "drop"].includes(initiative.result)) {
+      const dedupeKey = initiative.result === "defer" ? `${key}:defer:${Math.floor(at.getTime() / 1800000)}` : key;
+      await tx.agentEvent.upsert({ where: { dedupeKey }, update: {}, create: { userId: obs.userId, petId: obs.petId, dedupeKey, at, createdAt: at, intent: intentOf(trigger!), reason: initiative.result === "coalesce" ? "같은 소식을 이미 전해서 묶었어요" : "연락이 겹치지 않도록 기다려요", source, evidenceJson: JSON.stringify([{ kind: "owner_contact", label: "최근에 다른 소식을 전했어요", observedAt: latest?.createdAt.toISOString() }]), policyChecksJson: JSON.stringify(["주인 단위 연락 간격"]), result: initiative.result === "coalesce" ? "coalesced" : initiative.result === "defer" ? "deferred" : "dropped", nextCheckAt: initiative.nextCheckAt, commitmentId: trigger?.commitmentId } });
+      await recordDecision(obs, at, { considered: trigger ? [trigger] : [], fired: initiative.result === "coalesce" ? [trigger!.dedupeKey] : [] }, tx);
+      return;
+    }
+
     let card: ChatCard | null = null;
     if (contact && action.tool === "send_saju_card") {
       // Deterministic reading and message are committed together; no nested LLM/domain transaction.
@@ -70,7 +80,7 @@ export async function act(
       await queueDelivery(tx, { userId: obs.userId, petId: obs.petId, key: `${key}:sse`, kind: "sse", payload: event, at });
       const unread = await tx.chatMessage.count({ where: { petId: obs.petId, isProactive: true, readAt: null } });
       await queueDelivery(tx, { userId: obs.userId, petId: obs.petId, key: `${key}:inbox`, kind: "sse", payload: { type: "inbox_updated", nickname: obs.nickname, petId: obs.petId, payload: { unread }, ts: at.toISOString() }, at });
-      if (opts.push) await queueDelivery(tx, { userId: obs.userId, petId: obs.petId, key: `${key}:push`, kind: "push", payload: { title: obs.petName, body: msg.content, url: `/inbox/${obs.petId}`, tag: `pet-${obs.petId}` }, at });
+      if (initiative.result === "push") await queueDelivery(tx, { userId: obs.userId, petId: obs.petId, key: `${key}:push`, kind: "push", payload: { title: obs.petName, body: msg.content, url: `/inbox/${obs.petId}`, tag: `pet-${obs.petId}` }, at });
     } else if (action.tool === "schedule_followup" && opts.followupAt) {
       await tx.petFollowup.create({ data: { petId: obs.petId, dueAt: opts.followupAt, reason: action.content ?? action.reason, createdAt: at } });
     } else if (action.tool === "create_task" && action.title) {
@@ -88,7 +98,7 @@ export async function act(
       reason: `${action.reason.replace(/[.!]$/, "")} 챙겼어요`, source,
       evidenceJson: JSON.stringify([{ kind: trigger?.kind ?? "observation", label: trigger?.label ?? "지금은 기다려요", observedAt: obs.at }]),
       policyChecksJson: JSON.stringify([`하루 연락 ${petCount + (contact ? 1 : 0)}/${obs.caps.pet}`, `주인 연락 ${userCount + (contact ? 1 : 0)}/${obs.caps.user}`, obs.quiet ? "조용한 시간: 앱 안에서만 알려요" : "조용한 시간이 아니에요"]),
-      result: contact ? opts.push ? "sent" : "inbox_only" : "waited", commitmentId: trigger?.commitmentId, nextCheckAt: opts.followupAt,
+      result: contact ? initiative.result === "push" ? "sent" : "inbox_only" : "waited", commitmentId: trigger?.commitmentId, nextCheckAt: opts.followupAt,
     } });
   });
   result.pushed = (await flushOutbox(obs.petId)) > 0;
@@ -100,10 +110,6 @@ const FACT_BADGE: Partial<Record<AgentAction["tool"], string>> = {
   send_saju_card: "오늘의 기운",
   send_weather_card: "오늘 날씨",
 };
-
-async function unreadCount(petId: number): Promise<number> {
-  return prisma.chatMessage.count({ where: { petId, isProactive: true, readAt: null } });
-}
 
 async function markAgendaDone(petId: number, date: string, trigger: Trigger | null, db: Prisma.TransactionClient = prisma): Promise<void> {
   if (!trigger) return;

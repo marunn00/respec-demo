@@ -6,6 +6,8 @@ import { observe } from "@/lib/life/agent/observe";
 import { act } from "@/lib/life/agent/act";
 import { fallbackAction } from "@/lib/life/rules";
 import { checkAction } from "@/lib/life/agent/policy";
+import { sendPushToUser } from "@/lib/push/send";
+import { flushOutbox } from "@/lib/life/outbox";
 
 const at = new Date("2026-12-06T13:40:00+09:00");
 let seq = 0;
@@ -40,4 +42,15 @@ it("rolls message and limits back if the transactional outbox write fails", asyn
   expect(await prisma.chatMessage.count({ where: { petId: p.id } })).toBe(0);
   expect((await prisma.petLifeState.findUniqueOrThrow({ where: { petId: p.id } })).contactsToday).toBe(0);
   expect(await prisma.agentEvent.count({ where: { petId: p.id } })).toBe(0);
+});
+
+it("keeps a transient push failure pending for a later retry", async () => {
+  const p = await pet();
+  const failed = { sent: 0, removed: 0, failed: 1 };
+  vi.mocked(sendPushToUser).mockResolvedValueOnce(failed);
+  await prisma.agentOutbox.create({ data: { userId: p.userId, petId: p.id, key: `retry:${p.id}`, kind: "push", payloadJson: JSON.stringify({ title: "콩이", body: "안녕", url: "/inbox", tag: `pet-${p.id}` }) } });
+  await flushOutbox(p.id);
+  expect(await prisma.agentOutbox.count({ where: { petId: p.id, deliveredAt: null } })).toBe(1);
+  await flushOutbox(p.id);
+  expect(await prisma.agentOutbox.findUnique({ where: { key: `retry:${p.id}` } })).toMatchObject({ attempts: 2, lastError: null });
 });

@@ -99,7 +99,8 @@ export async function refreshCommitments(petId: number, at: Date = now()): Promi
     }
     const status = done >= row.target ? "succeeded" : at >= row.windowEnd ? "expired" : "waiting";
     if (row.progress !== Math.min(row.target, done) || row.status !== status) {
-      const updated = await prisma.petCommitment.update({ where: { id: row.id }, data: { progress: Math.min(row.target, done), status, evidence: status === "succeeded" ? evidence : null, ...(CLOSED.includes(status) ? { nextCheckAt: null } : {}) } });
+      const next = done > row.progress ? kstInstant(shiftKstDate(kstDateKey(at), 1), row.slot === "breakfast" ? "09:00" : row.slot === "dinner" ? "19:30" : "13:30") : row.nextCheckAt;
+      const updated = await prisma.petCommitment.update({ where: { id: row.id }, data: { progress: Math.min(row.target, done), status, evidence: status === "succeeded" ? evidence : null, nextCheckAt: CLOSED.includes(status) ? null : next } });
       Object.assign(row, updated);
       await announce(updated, at);
     }
@@ -115,6 +116,6 @@ export async function listCommitments(userId: number, petId: number, at: Date = 
 export function commitmentAgenda(rows: CommitmentDto[], at: Date): AgendaItem[] {
   return rows.filter(c => c.status !== "proposed" && c.status !== "cancelled" && c.windowStart <= at.toISOString() && c.windowEnd >= kstInstant(kstDateKey(at), "00:00").toISOString()).map(c => ({
     at: kstHHMM(new Date(c.nextCheckAt ?? c.windowStart)), intent: c.title, why: "같이 하기로 약속했으니까", rule: null,
-    commitmentId: c.id, status: c.status === "succeeded" ? "done" : c.status === "expired" || c.status === "failed" ? "missed" : c.status === "skipped" ? "skipped" : "waiting", done: c.status === "succeeded",
+    commitmentId: c.id, dueAt: c.nextCheckAt, status: c.status === "succeeded" ? "done" : c.status === "expired" || c.status === "failed" ? "missed" : c.status === "skipped" ? "skipped" : "waiting", done: c.status === "succeeded",
   }));
 }

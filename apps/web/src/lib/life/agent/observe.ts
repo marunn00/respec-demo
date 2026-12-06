@@ -7,7 +7,7 @@ import type { AgendaStatus, PetPreferencesDto, RoutineSlot } from "../../contrac
 import { prisma } from "../../db";
 import { ageFromBirthYear, isMealMinor, mealTargets, type MealMode, type MealSex } from "../../meal/targets";
 import { computeDailyFortune, computeFourPillars } from "../../saju";
-import { isQuietHours, kstDateKey, kstHHMM, kstInstant, kstTime, shiftKstDate } from "../clock";
+import { kstDateKey, kstHHMM, kstInstant, kstTime, shiftKstDate } from "../clock";
 import { routineSlotAt } from "../routine";
 import {
   contactsTodayOf,
@@ -34,6 +34,7 @@ export interface AgendaItem {
   done: boolean;
   status?: AgendaStatus;
   commitmentId?: number | null;
+  dueAt?: string | null;
 }
 
 export interface MealFacts {
@@ -113,6 +114,7 @@ export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
           ? x.status as AgendaStatus : x.done === true ? "done" : "planned",
         done: x.status ? x.status === "done" : x.done === true,
         commitmentId: typeof x.commitmentId === "number" ? x.commitmentId : null,
+        dueAt: typeof x.dueAt === "string" ? x.dueAt : null,
       }));
   } catch {
     return [];

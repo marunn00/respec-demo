@@ -8,7 +8,8 @@
  */
 import type { PetActivity } from "@prisma/client";
 import type { ActivitySpot, PetActivityDto, PetActivityKind, PetNeedsDto } from "../../contracts";
-import { prisma } from "../../db";
+import { prisma, runSqliteTx } from "../../db";
+import { onActivityCompleted, emitGiftFound } from "../../gifts";
 import { publishUserEvent } from "../../events";
 import { kstDateKey, now } from "../clock";
 import { ACTIVITIES, familyOf, INTERRUPTIBLE, type Needs } from "./catalog";
@@ -16,7 +17,8 @@ import { cellOf, readCachedWeather } from "../../weather/service";
 import { decorateRoom } from "./decorate";
 import { activityDiaryText, subj } from "./diary";
 import { addNeeds, applyActivityEffects, decayNeeds, DEFAULT_NEEDS } from "./needs";
-import { isNight, kstHourFloat, seededRandom, seedFor, selectActivity } from "./selector";
+import { isNight, kstHourFloat, seededRandom, seedFor, selectActivity, intentBoost } from "./selector";
+import { parseAgendaItems } from "../agent/observe";
 
 const MIN = 60_000;
 
@@ -168,7 +170,24 @@ async function loadWorking(pet: PetRow, at: Date): Promise<Working> {
       needs = applyActivityEffects(needs, kind, 1);
       if (kind !== "decorate") {
         const partner = row.withPetId ? await prisma.pet.findUnique({ where: { id: row.withPetId }, select: { name: true } }) : null;
-        await writeDiary(pet.id, kind, row.startedAt, activityDiaryText(kind, pet.name, { partnerName: partner?.name, host: row.isHost }));
+        const outcome = await runSqliteTx(async tx => {
+          const existing = await tx.petDiaryEntry.findUnique({ where: { petId_kind_at: { petId: pet.id, kind, at: row!.startedAt } } });
+          if (existing) return null;
+          await tx.petDiaryEntry.create({ data: { petId: pet.id, kind, at: row!.startedAt, text: activityDiaryText(kind, pet.name, { partnerName: partner?.name, host: row!.isHost }) } });
+          const agenda = await tx.petAgenda.findUnique({ where: { petId_date: { petId: pet.id, date: kstDateKey(row!.startedAt) } } });
+          if (agenda) {
+            const items = parseAgendaItems(agenda.itemsJson);
+            for (const item of items) {
+              const [hour, minute] = item.at.split(":").map(Number);
+              const scheduled = hour * 60 + minute;
+              const started = kstHourFloat(row!.startedAt) * 60;
+              if (!item.commitmentId && !item.rule && !item.done && Math.abs(started - scheduled) <= 90 && intentBoost(kind, [item.intent]) > 0) { item.status = "done"; item.done = true; }
+            }
+            await tx.petAgenda.update({ where: { id: agenda.id }, data: { itemsJson: JSON.stringify(items) } });
+          }
+          return onActivityCompleted(tx, { petId: pet.id, kind, at: row!.endsAt });
+        });
+        if (outcome?.gift) emitGiftFound(outcome.nickname, outcome.gift, row.endsAt);
       }
     }
     return { pet, row, needs, free: true, forced };
@@ -260,6 +279,7 @@ async function tickUser(group: PetRow[], at: Date): Promise<number> {
     const plan = plans.get(w.pet.id);
     const needsAt = maxDate(w.row.needsAt, at);
     const eventsCheckedAt = maxDate(w.row.eventsCheckedAt, at);
+    await prisma.petLifeState.updateMany({ where: { petId: w.pet.id }, data: { energy: w.needs.energy } });
     if (!plan) {
       await prisma.petActivity.update({
         where: { petId: w.pet.id },
@@ -297,7 +317,7 @@ async function tickUser(group: PetRow[], at: Date): Promise<number> {
       type: "life_state_changed",
       nickname: w.pet.user.nickname,
       petId: w.pet.id,
-      payload: { activity: toActivityDto(updated), needs: { ...w.needs } },
+      payload: { activity: toActivityDto(updated), needs: { ...w.needs }, energy: w.needs.energy },
       ts: at.toISOString(),
     });
   }
