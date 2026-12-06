@@ -67,6 +67,8 @@ export interface PetSummary {
   wearables: PetWearables;
   xp: number;
   level: number;
+  bondXp?: number;
+  bondLevel?: number;
   streak: number;
   mood: string;
   isOnDesktop: boolean;
@@ -138,6 +140,8 @@ export function serializePet(pet: {
   wearablesJson: string;
   xp: number;
   level: number;
+  bondXp?: number;
+  bondLevel?: number;
   streak: number;
   mood: string;
   isOnDesktop: boolean;
@@ -180,6 +184,8 @@ export function serializePet(pet: {
     wearables: parseWearablesJson(pet.wearablesJson),
     xp: pet.xp,
     level: pet.level,
+    bondXp: pet.bondXp ?? 0,
+    bondLevel: pet.bondLevel ?? 1,
     streak: pet.streak,
     mood: pet.mood,
     isOnDesktop: pet.isOnDesktop,
@@ -434,8 +440,12 @@ export async function createPet(
         itemId: starter.themeId,
         type: "room_theme",
         quantity: 1,
+        starterQty: 1,
+        purchasedQty: 0,
       },
-      update: {},
+      update: {
+        starterQty: { increment: 1 },
+      },
     });
 
     for (const item of starter.furniture) {
@@ -448,9 +458,12 @@ export async function createPet(
           itemId: item.itemId,
           type: "furniture",
           quantity: 1,
+          starterQty: 1,
+          purchasedQty: 0,
         },
         update: {
           quantity: { increment: 1 },
+          starterQty: { increment: 1 },
         },
       });
     }
@@ -483,13 +496,71 @@ export async function deleteUserPet(
   const { nickname } = await prisma.$transaction(async (tx) => {
     const existing = await tx.pet.findFirst({
       where: { id: petId, userId },
-      select: { id: true },
+      select: { id: true, category: true },
     });
     if (!existing) {
       throw new ApiError(404, "pet_not_found");
     }
 
     await tx.pet.delete({ where: { id: petId } });
+
+    // Claw back starter inventory provisioned by createPet so delete/re-adopt cannot farm free items.
+    const starter = STARTER_ROOM_BY_CATEGORY[existing.category as PetCategory];
+    if (starter) {
+      const themeInv = await tx.inventoryItem.findUnique({
+        where: { userId_itemId: { userId, itemId: starter.themeId } },
+      });
+      if (themeInv && themeInv.starterQty > 0) {
+        const nextStarter = themeInv.starterQty - 1;
+        if (nextStarter <= 0 && themeInv.purchasedQty <= 0) {
+          await tx.inventoryItem.delete({ where: { id: themeInv.id } });
+          const remainingPets = await tx.pet.findMany({
+            where: { userId },
+            include: { room: { select: { id: true, themeId: true } } },
+          });
+          for (const rem of remainingPets) {
+            if (rem.room?.themeId === starter.themeId) {
+              const fallbackTheme = STARTER_ROOM_BY_CATEGORY[rem.category as PetCategory]?.themeId ?? "theme_cozy_loft";
+              await tx.petRoom.update({
+                where: { id: rem.room.id },
+                data: { themeId: fallbackTheme },
+              });
+            }
+          }
+        } else {
+          await tx.inventoryItem.update({
+            where: { id: themeInv.id },
+            data: { starterQty: nextStarter },
+          });
+        }
+      }
+
+      for (const f of starter.furniture) {
+        const inv = await tx.inventoryItem.findUnique({
+          where: { userId_itemId: { userId, itemId: f.itemId } },
+        });
+        if (!inv || inv.starterQty <= 0) continue;
+        const nextStarter = inv.starterQty - 1;
+        const nextQty = Math.max(inv.purchasedQty, inv.quantity - 1);
+        const placedRows = await tx.placedFurniture.findMany({
+          where: { itemId: f.itemId, room: { pet: { userId } } },
+          orderBy: { id: "desc" },
+          select: { id: true },
+        });
+        if (placedRows.length > nextQty) {
+          const trimIds = placedRows.slice(0, placedRows.length - nextQty).map((r) => r.id);
+          await tx.placedFurniture.deleteMany({ where: { id: { in: trimIds } } });
+        }
+        if (nextQty <= 0) {
+          await tx.inventoryItem.delete({ where: { id: inv.id } });
+        } else {
+          await tx.inventoryItem.update({
+            where: { id: inv.id },
+            data: { quantity: nextQty, starterQty: nextStarter },
+          });
+        }
+      }
+    }
 
     const user = await tx.user.findUnique({
       where: { id: userId },

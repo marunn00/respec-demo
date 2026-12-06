@@ -1,5 +1,6 @@
 import { prisma, runSqliteTx } from "./db";
 import { publishUserEvent } from "./events";
+import { kstTime } from "./life/clock";
 import {
   computeLevelFromXp,
   PET_WITH_ROOM_INCLUDE,
@@ -27,6 +28,9 @@ export interface BehaviorStats {
   streakDays: number;
   proofCount: number;
   dominantElement?: string;
+  mealCount?: number;
+  sajuCount?: number;
+  diaryCount?: number;
 }
 
 export interface BehaviorWeights {
@@ -141,15 +145,19 @@ export function computeBehaviorWeights(stats: BehaviorStats): BehaviorWeights {
   const nightBoost = Math.max(0, Math.min(stats.nightCompletions, 10));
   const streakBoost = Math.max(0, Math.min(stats.streakDays, 14));
   const proofBoost = Math.max(0, Math.min(stats.proofCount, 10));
+  const lifeBonus = Math.min(
+    6,
+    Math.floor(((stats.mealCount ?? 0) + (stats.sajuCount ?? 0) + (stats.diaryCount ?? 0)) / 3)
+  );
 
   const commonWeight = Math.max(
     12,
-    62 - nightBoost * 4 - streakBoost * 1 - proofBoost * 2
+    62 - nightBoost * 4 - streakBoost * 1 - proofBoost * 2 - lifeBonus
   );
   const rareWeight =
-    26 + Math.floor(streakBoost * 1.5) + Math.floor(proofBoost * 1.5);
+    26 + Math.floor(streakBoost * 1.5) + Math.floor(proofBoost * 1.5) + lifeBonus;
   const epicWeight =
-    10 + nightBoost * 3 + Math.floor(streakBoost * 0.8) + proofBoost;
+    10 + nightBoost * 3 + Math.floor(streakBoost * 0.8) + proofBoost + Math.floor(lifeBonus / 2);
   const shinyWeight = 2 + nightBoost * 2 + Math.floor(proofBoost * 0.8);
 
   const element = isFiveElement(stats.dominantElement)
@@ -385,14 +393,25 @@ export async function applyPetEvolution(
       throw new ApiError(404, "pet_not_found");
     }
 
-    const doneTasks = await tx.task.findMany({
-      where: { petId, status: "done" },
-      select: {
-        completedAt: true,
-        reflectionText: true,
-        proofImagePath: true,
-      },
-    });
+    const [doneTasks, mealLogs, readingLogs, diaryCount] = await Promise.all([
+      tx.task.findMany({
+        where: { petId, status: "done" },
+        select: {
+          completedAt: true,
+          reflectionText: true,
+          proofImagePath: true,
+        },
+      }),
+      tx.mealLog.findMany({
+        where: { petId },
+        select: { createdAt: true, photoPath: true },
+      }),
+      tx.lifeReading.findMany({
+        where: { petId },
+        select: { createdAt: true },
+      }),
+      tx.petDiaryEntry.count({ where: { petId } }),
+    ]);
 
     const eligibility = checkEvolutionEligible({
       xp: pet.xp,
@@ -410,13 +429,28 @@ export async function applyPetEvolution(
     let proofCount = 0;
     for (const task of doneTasks) {
       if (task.completedAt) {
-        const hour = task.completedAt.getHours();
+        const hour = kstTime(task.completedAt).hour;
         if (hour >= 21 || hour < 5) {
           nightCompletions += 1;
         }
       }
       if (task.reflectionText || task.proofImagePath) {
         proofCount += 1;
+      }
+    }
+    for (const meal of mealLogs) {
+      const hour = kstTime(meal.createdAt).hour;
+      if (hour >= 21 || hour < 5) {
+        nightCompletions += 1;
+      }
+      if (meal.photoPath) {
+        proofCount += 1;
+      }
+    }
+    for (const reading of readingLogs) {
+      const hour = kstTime(reading.createdAt).hour;
+      if (hour >= 21 || hour < 5) {
+        nightCompletions += 1;
       }
     }
 
@@ -443,6 +477,9 @@ export async function applyPetEvolution(
       streakDays: pet.streak,
       proofCount,
       dominantElement,
+      mealCount: mealLogs.length,
+      sajuCount: readingLogs.length,
+      diaryCount,
     });
     const rolled = rollEvolutionOutcome(
       currentPet.genome,

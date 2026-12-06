@@ -27,6 +27,12 @@ model User {
   /// "HH:MM" KST usual leaving time, for umbrella alerts
   outingTime            String?
   points                Int              @default(0)
+  clovers               Int              @default(0)
+  warmth                Int              @default(0)
+  warmthLastDate        String           @default("")
+  streakShields         Int              @default(1)
+  shieldRefillWeek      String           @default("")
+  welcomeBackDate       String           @default("")
   activePetId           Int?
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
@@ -37,6 +43,10 @@ model User {
   friendshipsReceived   Friendship[]     @relation("FriendshipFriend")
   guestbookReceived     GuestbookEntry[] @relation("GuestbookTarget")
   pushSubscriptions     PushSubscription[]
+  ritualDays            DailyRitualProgress[]
+  collections           CollectionEntry[]
+  gifts                 PetGift[]
+  worldCollectibles     WorldCollectible[]
 }
 
 model Friendship {
@@ -65,6 +75,8 @@ model Pet {
   wearablesJson    String           @default("{\"head\":null,\"face\":null,\"back\":null}")
   xp               Int              @default(0)
   level            Int              @default(1)
+  bondXp           Int              @default(0)
+  bondLevel        Int              @default(1)
   streak           Int              @default(0)
   mood             String           @default("calm")
   isOnDesktop      Boolean          @default(false)
@@ -89,6 +101,9 @@ model Pet {
   followups        PetFollowup[]
   activity         PetActivity?
   diaryEntries     PetDiaryEntry[]
+  gifts            PetGift[]
+  collections      CollectionEntry[]
+  pointLogs        PointLog[]
 }
 
 model PetMemory {
@@ -174,27 +189,39 @@ model PlacedFurniture {
 }
 
 model InventoryItem {
-  id        Int      @id @default(autoincrement())
-  userId    Int
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  itemId    String
-  type      String
-  quantity  Int      @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itemId       String
+  type         String
+  quantity     Int      @default(1)
+  starterQty   Int      @default(0)
+  purchasedQty Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   @@unique([userId, itemId])
 }
 
 model PointLog {
-  id        Int      @id @default(autoincrement())
-  userId    Int
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  delta     Int
-  reason    String
-  taskId    Int?     @unique
-  task      Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  id             Int      @id @default(autoincrement())
+  userId         Int
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  petId          Int?
+  pet            Pet?     @relation(fields: [petId], references: [id], onDelete: SetNull)
+  currency       String   @default("points")
+  source         String   @default("task")
+  delta          Int
+  xpDelta        Int      @default(0)
+  bondDelta      Int      @default(0)
+  reason         String
+  taskId         Int?     @unique
+  task           Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  idempotencyKey String?  @unique
+  createdAt      DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([petId, createdAt])
 }
 
 model EvolutionLog {
@@ -474,6 +501,84 @@ model WeatherCache {
   payloadJson String
   fetchedAt   DateTime
   updatedAt   DateTime @updatedAt
+}
+
+// ───────────── v4 게임 시스템 (BE-2: 리추얼 · 도감 · 선물 · 월드 수집) ─────────────
+
+model DailyRitualProgress {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          String
+  energyDone    Boolean  @default(false)
+  energyPetId   Int?
+  mealDone      Boolean  @default(false)
+  mealPetId     Int?
+  talkDone      Boolean  @default(false)
+  talkPetId     Int?
+  shielded      Boolean  @default(false)
+  weeklyClaimed Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+}
+
+model CollectionEntry {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  petId        Int?
+  pet          Pet?     @relation(fields: [petId], references: [id], onDelete: SetNull)
+  kind         String
+  itemKey      String
+  rarity       Int      @default(1)
+  count        Int      @default(1)
+  note         String?
+  discoveredAt DateTime @default(now())
+
+  @@unique([userId, kind, itemKey])
+  @@index([userId, kind])
+}
+
+model PetGift {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  petId     Int
+  pet       Pet       @relation(fields: [petId], references: [id], onDelete: Cascade)
+  kind      String
+  itemKey   String
+  name      String
+  note      String
+  foundDate String
+  foundAt   DateTime  @default(now())
+  expiresAt DateTime
+  claimed   Boolean   @default(false)
+  claimedAt DateTime?
+
+  @@index([userId, claimed, expiresAt])
+  @@index([userId, foundDate])
+}
+
+model WorldCollectible {
+  id          Int       @id @default(autoincrement())
+  userId      Int
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        String
+  slotIndex   Int
+  itemKey     String
+  kind        String
+  name        String
+  rarity      Int       @default(1)
+  tileX       Int
+  tileZ       Int
+  collected   Boolean   @default(false)
+  collectedAt DateTime?
+
+  @@unique([userId, date, slotIndex])
+  @@index([userId, date, collected])
 }
 
 // ── BE-1 ──

@@ -1,12 +1,13 @@
 import { prisma, runSqliteTx } from "./db";
-import { now as clockNow } from "./life/clock";
+import { kstDateKey, kstInstant, now as clockNow, shiftKstDate } from "./life/clock";
 import { publishUserEvent } from "./events";
 import {
-  computeLevelFromXp,
   PET_WITH_ROOM_INCLUDE,
   serializePet,
   type PetSummary,
 } from "./pets";
+import { emitPetProgressed, grantPetProgress } from "./progression";
+import { emitRitualUpdated, recordRitualLampTx } from "./rituals";
 import {
   computeCompatibility,
   computeDailyFortune,
@@ -108,24 +109,15 @@ function getLocalDayBounds(now = clockNow()): {
   startOfToday: Date;
   startOfTomorrow: Date;
 } {
-  const startOfToday = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate()
-  );
-  const startOfTomorrow = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + 1
-  );
-  return { startOfToday, startOfTomorrow };
+  const today = kstDateKey(now);
+  return {
+    startOfToday: kstInstant(today, "00:00"),
+    startOfTomorrow: kstInstant(shiftKstDate(today, 1), "00:00"),
+  };
 }
 
 function formatLocalDate(now = clockNow()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return kstDateKey(now);
 }
 
 function parseOptionalBirthHour(raw: unknown): number | null | undefined {
@@ -550,31 +542,22 @@ async function persistLifeReadingWithCap(params: {
 
     let nextPoints = pet.user.points;
     let currentPet = pet;
+    let progressed: Awaited<ReturnType<typeof grantPetProgress>> | null = null;
 
     if (rewarded) {
-      await tx.pointLog.create({
-        data: {
-          userId: params.userId,
-          delta: LIFE_REWARD_POINTS,
-          reason: `${reasonPrefix}${params.kind}`,
-        },
+      progressed = await grantPetProgress(tx, {
+        petId: params.petId,
+        source: "saju",
+        xp: LIFE_REWARD_XP,
+        bondXp: 12,
+        points: LIFE_REWARD_POINTS,
+        label: `${reasonPrefix}${params.kind}`,
       });
+      nextPoints = progressed.points;
 
-      const updatedUser = await tx.user.update({
-        where: { id: params.userId },
-        data: { points: { increment: LIFE_REWARD_POINTS } },
-        select: { points: true },
-      });
-      nextPoints = updatedUser.points;
-
-      const nextXp = pet.xp + LIFE_REWARD_XP;
       const updatedPet = await tx.pet.update({
         where: { id: params.petId },
-        data: {
-          xp: nextXp,
-          level: computeLevelFromXp(nextXp),
-          mood: "serene",
-        },
+        data: { mood: "serene" },
         include: {
           user: { select: { nickname: true, points: true } },
           ...PET_WITH_ROOM_INCLUDE,
@@ -582,6 +565,10 @@ async function persistLifeReadingWithCap(params: {
       });
       currentPet = updatedPet;
     }
+
+    const ritualOutcome = !params.skipReward
+      ? await recordRitualLampTx(tx, params.userId, "energy", params.petId)
+      : null;
 
     const createdReading = await tx.lifeReading.create({
       data: {
@@ -606,6 +593,8 @@ async function persistLifeReadingWithCap(params: {
 
     return {
       nickname: pet.user.nickname,
+      progressed,
+      ritualOutcome,
       dailyRewardsUsed: rewarded ? todayRewardCount + 1 : todayRewardCount,
       outcome: {
         reading: serializeLifeReading(createdReading),
@@ -640,6 +629,12 @@ async function persistLifeReadingWithCap(params: {
       },
       ts: new Date().toISOString(),
     });
+    if (txResult.progressed) {
+      emitPetProgressed(txResult.progressed, "saju");
+    }
+  }
+  if (txResult.ritualOutcome && (txResult.ritualOutcome.litTransition || txResult.ritualOutcome.welcomeBackGranted)) {
+    emitRitualUpdated(txResult.ritualOutcome.nickname, txResult.ritualOutcome.dto);
   }
 
   return txResult.outcome;

@@ -33,7 +33,12 @@ export async function POST(
     let text = "";
     let photo: File | null = null;
     if ((request.headers.get("content-type") ?? "").includes("multipart/form-data")) {
-      const form = await request.formData();
+      let form: FormData;
+      try {
+        form = await request.formData();
+      } catch {
+        throw new ApiError(400, "invalid_form_data");
+      }
       nickname = form.get("nickname");
       const t = form.get("text");
       text = typeof t === "string" ? t.trim().slice(0, 300) : "";

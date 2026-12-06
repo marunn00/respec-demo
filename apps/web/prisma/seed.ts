@@ -94,11 +94,27 @@ export async function seedLivingDemo(): Promise<void> {
       archetype: "별을 읽는 다정한 정령",
       genomeJson: makeGenome({ species: "spirit", formStage: 2, rarity: "rare", archetype: "별을 읽는 다정한 정령" }),
       wearablesJson: makeWearables(),
-      xp: 320,
+      xp: 220,
       level: 5,
+      bondXp: 90,
+      bondLevel: 4,
       streak: 3,
       mood: "calm",
       room: { create: { themeId: "theme_observatory" } },
+    },
+  });
+
+  const beforeDawn = new Date(`${kstDate()}T06:30:00+09:00`);
+  await prisma.evolutionLog.create({
+    data: {
+      petId: byeol.id,
+      fromStage: 1,
+      toStage: 2,
+      rarity: "rare",
+      archetype: "별을 읽는 다정한 정령",
+      genomeJson: byeol.genomeJson,
+      reason: "Lv.5 달성으로 Form II 진화 조건 충족",
+      createdAt: beforeDawn,
     },
   });
 
@@ -115,11 +131,13 @@ export async function seedLivingDemo(): Promise<void> {
       // "panda" joins SpeciesId with the designer v4 engine (W1); widen until then.
       genomeJson: makeGenome({ species: "panda" as string as PetGenome["species"], formStage: 1, archetype: "밥 잘 챙기는 친구" }),
       wearablesJson: makeWearables(),
-      xp: 40,
+      xp: 60,
       level: 2,
+      bondXp: 40,
+      bondLevel: 2,
       streak: 1,
       mood: "calm",
-      room: { create: { themeId: "theme_study" } },
+      room: { create: { themeId: "theme_kitchen" } },
       mealProfile: {
         create: { sex: "F", heightCm: 163, weightKg: 54, activity: 2, mode: "balance", showKcal: true, cupMl: 250 },
       },
@@ -140,11 +158,13 @@ export async function seedLivingDemo(): Promise<void> {
       wearablesJson: makeWearables(),
       xp: 20,
       level: 1,
+      bondXp: 25,
+      bondLevel: 1,
       streak: 0,
       mood: "calm",
       room: {
         create: {
-          themeId: "theme_rooftop",
+          themeId: "theme_greenhouse",
           furniture: {
             create: [
               { itemId: "camp_chair", x: 3, y: 1, rotation: 0 },
@@ -156,6 +176,17 @@ export async function seedLivingDemo(): Promise<void> {
         },
       },
     },
+  });
+
+  await prisma.inventoryItem.upsert({
+    where: { userId_itemId: { userId: demo.id, itemId: "theme_kitchen" } },
+    create: { userId: demo.id, itemId: "theme_kitchen", type: "room_theme", quantity: 1, starterQty: 1, purchasedQty: 0 },
+    update: { starterQty: 1 },
+  });
+  await prisma.inventoryItem.upsert({
+    where: { userId_itemId: { userId: demo.id, itemId: "theme_greenhouse" } },
+    create: { userId: demo.id, itemId: "theme_greenhouse", type: "room_theme", quantity: 1, starterQty: 1, purchasedQty: 0 },
+    update: { starterQty: 1 },
   });
 
   await prisma.user.update({ where: { id: demo.id }, data: { activePetId: byeol.id } });
@@ -263,6 +294,10 @@ export async function seedLivingDemo(): Promise<void> {
 
 async function seedLegacy(): Promise<void> {
   // Clean existing records idempotently in reverse dependency order
+  await prisma.worldCollectible.deleteMany();
+  await prisma.petGift.deleteMany();
+  await prisma.collectionEntry.deleteMany();
+  await prisma.dailyRitualProgress.deleteMany();
   await prisma.guestbookEntry.deleteMany();
   await prisma.chatMessage.deleteMany();
   await prisma.evolutionLog.deleteMany();
@@ -286,6 +321,7 @@ async function seedLegacy(): Promise<void> {
       birthDate: "1998-05-14",
       birthHour: 10,
       points: 500,
+      clovers: 3,
     },
   });
 

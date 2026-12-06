@@ -172,8 +172,11 @@ describe("meal pet API (local LLM chain + rewards via tasks)", () => {
 
     const user = await prisma.user.findUnique({ where: { nickname: "save" } });
     expect(user?.points).toBe(20);
-    const logs = await prisma.pointLog.count({ where: { userId: user!.id } });
+    // task rewards = 2 point entries; the snack (no task) adds a v4 growth-only entry (0 points)
+    const logs = await prisma.pointLog.count({ where: { userId: user!.id, delta: { gt: 0 } } });
     expect(logs).toBe(2);
+    const growthOnly = await prisma.pointLog.count({ where: { userId: user!.id, delta: 0, source: "meal" } });
+    expect(growthOnly).toBe(1);
 
     const bad = await save([{ code: "F99", portion: 1 }]);
     expect(bad.status).toBe(400);

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "./db";
-import { now as clockNow } from "./life/clock";
+import { kstDateKey, kstInstant, now as clockNow, shiftKstDate } from "./life/clock";
 import { listUserPets, type PetSummary } from "./pets";
 import { computeFourPillars } from "./saju";
 import type { CalendarType } from "./sajuMeta";
@@ -227,6 +227,7 @@ export interface UserSummary {
   /** Optional; only used for 사주 대운 direction. */
   gender: UserGender | null;
   points: number;
+  clovers: number;
   activePetId: number | null;
   createdAt: string;
   updatedAt: string;
@@ -243,6 +244,7 @@ export function serializeUser(user: {
   birthIsLeapMonth: boolean;
   gender?: string | null;
   points: number;
+  clovers?: number;
   activePetId: number | null;
   createdAt: Date;
   updatedAt: Date;
@@ -258,6 +260,7 @@ export function serializeUser(user: {
     birthIsLeapMonth: user.birthIsLeapMonth,
     gender: user.gender === "female" || user.gender === "male" ? user.gender : null,
     points: user.points,
+    clovers: user.clovers ?? 0,
     activePetId: user.activePetId,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
@@ -394,17 +397,9 @@ export async function getUserMe(rawNickname: unknown): Promise<{
   const user = await requireUserByNickname(rawNickname);
   const pets = await listUserPets(user.id);
 
-  const now = clockNow();
-  const startOfToday = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate()
-  );
-  const startOfTomorrow = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + 1
-  );
+  const todayKey = kstDateKey(clockNow());
+  const startOfToday = kstInstant(todayKey, "00:00");
+  const startOfTomorrow = kstInstant(shiftKstDate(todayKey, 1), "00:00");
 
   const [completedToday, todoCount, pointsLogs] = await Promise.all([
     prisma.task.count({
@@ -423,6 +418,7 @@ export async function getUserMe(rawNickname: unknown): Promise<{
     prisma.pointLog.findMany({
       where: {
         userId: user.id,
+        currency: "points",
         delta: { gt: 0 },
         createdAt: { gte: startOfToday, lt: startOfTomorrow },
       },

@@ -1,4 +1,4 @@
-import { CATALOG_ITEMS } from "@/lib/catalog";
+import { CATALOG_ITEMS, getCatalogItemMeta, getDailyDeals } from "@/lib/catalog";
 import { getInventoryWithUsage } from "@/lib/inventory";
 import {
   handleRouteError,
@@ -23,19 +23,26 @@ export async function GET(request: Request) {
         return false;
       }
       return true;
+    }).map((item) => {
+      const meta = getCatalogItemMeta(item.id);
+      return { ...item, currency: meta.currency, zone: meta.zone };
     });
+
+    const dailyDeals = getDailyDeals();
 
     if (nickname && nickname.trim().length > 0) {
       const user = await requireUserByNickname(nickname);
       const inventory = await getInventoryWithUsage(user.id);
       return jsonOk({
         items,
+        dailyDeals,
         points: user.points,
+        clovers: user.clovers,
         inventory,
       });
     }
 
-    return jsonOk({ items });
+    return jsonOk({ items, dailyDeals });
   } catch (err) {
     return handleRouteError(err);
   }
