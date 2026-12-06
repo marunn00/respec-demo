@@ -279,7 +279,7 @@ export async function playClashToday(
   }
   const draftCardId = input.draftCardId.trim();
 
-  let benchKeys: string[] = [];
+  const benchKeys: string[] = [];
   if (input.benchKeys !== undefined && input.benchKeys !== null) {
     if (!Array.isArray(input.benchKeys) || input.benchKeys.length > 2) {
       throw new ApiError(400, "invalid_bench_cards");
