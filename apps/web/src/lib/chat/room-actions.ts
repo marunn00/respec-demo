@@ -85,6 +85,9 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
       const parts = [data.birth_year, data.birth_month, data.birth_day];
       const inRange = parts.every(v => typeof v === "number" && Number.isInteger(v)) && Number(parts[0]) >= 1940 && Number(parts[0]) <= year && Number(parts[1]) >= 1 && Number(parts[1]) <= 12 && Number(parts[2]) >= 1 && Number(parts[2]) <= 31;
       data.birthDate = inRange ? `${parts[0]}-${String(parts[1]).padStart(2, "0")}-${String(parts[2]).padStart(2, "0")}` : "";
+    } else if (typeof data.birthDate === "string") {
+      const parts = data.birthDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (parts) Object.assign(data, { birth_year: Number(parts[1]), birth_month: Number(parts[2]), birth_day: Number(parts[3]) });
     }
     invalidBirthDate = !validDate(data.birthDate) || String(data.birthDate) > kstDateKey(at);
   }

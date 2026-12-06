@@ -96,6 +96,8 @@ it("previous DateField clients can still submit birthDate explicitly", async () 
   const t = await setup(); const s = tool(await t.home(), "saju_compat");
   const res = await t.act(s, { name: "compat" }, { name: "민수", birthDate: "2001-03-15" }); expect(res.status).toBe(200);
   expect((await prisma.lifeReading.findFirstOrThrow()).targetBirthDate).toBe("2001-03-15");
+  const source = await prisma.chatMessage.findFirstOrThrow({ where: { petId: t.pet.id, role: "user" } });
+  expect(JSON.parse(source.surfaceJson!).surface.data).toMatchObject({ birth_year: 2001, birth_month: 3, birth_day: 15 });
 });
 it("the week's strip has only weekday, day number and a theme icon, followed by one real daily line", async () => {
   const t = await setup(); const s = tool(await t.home(), "saju_week"); const w = strips(s)[0];
