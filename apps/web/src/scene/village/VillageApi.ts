@@ -23,6 +23,7 @@ import type { WaterGaugeInfo } from "../mealScene";
 import { Bursts, type BurstKind } from "./effects";
 import { WorldPickups } from "./collectibles";
 import { clampBubblesToViewport, DialogueCoordinator, safeRoofAnchor, setActivityLayout } from "./activities";
+import { ensurePixelFontLoaded, resolvePixelFontFamily } from "./activityArt";
 import { CozyAudio } from "../audio/CozyAudio";
 import { insetShift, panTargetFor, PixelPipeline, quantizeZoom } from "./pixelPipeline";
 import { setVillageTexScale } from "./pixelArt";
@@ -341,6 +342,7 @@ class VillageEngine implements VillageEngineApi {
     this.dialogue = new DialogueCoordinator(this.pets.group, 1 / this.densityVillage, (_petId, species) => {
       this.audio.playPetVoice(species);
     });
+    void ensurePixelFontLoaded();
 
     this.lighting = resolveLightingState(new Date(), "realtime");
     this.world.setLighting(this.lighting, true);
@@ -893,11 +895,11 @@ class VillageEngine implements VillageEngineApi {
       SOLAR_TERMS.find((t) => t.key === this.seasonInfo.solarTermKey)?.name ??
       computeLocalSeason(this.nowDate()).solarTerm.name;
     const caption = formatPostcardCaption(this.nowDate(), termName);
-    ctx.font = "bold 18px 'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+    ctx.font = `400 24px ${resolvePixelFontFamily()}`;
     ctx.fillStyle = "#2a2230";
-    ctx.textBaseline = "middle";
+    ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
-    ctx.fillText(caption, pad, pad + innerH + footer / 2 + 6);
+    ctx.fillText(caption, pad, Math.round(pad + innerH + footer / 2 + 11));
 
     // Tiny seasonal pixel stamp on bottom-right
     const stX = totalW - pad - 38;

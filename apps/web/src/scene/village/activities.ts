@@ -5,7 +5,17 @@
  */
 import * as THREE from "three";
 import type { PetActivityKind, VillagePetInput } from "../../lib/contracts";
-import { nearestTexture, paintDialogueBubble, paintEmoteBubble, paintProp, paintThought, toEmoteId, type EmoteId, type PropId } from "./activityArt";
+import {
+  getPixelFontVersion,
+  nearestTexture,
+  paintDialogueBubble,
+  paintEmoteBubble,
+  paintProp,
+  paintThought,
+  toEmoteId,
+  type EmoteId,
+  type PropId,
+} from "./activityArt";
 import type { Bursts } from "./effects";
 import { findPath, isRoomSpot, isWalkable, type VillageLayout } from "./layout";
 import { surfaceY, worldToTile } from "./terrain";
@@ -223,7 +233,14 @@ function tex(key: string, make: () => HTMLCanvasElement): THREE.CanvasTexture {
 
 function pixelSprite(t: THREE.Texture, unit: number, opts: { anchorBottom?: boolean; overlay?: boolean } = {}): THREE.Sprite {
   const img = t.image as HTMLCanvasElement;
-  const m = new THREE.SpriteMaterial({ map: t, alphaTest: 0.5, depthTest: !opts.overlay, transparent: !!opts.overlay });
+  const m = new THREE.SpriteMaterial({
+    map: t,
+    alphaTest: 0.5,
+    depthTest: true,
+    depthFunc: opts.overlay ? THREE.AlwaysDepth : THREE.LessEqualDepth,
+    depthWrite: opts.overlay ? true : undefined,
+    transparent: !!opts.overlay,
+  });
   const s = new THREE.Sprite(m);
   s.scale.set(img.width * unit, img.height * unit, 1);
   if (opts.anchorBottom) s.center.set(0.5, 0);
@@ -240,6 +257,7 @@ export class EmoteBubble {
   private thought: THREE.Sprite | null = null;
   private emoteId: string | null = null;
   private thoughtText: string | null = null;
+  private thoughtFontVer = -1;
   private suppressed = false;
   readonly lastAnchor = new THREE.Vector3();
   private t = Math.random() * 4;
@@ -254,6 +272,19 @@ export class EmoteBubble {
     if (this.emote) this.emote.visible = !on;
   }
 
+  private paintThoughtSprite(text: string): void {
+    if (this.thought) {
+      this.thought.removeFromParent();
+      this.thought.material.map?.dispose();
+      this.thought.material.dispose();
+    }
+    this.thought = pixelSprite(nearestTexture(paintThought(text)), this.unit, { anchorBottom: true, overlay: true });
+    this.thought.center.set(0.5, 0);
+    this.thought.visible = !this.suppressed;
+    this.parent.add(this.thought);
+    this.thoughtFontVer = getPixelFontVersion();
+  }
+
   set(emote: EmoteId | null, thought: string | null): void {
     if (emote !== this.emoteId) {
       this.emote?.removeFromParent();
@@ -265,18 +296,18 @@ export class EmoteBubble {
       }
       this.emoteId = emote;
     }
-    const text = thought && thought.trim() ? thought.trim().slice(0, 24) : null;
+    const text = thought && thought.trim() ? thought.trim().slice(0, 36) : null;
     if (text !== this.thoughtText) {
-      if (this.thought) {
-        this.thought.removeFromParent();
-        this.thought.material.map?.dispose();
-        this.thought.material.dispose();
-      }
-      this.thought = text ? pixelSprite(nearestTexture(paintThought(text)), this.unit, { anchorBottom: true, overlay: true }) : null;
-      if (this.thought) {
-        this.thought.center.set(0.5, 0);
-        this.thought.visible = !this.suppressed;
-        this.parent.add(this.thought);
+      if (text) {
+        this.paintThoughtSprite(text);
+      } else {
+        if (this.thought) {
+          this.thought.removeFromParent();
+          this.thought.material.map?.dispose();
+          this.thought.material.dispose();
+        }
+        this.thought = null;
+        this.thoughtFontVer = -1;
       }
       this.thoughtText = text;
     }
@@ -287,6 +318,9 @@ export class EmoteBubble {
   update(dt: number, top: THREE.Vector3, reducedMotion: boolean, offsetPx = 0, sidePx = 0): void {
     this.t += dt;
     this.lastAnchor.copy(top);
+    if (this.thoughtText && this.thoughtFontVer !== getPixelFontVersion()) {
+      this.paintThoughtSprite(this.thoughtText);
+    }
     const bob = reducedMotion ? 0 : Math.round(Math.sin(this.t * 2.6)) * this.unit;
     const y = top.y + (4 + offsetPx) * this.unit;
     if (this.emote) {
@@ -295,7 +329,7 @@ export class EmoteBubble {
     }
     if (this.thought) {
       this.thought.visible = !this.suppressed;
-      this.thought.position.set(top.x + sidePx * this.unit, y + (this.emote ? 20 : 0) * this.unit, top.z);
+      this.thought.position.set(top.x + sidePx * this.unit, y + (this.emote ? 24 : 0) * this.unit, top.z);
     }
   }
 
@@ -307,7 +341,8 @@ export class EmoteBubble {
   }
 
   get height(): number {
-    return (this.emote ? 20 : 0) + (this.thought ? 25 : 0);
+    const thoughtImg = this.thought?.material.map?.image as HTMLCanvasElement | undefined;
+    return (this.emote ? 24 : 0) + (this.thought ? thoughtImg?.height ?? 28 : 0);
   }
 
   dispose(): void {
@@ -536,6 +571,7 @@ export { toEmoteId };
 interface DialogueSlot {
   sprite: THREE.Sprite | null;
   text: string | null;
+  fontVer: number;
   lastSpeakerId: number | null;
   elapsed: number;
 }
@@ -580,7 +616,7 @@ export class DialogueCoordinator {
       activeKeys.add(pair.key);
       let slot = this.slots.get(pair.key);
       if (!slot) {
-        slot = { sprite: null, text: null, lastSpeakerId: null, elapsed: 0 };
+        slot = { sprite: null, text: null, fontVer: -1, lastSpeakerId: null, elapsed: 0 };
         this.slots.set(pair.key, slot);
       }
       slot.elapsed += dt;
@@ -613,7 +649,8 @@ export class DialogueCoordinator {
         fallbackPool[(Math.floor(slot.elapsed / DIALOGUE_CYCLE_SEC) + pi) % fallbackPool.length]
       );
 
-      if (line !== slot.text || !slot.sprite) {
+      const fontVer = getPixelFontVersion();
+      if (line !== slot.text || slot.fontVer !== fontVer || !slot.sprite) {
         if (slot.sprite) {
           activeDialogueBubbles.delete(slot.sprite);
           slot.sprite.removeFromParent();
@@ -626,6 +663,7 @@ export class DialogueCoordinator {
         this.parent.add(slot.sprite);
         activeDialogueBubbles.add(slot.sprite);
         slot.text = line;
+        slot.fontVer = fontVer;
       }
 
       if (slot.lastSpeakerId !== speaker.id) {
@@ -672,6 +710,7 @@ export class DialogueCoordinator {
 }
 
 const tmpProj = new THREE.Vector3();
+const tmpAlign = new THREE.Vector3();
 const camRight = new THREE.Vector3();
 const camUp = new THREE.Vector3();
 
@@ -716,6 +755,10 @@ export function clampBubblesToViewport(
     let maxB = -Infinity;
     const vis: THREE.Sprite[] = [];
     for (const sp of grp) {
+      const img = sp.material.map?.image as { width?: number; height?: number } | undefined;
+      if (img && img.width && img.height && pipe.texel > 0) {
+        sp.scale.set(img.width * pipe.texel, img.height * pipe.texel, 1);
+      }
       tmpProj.copy(sp.position).project(camera);
       if (tmpProj.z > 1) continue;
       const css = pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr);
@@ -747,6 +790,8 @@ export function clampBubblesToViewport(
     for (const sp of vis) {
       if (dx !== 0) sp.position.addScaledVector(camRight, dx * worldPerCss);
       if (dy !== 0) sp.position.addScaledVector(camUp, -dy * worldPerCss);
+      pipe.alignOffset(sp.position, tmpAlign);
+      sp.position.add(tmpAlign);
     }
   }
 }

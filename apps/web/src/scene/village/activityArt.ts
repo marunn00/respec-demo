@@ -253,99 +253,292 @@ export function paintUmbrella(hue: "red" | "yellow" | "teal"): HTMLCanvasElement
   return p.toCanvas();
 }
 
+export const BUBBLE_FONT_PX = 12;
+export const BUBBLE_LINE_HEIGHT = 16;
+export const BUBBLE_GLYPH_ASCENT = 11;
+export const BUBBLE_GLYPH_DESCENT = 2;
+export const BUBBLE_PAD_X = 8;
+export const BUBBLE_PAD_TOP = 5;
+export const BUBBLE_PAD_BOTTOM = 6;
+export const BUBBLE_MAX_LINE_PX = 168;
+
+let pixelFontVersion = 0;
+let loadedDirectFace = false;
+let fontLoadPromise: Promise<void> | null = null;
+
+/** Current monotonic counter bumped once Galmuri11 webfont resolves so active bubbles repaint cleanly. */
+export function getPixelFontVersion(): number {
+  return pixelFontVersion;
+}
+
+/** Resolve the live Next.js local Galmuri11 family (via CSS var) before falling back to system Korean fonts. */
+export function resolvePixelFontFamily(): string {
+  if (typeof window !== "undefined" && typeof document !== "undefined" && document.body && typeof getComputedStyle === "function") {
+    const varFamily = getComputedStyle(document.body).getPropertyValue("--font-galmuri11").trim();
+    if (varFamily) {
+      return loadedDirectFace
+        ? `'Galmuri11', ${varFamily}, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif`
+        : `${varFamily}, 'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif`;
+    }
+  }
+  return `'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif`;
+}
+
+/** Regular 400 weight at Galmuri11 native grid step avoids synthetic bold horizontal smearing. */
+export function buildBubbleFont(sizePx = BUBBLE_FONT_PX): string {
+  return `400 ${sizePx}px ${resolvePixelFontFamily()}`;
+}
+
+/** Preload Galmuri11 Hangul glyphs (via next/font var or direct WOFF2 FontFace) and trigger one repaint when ready. */
+export function ensurePixelFontLoaded(): Promise<void> {
+  if (typeof document === "undefined" || !("fonts" in document)) return Promise.resolve();
+  if (fontLoadPromise) return fontLoadPromise;
+  const fonts = document.fonts;
+  const sample = "한글의외장딱화궤";
+  const primary = resolvePixelFontFamily().split(",")[0]?.trim() || "Galmuri11";
+  const needDirectLoad = async (): Promise<boolean> => {
+    try {
+      const loaded = await fonts.load(`400 ${BUBBLE_FONT_PX}px ${primary}`, sample);
+      if (loaded.length > 0 && loaded.some((f) => f.status === "loaded")) return false;
+    } catch {
+      // fall through to direct FontFace load
+    }
+    return true;
+  };
+  fontLoadPromise = (async () => {
+    const missing = await needDirectLoad();
+    let changed = false;
+    if (!missing) {
+      changed = true;
+    } else if (typeof FontFace !== "undefined") {
+      try {
+        const direct = new FontFace("Galmuri11", "url(/fonts/Galmuri11.woff2)", { weight: "400", style: "normal" });
+        const loaded = await direct.load();
+        fonts.add(loaded);
+        loadedDirectFace = true;
+        changed = true;
+      } catch {
+        // offline or missing static asset — leave fallback
+      }
+    }
+    try {
+      await fonts.ready;
+    } catch {
+      // ignore
+    }
+    if (changed) pixelFontVersion++;
+  })();
+  return fontLoadPromise;
+}
+
+/** Wrap Korean lines to fit within `maxLinePx` without horizontal squishing, capped at `maxLines`. */
+export function wrapBubbleLines(
+  rawText: string,
+  measureWidth: (s: string) => number,
+  maxLinePx = BUBBLE_MAX_LINE_PX,
+  maxLines = 3
+): string[] {
+  const clean = rawText.replace(/\s+/g, " ").trim();
+  if (!clean) return [""];
+  const words = clean.split(" ");
+  const lines: string[] = [];
+  let cur = "";
+  let truncated = false;
+
+  const pushLine = (line: string): boolean => {
+    if (lines.length < maxLines) {
+      lines.push(line);
+      return true;
+    }
+    truncated = true;
+    return false;
+  };
+
+  for (let wi = 0; wi < words.length; wi++) {
+    const word = words[wi];
+    const cand = cur ? `${cur} ${word}` : word;
+    if (measureWidth(cand) <= maxLinePx) {
+      cur = cand;
+      continue;
+    }
+    if (cur) {
+      if (!pushLine(cur)) break;
+      cur = "";
+    }
+    if (measureWidth(word) <= maxLinePx) {
+      cur = word;
+      continue;
+    }
+    // Break long unbroken token cleanly at character boundaries
+    let piece = "";
+    for (const ch of word) {
+      const next = piece + ch;
+      if (piece && measureWidth(next) > maxLinePx) {
+        if (!pushLine(piece)) {
+          cur = "";
+          break;
+        }
+        piece = ch;
+      } else {
+        piece = next;
+      }
+    }
+    if (truncated) break;
+    cur = piece;
+  }
+  if (!truncated && cur && !pushLine(cur)) {
+    truncated = true;
+  }
+  if (!lines.length) lines.push(clean.slice(0, 1));
+  if (truncated) {
+    const lastIdx = lines.length - 1;
+    let last = lines[lastIdx];
+    while (last.length > 1 && measureWidth(`${last}…`) > maxLinePx) {
+      last = last.slice(0, -1);
+    }
+    lines[lastIdx] = `${last}…`;
+  }
+  return lines;
+}
+
+function paintCrispTextLines(
+  ctx: CanvasRenderingContext2D,
+  lines: string[],
+  lineWidths: number[],
+  w: number,
+  h: number,
+  baseline0: number,
+  inkHex: string,
+  font: string
+): void {
+  const textCv = document.createElement("canvas");
+  textCv.width = w;
+  textCv.height = h;
+  const tctx = textCv.getContext("2d");
+  if (!tctx || typeof tctx.getImageData !== "function" || typeof ctx.getImageData !== "function") {
+    ctx.font = font;
+    ctx.fillStyle = inkHex;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    for (let i = 0; i < lines.length; i++) {
+      const lx = Math.max(BUBBLE_PAD_X, Math.floor((w - lineWidths[i]) / 2));
+      const ly = baseline0 + i * BUBBLE_LINE_HEIGHT;
+      ctx.fillText(lines[i], lx, ly);
+    }
+    return;
+  }
+  tctx.imageSmoothingEnabled = false;
+  tctx.font = font;
+  tctx.fillStyle = inkHex;
+  tctx.textAlign = "left";
+  tctx.textBaseline = "alphabetic";
+  for (let i = 0; i < lines.length; i++) {
+    const lx = Math.max(BUBBLE_PAD_X, Math.floor((w - lineWidths[i]) / 2));
+    const ly = baseline0 + i * BUBBLE_LINE_HEIGHT;
+    tctx.fillText(lines[i], lx, ly);
+  }
+  const src = tctx.getImageData(0, 0, w, h).data;
+  const dstImg = ctx.getImageData(0, 0, w, h);
+  const dst = dstImg.data;
+  const r = Number.parseInt(inkHex.slice(1, 3), 16);
+  const g = Number.parseInt(inkHex.slice(3, 5), 16);
+  const b = Number.parseInt(inkHex.slice(5, 7), 16);
+  for (let i = 0; i < dst.length; i += 4) {
+    if (src[i + 3] >= 96) {
+      dst[i] = r;
+      dst[i + 1] = g;
+      dst[i + 2] = b;
+      dst[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(dstImg, 0, 0);
+}
+
+function makeBubbleMeasure(ctx: CanvasRenderingContext2D, font: string): (s: string) => number {
+  ctx.font = font;
+  return (s: string): number => {
+    if (typeof ctx.measureText === "function") {
+      const measured = ctx.measureText(s)?.width;
+      if (typeof measured === "number" && Number.isFinite(measured)) return measured;
+    }
+    return s.length * BUBBLE_FONT_PX;
+  };
+}
+
 /** Crisp cream speech bubble for pet-to-pet dialogueLine ping-pong. */
 export function paintDialogueBubble(text: string): HTMLCanvasElement {
+  void ensurePixelFontLoaded();
   const cv = document.createElement("canvas");
   const ctx = cv.getContext("2d")!;
-  const font = "bold 11px 'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
-  ctx.font = font;
-  const tw = Math.min(168, Math.max(24, Math.ceil(ctx.measureText(text).width)));
-  const w = tw + 16;
-  const h = 25;
+  const font = buildBubbleFont();
+  const measureWidth = makeBubbleMeasure(ctx, font);
+  const lines = wrapBubbleLines(text, measureWidth, BUBBLE_MAX_LINE_PX, 3);
+  const lineWidths = lines.map((line) => Math.max(1, Math.ceil(measureWidth(line))));
+  const maxLineW = Math.max(24, ...lineWidths);
+  const rawW = maxLineW + BUBBLE_PAD_X * 2 + 2;
+  const w = rawW % 2 === 0 ? rawW : rawW + 1;
+  const boxH = BUBBLE_PAD_TOP + BUBBLE_GLYPH_ASCENT + (lines.length - 1) * BUBBLE_LINE_HEIGHT + 7;
+  const h = boxH + 6;
   cv.width = w;
   cv.height = h;
   ctx.imageSmoothingEnabled = false;
-  // Crisp pixel border + cream body
+  // Crisp airtight pixel border + cream body
   ctx.fillStyle = INK;
-  ctx.fillRect(2, 0, w - 4, 19);
-  ctx.fillRect(0, 2, w, 15);
+  ctx.fillRect(2, 0, w - 4, boxH);
+  ctx.fillRect(1, 1, w - 2, boxH - 2);
+  ctx.fillRect(0, 2, w, boxH - 4);
   ctx.fillStyle = "#fffaf0";
-  ctx.fillRect(2, 1, w - 4, 17);
-  ctx.fillRect(1, 2, w - 2, 15);
-  // Subtle warm bottom lip inside bubble
+  ctx.fillRect(2, 1, w - 4, boxH - 2);
+  ctx.fillRect(1, 2, w - 2, boxH - 4);
+  // Subtle warm bottom lip strictly below descenders
   ctx.fillStyle = "#f2e7d2";
-  ctx.fillRect(2, 16, w - 4, 2);
+  ctx.fillRect(2, boxH - 3, w - 4, 2);
   // Bottom-center tail
-  const mx = Math.floor(w / 2);
+  const mx = w / 2;
   ctx.fillStyle = INK;
-  ctx.fillRect(mx - 3, 19, 6, 2);
-  ctx.fillRect(mx - 2, 21, 4, 2);
-  ctx.fillRect(mx - 1, 23, 2, 2);
+  ctx.fillRect(mx - 3, boxH, 6, 2);
+  ctx.fillRect(mx - 2, boxH + 2, 4, 2);
+  ctx.fillRect(mx - 1, boxH + 4, 2, 2);
   ctx.fillStyle = "#fffaf0";
-  ctx.fillRect(mx - 2, 18, 4, 2);
-  ctx.fillRect(mx - 1, 20, 2, 2);
-  ctx.font = font;
-  ctx.fillStyle = "#2a2230";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, w / 2, 9.5, tw);
-  const img = ctx.getImageData(0, 0, w, h);
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] === 0) continue;
-    if (d[i] < 0xe0 && d[i] > 0x2a) {
-      const ink = d[i] < 0x98;
-      d[i] = ink ? 0x2a : 0xff;
-      d[i + 1] = ink ? 0x22 : 0xfa;
-      d[i + 2] = ink ? 0x30 : 0xf0;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
+  ctx.fillRect(mx - 2, boxH - 1, 4, 2);
+  ctx.fillRect(mx - 1, boxH + 1, 2, 2);
+  paintCrispTextLines(ctx, lines, lineWidths, w, h, BUBBLE_PAD_TOP + BUBBLE_GLYPH_ASCENT, "#2a2230", font);
   return cv;
 }
 
-/** Cloud-shaped thought bubble with a one-line Korean thought (crisp, binarised text). */
+/** Cloud-shaped thought bubble with crisp Galmuri11 Korean text wrapped onto integer pixels. */
 export function paintThought(text: string): HTMLCanvasElement {
+  void ensurePixelFontLoaded();
   const cv = document.createElement("canvas");
   const ctx = cv.getContext("2d")!;
-  const font = "11px 'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
-  ctx.font = font;
-  const tw = Math.min(150, Math.ceil(ctx.measureText(text).width));
-  const w = tw + 16;
-  const h = 24;
+  const font = buildBubbleFont();
+  const measureWidth = makeBubbleMeasure(ctx, font);
+  const lines = wrapBubbleLines(text, measureWidth, BUBBLE_MAX_LINE_PX, 3);
+  const lineWidths = lines.map((line) => Math.max(1, Math.ceil(measureWidth(line))));
+  const maxLineW = Math.max(24, ...lineWidths);
+  const rawW = maxLineW + BUBBLE_PAD_X * 2 + 2;
+  const w = rawW % 2 === 0 ? rawW : rawW + 1;
+  const boxH = BUBBLE_PAD_TOP + BUBBLE_GLYPH_ASCENT + (lines.length - 1) * BUBBLE_LINE_HEIGHT + BUBBLE_PAD_BOTTOM;
+  const h = boxH + 6;
   cv.width = w;
   cv.height = h;
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = INK;
-  ctx.fillRect(3, 0, w - 6, 18);
-  ctx.fillRect(1, 2, w - 2, 14);
-  ctx.fillRect(0, 4, w, 10);
+  ctx.fillRect(3, 0, w - 6, boxH);
+  ctx.fillRect(2, 1, w - 4, boxH - 2);
+  ctx.fillRect(1, 2, w - 2, boxH - 4);
+  ctx.fillRect(0, 4, w, Math.max(2, boxH - 8));
   ctx.fillStyle = "#f4f0ff";
-  ctx.fillRect(3, 1, w - 6, 16);
-  ctx.fillRect(1, 4, w - 2, 10);
-  // trailing thought dots
+  ctx.fillRect(3, 1, w - 6, boxH - 2);
+  ctx.fillRect(2, 2, w - 4, boxH - 4);
+  ctx.fillRect(1, 4, w - 2, Math.max(2, boxH - 8));
+  // trailing thought dots below cloud box
   ctx.fillStyle = INK;
-  ctx.fillRect(5, 19, 3, 3);
-  ctx.fillRect(2, 22, 2, 2);
+  ctx.fillRect(5, boxH + 1, 3, 3);
+  ctx.fillRect(2, boxH + 4, 2, 2);
   ctx.fillStyle = "#f4f0ff";
-  ctx.fillRect(6, 20, 1, 1);
-  ctx.font = font;
-  ctx.fillStyle = "#3a2e4a";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, 8, 9.5, tw);
-  const img = ctx.getImageData(0, 0, w, h);
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] === 0) continue;
-    // binarise anti-aliased glyph pixels against the bubble fill
-    if (d[i] < 0xd0 && d[i] > 0x3a) {
-      const ink = d[i] < 0x98;
-      d[i] = ink ? 0x3a : 0xf4;
-      d[i + 1] = ink ? 0x2e : 0xf0;
-      d[i + 2] = ink ? 0x4a : 0xff;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
+  ctx.fillRect(6, boxH + 2, 1, 1);
+  paintCrispTextLines(ctx, lines, lineWidths, w, h, BUBBLE_PAD_TOP + BUBBLE_GLYPH_ASCENT, "#2a2230", font);
   return cv;
 }
 
