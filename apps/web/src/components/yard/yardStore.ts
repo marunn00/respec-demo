@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { closeDecorStudio, openDecorStudio } from "@/components/decor/decorStore";
 
 export interface YardEditorStoreState {
   open: boolean;
@@ -25,16 +26,18 @@ export function subscribeYardState(cb: () => void): () => void {
   return () => listeners.delete(cb);
 }
 
-/** Opens the house skin & 3x2 yard editor for `petId`. */
+/** Opens the Decor Studio in yard scope for `petId`. */
 export function openYard(petId: number): void {
   if (!Number.isInteger(petId) || petId <= 0) return;
+  openDecorStudio({ petId, scope: "yard" });
   if (state.open && state.petId === petId) return;
   state = { open: true, petId };
   emit();
 }
 
-/** Closes the yard editor overlay. */
+/** Closes the yard editor / Decor Studio. */
 export function closeYard(): void {
+  closeDecorStudio();
   if (!state.open && state.petId === null) return;
   state = { open: false, petId: null };
   emit();

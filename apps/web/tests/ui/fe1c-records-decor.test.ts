@@ -94,11 +94,26 @@ describe("fe1c DecorEditor interaction & layout", () => {
     expect(resolveDecorItemTap({ ghost: false, selected: null, moving: false }, "p2")).toBe("select");
   });
 
-  it("uses renderItemThumbnail and 3-col desktop grid in DecorEditor", () => {
-    const src = fs.readFileSync(path.resolve(__dirname, "../../src/components/room/DecorEditor.tsx"), "utf-8");
-    const css = fs.readFileSync(path.resolve(__dirname, "../../src/components/room/decorV4.module.css"), "utf-8");
-    expect(src).toContain("renderItemThumbnail");
-    expect(src).toContain("getCatalogItemMeta");
+  it("uses renderItemThumbnail and 3-col desktop grid in DecorStudio and delegates DecorEditor", () => {
+    const studioSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/decor/DecorStudio.tsx"),
+      "utf-8"
+    );
+    const apiSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/decor/decorApi.ts"),
+      "utf-8"
+    );
+    const editorSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/room/DecorEditor.tsx"),
+      "utf-8"
+    );
+    const css = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/decor/decorStudio.module.css"),
+      "utf-8"
+    );
+    expect(apiSrc).toContain("renderItemThumbnail");
+    expect(studioSrc).toContain("DecorStudioHost");
+    expect(editorSrc).toContain("openDecorStudio");
     expect(css).toContain("repeat(3, minmax(0, 1fr))");
     expect(getCatalogItemMeta("skin_starlight_roof").zone).toBe("yard");
     expect(getCatalogItemMeta("yard_mailbox").zone).toBe("yard");
