@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { PetPreferencesDto } from "@/lib/contracts";
 import type { PetSummary } from "@/lib/pets";
+import { formatApiError } from "@/lib/apiClient";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { Icon } from "@/components/shell/Icon";
 import { useSheets } from "@/components/shell/sheetsContext";
@@ -30,7 +31,7 @@ export function ChatHeader({
   onRoom?: () => void;
 }) {
   const life = useLifeState(pet.id);
-  const { nickname } = useSession();
+  const { nickname, now } = useSession();
   const sheets = useSheets();
   const toast = useToast();
   const { toggle } = useDesktopToggle();
@@ -74,13 +75,15 @@ export function ChatHeader({
         await unmutePetIntent(nickname, pet.id, "all");
         toast.show(`${josa(pet.name, "이/가")} 다시 먼저 연락할 수 있어요`, "success");
       } else {
-        const res = await mutePetIntent(nickname, pet.id, "all", 1);
+        const res = await mutePetIntent(nickname, pet.id, "all", 1, now);
         toast.show(
           res.ok ? `오늘은 ${josa(pet.name, "이/가")} 먼저 연락하지 않아요` : "잠시 뒤 다시 시도해 주세요",
           res.ok ? "success" : "error"
         );
       }
       await loadPrefs();
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
     } finally {
       setBusyMute(false);
     }

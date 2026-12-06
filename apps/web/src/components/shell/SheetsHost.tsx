@@ -8,7 +8,7 @@ import type { MealDraftDto } from "@/lib/apiClient";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { ChatThread } from "@/components/chat/ChatThread";
 import { HonestTodaySheetBody } from "@/components/chat/HonestAgendaList";
-import { PetQuickView } from "@/components/chat/PetQuickView";
+import { PetQuickActions } from "@/components/home/PetQuickActions";
 import { GrowthSheet } from "@/components/growth/GrowthSheet";
 import { GoalSheet } from "@/components/growth/GoalSheet";
 import { MealSheet } from "@/components/meal/MealSheet";
@@ -335,7 +335,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
           ) : null
         }
       >
-        {quickPet ? <PetQuickView pet={quickPet} onDone={close} /> : null}
+        {quickPet ? <PetQuickActions pet={quickPet} onDone={close} /> : null}
       </BottomSheet>
 
       <BottomSheet open={active === "today"} onClose={close} snaps={[0.6, 0.92]} title="오늘 펫들의 계획">

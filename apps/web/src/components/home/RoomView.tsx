@@ -55,19 +55,17 @@ export function RoomView({ pet }: { pet: PetSummary }) {
     let cancelled = false;
 
     if (isMealCategory(pet.category) && roomApi.setMealContext) {
-      // V4-WIRE: VillageApi.setMealContext pass-through to RoomWorld (rooms.ts:1006)
       void getMealToday(nickname, pet.id)
         .then((res) => {
-          if (!cancelled) roomApi.setMealContext?.(extractMealRoomContext(res.today));
+          if (!cancelled) roomApi.setMealContext?.(pet.id, extractMealRoomContext(res.today));
         })
         .catch(() => {});
     } else if (isSajuCategory(pet.category) && roomApi.setSajuElement) {
-      // V4-WIRE: VillageApi.setSajuElement pass-through to RoomWorld (rooms.ts:1022)
       void Promise.all([
         fetchSajuView(nickname, pet.id, "today", { narrate: 0 }).catch(() => null),
         getLifeReadings(nickname, pet.id).then((r) => r.readings).catch(() => []),
       ]).then(([view, readings]) => {
-        if (!cancelled) roomApi.setSajuElement?.(extractSajuRoomElement(view, readings));
+        if (!cancelled) roomApi.setSajuElement?.(pet.id, extractSajuRoomElement(view, readings));
       });
     }
 

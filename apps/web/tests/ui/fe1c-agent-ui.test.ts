@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AGENDA_STATUS_META,
   COMMITMENT_STATUS_META,
@@ -9,6 +9,12 @@ import {
 } from "@/components/chat/commitmentModel";
 import { bondStageTitle, progressPercent, FORM_STAGES } from "@/components/growth/growthModel";
 import { cardFromServer } from "@/components/chat/chatModel";
+import {
+  deletePetMemory,
+  fetchDecisionReceipt,
+  mutePetIntent,
+  unmutePetIntent,
+} from "@/components/chat/v4AgentApi";
 
 describe("fe1c agent transparency, commitments & growth models", () => {
   it("distinguishes expired, skipped, waiting, failed, cancelled from succeeded honestly", () => {
@@ -87,5 +93,111 @@ describe("fe1c agent transparency, commitments & growth models", () => {
     );
     expect(shopSheetSrc).not.toContain("/hub");
     expect(shopSheetSrc).not.toContain("useRouter");
+  });
+
+  it("removes all V4-WIRE mocks and upgrades AgendaList & PetQuickActions", () => {
+    for (const rel of [
+      "../../src/components/chat/v4AgentApi.ts",
+      "../../src/components/me/NotificationSettings.tsx",
+      "../../src/components/home/RoomView.tsx",
+    ]) {
+      const src = fs.readFileSync(path.resolve(__dirname, rel), "utf-8");
+      expect(src).not.toContain("V4-WIRE");
+    }
+
+    const agendaSrc = fs.readFileSync(path.resolve(__dirname, "../../src/components/home/AgendaList.tsx"), "utf-8");
+    const quickSrc = fs.readFileSync(path.resolve(__dirname, "../../src/components/home/PetQuickActions.tsx"), "utf-8");
+    expect(agendaSrc).toContain("HonestAgendaList");
+    expect(quickSrc).toContain("CommitmentCard");
+    expect(quickSrc).toContain("fetchPetCommitments");
+    expect(quickSrc).toContain("actOnCommitment");
+  });
+
+  it("wires v4AgentApi cleanly to BE-1 decision, memory, and preference routes", async () => {
+    const origFetch = globalThis.fetch;
+    const calls: { url: string; method: string; body?: string }[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
+
+      if (url.includes("/decisions/999")) {
+        return new Response(JSON.stringify({ ok: false, error: "decision_not_found" }), { status: 404 });
+      }
+      if (url.includes("/decisions/12")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            decision: {
+              id: 1,
+              petId: 17,
+              at: "2026-12-06T04:30:00.000Z",
+              intent: "meal_lunch_nudge",
+              reason: "점심 기록 확인",
+              source: "rules",
+              evidence: [{ kind: "meal", label: "점심 미기록", observedAt: "2026-12-06T04:30:00.000Z" }],
+              policyChecks: ["하루 연락 1/4"],
+              result: "sent",
+              nextCheckAt: null,
+              commitmentId: null,
+              canReduce: true,
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/memories") && method === "DELETE") {
+        return new Response(JSON.stringify({ ok: true, memories: [] }), { status: 200 });
+      }
+      if (url.includes("/preferences") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            preferences: {
+              autonomyLevel: "balanced",
+              quietStartHour: 23,
+              quietEndHour: 7,
+              mutedIntents: [{ intent: "meal_lunch_nudge", label: "점심 기록", until: "2026-12-09T04:30:00.000Z" }],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/preferences") && method === "PATCH") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as { mutedIntents?: unknown[] };
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            preferences: {
+              autonomyLevel: "balanced",
+              quietStartHour: 23,
+              quietEndHour: 7,
+              mutedIntents: parsed.mutedIntents ?? [],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const dummyPet = { id: 17 } as never;
+      expect(await fetchDecisionReceipt("demo", dummyPet, { id: 999 } as never)).toBeNull();
+      const liveReceipt = await fetchDecisionReceipt("demo", dummyPet, { id: 12 } as never);
+      expect(liveReceipt?.intent).toBe("meal_lunch_nudge");
+
+      expect(await deletePetMemory("demo", 17, 55)).toEqual([]);
+      const delCall = calls.find((c) => c.method === "DELETE");
+      expect(delCall?.url).toBe("/api/pets/17/memories");
+      expect(JSON.parse(delCall?.body ?? "{}")).toEqual({ nickname: "demo", memoryId: 55 });
+
+      const muted = await mutePetIntent("demo", 17, "water_nudge", 3, new Date("2026-12-06T04:30:00.000Z"));
+      expect(muted.ok).toBe(true);
+      const afterUnmute = await unmutePetIntent("demo", 17, "meal_lunch_nudge");
+      expect(afterUnmute.mutedIntents).toEqual([]);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

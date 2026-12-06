@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { PetMemoryDto } from "@/lib/contracts";
 import type { PetSummary } from "@/lib/pets";
+import { formatApiError } from "@/lib/apiClient";
 import { BottomSheet } from "@/components/shell/BottomSheet";
 import { useSession } from "@/components/shell/AppSession";
 import { Skeleton } from "@/components/shell/Skeleton";
@@ -71,11 +72,13 @@ export function PetMemorySheet({
     if (!nickname || !pet || !newContent.trim() || busy) return;
     setBusy(true);
     try {
-      await createPetMemory(nickname, pet.id, { content: newContent.trim(), kind: newKind });
+      const next = await createPetMemory(nickname, pet.id, { content: newContent.trim(), kind: newKind });
       setNewContent("");
-      await load();
+      setMemories(next);
       onChanged?.();
       toast.show("기억 노트에 적어 뒀어요", "success");
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
     } finally {
       setBusy(false);
     }
@@ -85,11 +88,13 @@ export function PetMemorySheet({
     if (!nickname || !pet || !editDraft.trim() || busy) return;
     setBusy(true);
     try {
-      await updatePetMemory(nickname, pet.id, memoryId, { content: editDraft.trim() });
+      const next = await updatePetMemory(nickname, pet.id, memoryId, { content: editDraft.trim() });
       setEditingId(null);
-      await load();
+      setMemories(next);
       onChanged?.();
       toast.show("기억을 고쳤어요", "success");
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
     } finally {
       setBusy(false);
     }
@@ -99,10 +104,12 @@ export function PetMemorySheet({
     if (!nickname || !pet || busy) return;
     setBusy(true);
     try {
-      await deletePetMemory(nickname, pet.id, memoryId);
-      await load();
+      const next = await deletePetMemory(nickname, pet.id, memoryId);
+      setMemories(next);
       onChanged?.();
       toast.show("기억을 지웠어요", "success");
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
     } finally {
       setBusy(false);
     }
