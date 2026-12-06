@@ -1,18 +1,21 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { PetPreferencesDto } from "@/lib/contracts";
 import type { PetSummary } from "@/lib/pets";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { Icon } from "@/components/shell/Icon";
+import { useSheets } from "@/components/shell/sheetsContext";
 import { statusLine } from "@/components/home/homeModel";
 import { useDesktopToggle } from "@/components/home/PetQuickActions";
 import { useLifeState } from "@/hooks/useLifeState";
-import { formatApiError, quietPetIntent } from "@/lib/apiClient";
 import { useSession } from "@/components/shell/AppSession";
 import { useToast } from "@/components/shell/Toast";
 import { josa } from "@/components/shell/josa";
+import { fetchPetPreferences, mutePetIntent, unmutePetIntent } from "./v4AgentApi";
+import styles from "./agentUi.module.css";
 
-/** DM header: back or close, avatar + name + live status, ⋯ menu (방 가기 · PC로 꺼내기). */
+/** DM header: back or close, avatar + name + live status, visible mute badge, ⋯ menu. */
 export function ChatHeader({
   pet,
   onBack,
@@ -21,7 +24,6 @@ export function ChatHeader({
   avatarTransitionName,
 }: {
   pet: PetSummary;
-  /** view-transition-name for the shared avatar (inbox row → thread header). */
   avatarTransitionName?: string;
   onBack?: () => void;
   onClose?: () => void;
@@ -29,10 +31,28 @@ export function ChatHeader({
 }) {
   const life = useLifeState(pet.id);
   const { nickname } = useSession();
+  const sheets = useSheets();
   const toast = useToast();
   const { toggle } = useDesktopToggle();
   const [menu, setMenu] = useState(false);
+  const [prefs, setPrefs] = useState<PetPreferencesDto | null>(null);
+  const [busyMute, setBusyMute] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const loadPrefs = useCallback(async () => {
+    if (!nickname) return;
+    setPrefs(await fetchPetPreferences(nickname, pet.id));
+  }, [nickname, pet.id]);
+
+  useEffect(() => {
+    void loadPrefs();
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ petId?: number }>).detail;
+      if (!detail?.petId || detail.petId === pet.id) void loadPrefs();
+    };
+    window.addEventListener("respec:prefs-changed", onChanged);
+    return () => window.removeEventListener("respec:prefs-changed", onChanged);
+  }, [loadPrefs, pet.id]);
 
   useEffect(() => {
     if (!menu) return;
@@ -43,6 +63,29 @@ export function ChatHeader({
     return () => document.removeEventListener("pointerdown", onDoc);
   }, [menu]);
 
+  const mutedAll = prefs?.mutedIntents.some((m) => m.intent === "all") ?? false;
+  const mutedCount = prefs?.mutedIntents.length ?? 0;
+
+  const toggleMuteAll = async () => {
+    if (!nickname || busyMute) return;
+    setBusyMute(true);
+    try {
+      if (mutedAll) {
+        await unmutePetIntent(nickname, pet.id, "all");
+        toast.show(`${josa(pet.name, "이/가")} 다시 먼저 연락할 수 있어요`, "success");
+      } else {
+        const res = await mutePetIntent(nickname, pet.id, "all", 1);
+        toast.show(
+          res.ok ? `오늘은 ${josa(pet.name, "이/가")} 먼저 연락하지 않아요` : "잠시 뒤 다시 시도해 주세요",
+          res.ok ? "success" : "error"
+        );
+      }
+      await loadPrefs();
+    } finally {
+      setBusyMute(false);
+    }
+  };
+
   return (
     <div className="rs-chat-head">
       {onBack ? (
@@ -50,7 +93,10 @@ export function ChatHeader({
           <Icon name="back" />
         </button>
       ) : null}
-      <span className="rs-chat-head__avatar" style={avatarTransitionName ? ({ viewTransitionName: avatarTransitionName } as React.CSSProperties) : undefined}>
+      <span
+        className="rs-chat-head__avatar"
+        style={avatarTransitionName ? ({ viewTransitionName: avatarTransitionName } as React.CSSProperties) : undefined}
+      >
         <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={36} />
       </span>
       <div className="rs-chat-head__text">
@@ -60,6 +106,25 @@ export function ChatHeader({
           {statusLine(pet.name, life)}
         </span>
       </div>
+
+      {mutedAll ? (
+        <button
+          type="button"
+          className={styles.mutePill}
+          disabled={busyMute}
+          onClick={() => void toggleMuteAll()}
+          aria-label={`${pet.name} 먼저 연락 다시 켜기`}
+          title="눌러서 다시 연락 받기"
+        >
+          <Icon name="moon" size={13} />
+          <span>연락 끔 · 켜기</span>
+        </button>
+      ) : mutedCount > 0 ? (
+        <span className={styles.mutePill} title="일부 연락 줄임 설정 중">
+          <span>연락 {mutedCount}건 줄임</span>
+        </span>
+      ) : null}
+
       <div className="rs-menu-wrap" ref={menuRef}>
         <button
           type="button"
@@ -90,6 +155,16 @@ export function ChatHeader({
               role="menuitem"
               onClick={() => {
                 setMenu(false);
+                sheets.openPanel("evolution", pet.id);
+              }}
+            >
+              <Icon name="sparkle" size={18} /> 성장 기록
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(false);
                 void toggle(pet);
               }}
             >
@@ -98,27 +173,25 @@ export function ChatHeader({
             <button
               type="button"
               role="menuitem"
-              onClick={async () => {
+              disabled={busyMute}
+              onClick={() => {
                 setMenu(false);
-                if (!nickname) return;
-                try {
-                  const ok = await quietPetIntent(nickname, pet.id, "all", 1);
-                  toast.show(
-                    ok ? `오늘은 ${josa(pet.name, "이/가")} 먼저 연락하지 않아요` : "지금은 알림을 끌 수 없어요. 잠시 뒤 다시 시도해 주세요",
-                    ok ? "success" : "error"
-                  );
-                } catch (err) {
-                  toast.show(formatApiError(err), "error");
-                }
+                void toggleMuteAll();
               }}
             >
-              <Icon name="bell" size={18} /> 알림 끄기(이 펫)
+              <Icon name="bell" size={18} /> {mutedAll ? "먼저 연락 다시 켜기" : "오늘은 먼저 연락 끄기"}
             </button>
           </div>
         ) : null}
       </div>
       {onClose ? (
-        <button type="button" className="rs-icon-btn" aria-label="닫기" onClick={onClose} onPointerDown={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          className="rs-icon-btn"
+          aria-label="닫기"
+          onClick={onClose}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
           <Icon name="close" />
         </button>
       ) : null}

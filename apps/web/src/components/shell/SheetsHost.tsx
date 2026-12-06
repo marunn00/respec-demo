@@ -7,15 +7,19 @@ import { SajuSheet } from "@/components/saju/SajuSheet";
 import type { MealDraftDto } from "@/lib/apiClient";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { ChatThread } from "@/components/chat/ChatThread";
-import { PetQuickActions } from "@/components/home/PetQuickActions";
-import { TodaySheetBody } from "@/components/home/TodaySheet";
+import { HonestTodaySheetBody } from "@/components/chat/HonestAgendaList";
+import { PetQuickView } from "@/components/chat/PetQuickView";
+import { GrowthSheet } from "@/components/growth/GrowthSheet";
+import { GoalSheet } from "@/components/growth/GoalSheet";
+import { MealSheet } from "@/components/meal/MealSheet";
+import { ShopSheet } from "@/components/room/ShopSheet";
 import { useVillage } from "@/components/home/VillageProvider";
+import { isSajuCategory } from "@/components/home/homeModel";
 import { categoryColor } from "@/components/home/petColors";
 import { BottomSheet } from "./BottomSheet";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InstallSheet } from "./InstallSheet";
 import { WeatherSheet } from "@/components/weather/WeatherSheet";
-import { LegacyPanelSheet } from "./LegacyPanelSheet";
 import { useSession } from "./AppSession";
 import {
   SheetsContext,
@@ -29,6 +33,7 @@ type Active = "none" | "chat" | "pet" | "today" | "panel" | "install" | "saju" |
 
 /**
  * One sheet at a time (UX spec §5.1): opening another sheet swaps it. Confirm dialogs stack on top.
+ * All panels now route to native v4 Sea-Glass sheets (MealSheet, GrowthSheet, ShopSheet, GoalSheet, SajuSheet).
  */
 export function SheetsHost({ children }: { children: React.ReactNode }) {
   const { pets } = useSession();
@@ -50,8 +55,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
   const quickPet = pets.find((p) => p.id === quickPetId) ?? null;
   const pathname = usePathname() ?? "/home";
 
-  // ----- browser history (UX §5.1): one entry per open sheet; Back closes it -----
-  const pushed = useRef(false); // we added a history entry for the open sheet
+  const pushed = useRef(false);
   const openedOn = useRef<string | null>(null);
 
   const record = useCallback((state: SheetState) => {
@@ -82,6 +86,31 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     [village]
   );
 
+  const openSajuSheet = useCallback(
+    (petId: number | null, tab: SajuTab = "today") => {
+      village.selectPet(null);
+      const targetId = petId ?? pets.find((p) => isSajuCategory(p.category))?.id ?? null;
+      setSaju({ petId: targetId, tab });
+      setActive("saju");
+      record({ kind: "saju", petId: targetId, tab });
+    },
+    [village, pets, record]
+  );
+
+  const openNativePanel = useCallback(
+    (kind: LegacyPanelKind, petId: number | null, opts?: { draft?: MealDraftDto | null }) => {
+      village.selectPet(null);
+      if (kind === "life") {
+        openSajuSheet(petId, "today");
+        return;
+      }
+      setPanel({ kind, petId, draft: opts?.draft ?? null });
+      setActive("panel");
+      record({ kind: "panel", petId, panel: kind });
+    },
+    [village, openSajuSheet, record]
+  );
+
   /** Apply a sheet state coming from the URL (deep link, Forward). */
   const applyUrl = useCallback(
     (s: SheetState | null) => {
@@ -94,8 +123,13 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         setQuickPetId(s.petId);
         setActive("pet");
       } else if (s.kind === "panel" && s.panel) {
-        setPanel({ kind: s.panel as LegacyPanelKind, petId: s.petId, draft: null });
-        setActive("panel");
+        if (s.panel === "life") {
+          setSaju({ petId: s.petId, tab: "today" });
+          setActive("saju");
+        } else {
+          setPanel({ kind: s.panel as LegacyPanelKind, petId: s.petId, draft: null });
+          setActive("panel");
+        }
       } else if (s.kind === "today") setActive("today");
       else if (s.kind === "install") setActive("install");
       else if (s.kind === "weather") setActive("weather");
@@ -107,7 +141,6 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     [showChat]
   );
 
-  // Deep links on first load (e.g. push → /home?chat=12): open without adding history.
   const deepLinked = useRef(false);
   useEffect(() => {
     if (deepLinked.current || pets.length === 0) return;
@@ -130,7 +163,6 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("popstate", onPop);
   }, [applyUrl]);
 
-  // Navigating to another screen never leaves a sheet floating on top of it.
   useEffect(() => {
     if (openedOn.current && openedOn.current !== pathname) {
       openedOn.current = null;
@@ -142,6 +174,14 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
   const api = useMemo<SheetsApi>(
     () => ({
       openChat: (petId, opts) => {
+        if (opts?.action === "saju") {
+          openSajuSheet(petId, "today");
+          return;
+        }
+        if (opts?.action === "camera") {
+          openNativePanel("meal", petId);
+          return;
+        }
         showChat(petId, opts?.action ?? null);
         record({ kind: "chat", petId });
       },
@@ -156,9 +196,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         record({ kind: "today", petId: null });
       },
       openPanel: (kind, petId, opts) => {
-        setPanel({ kind, petId, draft: opts?.draft ?? null });
-        setActive("panel");
-        record({ kind: "panel", petId, panel: kind });
+        openNativePanel(kind, petId, opts);
       },
       openWeather: () => {
         setActive("weather");
@@ -169,10 +207,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         record({ kind: "install", petId: null });
       },
       openSaju: (petId, tab = "today") => {
-        village.selectPet(null);
-        setSaju({ petId, tab });
-        setActive("saju");
-        record({ kind: "saju", petId, tab });
+        openSajuSheet(petId, tab);
       },
       confirm: (opts) =>
         new Promise((resolve) => {
@@ -184,7 +219,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         village.selectPet(null);
       },
     }),
-    [village, showChat, record, close]
+    [village, showChat, openSajuSheet, openNativePanel, record, close]
   );
 
   return (
@@ -202,7 +237,6 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 className="rs-btn rs-btn--primary rs-btn--block"
-                // swaps the sheet in place (one history entry)
                 onClick={() => api.openChat(quickPet.id)}
               >
                 대화하기
@@ -211,11 +245,11 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
           ) : null
         }
       >
-        {quickPet ? <PetQuickActions pet={quickPet} onDone={close} /> : null}
+        {quickPet ? <PetQuickView pet={quickPet} onDone={close} /> : null}
       </BottomSheet>
 
       <BottomSheet open={active === "today"} onClose={close} snaps={[0.6, 0.92]} title="오늘 펫들의 계획">
-        <TodaySheetBody onPick={(id) => api.openPet(id)} />
+        <HonestTodaySheetBody onPick={(id) => api.openPet(id)} />
       </BottomSheet>
 
       <BottomSheet
@@ -250,11 +284,28 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         ) : null}
       </BottomSheet>
 
-      <LegacyPanelSheet
-        open={active === "panel"}
-        kind={panel.kind}
+      <MealSheet
+        open={active === "panel" && panel.kind === "meal"}
         petId={panel.petId}
         draft={panel.draft}
+        onClose={close}
+      />
+
+      <GrowthSheet
+        open={active === "panel" && panel.kind === "evolution"}
+        petId={panel.petId}
+        onClose={close}
+      />
+
+      <ShopSheet
+        open={active === "panel" && panel.kind === "shop"}
+        petId={panel.petId}
+        onClose={close}
+      />
+
+      <GoalSheet
+        open={active === "panel" && panel.kind === "goal"}
+        petId={panel.petId}
         onClose={close}
       />
 
@@ -268,7 +319,6 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         tab={saju.tab}
         onTab={(tab) => {
           setSaju((s) => ({ ...s, tab }));
-          // a tab switch replaces the sheet's own history entry, so Back still closes the sheet
           window.history.replaceState(
             window.history.state,
             "",

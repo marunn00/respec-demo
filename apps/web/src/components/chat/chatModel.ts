@@ -1,5 +1,5 @@
 import type { MealDraftDto } from "@/lib/apiClient";
-import type { AgentReasonFields } from "@/lib/contracts";
+import type { AgentReasonFields, CommitmentDto } from "@/lib/contracts";
 import type { ChatMessageSummary, PetDialogueResult } from "@/lib/llm/agent";
 import type { DailyFortuneSummary } from "@/lib/sajuMeta";
 import type { LastAction } from "@/components/home/homeModel";
@@ -18,7 +18,8 @@ export type ChatAttachment =
   | { kind: "meal_profile" }
   | { kind: "birthday" }
   | { kind: "meal_saved"; slot: string | null; names: string[] }
-  | { kind: "weather"; data: WeatherCardData };
+  | { kind: "weather"; data: WeatherCardData }
+  | { kind: "commitment"; commitment: CommitmentDto };
 
 export interface ChatItem {
   key: string;
@@ -71,6 +72,12 @@ export function cardFromServer(raw: unknown): ChatAttachment | undefined {
       ? (data.names as unknown[]).map(str).filter(Boolean)
       : items.map((i) => str(i.name)).filter(Boolean);
     return { kind: "meal_saved", slot: str(data.slot) || null, names };
+  }
+  if (kind === "commitment") {
+    const rawCom = (data.commitment && typeof data.commitment === "object" ? data.commitment : data) as Loose;
+    if (typeof rawCom.id === "number" && typeof rawCom.title === "string") {
+      return { kind: "commitment", commitment: rawCom as unknown as CommitmentDto };
+    }
   }
   return undefined;
 }

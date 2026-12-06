@@ -17,6 +17,7 @@ import {
   type MealDraftDto,
   type MealProfileDto,
 } from "@/lib/apiClient";
+import type { CommitmentDto } from "@/lib/contracts";
 import type { ChatMessageSummary } from "@/lib/llm/agent";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets, type ChatAutoAction } from "@/components/shell/sheetsContext";
@@ -39,12 +40,15 @@ import {
   userItem,
   type ChatItem,
 } from "./chatModel";
+import { CommitmentCard } from "./CommitmentCard";
 import { MessageBubble, TimeSeparator, TypingBubble } from "./MessageBubble";
 import { SajuCard } from "./SajuCard";
 import { guessSlot, MealDraftCard, type MealDraftSubmit } from "./MealDraftCard";
 import { BirthdayCard, MealProfileCard } from "./InlineCards";
 import { QuickChips, type QuickChip } from "./QuickChips";
 import { ReasonSheet } from "./ReasonSheet";
+import { actOnCommitment, fetchPetCommitments } from "./v4AgentApi";
+import styles from "./agentUi.module.css";
 import { WeatherCard } from "@/components/weather/WeatherCard";
 
 const SLOT_NAMES: Record<string, string> = { breakfast: "아침", lunch: "점심", dinner: "저녁", snack: "간식" };
@@ -98,6 +102,8 @@ export function ChatThread({
   const [mealPrefs, setMealPrefs] = useState<{ showKcal: boolean; needsSetup: boolean; minor: boolean } | null>(null);
   const [online, setOnline] = useState(true);
   const [reasonItem, setReasonItem] = useState<ChatItem | null>(null);
+  const [commitments, setCommitments] = useState<CommitmentDto[]>([]);
+  const [trayOpen, setTrayOpen] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const photos = useRef<Record<string, File>>({});
@@ -171,6 +177,31 @@ export function ChatThread({
   useEffect(() => {
     void loadMealPrefs();
   }, [loadMealPrefs]);
+
+  const loadCommitments = useCallback(async () => {
+    if (!nickname) return;
+    setCommitments(await fetchPetCommitments(nickname, petId, pet?.category));
+  }, [nickname, petId, pet?.category]);
+
+  useEffect(() => {
+    void loadCommitments();
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ petId?: number }>).detail;
+      if (!detail?.petId || detail.petId === petId) void loadCommitments();
+    };
+    window.addEventListener("respec:commitments-changed", onChanged);
+    return () => window.removeEventListener("respec:commitments-changed", onChanged);
+  }, [loadCommitments, petId]);
+
+  const handleCommitmentAction = async (commitmentId: number, action: "accept" | "snooze" | "cancel") => {
+    if (!nickname) return;
+    await actOnCommitment(nickname, petId, commitmentId, action, pet?.category);
+    await loadCommitments();
+    toast.show(
+      action === "accept" ? "약속을 수락했어요" : action === "snooze" ? "확인 시각을 미뤘어요" : "약속을 취소했어요",
+      "success"
+    );
+  };
 
   const shown = useMemo(() => annotateReason(items, life?.lastAction), [items, life?.lastAction]);
 
@@ -446,11 +477,11 @@ export function ChatThread({
 
   const chips: QuickChip[] = [];
   if (meal) {
+    chips.push({ key: "mealSheet", label: "식단 자세히", icon: "records", onClick: () => sheets.openPanel("meal", petId) });
     chips.push({ key: "photo", label: "사진 기록", icon: "camera", onClick: () => void startPhoto(), disabled: Boolean(busyLabel) });
     chips.push({ key: "water", label: "물 한 잔", icon: "water", onClick: () => void drinkWater() });
-    chips.push({ key: "summary", label: "오늘 요약", icon: "records", onClick: () => router.push(`/records?pet=${petId}`) });
   } else if (saju) {
-    chips.push({ key: "saju", label: "오늘 기운", icon: "sparkle", onClick: () => void askSaju(), disabled: Boolean(busyLabel) });
+    chips.push({ key: "saju", label: "오늘 기운", icon: "sparkle", onClick: () => sheets.openSaju(petId, "today") });
     chips.push({ key: "compat", label: "궁합 보기", icon: "heart", onClick: () => sheets.openSaju(petId, "compat") });
     chips.push({ key: "review", label: "하루 돌아보기", icon: "moon", onClick: () => void send("오늘 하루 같이 돌아보자") });
   } else if (pet?.category === "weather") {
@@ -459,6 +490,9 @@ export function ChatThread({
     chips.push({ key: "outfit", label: "뭐 입을까", icon: "shirt", onClick: () => void send("오늘 뭐 입고 나가면 좋을까?") });
   } else {
     chips.push({ key: "goal", label: "오늘 할 일", icon: "list", onClick: () => sheets.openPanel("goal", petId) });
+  }
+  if (pet) {
+    chips.push({ key: "growth", label: "성장", icon: "star", onClick: () => sheets.openPanel("evolution", petId) });
   }
 
   const defaultSlot = guessSlot(kstHour(now));
@@ -524,6 +558,9 @@ export function ChatThread({
                 {item.attachment?.kind === "weather" ? (
                   <WeatherCard data={item.attachment.data} onMore={() => sheets.openWeather()} />
                 ) : null}
+                {item.attachment?.kind === "commitment" ? (
+                  <CommitmentCard commitment={item.attachment.commitment} onAction={handleCommitmentAction} />
+                ) : null}
                 {item.attachment?.kind === "meal_saved" ? (
                   <div className="rs-draft is-saved">
                     <span className="rs-draft__saved-icon" aria-hidden>
@@ -556,6 +593,27 @@ export function ChatThread({
       </div>
 
       {pet ? <ReasonSheet pet={pet} item={reasonItem} onClose={() => setReasonItem(null)} /> : null}
+
+      {commitments.length > 0 ? (
+        <div className={styles.threadTray}>
+          <button
+            type="button"
+            className={styles.trayHeader}
+            aria-expanded={trayOpen}
+            onClick={() => setTrayOpen((v) => !v)}
+          >
+            <span>함께 지키는 약속 · {commitments.length}건</span>
+            <Icon name="chevron" size={16} />
+          </button>
+          {trayOpen ? (
+            <div className={styles.commitmentSection}>
+              {commitments.map((c) => (
+                <CommitmentCard key={c.id} commitment={c} onAction={handleCommitmentAction} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="rs-composer-wrap">
         <QuickChips chips={chips} />
