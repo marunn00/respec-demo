@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma, runSqliteTx } from "../db";
-import { now as clockNow } from "../life/clock";
+import { now as clockNow, kstDateKey, shiftKstDate } from "../life/clock";
+import { computeDailyFortune } from "../saju";
 import { extractCommitment } from "../life/commitments";
 import { recallMemories } from "../life/memory";
 import { emitPetProgressed, recordChatProgressTx } from "../progression";
@@ -88,6 +89,13 @@ export function formatDialogueLifeReadingReply(
 ): string {
   const { saju, dailyFortune, compatibility } = reading;
   if (reading.reading.kind === "saju") {
+    // "내일/모레 운세" answers for that day, computed by the same engine (not today's reading).
+    const ahead = /모레/.test(question) ? 2 : /(내일|낼)/.test(question) ? 1 : 0;
+    if (ahead > 0) {
+      const day = shiftKstDate(kstDateKey(clockNow()), ahead);
+      const f = computeDailyFortune(saju as Parameters<typeof computeDailyFortune>[0], day);
+      return sajuAnswer(saju, f, question, clockNow(), ahead === 2 ? "모레" : "내일");
+    }
     return sajuAnswer(saju, dailyFortune, question, clockNow());
   }
   const who = reading.reading.targetName ? `${reading.reading.targetName}랑은 ` : "";

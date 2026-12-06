@@ -96,12 +96,13 @@ export function sajuAnswer(
   saju: Pick<SajuProfile, "yongshin" | "lacking">,
   f: DailyFortuneSummary | null,
   question = "",
-  at: Date = new Date()
+  at: Date = new Date(),
+  dayLabel = "오늘"
 ): string {
   const boost = saju.yongshin ?? saju.lacking;
   const tip = tipFor(ELEMENT_ACTION_TIPS[boost], at);
   if (!f) {
-    return `너한테는 ${ELEMENT_EASY_LABELS[boost]} 기운이 힘이 돼. 오늘은 ${tip}부터 해 보자.`;
+    return `너한테는 ${ELEMENT_EASY_LABELS[boost]} 기운이 힘이 돼. ${dayLabel}은 ${tip}부터 해 보자.`;
   }
   const focus = f.yongshinMatch
     ? "미뤄 둔 일이나 중요한 결정을 밀고 나가기 좋대."
@@ -121,10 +122,10 @@ export function sajuAnswer(
     return relationCaution ? `${stageCaution} ${relationCaution}` : stageCaution;
   }
   if (/(풀이|자세히|왜|설명|분석)/.test(question)) {
-    const lead = tenGod ? `오늘은 ${f.dayPillar}일이라 ${tenGod} 날이야.` : `오늘은 ${f.dayPillar}일이야.`;
+    const lead = tenGod ? `${dayLabel}은 ${f.dayPillar}일이라 ${tenGod} 날이야.` : `${dayLabel}은 ${f.dayPillar}일이야.`;
     return `${lead} 키워드는 ${rae(f.theme)}. ${focus} ${tip} 같은 걸 해 보면 기운이 잘 맞아.`;
   }
-  return `오늘 키워드는 ${rae(f.theme)}. ${focus} ${tip} 같은 걸 해 보면 좋아.`;
+  return `${dayLabel} 키워드는 ${rae(f.theme)}. ${focus} ${tip} 같은 걸 해 보면 좋아.`;
 }
 
 /** Compatibility in words, never a score (QA P1-14). */
