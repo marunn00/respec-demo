@@ -30,8 +30,9 @@ export function insetsFromBoxes(w: number, h: number, boxes: Box[]): Insets {
   const out: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   for (const b of boxes) {
     if (b.width <= 0 || b.height <= 0) continue;
-    // portrait-shaped boxes hugging a side edge (rail, dock, panel) cover a side band
-    const sideShaped = b.height > b.width && b.width < w * 0.6;
+    // boxes hugging a side edge (rail, dock, panel) cover a side band: either portrait-shaped,
+    // or tall enough to span most of the height (the inbox split view is wider than it is tall)
+    const sideShaped = (b.height > b.width || b.height > h * 0.6) && b.width < w * 0.75;
     if (sideShaped && b.left < w * 0.15) {
       out.left = Math.max(out.left, b.right + GAP);
     } else if (sideShaped && b.right > w * 0.85) {
@@ -42,9 +43,9 @@ export function insetsFromBoxes(w: number, h: number, boxes: Box[]): Insets {
       else out.bottom = Math.max(out.bottom, h - b.top + GAP);
     }
   }
-  // never leave less than 40% of either axis for the world
+  // never leave the world less than ~28% of the width or 35% of the height
   out.left = Math.min(out.left, w * 0.3);
-  out.right = Math.min(out.right, w * 0.6);
+  out.right = Math.min(out.right, w * 0.72);
   out.top = Math.min(out.top, h * 0.3);
   out.bottom = Math.min(out.bottom, h * 0.35);
   return out;
