@@ -5,9 +5,12 @@
  */
 import * as THREE from "three";
 import { composeWearableIcon } from "@respec/pixel-engine";
-import { getCatalogItem } from "../../lib/catalog";
+import { getCatalogItem, isHouseSkinId } from "../../lib/catalog";
 import { buildFurnitureMesh } from "../furniture3d";
 import { resolveThemeSpec, TextureRegistry } from "../textures";
+import {
+  renderProceduralThumbnailDataUrl,
+} from "./collectionThumbnails";
 import {
   paintChecker,
   paintGreenhouseFloor,
@@ -15,7 +18,7 @@ import {
   paintKitchenWall,
 } from "./roomArt";
 import { pixelTexture } from "./pixelArt";
-import { createWorldUniforms, patchRoomMaterial } from "./worldShader";
+import { createWorldUniforms, patchRoomMaterial, patchWorldMaterial } from "./worldShader";
 
 const DEFAULT_INK: [number, number, number] = [28, 22, 38];
 const MAX_CACHE_ENTRIES = 128;
@@ -373,9 +376,43 @@ export interface ThumbnailRenderOptions {
   textures?: TextureRegistry;
 }
 
+function buildYardMiniMesh(itemId: string): THREE.Group | null {
+  if (itemId !== "yard_mailbox" && itemId !== "yard_pinwheel") return null;
+  const group = new THREE.Group();
+  const uniforms = getScratch().uniforms;
+  const addPart = (w: number, h: number, d: number, x: number, y: number, z: number, color: string) => {
+    const mat = new THREE.MeshLambertMaterial({ color });
+    patchWorldMaterial(mat, uniforms, { cloud: false });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+  };
+  if (itemId === "yard_mailbox") {
+    addPart(0.08, 0.48, 0.08, 0, 0.24, 0, "#875f44");
+    addPart(0.24, 0.18, 0.3, 0, 0.54, 0, "#cf5b4e");
+    addPart(0.2, 0.05, 0.28, 0, 0.64, 0, "#e37466");
+    addPart(0.04, 0.12, 0.03, 0.13, 0.58, -0.06, "#ffd85a");
+    addPart(0.18, 0.05, 0.03, 0, 0.56, 0.16, "#fbf6ec");
+  } else {
+    addPart(0.56, 0.12, 0.42, 0, 0.06, 0, "#b8b2a6");
+    addPart(0.46, 0.04, 0.32, 0, 0.13, 0, "#5c9e56");
+    addPart(0.05, 0.55, 0.05, 0, 0.4, 0, "#9c6d49");
+    for (let k = 0; k < 4; k++) {
+      const mat = new THREE.MeshLambertMaterial({ color: k % 2 ? "#69b8d4" : "#fbf6ec" });
+      patchWorldMaterial(mat, uniforms, { cloud: false });
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.07, 0.025).translate(0.09, 0, 0), mat);
+      blade.position.set(0, 0.66, 0.04);
+      blade.rotation.z = (k * Math.PI) / 2;
+      group.add(blade);
+    }
+    addPart(0.05, 0.05, 0.05, 0, 0.66, 0.05, "#ffd85a");
+  }
+  return group;
+}
+
 /**
  * Generates and caches a crisp 64×64 (or custom `size`) transparent PNG data URL
- * for any catalog furniture, room theme, or wearable item.
+ * for any catalog item, house skin, or collection/gift item key.
  */
 export async function renderItemThumbnail(
   itemId: string,
@@ -387,8 +424,23 @@ export async function renderItemThumbnail(
   const cached = thumbnailCache.get(cacheKey);
   if (cached) return cached;
 
+  // House skins use bespoke cottage facade pixel art (including "skin_default").
+  if (isHouseSkinId(itemId)) {
+    const url = renderProceduralThumbnailDataUrl(itemId, s);
+    return url ? setCached(cacheKey, url) : null;
+  }
+
   const item = getCatalogItem(itemId);
-  if (!item || typeof document === "undefined") return null;
+  if (!item) {
+    // Collection & gift keys (creatures, constellations, seasonal, foods, keepsakes, saju cards).
+    const procUrl = renderProceduralThumbnailDataUrl(itemId, s);
+    return procUrl ? setCached(cacheKey, procUrl) : null;
+  }
+
+  if (typeof document === "undefined") {
+    const procUrl = renderProceduralThumbnailDataUrl(itemId, s);
+    return procUrl ? setCached(cacheKey, procUrl) : null;
+  }
 
   const paletteHex = item.paletteHex ?? "#8d7b68";
 
@@ -414,8 +466,18 @@ export async function renderItemThumbnail(
     return fb ? setCached(cacheKey, fb) : null;
   }
 
+  // Yard props without a furniture3d mesh use buildYardMiniMesh in WebGL or procedural sprite fallback.
+  const yardMini = renderer ? buildYardMiniMesh(itemId) : null;
+  if (yardMini && renderer) {
+    const url = renderObjectToDataUrl(yardMini, s, renderer);
+    disposeTempGroup(yardMini);
+    if (url) return setCached(cacheKey, url);
+  }
+
   // furniture
   if (!renderer) {
+    const proc = renderProceduralThumbnailDataUrl(itemId, s);
+    if (proc) return setCached(cacheKey, proc);
     const fb = renderFallbackSwatch(s, paletteHex);
     return fb ? setCached(cacheKey, fb) : null;
   }
@@ -423,6 +485,8 @@ export async function renderItemThumbnail(
   const url = renderObjectToDataUrl(built.group, s, renderer);
   disposeTempGroup(built.group);
   if (url) return setCached(cacheKey, url);
+  const proc = renderProceduralThumbnailDataUrl(itemId, s);
+  if (proc) return setCached(cacheKey, proc);
   const fb = renderFallbackSwatch(s, paletteHex);
   return fb ? setCached(cacheKey, fb) : null;
 }
