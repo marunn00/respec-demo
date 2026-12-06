@@ -18,6 +18,8 @@ async function loadPixelEngine() {
     ]);
     composePetFrame = engineMod.composePetFrame;
     GRID_SIZE = engineMod.GRID_SIZE || 32;
+    avatarEl.width = GRID_SIZE;
+    avatarEl.height = GRID_SIZE;
     const manifest = manifestMod && manifestMod.default ? manifestMod.default : manifestMod;
     SUPPORTED_SPECIES = manifest && Array.isArray(manifest.species) ? manifest.species : null;
   } catch {

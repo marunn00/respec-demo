@@ -556,6 +556,8 @@ async function handleServerEvent(event) {
     case "water_logged":
     case "pet_evolved":
     case "pet_updated":
+    case "gift_found":
+    case "collection_unlocked":
       if (event.type === "pet_evolved" || event.type === "pet_updated") {
         refreshMyPets().catch(() => {});
       }
@@ -571,6 +573,15 @@ async function handleServerEvent(event) {
         pet: entry.pet,
         tasks: entry.tasks,
       });
+      return;
+
+    case "pet_progressed":
+      refreshMyPets().catch(() => {});
+      if (entry) await refreshPetSnapshot(entry).catch(() => {});
+      return;
+
+    case "ritual_updated":
+      if (entry) await refreshPetSnapshot(entry).catch(() => {});
       return;
 
     default:

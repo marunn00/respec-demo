@@ -47,6 +47,8 @@ const EVENT_BUBBLE_COPY = {
   pet_evolved: "우와, 나 새로운 모습이 됐어!",
   meal_logged: "기록 고마워! 맛있게 먹었어?",
   water_logged: "물 마신 거 봤어. 잘했어!",
+  gift_found: "산책하다가 작은 선물을 주워 왔어!",
+  collection_unlocked: "새로운 도감 조각을 모았어!",
 };
 
 /** Short 반말 bubble line for a server event type (no emoji), or null. */

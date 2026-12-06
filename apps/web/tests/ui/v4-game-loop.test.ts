@@ -11,6 +11,7 @@ import {
   mergeCollectionCatalog,
   nextUnclaimedGift,
   ritualSummary,
+  shouldFetchInitialGame,
 } from "@/components/game/gameModel";
 import {
   claimGift,
@@ -102,6 +103,13 @@ describe("v4 game model (rituals, gifts, collection)", () => {
     expect(isHudWithinBudget(180, 844)).toBe(true);
     expect(isHudWithinBudget(211, 844)).toBe(true);
     expect(isHudWithinBudget(260, 844)).toBe(false);
+  });
+
+  it("gates initial GameProvider fetch on both nickname and devClockLoaded", () => {
+    expect(shouldFetchInitialGame(null, false)).toBe(false);
+    expect(shouldFetchInitialGame("demo", false)).toBe(false);
+    expect(shouldFetchInitialGame(null, true)).toBe(false);
+    expect(shouldFetchInitialGame("demo", true)).toBe(true);
   });
 });
 

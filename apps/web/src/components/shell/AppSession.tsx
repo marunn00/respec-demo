@@ -48,6 +48,7 @@ interface SessionValue {
   inboxLive: boolean;
   inboxLoaded: boolean;
   devClock: DevClockDto;
+  devClockLoaded: boolean;
   /** Current time, following the server dev clock when it is overridden. */
   now: Date;
   notice: InAppNotice | null;
@@ -108,6 +109,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
   const [inboxLive, setInboxLive] = useState(false);
   const [inboxLoaded, setInboxLoaded] = useState(false);
   const [devClock, setDevClockState] = useState<DevClockDto>({ at: new Date().toISOString(), overridden: false, enabled: false });
+  const [devClockLoaded, setDevClockLoaded] = useState(false);
   const [clockFetchedAt, setClockFetchedAt] = useState(() => Date.now());
   const [tick, setTick] = useState(() => Date.now());
   const [noticeQueue, setNoticeQueue] = useState<NoticeQueue<InAppNotice>>(() => createNoticeQueue());
@@ -245,11 +247,16 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
       if (cancelled) return;
       await Promise.all([refreshInbox(), refreshLife()]);
     })();
-    getDevClock().then((c) => {
-      if (cancelled) return;
-      setDevClockState(c);
-      setClockFetchedAt(Date.now());
-    });
+    getDevClock()
+      .then((c) => {
+        if (cancelled) return;
+        setDevClockState(c);
+        setClockFetchedAt(Date.now());
+        setDevClockLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setDevClockLoaded(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -423,6 +430,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
     inboxLive,
     inboxLoaded,
     devClock,
+    devClockLoaded,
     now,
     notice,
     threadSeq,

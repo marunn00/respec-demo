@@ -247,3 +247,8 @@ export function isHudWithinBudget(hudHeightPx: number, viewportHeightPx: number)
   if (viewportHeightPx <= 0) return false;
   return hudHeightPx / viewportHeightPx <= 0.25;
 }
+
+/** True only once the signed-in nickname and initial devClock state are both resolved. */
+export function shouldFetchInitialGame(nickname: string | null, devClockLoaded: boolean): boolean {
+  return Boolean(nickname && devClockLoaded);
+}

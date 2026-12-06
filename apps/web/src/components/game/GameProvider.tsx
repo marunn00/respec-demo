@@ -27,7 +27,7 @@ import {
   fetchWorldCollectibles,
   playClash,
 } from "./gameApi";
-import { nextUnclaimedGift } from "./gameModel";
+import { nextUnclaimedGift, shouldFetchInitialGame } from "./gameModel";
 
 export type GameSheetState =
   | { kind: "collection"; filter: CollectionKind | "all" }
@@ -69,7 +69,7 @@ export function useGame(): GameContextValue {
 }
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
-  const { nickname, pets, lastEvent, devClock } = useSession();
+  const { nickname, pets, lastEvent, devClock, devClockLoaded } = useSession();
   const toast = useToast();
   const village = useVillage();
 
@@ -81,6 +81,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [clash, setClash] = useState<ClashTodayDto | null>(null);
   const [activeSheet, setActiveSheet] = useState<GameSheetState>(null);
   const [busy, setBusy] = useState(false);
+  const refreshSeqRef = useRef(0);
 
   const openCollection = useCallback((filter: CollectionKind | "all" = "all") => {
     setActiveSheet({ kind: "collection", filter });
@@ -99,6 +100,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshGame = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     const atIso = devClock.overridden ? devClock.at : undefined;
     const [r, s, c, g, w, ch] = await Promise.all([
       fetchRitualToday(nickname),
@@ -108,6 +110,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       fetchWorldCollectibles(nickname),
       fetchClashToday(nickname),
     ]);
+    if (seq !== refreshSeqRef.current) return;
     setRitual(r);
     setSeason(s);
     setCollections(c);
@@ -117,8 +120,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, [nickname, devClock.overridden, devClock.at]);
 
   useEffect(() => {
+    if (!shouldFetchInitialGame(nickname, devClockLoaded)) return;
     void refreshGame();
-  }, [refreshGame]);
+  }, [nickname, devClockLoaded, refreshGame]);
 
   // Refresh game state on live SSE events
   useEffect(() => {
