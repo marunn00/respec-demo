@@ -88,7 +88,7 @@ export function formatDialogueLifeReadingReply(
 ): string {
   const { saju, dailyFortune, compatibility } = reading;
   if (reading.reading.kind === "saju") {
-    return sajuAnswer(saju, dailyFortune, question);
+    return sajuAnswer(saju, dailyFortune, question, clockNow());
   }
   const who = reading.reading.targetName ? `${reading.reading.targetName}랑은 ` : "";
   const synergyEasy =
@@ -1045,7 +1045,7 @@ export async function runPetDialogue(
     pet.category !== "weather" &&
     pet.category !== "meal" &&
     ai.intent === "chat" &&
-    /(운세|사주|기운|풀이|오늘\s*(어때|어떨|어떤\s*날)|궁합|연애운)/.test(message)
+    /(운세|사주|기운|풀이|조심|주의|오늘\s*(어때|어떨|어떤\s*날)|궁합|연애운)/.test(message)
   ) {
     ai.intent = "generate_reading";
     ai.readingKind = /궁합/.test(message) ? "compat" : /연애/.test(message) ? "love" : "saju";
