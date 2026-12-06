@@ -62,4 +62,48 @@ describe("v3 demo seed", () => {
       expect(dto.agenda?.length).toBeGreaterThanOrEqual(3);
     }
   });
+
+  it("opens into a lived-in v4 world (collections, gifts, collectibles, rituals, bond spread, house decor, wallet) and is idempotent", async () => {
+    await seedDatabase({ variant: "v3" });
+    const demo = await prisma.user.findUniqueOrThrow({
+      where: { nickname: "demo" },
+      include: {
+        pets: { include: { room: { include: { yardItems: true } } } },
+        collections: true,
+        gifts: { where: { claimed: false } },
+        worldCollectibles: true,
+        ritualDays: true,
+      },
+    });
+    expect(demo.points).toBeGreaterThanOrEqual(500);
+    expect(demo.clovers).toBeGreaterThanOrEqual(3);
+
+    const byeol = demo.pets.find((p) => p.name === "별이")!;
+    const kong = demo.pets.find((p) => p.name === "콩이")!;
+    const gureum = demo.pets.find((p) => p.name === "구름이")!;
+    expect(byeol.bondLevel).toBe(4);
+    expect(kong.bondLevel).toBe(3);
+    expect(gureum.bondLevel).toBe(2);
+
+    expect(byeol.room?.houseSkinId).toBe("skin_starlight_roof");
+    expect((byeol.room?.yardItems.length ?? 0) + (kong.room?.yardItems.length ?? 0)).toBeGreaterThanOrEqual(2);
+
+    expect(demo.collections.length).toBeGreaterThanOrEqual(3);
+    expect(demo.collections.every((c) => Boolean(c.note))).toBe(true);
+
+    // One unclaimed gift per pet type
+    const giftPetIds = new Set(demo.gifts.map((g) => g.petId));
+    expect(giftPetIds.size).toBe(3);
+    for (const pet of demo.pets) expect(giftPetIds.has(pet.id)).toBe(true);
+
+    const today = kstDateKey(new Date());
+    expect(demo.worldCollectibles.filter((w) => w.date === today)).toHaveLength(4);
+
+    // Ritual history: mostly lit, 1 shielded day, today 0 lamps lit
+    const shieldedDays = demo.ritualDays.filter((r) => r.shielded);
+    expect(shieldedDays).toHaveLength(1);
+    const todayRitual = demo.ritualDays.find((r) => r.date === today);
+    expect(todayRitual).toBeUndefined();
+    expect(demo.warmth).toBeGreaterThan(0);
+  });
 });

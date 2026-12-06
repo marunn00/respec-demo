@@ -1,5 +1,8 @@
 import path from "path";
+import { listDailyWorldCollectibles } from "../src/lib/collectibles";
 import { prisma } from "../src/lib/db";
+import { kstDateKey, now as clockNow, shiftKstDate } from "../src/lib/life/clock";
+import { kstWeekStart } from "../src/lib/rituals";
 import {
   computeDailyFortune,
   computeFourPillars,
@@ -53,17 +56,28 @@ export async function seedDatabase(opts: SeedOptions = {}): Promise<void> {
 }
 
 /** KST "YYYY-MM-DD" for an instant. */
-function kstDate(d = new Date()): string {
-  return new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+function kstDate(): string {
+  return kstDateKey(clockNow());
 }
 
 /**
- * v3 demo account (spec §10, plan Task 4.5): demo (born 2004-03-15 09시) with
- * saju pet 별이 (spirit, form 2) and meal pet 콩이 (panda, form 1, adult balance profile,
- * no lunch logged today), each with a pet-written agenda for today.
+ * v3/v4 demo account (spec §10): demo (born 2004-03-15 09시) with
+ * saju pet 별이 (spirit, form 2, bond 4), meal pet 콩이 (panda, form 1, bond 3),
+ * and weather pet 구름이 (penguin, form 1, bond 2), plus lived-in v4 collections,
+ * unclaimed gifts, daily world collectibles, house skin/yard props, and ritual history.
  */
 export async function seedLivingDemo(): Promise<void> {
+  const today = kstDate();
+  const yesterday = shiftKstDate(today, -1);
+  const weekStart = kstWeekStart(today);
+
   const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" } });
+  await prisma.cardMatch.deleteMany({ where: { userId: demo.id } });
+  await prisma.worldCollectible.deleteMany({ where: { userId: demo.id } });
+  await prisma.petGift.deleteMany({ where: { userId: demo.id } });
+  await prisma.collectionEntry.deleteMany({ where: { userId: demo.id } });
+  await prisma.dailyRitualProgress.deleteMany({ where: { userId: demo.id } });
+  await prisma.pointLog.deleteMany({ where: { userId: demo.id } });
   await prisma.pet.deleteMany({ where: { userId: demo.id } });
   await prisma.user.update({
     where: { id: demo.id },
@@ -72,6 +86,13 @@ export async function seedLivingDemo(): Promise<void> {
       birthDate: "2004-03-15",
       birthHour: 9,
       birthMinute: 0,
+      points: 650,
+      clovers: 5,
+      warmth: 6,
+      warmthLastDate: yesterday,
+      streakShields: 1,
+      shieldRefillWeek: weekStart,
+      welcomeBackDate: "",
       activePetId: null,
       // Weather pet: Seoul cell (rounded to 0.1°), leaves home at 08:30 (umbrella alerts).
       locationName: "서울",
@@ -98,13 +119,25 @@ export async function seedLivingDemo(): Promise<void> {
       level: 5,
       bondXp: 90,
       bondLevel: 4,
-      streak: 3,
+      streak: 6,
       mood: "calm",
-      room: { create: { themeId: "theme_observatory" } },
+      room: {
+        create: {
+          themeId: "theme_observatory",
+          houseSkinId: "skin_starlight_roof",
+          yardItems: {
+            create: [
+              { itemId: "yard_bench", x: 0, z: 0, rotation: 0 },
+              { itemId: "yard_lantern", x: 2, z: 0, rotation: 0 },
+              { itemId: "yard_mailbox", x: 2, z: 1, rotation: 0 },
+            ],
+          },
+        },
+      },
     },
   });
 
-  const beforeDawn = new Date(`${kstDate()}T06:30:00+09:00`);
+  const beforeDawn = new Date(`${today}T06:30:00+09:00`);
   await prisma.evolutionLog.create({
     data: {
       petId: byeol.id,
@@ -131,13 +164,21 @@ export async function seedLivingDemo(): Promise<void> {
       // "panda" joins SpeciesId with the designer v4 engine (W1); widen until then.
       genomeJson: makeGenome({ species: "panda" as string as PetGenome["species"], formStage: 1, archetype: "밥 잘 챙기는 친구" }),
       wearablesJson: makeWearables(),
-      xp: 60,
-      level: 2,
-      bondXp: 40,
-      bondLevel: 2,
-      streak: 1,
+      xp: 110,
+      level: 3,
+      bondXp: 65,
+      bondLevel: 3,
+      streak: 3,
       mood: "calm",
-      room: { create: { themeId: "theme_kitchen" } },
+      room: {
+        create: {
+          themeId: "theme_kitchen",
+          houseSkinId: "skin_herb_cottage",
+          yardItems: {
+            create: [{ itemId: "yard_pinwheel", x: 0, z: 1, rotation: 0 }],
+          },
+        },
+      },
       mealProfile: {
         create: { sex: "F", heightCm: 163, weightKg: 54, activity: 2, mode: "balance", showKcal: true, cupMl: 250 },
       },
@@ -156,15 +197,16 @@ export async function seedLivingDemo(): Promise<void> {
       archetype: "하늘을 읽는 꼬마 기상캐스터",
       genomeJson: makeGenome({ species: "penguin" as string as PetGenome["species"], formStage: 1, archetype: "하늘을 읽는 꼬마 기상캐스터" }),
       wearablesJson: makeWearables(),
-      xp: 20,
-      level: 1,
-      bondXp: 25,
-      bondLevel: 1,
-      streak: 0,
+      xp: 55,
+      level: 2,
+      bondXp: 35,
+      bondLevel: 2,
+      streak: 1,
       mood: "calm",
       room: {
         create: {
           themeId: "theme_greenhouse",
+          houseSkinId: "skin_default",
           furniture: {
             create: [
               { itemId: "camp_chair", x: 3, y: 1, rotation: 0 },
@@ -178,16 +220,25 @@ export async function seedLivingDemo(): Promise<void> {
     },
   });
 
-  await prisma.inventoryItem.upsert({
-    where: { userId_itemId: { userId: demo.id, itemId: "theme_kitchen" } },
-    create: { userId: demo.id, itemId: "theme_kitchen", type: "room_theme", quantity: 1, starterQty: 1, purchasedQty: 0 },
-    update: { starterQty: 1 },
-  });
-  await prisma.inventoryItem.upsert({
-    where: { userId_itemId: { userId: demo.id, itemId: "theme_greenhouse" } },
-    create: { userId: demo.id, itemId: "theme_greenhouse", type: "room_theme", quantity: 1, starterQty: 1, purchasedQty: 0 },
-    update: { starterQty: 1 },
-  });
+  const demoStarterInventory = [
+    { itemId: "theme_kitchen", type: "room_theme" },
+    { itemId: "theme_greenhouse", type: "room_theme" },
+    { itemId: "skin_starlight_roof", type: "room_theme" },
+    { itemId: "skin_herb_cottage", type: "room_theme" },
+    { itemId: "plant_monstera", type: "furniture" },
+    { itemId: "rug_woven", type: "furniture" },
+    { itemId: "yard_bench", type: "furniture" },
+    { itemId: "yard_lantern", type: "furniture" },
+    { itemId: "yard_mailbox", type: "furniture" },
+    { itemId: "yard_pinwheel", type: "furniture" },
+  ];
+  for (const inv of demoStarterInventory) {
+    await prisma.inventoryItem.upsert({
+      where: { userId_itemId: { userId: demo.id, itemId: inv.itemId } },
+      create: { userId: demo.id, itemId: inv.itemId, type: inv.type, quantity: 1, starterQty: 1, purchasedQty: 0 },
+      update: { type: inv.type, starterQty: 1 },
+    });
+  }
 
   await prisma.user.update({ where: { id: demo.id }, data: { activePetId: byeol.id } });
 
@@ -199,7 +250,6 @@ export async function seedLivingDemo(): Promise<void> {
     ],
   });
 
-  const today = kstDate();
   await prisma.petAgenda.createMany({
     data: [
       {
@@ -290,10 +340,180 @@ export async function seedLivingDemo(): Promise<void> {
       { petId: gureum.id, at: ago(20), kind: "tidy_home", text: "구름이가 집을 깨끗이 정리했어" },
     ],
   });
+
+  // v4 lived-in world: collection entries with pet notes, 1 unclaimed gift per pet type,
+  // today's deterministic world collectibles, and a 7-day ritual history with 1 shielded day
+  // while leaving today at 0 lamps lit so the user can light all 3 live.
+  await prisma.collectionEntry.createMany({
+    data: [
+      {
+        userId: demo.id,
+        petId: byeol.id,
+        kind: "constellation",
+        itemKey: "star_dipper",
+        rarity: 1,
+        count: 2,
+        note: "관측대 망원경으로 같이 찾은 첫 별자리야",
+        discoveredAt: ago(1600),
+      },
+      {
+        userId: demo.id,
+        petId: byeol.id,
+        kind: "saju_card",
+        itemKey: "element_wood",
+        rarity: 1,
+        count: 1,
+        note: "아침 기운을 읽고 남긴 청목 부적이야",
+        discoveredAt: ago(900),
+      },
+      {
+        userId: demo.id,
+        petId: kong.id,
+        kind: "keepsake",
+        itemKey: "shell_chime",
+        rarity: 1,
+        count: 1,
+        note: "해변 산책길에서 콩이가 고운 조개를 골랐어",
+        discoveredAt: ago(700),
+      },
+      {
+        userId: demo.id,
+        petId: gureum.id,
+        kind: "keepsake",
+        itemKey: "weather_prism",
+        rarity: 2,
+        count: 1,
+        note: "비 온 뒤 하늘에서 무지개 빛을 유리병에 담아 왔어",
+        discoveredAt: ago(300),
+      },
+    ],
+  });
+
+  const yesterdayFoundAt = new Date(`${yesterday}T19:00:00+09:00`);
+  const giftExpiresAt = new Date(at0655.getTime() + 2 * 86_400_000);
+  await prisma.petGift.createMany({
+    data: [
+      {
+        userId: demo.id,
+        petId: byeol.id,
+        kind: "constellation",
+        itemKey: "star_aurora",
+        name: "별숲 오로라 리본",
+        note: "밤하늘을 바라보다가 별이가 별숲 오로라 리본을(를) 담아 왔어",
+        foundDate: yesterday,
+        foundAt: yesterdayFoundAt,
+        expiresAt: giftExpiresAt,
+        claimed: false,
+      },
+      {
+        userId: demo.id,
+        petId: kong.id,
+        kind: "food",
+        itemKey: "herb_basil",
+        name: "향긋한 바질 잎",
+        note: "텃밭을 돌보다가 콩이가 향긋한 바질 잎을(를) 찾아냈어",
+        foundDate: yesterday,
+        foundAt: yesterdayFoundAt,
+        expiresAt: giftExpiresAt,
+        claimed: false,
+      },
+      {
+        userId: demo.id,
+        petId: gureum.id,
+        kind: "keepsake",
+        itemKey: "starwood_pinecone",
+        name: "별숲 황금 솔방울",
+        note: "섬을 산책하다가 구름이가 별숲 황금 솔방울을(를) 주워 왔어",
+        foundDate: yesterday,
+        foundAt: yesterdayFoundAt,
+        expiresAt: giftExpiresAt,
+        claimed: false,
+      },
+    ],
+  });
+
+  await listDailyWorldCollectibles(demo.id, at0655);
+
+  await prisma.dailyRitualProgress.createMany({
+    data: [
+      {
+        userId: demo.id,
+        date: shiftKstDate(today, -7),
+        energyDone: true,
+        energyPetId: byeol.id,
+        mealDone: true,
+        mealPetId: kong.id,
+        talkDone: false,
+        shielded: false,
+      },
+      {
+        userId: demo.id,
+        date: shiftKstDate(today, -6),
+        energyDone: true,
+        energyPetId: byeol.id,
+        mealDone: true,
+        mealPetId: kong.id,
+        talkDone: true,
+        talkPetId: byeol.id,
+        shielded: false,
+      },
+      {
+        userId: demo.id,
+        date: shiftKstDate(today, -5),
+        energyDone: true,
+        energyPetId: gureum.id,
+        mealDone: true,
+        mealPetId: kong.id,
+        talkDone: false,
+        shielded: false,
+      },
+      {
+        userId: demo.id,
+        date: shiftKstDate(today, -4),
+        energyDone: false,
+        mealDone: false,
+        talkDone: false,
+        shielded: true,
+      },
+      {
+        userId: demo.id,
+        date: shiftKstDate(today, -3),
+        energyDone: true,
+        energyPetId: byeol.id,
+        mealDone: true,
+        mealPetId: kong.id,
+        talkDone: true,
+        talkPetId: gureum.id,
+        shielded: false,
+      },
+      {
+        userId: demo.id,
+        date: shiftKstDate(today, -2),
+        energyDone: true,
+        energyPetId: gureum.id,
+        mealDone: false,
+        talkDone: true,
+        talkPetId: kong.id,
+        shielded: false,
+      },
+      {
+        userId: demo.id,
+        date: shiftKstDate(today, -1),
+        energyDone: true,
+        energyPetId: byeol.id,
+        mealDone: true,
+        mealPetId: kong.id,
+        talkDone: true,
+        talkPetId: byeol.id,
+        shielded: false,
+      },
+    ],
+  });
 }
 
 async function seedLegacy(): Promise<void> {
   // Clean existing records idempotently in reverse dependency order
+  await prisma.cardMatch.deleteMany();
   await prisma.worldCollectible.deleteMany();
   await prisma.petGift.deleteMany();
   await prisma.collectionEntry.deleteMany();
@@ -302,6 +522,7 @@ async function seedLegacy(): Promise<void> {
   await prisma.chatMessage.deleteMany();
   await prisma.evolutionLog.deleteMany();
   await prisma.pointLog.deleteMany();
+  await prisma.placedYardItem.deleteMany();
   await prisma.placedFurniture.deleteMany();
   await prisma.petRoom.deleteMany();
   await prisma.inventoryItem.deleteMany();
