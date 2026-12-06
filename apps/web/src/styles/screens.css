@@ -2339,19 +2339,23 @@
 }
 
 .rs-meals {
+  /* v5: meals are rows in one list with dividers */
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--surface);
 }
 .rs-meal {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 14px 16px;
+  min-height: 44px;
+  padding: 12px 0;
   border: 0;
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   text-align: left;
   color: var(--ink);
   cursor: pointer;
@@ -2385,12 +2389,14 @@
   font-size: var(--fs-15);
   font-weight: 600;
 }
+.rs-meal + .rs-meal {
+  border-top: 1px solid var(--line);
+}
 .rs-meal--empty {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   background: transparent;
-  border: 1.5px dashed var(--line-2);
   box-shadow: none;
 }
 .rs-meal__empty {

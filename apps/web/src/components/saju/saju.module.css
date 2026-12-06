@@ -471,7 +471,6 @@
   background: var(--sj-surface);
 }
 .shell .glyph,
-.shell .luckyItem,
 .shell .dwItem {
   background: var(--sj-surface-2);
 }
