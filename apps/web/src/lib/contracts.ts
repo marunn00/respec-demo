@@ -510,6 +510,12 @@ export type ChatComponentDto = { id: string } & (
   | { type: "Stepper"; bind: string; min: number; max: number; step: number; label: string; unit?: string }
   | { type: "TextField"; bind: string; placeholder?: string; label?: string }
   | { type: "Divider" }
+  // v4.3 additions for pet-specific chat rooms
+  | { type: "DateField"; bind: string; label?: string; min?: string; max?: string } // YYYY-MM-DD
+  | { type: "TimeField"; bind: string; label?: string; stepMinutes?: number } // HH:MM
+  | { type: "SearchSelect"; bind: string; label?: string; placeholder?: string; source: "foods"; multiple?: boolean }
+  | { type: "Cups"; label: string; filled: number; total: number; action?: ChatActionDto } // water glasses; tap = action
+  | { type: "Slots"; items: { label: string; state: "done" | "empty" | "now"; caption?: string; action?: ChatActionDto }[] } // meal slots, day strip
 );
 
 /** One renderable surface attached to a pet message. Components are a flat list (adjacency by id). */
@@ -583,3 +589,13 @@ export type {
   ShopCatalogResponseDto,
   ShopBuyStudioResultDto,
 } from "./decor/types";
+
+/** v4.3 pet-specific chat room (A2UI-lite). GET /api/pets/[id]/chat/home?nickname= → { ok, home: ChatRoomHomeDto }
+ *  Refetch on SSE meal_logged / water_logged / weather_updated / life_state_changed / ritual_updated.
+ *  GET /api/foods/search?nickname=&q= → { ok, items: { code, name, servingLabel }[] } (SearchSelect source "foods"). */
+export interface ChatRoomHomeDto {
+  /** Pinned "오늘" board at the top of the chat (collapsible). */
+  board: ChatSurfaceDto;
+  /** Pet-specific tool tray above the composer; tapping opens the tool's surface inline (as a pending user-side card). */
+  tools: { id: string; label: string; icon: string; surface: ChatSurfaceDto | null; action?: ChatActionDto }[];
+}
