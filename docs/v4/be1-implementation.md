@@ -47,4 +47,13 @@ Verification history: first full suite 686/689 (old done/seed expectations plus 
 
 Final self-review (no helper agents permitted): found two explanation defects, not missing core side effects. A cap-suppressed contact was labelled waited, and a deterministically extracted owner fact lacked owner provenance metadata. Two added regressions failed, then passed after fixes; 9/9 receipt+memory tests and tsc green. Model-generated memory notes are now hypotheses in metadata and visibly qualified when recalled. One final whole-suite run verifies this fix pass. Minor deferred: optional society behavior and per-device cold/warm/load benchmarking; no other V4-WIRE or ownership changes are pending.
 
+## 최종 전달 검증
+
+- 전체 `npx vitest run`: **78개 파일, 696/696 통과**, 74.47초. 이전 pixel 성능 실패 이력과 단독 27/27 통과는 위에 보존했습니다.
+- `npx tsc --noEmit -p .`: 종료 코드 0. `git diff --check`: 통과. 자체 개발 서버 3615 종료, 임시 `.next-be1-impl`·graft 캐시와 자동 설정 변경 정리, Raon `/health`는 계속 `ok`였습니다.
+- 실제 API: commitments GET/POST, decisions GET, memories GET/POST/PATCH/DELETE, preferences GET/PATCH, 기존 life-state와 chat/meal 경로 연결. 과거 메시지의 영수증은 지어내지 않으며 신규 결정부터 제공합니다.
+- 스키마 변경은 BE-1 구역에 신규 5개 모델만 추가했습니다. `contracts.ts/types.ts/db.ts/events.ts`는 총괄·BE-2 변경을 병합했을 뿐 직접 편집하지 않았습니다. 승인받은 테스트 및 `meal/vision.ts` 외의 소유권 변경 요청은 없습니다.
+- 주요 커밋: `a529c29` 상태, `89911ee` 약속, `a6e469e` 영수증/outbox, `f934f85` 기억/선호, `40c35d0` BE-2 병합, `682aef8` 로컬 후보 선택, `bed19d6` 연락 중재·성장·선물·replay, `e4b6fa1` 설명 정확성.
+- 구현은 전부 실제 어댑터입니다. `V4-WIRE` 목업 0개. push 기기 전달·UI 시각 수용·cold/warm 동시 부하 성능은 이번 검증에 포함하지 않았습니다. 선택 사항인 society 1단계는 후속 작업입니다.
+
 Original measured baseline: judgment 24/34 raw, 33/34 pipeline; tools 18/20 raw, 19/20 pipeline; latencies p50/p95 1562/1997 ms and 1640.5/2173 ms respectively.
