@@ -90,7 +90,8 @@
 }
 
 .rs-root[data-time="night"],
-.rs-scope[data-time="night"] {
+.rs-scope[data-time="night"],
+.rs-root[data-time="night"] .rs-scope {
   color-scheme: dark;
   --bg: #0b1626;
   --bg-2: #102036;

@@ -491,3 +491,10 @@ html[data-vt="back"]::view-transition-new(root) {
 .rs-bento__talk:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .rs-bento__pet-top .rs-bento__pet-text { flex: 1 1 auto; }
 .rs-bento__pet .rs-activity__pulse { background: var(--pet-color); }
+
+/* While decorating, the home column, its handle and pill step aside so nothing peeks behind the drawer. */
+.rs-root:has([aria-label="꾸미기 스튜디오"]:not([data-hidden="true"])) .rs-column,
+.rs-root:has([aria-label="꾸미기 스튜디오"]:not([data-hidden="true"])) .rs-panel-handle,
+.rs-root:has([aria-label="꾸미기 스튜디오"]:not([data-hidden="true"])) .rs-panel-pill {
+  visibility: hidden;
+}

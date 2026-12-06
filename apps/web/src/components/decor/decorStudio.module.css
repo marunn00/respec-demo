@@ -832,3 +832,4 @@
 .cardElsewhere { border-color: var(--line); background: var(--surface); }
 .cardOut { opacity: 1; }
 .infoPill, .pickBanner { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+
