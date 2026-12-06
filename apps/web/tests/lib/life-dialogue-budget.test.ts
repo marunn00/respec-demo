@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { DIALOGUE_JSON_SCHEMA, buildDialogueSystemPrompt } from "@/lib/llm/agent";
 
-it("does not spend decode time on irrelevant null fields", () => {
-  expect(DIALOGUE_JSON_SCHEMA.required).toEqual(["intent", "reply"]);
+it("requires a completion target without forcing unrelated tool payloads", () => {
+  expect(DIALOGUE_JSON_SCHEMA.required).toEqual(["intent", "taskIndex", "reply"]);
 });
 
 it("keeps judgment, owner facts and complete-task indices in a compact prompt", () => {

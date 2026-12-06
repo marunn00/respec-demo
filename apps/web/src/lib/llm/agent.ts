@@ -243,7 +243,7 @@ export const DIALOGUE_JSON_SCHEMA: Record<string, unknown> = {
     },
     reply: { type: "string" },
   },
-  required: ["intent", "reply"],
+  required: ["intent", "taskIndex", "reply"],
 };
 
 const GOAL_PLAN_JSON_SCHEMA: Record<string, unknown> = {
@@ -542,12 +542,16 @@ ${memoryBlock}
 할 일(1부터 시작하는 순번만):
 ${taskBlock}
 ${params.latestReadingSummary ? readingBlock : ""}
-JSON: intent와 reply는 필수. 해당 없는 필드는 생략해.
-- complete_task: 명확한 완료 보고만. taskIndex=할 일 순번. 하기 싫다/진행 중/내일 할게/반쯤은 chat. 여러 할 일 중 어느 것인지 불명확하면 물어봐.
+JSON: intent, taskIndex, reply는 필수. 완료가 아니면 taskIndex=null. 다른 해당 없는 필드는 생략해.
+- complete_task: 명확한 완료 보고만, taskIndex=할 일 순번. 제목의 수량·띄어쓰기가 달라도 같은 일을 가리키면 골라. 끝냈다/마쳤다/다 외웠다/다 썼다는 완료야. 절마다 따로 판단해.
+- 하기 싫다/진행 중/내일 할게/아직/못/반쯤은 완료가 아니야. 여러 할 일 중 어느 것인지 불명확하면 chat으로 물어봐.
 - add_task: 추가 요청만 title. adjust_plan: 조정 요청만 adjustmentInstruction.
 - generate_reading: 사주/운세/연애 요청, readingKind=saju/compat/love. save_reflection: 회고 기록 요청, reflectionText.
 - 그 외 chat. 오래 기억할 사실만 memoryNote {key,content,importance:1~3}. 없으면 생략.
-- reply: 따뜻한 한국어 반말 한 문장. 이모지, 점수, 도구명, 내부 번호, 기다리라는 말 금지.
+- reply: 따뜻한 한국어 반말 한 문장, 25자 안팎. 이모지, 점수, 도구명, 내부 번호, 기다리라는 말 금지.
+예(할 일: 1. 빨래, 2. 설거지):
+"설거지 다 했어. 빨래는 내일" → {"intent":"complete_task","taskIndex":2,"reply":"설거지 끝냈네. 고생했어."}
+"빨래는 반만 했어" → {"intent":"chat","taskIndex":null,"reply":"남은 건 천천히 해도 돼."}
 ${params.pet.track === "life" ? "사주는 일상적인 쉬운 말과 행동 팁으로. 전문 용어는 직접 물을 때만 정확히 답해." : ""}`;
 }
 
