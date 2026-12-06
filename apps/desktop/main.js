@@ -23,6 +23,8 @@ const {
   sendPetChatActionRequest,
   buildSheetQueryUrl,
   fetchChatHistory,
+  fetchChatRoomHome,
+  searchFoodsRequest,
   extractRoutineSlot,
 } = require("./connection.js");
 const {
@@ -581,9 +583,13 @@ async function handleServerEvent(event) {
       if (entry && slot) entry.routineSlot = slot;
       // The event is a nudge; read the full state (activity included) from the server.
       if (entry) refreshLifeState(entry).catch(() => {});
-      else if (slot) return;
+      refreshOpenChatHome(petId);
       return;
     }
+
+    case "weather_updated":
+      refreshOpenChatHome(null);
+      return;
 
     case "proactive_message":
       if (entry) {
@@ -603,6 +609,9 @@ async function handleServerEvent(event) {
     case "collection_unlocked":
       if (event.type === "pet_evolved" || event.type === "pet_updated") {
         refreshMyPets().catch(() => {});
+      }
+      if (event.type === "meal_logged" || event.type === "water_logged") {
+        refreshOpenChatHome(petId);
       }
       if (!entry) return;
       if (event.type !== "pet_updated") {
@@ -624,6 +633,7 @@ async function handleServerEvent(event) {
       return;
 
     case "ritual_updated":
+      refreshOpenChatHome(petId);
       if (entry) await refreshPetSnapshot(entry).catch(() => {});
       return;
 
@@ -681,6 +691,23 @@ function hideChatWindow() {
   chatPetId = null;
 }
 
+function refreshOpenChatHome(eventPetId) {
+  if (!isLiveWindow(chatWindow) || chatPetId == null || !config.activeNickname) return;
+  if (eventPetId && chatPetId !== eventPetId) return;
+  fetchChatRoomHome({
+    serverUrl: serverBase(),
+    petId: chatPetId,
+    nickname: config.activeNickname,
+    fetchImpl: fetch,
+  })
+    .then((res) => {
+      if (res && res.ok && res.home && isLiveWindow(chatWindow)) {
+        chatWindow.webContents.send("chat:home-update", { petId: chatPetId, home: res.home });
+      }
+    })
+    .catch(() => {});
+}
+
 async function pushChatContext({ reloadHistory }) {
   if (!isLiveWindow(chatWindow) || chatPetId == null) return;
   const entry = petEntries.get(chatPetId);
@@ -691,15 +718,24 @@ async function pushChatContext({ reloadHistory }) {
     isNight: entry ? entryDrowsy(entry) : false,
   };
   if (reloadHistory) {
-    const history = await fetchChatHistory({
-      serverUrl: serverBase(),
-      petId: chatPetId,
-      nickname: config.activeNickname,
-      limit: CHAT_HISTORY_LIMIT,
-    });
+    const [history, homeRes] = await Promise.all([
+      fetchChatHistory({
+        serverUrl: serverBase(),
+        petId: chatPetId,
+        nickname: config.activeNickname,
+        limit: CHAT_HISTORY_LIMIT,
+      }),
+      fetchChatRoomHome({
+        serverUrl: serverBase(),
+        petId: chatPetId,
+        nickname: config.activeNickname,
+        fetchImpl: fetch,
+      }).catch(() => null),
+    ]);
     payload.messages = history.messages;
     if (Array.isArray(history.suggestions)) payload.suggestions = history.suggestions;
     payload.historyOk = history.ok;
+    if (homeRes && homeRes.ok && homeRes.home) payload.home = homeRes.home;
   }
   if (isLiveWindow(chatWindow)) chatWindow.webContents.send("chat:context", payload);
 }
@@ -1024,7 +1060,7 @@ function registerIpcHandlers() {
       serverUrl: serverBase(),
       petId,
       nickname: config.activeNickname,
-      messageId,
+      ...(messageId > 0 ? { messageId } : {}),
       surfaceId,
       action: payload.action,
       data: payload.data,
@@ -1037,6 +1073,37 @@ function registerIpcHandlers() {
       sendToPet(entry, "pet:data-update", { pet: entry.pet, nickname: config.activeNickname });
     }
     return result;
+  });
+
+  ipcMain.handle("pet:get-chat-home", async (event) => {
+    const petId = isChatSender(event.sender)
+      ? chatPetId
+      : (entryForSender(event.sender) || {}).petId;
+    if (!config.activeNickname || !petId) {
+      return { ok: false, home: null, error: "not_connected" };
+    }
+    return fetchChatRoomHome({
+      serverUrl: serverBase(),
+      petId,
+      nickname: config.activeNickname,
+      fetchImpl: fetch,
+    });
+  });
+
+  ipcMain.handle("pet:search-foods", async (event, payload = {}) => {
+    const petId = isChatSender(event.sender)
+      ? chatPetId
+      : (entryForSender(event.sender) || {}).petId;
+    if (!config.activeNickname) {
+      return { ok: false, items: [], error: "not_connected" };
+    }
+    return searchFoodsRequest({
+      serverUrl: serverBase(),
+      petId,
+      nickname: config.activeNickname,
+      query: typeof payload.query === "string" ? payload.query : "",
+      fetchImpl: fetch,
+    });
   });
 
   ipcMain.handle("pet:open-sheet", (event, payload = {}) => {

@@ -148,7 +148,7 @@ test("buildSheetQueryUrl maps every open_sheet context to web sheet URLs", () =>
   );
 });
 
-test("desktop surface.mjs normalizes wire data and renders all 13 catalog types, pending & resolved states", async () => {
+test("desktop surface.mjs normalizes wire data and renders all 18 catalog types, pending & resolved states", async () => {
   const mod = await import("../renderer/surface.mjs");
   const {
     VALID_TYPES,
@@ -163,7 +163,7 @@ test("desktop surface.mjs normalizes wire data and renders all 13 catalog types,
     renderSurfaceElement,
   } = mod;
 
-  assert.equal(VALID_TYPES.size, 13);
+  assert.equal(VALID_TYPES.size, 18);
   assert.equal(clampStepperValue(1.5000001, 0.5, 2, 0.5), 1.5);
   assert.deepEqual(toggleChoiceValue(["a"], "b", true), ["a", "b"]);
   assert.equal(
@@ -183,14 +183,29 @@ test("desktop surface.mjs normalizes wire data and renders all 13 catalog types,
   );
   assert.equal(withTopResolved.resolved.label, "수락했어요");
 
-  const preview = createDesktopPreviewState();
+  const preview = createDesktopPreviewState("weather");
+  const allPreviewStates = [
+    preview,
+    createDesktopPreviewState("meal"),
+    createDesktopPreviewState("saju"),
+  ];
   const seen = new Set();
-  for (const m of preview.messages) {
-    if (m.surface) {
-      for (const c of m.surface.components) seen.add(c.type);
+  for (const st of allPreviewStates) {
+    for (const m of st.messages) {
+      if (m.surface) {
+        for (const c of m.surface.components) seen.add(c.type);
+      }
+    }
+    if (st.home?.board) {
+      for (const c of st.home.board.components) seen.add(c.type);
+    }
+    for (const t of st.home?.tools || []) {
+      if (t.surface) {
+        for (const c of t.surface.components) seen.add(c.type);
+      }
     }
   }
-  assert.equal(seen.size, 13);
+  assert.equal(seen.size, 18);
 
   const doc = makeStubDoc();
   const mealSurface = preview.messages[1].surface;

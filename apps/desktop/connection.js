@@ -338,14 +338,14 @@ async function sendPetChatRequest({
 }
 
 /**
- * Sends an A2UI card or plain-reply chip action to `/api/pets/${petId}/chat/action`.
- * Card actions include `surfaceId`; plain-reply suggestion chips omit `surfaceId` and send `messageId`.
+ * Sends an A2UI card, home board/tool, or plain-reply chip action to `/api/pets/${petId}/chat/action`.
+ * Home board/tool actions include `surfaceId` and omit `messageId`; plain-reply chips include `messageId` and omit `surfaceId`.
  */
 async function sendPetChatActionRequest({
   serverUrl,
   petId,
   nickname,
-  messageId = 0,
+  messageId,
   surfaceId,
   action,
   data,
@@ -354,7 +354,11 @@ async function sendPetChatActionRequest({
 }) {
   const base = normalizeServerUrl(serverUrl);
   const sid = typeof surfaceId === "string" ? surfaceId.trim() : "";
-  const body = { nickname, messageId, action };
+  const mid = Number(messageId);
+  const body = { nickname, action };
+  if (Number.isInteger(mid) && mid > 0) {
+    body.messageId = mid;
+  }
   if (sid) {
     body.surfaceId = sid;
   }
@@ -367,6 +371,89 @@ async function sendPetChatActionRequest({
     fetchImpl,
     timeoutMs,
   });
+}
+
+/** Fetches the pet-specific v4.3 room board & tool tray via `GET /api/pets/[id]/chat/home`. */
+async function fetchChatRoomHome({
+  serverUrl,
+  petId,
+  nickname,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(
+      `${base}/api/pets/${petId}/chat/home?nickname=${encodeURIComponent(nickname || "")}`,
+      { cache: "no-store", signal: controller.signal }
+    );
+    const data = res ? await res.json().catch(() => null) : null;
+    if (!res || !res.ok || !data || data.ok === false || !data.home) {
+      return { ok: false, home: null, status: res ? res.status : 0, error: (data && data.error) || `http_${res ? res.status : 0}` };
+    }
+    return { ok: true, home: data.home };
+  } catch (err) {
+    return { ok: false, home: null, status: 0, error: err && err.message ? err.message : "network_error" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Searches foods via `GET /api/foods/search` (falling back to `/api/pets/[id]/meal/foods` on 404). */
+async function searchFoodsRequest({
+  serverUrl,
+  petId,
+  nickname,
+  query = "",
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const normalizeRows = (rows) =>
+    Array.isArray(rows)
+      ? rows
+          .filter((r) => r && typeof r.code === "string" && typeof r.name === "string")
+          .map((r) => ({
+            code: r.code,
+            name: r.name,
+            servingLabel:
+              typeof r.servingLabel === "string" && r.servingLabel
+                ? r.servingLabel
+                : typeof r.servingG === "number"
+                  ? `1인분 ${r.servingG}g`
+                  : "1인분",
+          }))
+      : [];
+  try {
+    const res = await fetchImpl(
+      `${base}/api/foods/search?nickname=${encodeURIComponent(nickname || "")}&q=${encodeURIComponent(query)}`,
+      { cache: "no-store", signal: controller.signal }
+    );
+    if (res && res.status === 404 && Number(petId) > 0) {
+      const legacy = await fetchImpl(
+        `${base}/api/pets/${petId}/meal/foods?nickname=${encodeURIComponent(nickname || "")}&q=${encodeURIComponent(query)}`,
+        { cache: "no-store", signal: controller.signal }
+      );
+      const legacyData = legacy ? await legacy.json().catch(() => null) : null;
+      if (legacy && legacy.ok && legacyData) {
+        return { ok: true, items: normalizeRows(legacyData.foods || legacyData.items) };
+      }
+      return { ok: false, items: [], error: `http_${legacy ? legacy.status : 0}` };
+    }
+    const data = res ? await res.json().catch(() => null) : null;
+    if (!res || !res.ok || !data || data.ok === false) {
+      return { ok: false, items: [], error: (data && data.error) || `http_${res ? res.status : 0}` };
+    }
+    return { ok: true, items: normalizeRows(data.items || data.foods) };
+  } catch (err) {
+    return { ok: false, items: [], error: err && err.message ? err.message : "network_error" };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const VALID_SAJU_TABS = new Set(["today", "chart", "daewoon", "period", "compat"]);
@@ -396,7 +483,7 @@ function buildSheetQueryUrl(serverUrl, context, defaultPetId) {
     case "goal":
     case "evolution":
     case "shop":
-      return `${base}/home?panel=${encodeURIComponent(sheet)}${petId ? `&pet=${petId}` : ""}`;
+      return `${base}/home?panel=${encodeURIComponent(sheet)}${petId ? `&pet=${petId}` : ""}${ctx.mode ? `&mode=${encodeURIComponent(String(ctx.mode))}` : ""}`;
     case "growth":
       return `${base}/home?panel=evolution${petId ? `&pet=${petId}` : ""}`;
     case "today":
@@ -488,6 +575,8 @@ module.exports = {
   normalizeServerUrl,
   resolveInitialServerUrl,
   fetchChatHistory,
+  fetchChatRoomHome,
+  searchFoodsRequest,
   extractRoutineSlot,
   resolveStartupTarget,
   createSseClient,

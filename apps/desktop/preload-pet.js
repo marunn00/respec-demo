@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld("respecPet", {
   completeTask: (taskId) => ipcRenderer.invoke("pet:complete-task", { taskId }),
   sendChat: (message) => ipcRenderer.invoke("pet:send-chat", { message }),
   sendChatAction: (payload) => ipcRenderer.invoke("pet:send-chat-action", payload),
+  getChatHome: () => ipcRenderer.invoke("pet:get-chat-home"),
+  searchFoods: (query) => ipcRenderer.invoke("pet:search-foods", { query }),
   openSheet: (context) => ipcRenderer.invoke("pet:open-sheet", { context }),
   openChat: () => ipcRenderer.invoke("pet:open-chat"),
   closeChat: () => ipcRenderer.invoke("pet:close-chat"),
@@ -31,4 +33,5 @@ contextBridge.exposeInMainWorld("respecPet", {
   onFsmState: (cb) => subscribe("pet:fsm-state", cb),
   onServerEvent: (cb) => subscribe("pet:server-event", cb),
   onChatContext: (cb) => subscribe("chat:context", cb),
+  onChatHomeUpdate: (cb) => subscribe("chat:home-update", cb),
 });

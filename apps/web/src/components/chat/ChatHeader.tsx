@@ -7,14 +7,16 @@ import { formatApiError } from "@/lib/apiClient";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { Icon } from "@/components/shell/Icon";
 import { useSheets } from "@/components/shell/sheetsContext";
-import { statusLine } from "@/components/home/homeModel";
+import { kstHour, statusLine } from "@/components/home/homeModel";
 import { useDesktopToggle } from "@/components/home/PetQuickActions";
 import { useLifeState } from "@/hooks/useLifeState";
 import { useSession } from "@/components/shell/AppSession";
 import { useToast } from "@/components/shell/Toast";
 import { josa } from "@/components/shell/josa";
 import { fetchPetPreferences, mutePetIntent, unmutePetIntent } from "./v4AgentApi";
+import { resolveRoomTheme } from "./surface/roomTheme";
 import styles from "./agentUi.module.css";
+import roomStyles from "./room.module.css";
 
 /** DM header: back or close, avatar + name + live status, visible mute badge, ⋯ menu. */
 export function ChatHeader({
@@ -31,7 +33,10 @@ export function ChatHeader({
   onRoom?: () => void;
 }) {
   const life = useLifeState(pet.id);
-  const { nickname, now } = useSession();
+  const { nickname, now, weather } = useSession();
+  const h = kstHour(now);
+  const isNight = weather?.now ? !weather.now.isDay : h >= 19 || h < 6;
+  const themeMeta = resolveRoomTheme(pet.category, weather?.now?.condition, isNight);
   const sheets = useSheets();
   const toast = useToast();
   const { toggle } = useDesktopToggle();
@@ -90,7 +95,19 @@ export function ChatHeader({
   };
 
   return (
-    <div className="rs-chat-head">
+    <div
+      className={`${roomStyles.roomShell} ${roomStyles.headerThemed}`}
+      data-room-theme={themeMeta.theme}
+      data-weather-sky={themeMeta.weatherSky}
+    >
+      {themeMeta.motifKind === "stars" ? (
+        <div className={roomStyles.motifLayer} aria-hidden>
+          <span className={roomStyles.motifStar} />
+          <span className={roomStyles.motifStar} />
+          <span className={roomStyles.motifStar} />
+        </div>
+      ) : null}
+      <div className="rs-chat-head">
       {onBack ? (
         <button type="button" className="rs-icon-btn" aria-label="뒤로" onClick={onBack}>
           <Icon name="back" />
@@ -198,6 +215,7 @@ export function ChatHeader({
           <Icon name="close" />
         </button>
       ) : null}
+      </div>
     </div>
   );
 }

@@ -587,4 +587,490 @@
   .pendingBar {
     animation: none !important;
   }
+  .cupWater {
+    transition: none !important;
+  }
+}
+
+/* ---------- v4.3 board / tool surface variants & 5 new catalog controls ---------- */
+.cardBoard {
+  padding: 10px 12px;
+  border-radius: 16px;
+  box-shadow: none;
+  animation: none;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+
+.cardTool {
+  border-radius: 18px;
+  padding: 12px;
+  box-shadow: var(--shadow-2);
+}
+
+/* DateField + pixel-calendar popover */
+.dateField,
+.timeField,
+.searchSelect {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+
+.dateRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dateNative {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.dateNative:focus {
+  border-color: var(--room-accent, var(--brand));
+  background: var(--surface);
+  outline: none;
+}
+
+.calendarToggle {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.calendarToggle:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--room-accent-ink, var(--brand-ink));
+}
+
+.calendarToggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pixelCal {
+  margin-top: 2px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.pixelCalHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.pixelCalTitle {
+  font-family: var(--font-pixel);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.pixelCalNav {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.pixelCalWeek,
+.pixelCalGrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+
+.pixelCalWeek {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.pixelCalCell {
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pixelCalCell:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.pixelCalMuted {
+  color: var(--faint);
+}
+
+.pixelCalSelected {
+  background: var(--room-accent, var(--brand)) !important;
+  color: #ffffff !important;
+}
+
+:global(.rs-root[data-time="night"]) .pixelCalSelected {
+  color: #0b2418 !important;
+}
+
+/* TimeField */
+.timeSteppers {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.timeUnit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.timeVal {
+  min-width: 44px;
+  text-align: center;
+  font-size: var(--fs-13);
+  font-weight: 740;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.timeColon {
+  font-weight: 750;
+  color: var(--muted);
+}
+
+.timePicks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.timePickBtn {
+  font-variant-numeric: tabular-nums;
+  padding: 0 11px;
+}
+
+@media (max-width: 640px) {
+  .card[data-variant="tool"] {
+    padding: 10px 12px;
+  }
+
+  .card[data-variant="tool"] .column {
+    gap: 7px;
+  }
+
+  .timeSteppers {
+    padding: 3px 6px;
+  }
+
+  .timePicks {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .timePicks::-webkit-scrollbar {
+    display: none;
+  }
+
+  .timePickBtn {
+    flex: none;
+  }
+}
+
+/* SearchSelect */
+.chosenChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chosenChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 4px 0 12px;
+  border-radius: var(--r-full);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-13);
+  font-weight: 700;
+}
+
+.chosenRemove {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.searchResults {
+  display: flex;
+  flex-direction: column;
+  max-height: 184px;
+  overflow-y: auto;
+  border-radius: 14px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.searchOpt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-13);
+  text-align: left;
+  cursor: pointer;
+}
+
+.searchOpt:last-child {
+  border-bottom: 0;
+}
+
+.searchOptActive,
+.searchOpt:hover {
+  background: var(--surface-2);
+}
+
+.searchOptName {
+  font-weight: 680;
+}
+
+.searchOptServing {
+  font-size: var(--fs-12);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.searchState,
+.searchEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: var(--fs-13);
+  color: var(--muted);
+}
+
+.searchRetry,
+.customFoodBtn {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Cups */
+.cups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cupsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-12);
+}
+
+.cupsLabel {
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.cupsCount {
+  font-variant-numeric: tabular-nums;
+  color: var(--water);
+}
+
+.cupsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cupBtn {
+  flex: 1 1 34px;
+  max-width: 44px;
+  min-height: 44px;
+  padding: 4px 2px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--faint);
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.cupBtn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.cupFilled {
+  border-color: color-mix(in srgb, var(--water) 45%, var(--line));
+  background: var(--water-soft);
+  color: var(--water);
+}
+
+.cupWater {
+  fill: var(--water);
+  opacity: 0.72;
+  transform-box: fill-box;
+  transform-origin: bottom;
+  transition: transform 320ms var(--ease-out);
+}
+
+/* Slots */
+.slots {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.slots::-webkit-scrollbar {
+  display: none;
+}
+
+.slotItem {
+  flex: 1 0 68px;
+  min-height: 44px;
+  padding: 6px 9px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  text-align: left;
+}
+
+.slotBtn {
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 110ms var(--ease-out), border-color 140ms ease, background-color 140ms ease;
+}
+
+.slotBtn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.slotBtn:disabled {
+  opacity: 0.56;
+  cursor: default;
+}
+
+.slotDone {
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 35%, transparent);
+}
+
+.slotNow {
+  background: var(--surface);
+  border: 1.5px solid var(--room-accent, var(--brand));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--room-accent, var(--brand)) 16%, transparent);
+}
+
+.slotEmpty {
+  border-style: dashed;
+  background: transparent;
+}
+
+.slotTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.slotLabel {
+  font-size: var(--fs-12);
+  font-weight: 720;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.slotCheck {
+  color: var(--brand-ink);
+  flex: none;
+}
+
+.slotNowDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--room-accent, var(--brand));
+  flex: none;
+}
+
+.slotCaption {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
