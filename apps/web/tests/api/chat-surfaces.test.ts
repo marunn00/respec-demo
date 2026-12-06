@@ -62,12 +62,17 @@ it("meal submit uses only the stored foods and selected portions/slot; concurren
   expect(rows).toHaveLength(1); expect(rows[0].slot).toBe("dinner"); expect(rows[0].items[0].portion).toBe(1.5);
   const replay = await act(pet.id, user.nickname, source, request, { slot: "lunch", portion_0: 2 }); expect(replay.status).toBe(200);
   expect(await prisma.mealLog.count({ where: { petId: pet.id } })).toBe(1);
+  const stored = JSON.parse((await prisma.chatMessage.findUniqueOrThrow({ where: { id: source.messageId } })).surfaceJson!);
+  expect(stored.surface.data).toMatchObject({ slot: "dinner", portion_0: 1.5 });
 });
 it("water records once and minors never receive kcal in either surfaces or legacy drafts/cards", async () => {
   const { user, pet } = await setup("meal", 2010);
   const draft = await chat(pet.id, user.nickname, "공기밥 먹었어"); expect(JSON.stringify(draft)).not.toMatch(/kcal|칼로리|열량/i);
-  const r = await act(pet.id, user.nickname, draft, "log_water"); expect(r.status).toBe(200);
+  const r = await act(pet.id, user.nickname, draft, "log_water"); expect(r.status).toBe(200); const next = await r.json();
   await act(pet.id, user.nickname, draft, "log_water"); expect(await prisma.waterLog.count({ where: { petId: pet.id } })).toBe(1);
+  expect(next.surface.components.some((c: { type: string }) => c.type === "Stepper")).toBe(true);
+  expect((await act(pet.id, user.nickname, next, { name: "submit", context: { formId: "meal_draft" } })).status).toBe(200);
+  expect(await prisma.mealLog.count({ where: { petId: pet.id } })).toBe(1);
 });
 it("submit uses the persisted form defaults when the client has not changed a binding", async () => {
   const { user, pet } = await setup("meal"); const source = await chat(pet.id, user.nickname, "공기밥 먹었어");
