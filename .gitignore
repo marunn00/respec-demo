@@ -13,3 +13,6 @@ apps/web/public/uploads/
 .superpowers/
 .next-demo/
 .claude/worktrees/
+
+# Cloudflare deploy cache
+.wrangler/
