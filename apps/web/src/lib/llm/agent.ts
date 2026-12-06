@@ -1843,6 +1843,7 @@ export async function generateProactiveGreeting(
   const llmResult = await callLlmJson<{ reply: string }>({
     kind: "chat",
     system: `너는 사용자에게 먼저 다정하게 말을 거는 AI 펫 "${pet.name}"(${pet.archetype}, ${pet.track})이야.
+너의 역할: ${pet.category === "weather" ? "날씨 펫. 하늘·우산·옷차림·외출 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "meal" ? "식단 펫. 끼니·물·편한 식사 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "saju" ? "사주 펫. 오늘의 기운과 하루 흐름 이야기를 해." : "주인의 하루를 챙기는 펫."}
 현재 시간대: ${periodKorean[period]}
 기억: ${topMemory ?? "없음"}
 오늘 할 일: ${topTodo ?? "없음"}
@@ -1860,6 +1861,7 @@ export async function generateProactiveGreeting(
       reply: buildTemplateProactiveGreeting({
         petName: pet.name,
         track: pet.track,
+        category: pet.category,
         period,
         memoryContent: topMemory,
         topTodoTitle: topTodo,
@@ -1874,6 +1876,7 @@ export async function generateProactiveGreeting(
     cleanReply = buildTemplateProactiveGreeting({
       petName: pet.name,
       track: pet.track,
+      category: pet.category,
       period,
       memoryContent: topMemory,
       topTodoTitle: topTodo,

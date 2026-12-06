@@ -483,11 +483,14 @@ export function buildTemplateDialogueReply(params: {
 export function buildTemplateProactiveGreeting(params: {
   petName: string;
   track: string;
+  /** Pet category decides the topic: a weather pet never opens with saju (QA 2026-12-06). */
+  category?: string | null;
   period: TimePeriod;
   memoryContent?: string | null;
   topTodoTitle?: string | null;
   latestSummary?: string | null;
 }): string {
+  const petSubj = `${params.petName}${hasFinalConsonant(params.petName) ? "이" : "가"}`;
   const periodPrefix: Record<TimePeriod, string> = {
     morning: "상쾌한 아침이야!",
     day: "나른한 오후지만 리듬을 챙겨볼까?",
@@ -499,8 +502,22 @@ export function buildTemplateProactiveGreeting(params: {
     return `${periodPrefix[params.period]} 예전에 이야기했던 '${params.memoryContent.slice(0, 26)}' 흐름 기억하고 있어. 오늘도 무리하지 말고 딱 한 걸음만 같이 가보자!`;
   }
 
-  if (params.track === "life") {
-    return `${periodPrefix[params.period]} ${params.latestSummary ? "오늘의 기운이 차분히 정리되어 있어." : "잠깐 숨 고르고 오늘의 사주 흐름을 살펴볼래?"} ${params.petName}가 곁에서 들어줄게.`;
+  if (params.category === "weather") {
+    const weatherLine: Record<TimePeriod, string> = {
+      morning: "나가기 전에 오늘 하늘 같이 볼래? 우산이나 겉옷 필요한지 챙겨 줄게.",
+      day: "창밖 하늘 한번 볼까? 오후 날씨 바뀌면 바로 알려 줄게.",
+      sunset: "저녁 공기가 달라지는 시간이야. 내일 날씨도 미리 봐 둘까?",
+      night: "오늘 하루 고생 많았어. 내일 아침 날씨는 내가 먼저 챙겨 둘게.",
+    };
+    return `${periodPrefix[params.period]} ${weatherLine[params.period]}`;
+  }
+
+  if (params.category === "meal") {
+    return `${periodPrefix[params.period]} 오늘 끼니는 어땠어? 편할 때 한 끼만 같이 남겨 보자. ${petSubj} 곁에 있을게.`;
+  }
+
+  if (params.category === "saju" || (params.track === "life" && !params.category)) {
+    return `${periodPrefix[params.period]} ${params.latestSummary ? "오늘의 기운이 차분히 정리되어 있어." : "잠깐 숨 고르고 오늘의 사주 흐름을 살펴볼래?"} ${petSubj} 곁에서 들어줄게.`;
   }
 
   if (params.topTodoTitle) {
@@ -508,4 +525,9 @@ export function buildTemplateProactiveGreeting(params: {
   }
 
   return `${periodPrefix[params.period]} ${params.petName}랑 오늘 컨디션이나 작은 목표 하나 이야기해 볼까?`;
+}
+
+function hasFinalConsonant(word: string): boolean {
+  const ch = word.charCodeAt(word.length - 1);
+  return ch >= 0xac00 && ch <= 0xd7a3 && (ch - 0xac00) % 28 !== 0;
 }
