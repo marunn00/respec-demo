@@ -72,7 +72,7 @@ const prevEnv: Record<string, string | undefined> = {};
 describe("meal pet API (local LLM chain + rewards via tasks)", () => {
   beforeEach(async () => {
     await resetDb();
-    for (const k of ["LLM_BASE_URL", "LLM_API_KEY", "OLLAMA_URL"]) prevEnv[k] = process.env[k];
+    for (const k of ["LLM_BASE_URL", "LLM_API_KEY", "LOCAL_LLM_BASE_URL", "OLLAMA_URL"]) prevEnv[k] = process.env[k];
     // 기본: Spark 키 없음 + Ollama 닫힌 포트 → 템플릿(규칙) 폴백
     process.env.LLM_API_KEY = "";
     process.env.OLLAMA_URL = "http://127.0.0.1:1";
@@ -133,14 +133,14 @@ describe("meal pet API (local LLM chain + rewards via tasks)", () => {
         ? { slot: "dinner", items: [{ code: "F03", portion: 1, sure: true }, { code: "F01", portion: 1, sure: true }], unmatched: [] }
         : { slot: null, items: [{ code: "F99", portion: 1, sure: true }], unmatched: [] }
     );
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-meal-test";
     try {
       const good = await (await recognizePost(
         createJsonRequest(`http://localhost/api/pets/${petId}/meal/recognize`, { nickname: "spark", text: "저녁에 김치찌개랑 밥" }),
         ctx(petId)
       )).json();
-      expect(good.draft.source).toBe("spark-qwen");
+      expect(good.draft.source).toBe("raon");
       expect(good.draft.items.map((i: { code: string }) => i.code)).toEqual(["F03", "F01"]);
       mode = "bad";
       const bad = await (await recognizePost(
@@ -262,7 +262,7 @@ describe("meal pet API (local LLM chain + rewards via tasks)", () => {
       }
       return {};
     });
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "test-key";
     try {
       const petId = await makeUserWithMealPet("unclear", 2000);
@@ -338,7 +338,7 @@ describe("meal pet API (local LLM chain + rewards via tasks)", () => {
       }
       return {};
     });
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "test-key";
     try {
       const petId = await makeUserWithMealPet("loser", 1995);

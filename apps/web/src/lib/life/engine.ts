@@ -31,6 +31,7 @@ import { checkAction } from "./agent/policy";
 import { reflectDay } from "./agent/reflect";
 import { DO_NOTHING, type ActionSource, type AgentAction } from "./agent/tools";
 import { commitmentAgenda, extractCommitment, refreshCommitments } from "./commitments";
+import { flushOutbox } from "./outbox";
 
 export interface LifeTickOptions {
   llmConfig?: LlmCallConfig;
@@ -81,7 +82,7 @@ export async function updateLifeState(petId: number, at: Date): Promise<void> {
     mood = nextMood(mood, boosts, windows);
     if (windows > 0) decayRef = new Date(decayRef.getTime() + windows * MOOD_DECAY_WINDOW_MS);
   }
-  const energy = energyFor(slot, mood);
+  const energy = (await getActivityView(petId, at)).needs.energy;
   const slotChanged = slot !== state.routineSlot;
 
   await prisma.petLifeState.update({
@@ -113,66 +114,36 @@ const MAX_REPLANS_PER_DAY = 3;
 const REPLAN_MIN_GAP_MS = 30 * 60_000;
 
 /** Creates today's agenda (LLM, else rules) from 06:00 KST; re-plans after significant events. */
-export async function ensureAgenda(obs: Observation, at: Date, opts: LifeTickOptions): Promise<boolean> {
+export async function ensureAgenda(obs: Observation, at: Date, _opts: LifeTickOptions): Promise<boolean> {
   if (kstTime(at).hour < 6) return false;
-  const useLlm = opts.useLlm !== false;
   const row = await prisma.petAgenda.findUnique({ where: { petId_date: { petId: obs.petId, date: obs.date } } });
   const promises = commitmentAgenda(await refreshCommitments(obs.petId, at), at);
-  if (row && promises.length) {
+  if (row) {
     const old = parseAgendaItems(row.itemsJson).filter(i => !i.commitmentId);
     const itemsJson = JSON.stringify([...promises, ...old].slice(0, 6));
-    if (itemsJson !== row.itemsJson) {
-      await prisma.petAgenda.update({ where: { id: row.id }, data: { itemsJson } });
+    if ((promises.length || parseAgendaItems(row.itemsJson).some(i => i.commitmentId)) && itemsJson !== row.itemsJson) {
+      await prisma.petAgenda.update({ where: { id: row.id }, data: { itemsJson, revision: { increment: 1 } } });
       return true;
     }
+    return false;
   }
-
-  if (!row) {
-    const llmItems = useLlm ? await planAgenda(obs, opts.llmConfig) : null;
-    const essentials = dropPastItems(fallbackAgenda(obs), obs.minutes);
-    const items = [...promises, ...(llmItems ? mergeAgenda(llmItems, essentials) : essentials)].slice(0, 6);
-    await prisma.petAgenda.upsert({
-      where: { petId_date: { petId: obs.petId, date: obs.date } },
-      create: { petId: obs.petId, date: obs.date, itemsJson: JSON.stringify(items), source: llmItems ? "agent" : "rules" },
-      update: {},
-    });
-    return true;
-  }
-
-  // Re-plan when something significant happened since the agenda was last written.
-  if (!useLlm || row.revision >= MAX_REPLANS_PER_DAY) return false;
-  if (at.getTime() - row.updatedAt.getTime() < REPLAN_MIN_GAP_MS) return false;
-  const since = row.updatedAt;
-  const [userMsg, meal, alert] = await Promise.all([
-    prisma.chatMessage.count({ where: { petId: obs.petId, role: "user", createdAt: { gt: since, lte: at } } }),
-    prisma.mealLog.count({ where: { petId: obs.petId, createdAt: { gt: since, lte: at } } }),
-    prisma.mealSignal.count({ where: { petId: obs.petId, level: "alert", createdAt: { gt: since, lte: at } } }),
-  ]);
-  if (userMsg + meal + alert === 0) return false;
-  const planned = await planAgenda(obs, opts.llmConfig);
-  if (!planned) return false;
-  const items = mergeAgenda(planned, dropPastItems(fallbackAgenda(obs), obs.minutes));
-  const old = parseAgendaItems(row.itemsJson);
-  for (const it of items) {
-    if (old.some((o) => o.done && (o.intent === it.intent || (o.rule && o.rule === it.rule)))) it.done = true;
-  }
-  await prisma.petAgenda.update({
-    where: { id: row.id },
-    data: { itemsJson: JSON.stringify(items), source: "agent", revision: row.revision + 1 },
-  });
+  const items = [...promises, ...dropPastItems(fallbackAgenda(obs), obs.minutes)].slice(0, 6);
+  await prisma.petAgenda.upsert({ where: { petId_date: { petId: obs.petId, date: obs.date } },
+    create: { petId: obs.petId, date: obs.date, itemsJson: JSON.stringify(items), source: promises.length ? "commitments" : "rules", createdAt: at }, update: {} });
   return true;
 }
 
 /* ───────── decision ───────── */
 
-async function maybeReflect(obs: Observation, at: Date, opts: LifeTickOptions): Promise<void> {
-  if (obs.slot !== "sleep") return;
+async function maybeReflect(obs: Observation, at: Date, opts: LifeTickOptions): Promise<boolean> {
+  if (obs.slot !== "sleep") return false;
   const day = reflectDateFor(at);
   const key = `reflect:${day}`;
-  if (obs.fired[key]) return;
+  if (obs.fired[key]) return false;
   // Mark first so a slow LLM can't make two ticks reflect the same day.
   await recordDecision(obs, at, { considered: [], fired: [key] });
   await reflectDay(obs.petId, day, opts.useLlm === false ? { skipSpark: true, skipLocal: true, skipOllama: true } : opts.llmConfig);
+  return true;
 }
 
 /**
@@ -190,14 +161,14 @@ export async function evaluatePet(
 
   if (obs.newUserMessage) await extractCommitment(obs.userId, petId, obs.newUserMessage.content, obs.newUserMessage.id, at);
 
-  await maybeReflect(obs, at, opts);
+  const reflected = await maybeReflect(obs, at, opts);
   if (await ensureAgenda(obs, at, opts)) {
     obs = (await observe(petId, at)) ?? obs;
   }
   if (obs.triggers.length === 0) return null;
 
   let rejected: string | undefined;
-  if (opts.useLlm !== false) {
+  if (opts.useLlm !== false && !reflected) {
     const planned = await planAction(obs, opts.llmConfig);
     if (planned) {
       const verdict = checkAction(planned.action, obs);
@@ -253,6 +224,7 @@ export async function runLifeTick(at: Date = now(), opts: LifeTickOptions & { us
 }
 
 async function runLifeTickNow(at: Date, opts: LifeTickOptions & { userId?: number }): Promise<number> {
+  await flushOutbox();
   const pets = await prisma.pet.findMany({
     where: opts.userId ? { userId: opts.userId } : {},
     select: { id: true },

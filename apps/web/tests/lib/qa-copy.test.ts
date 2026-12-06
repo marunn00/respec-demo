@@ -46,7 +46,7 @@ describe("agenda copy (QA P1-6)", () => {
     expect(out.map((i) => i.at)).toEqual(["21:00"]);
   });
 
-  it("life-state shows long-overdue items as done, never as an open circle", async () => {
+  it("life-state marks overdue unexecuted items missed without claiming completion", async () => {
     await resetDb();
     const u = await prisma.user.create({ data: { nickname: "agd", birthYear: 2000 } });
     const p = await prisma.pet.create({ data: { userId: u.id, track: "goal", category: "meal", name: "콩이", species: "panda", genomeJson: "{}" } });
@@ -60,7 +60,8 @@ describe("agenda copy (QA P1-6)", () => {
       },
     });
     const dto = await getLifeStateDto(u.id, p.id, new Date("2026-12-05T13:30:00+09:00"));
-    expect(dto.agenda!.map((a) => a.done)).toEqual([true, false]);
+    expect(dto.agenda!.map((a) => a.done)).toEqual([false, false]);
+    expect(dto.agenda!.map((a) => a.status)).toEqual(["missed", "planned"]);
   });
 });
 

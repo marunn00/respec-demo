@@ -3,6 +3,8 @@ import { prisma, runSqliteTx } from "../db";
 import { now as clockNow } from "../life/clock";
 import { extractCommitment } from "../life/commitments";
 import { recallMemories } from "../life/memory";
+import { emitPetProgressed, recordChatProgressTx } from "../progression";
+import { emitRitualUpdated } from "../rituals";
 import { publishUserEvent } from "../events";
 import { createLifeReading, type LifeReadingOutcome } from "../life";
 import { getUserPet, serializePet, type PetSummary } from "../pets";
@@ -61,6 +63,19 @@ function stripBubbleEmojis(raw: string): string {
 
 function sanitizePetBubbleReply(raw: string): string {
   return sanitizeReply(toBanmal(stripBubbleEmojis(raw)));
+}
+
+async function persistDialogue(userId: number, petId: number, message: string, reply: string, factBadge: string | null, card: ChatCard | null = null): Promise<void> {
+  const at = clockNow();
+  const outcome = await runSqliteTx(async tx => {
+    const owner = await tx.chatMessage.create({ data: { petId, role: "user", content: message, isProactive: false, createdAt: at } });
+    await tx.chatMessage.create({ data: { petId, role: "assistant", content: reply, factBadge, isProactive: false, cardJson: card ? JSON.stringify(card) : null, createdAt: at } });
+    const progress = await recordChatProgressTx(tx, userId, petId, at);
+    return { owner, ...progress };
+  });
+  if (outcome.progress) emitPetProgressed(outcome.progress, "chat", at);
+  emitRitualUpdated(outcome.ritual.nickname, outcome.ritual.dto, at);
+  await extractCommitment(userId, petId, message, outcome.owner.id, at);
 }
 
 /**
@@ -624,7 +639,7 @@ export function applyRuleJudgment(
       out.taskIndex = idx + 1;
       out.title = null;
     }
-  } else if (judgment.confidence === "none") {
+  } else if (judgment.confidence === "none" || judgment.confidence === "ambiguous") {
     if (out.intent === "complete_task") {
       out.intent = "chat";
       if (/(완료|끝냈|해냈|체크|다\s*했|마쳤)/.test(out.reply)) {
@@ -633,6 +648,7 @@ export function applyRuleJudgment(
     }
     out.taskIndex = null;
     out.title = out.intent === "add_task" ? out.title : null;
+    if (judgment.confidence === "ambiguous") out.reply = "어떤 일을 마쳤는지 하나만 알려 줄래?";
   }
   if (fact) {
     out.memoryNote = { key: fact.key, content: fact.content, importance: fact.importance };
@@ -958,19 +974,7 @@ export async function runPetDialogue(
     const at = clockNow();
     const answer = weatherAnswer(message, facts, at);
     const card = facts ? weatherCard(facts, at) : null;
-    await runSqliteTx(async (tx) => {
-      await tx.chatMessage.create({ data: { petId, role: "user", content: message, isProactive: false } });
-      await tx.chatMessage.create({
-        data: {
-          petId,
-          role: "assistant",
-          content: answer,
-          factBadge: card ? "오늘 날씨" : null,
-          isProactive: false,
-          cardJson: card ? JSON.stringify(card) : null,
-        },
-      });
-    });
+    await persistDialogue(userId, petId, message, answer, card ? "오늘 날씨" : null, card);
     return {
       ok: true,
       reply: answer,
@@ -982,7 +986,8 @@ export async function runPetDialogue(
     };
   }
 
-  if (pet.category === "meal") {
+  const ownerPlan = /(할게|할래|해볼|싶어|거야)/.test(message) && /(기록|남기|걷기|산책|매일|이번\s*주)/.test(message);
+  if (pet.category === "meal" && !ownerPlan) {
     const mealTurn = await runMealDialogueTurn({
       userId,
       petId,
@@ -991,20 +996,7 @@ export async function runPetDialogue(
     });
     if (mealTurn) {
       const mealReply = sanitizePetBubbleReply(mealTurn.reply) || mealTurn.reply;
-      await runSqliteTx(async (tx) => {
-        await tx.chatMessage.create({
-          data: { petId, role: "user", content: message, isProactive: false },
-        });
-        await tx.chatMessage.create({
-          data: {
-            petId,
-            role: "assistant",
-            content: mealReply,
-            factBadge: mealTurn.factBadge,
-            isProactive: false,
-          },
-        });
-      });
+      await persistDialogue(userId, petId, message, mealReply, mealTurn.factBadge);
       return {
         ok: true,
         reply: mealReply,
@@ -1102,31 +1094,9 @@ export async function runPetDialogue(
   }
   const replyParts = splitReplyParts(cleanReply);
 
-  await runSqliteTx(async (tx) => {
-    await tx.chatMessage.create({
-      data: {
-        petId,
-        role: "user",
-        content: message,
-        isProactive: false,
-      },
-    });
-    await tx.chatMessage.create({
-      data: {
-        petId,
-        role: "assistant",
-        content: cleanReply,
-        factBadge,
-        isProactive: false,
-        cardJson: card ? JSON.stringify(card) : null,
-      },
-    });
-  });
+  await persistDialogue(userId, petId, message, cleanReply, factBadge, card);
 
   const updatedPet = await getUserPet(userId, petId);
-
-  const ownerMessage = await prisma.chatMessage.findFirst({ where: { petId, role: "user", content: message }, orderBy: { id: "desc" } });
-  if (ownerMessage) await extractCommitment(userId, petId, message, ownerMessage.id, clockNow());
 
   return {
     ok: true,

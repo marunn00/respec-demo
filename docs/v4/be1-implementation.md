@@ -21,4 +21,28 @@ Task 3: complete, receipt/outbox regressions RED→GREEN; 23/23 combined receipt
 
 Task 4: complete, memory/policy regressions RED→GREEN; 27/27 targeted tests pass. Reflection retrieval is separate; keyword/kind/recency/importance recall, owner CRUD and preferences APIs are real, not mocked. Existing quiet-intent state is merged with preferences. Lead approved adapting existing Spark-specific tests to local-only while retaining non-Spark assertions.
 
+Task 5: local text routing and vision are local-only; Spark paths removed. One failed generation falls straight back to templates. Local queue is capped at two with queue time inside the deadline. Tick agendas are derived without generation; a sleep reflection and action generation do not stack. Finite candidate IDs carry verified arguments. Owner initiative supports push/inbox_only/coalesce/defer/drop under 4/6 caps. API integration and transient outbox retry tests pass.
+
+Ruling: policy/initiative decides whether to defer; the model cannot discard an already verified due action through an extra wait candidate. A first candidate run (14/20 tools) exposed that over-abstention; a new RED regression and finite-menu correction produced 20/20. Wait remains the only candidate when no action is valid. Cost if wrong: deterministic trigger timing may need tuning through preferences rather than model discretion.
+
+Integration: merged BE-2/v4 in 40c35d0, resolving only appended-model conflict by preserving both blocks. Chat writes call recordChatProgressTx once and emit progression/ritual after commit. Completed activity diary+gift hook is transactional; gift emit follows commit. Existing Spark-only tests and the two contradictory status/seed tests were changed with lead approval. Meal vision ownership was explicitly assigned to BE-1 by the lead.
+
+3-day HTTP replay: fresh worktree DB be1-replay.db, own server 3615, DEV_CLOCK=1, templates only. Same commitmentId=1: 2026-12-06 waiting 1/3; 12-07 waiting 2/3; 12-08 succeeded 3/3 with evidence `12:41 점심 기록`. Each meal was saved through the real meal API and state.energy equalled needs.energy. Server stopped afterwards. Replay script refuses any port except 3615 and never resets a DB.
+
+Live Raon 54-case comparison (Q8_0, client only, unchanged input fixture):
+
+| Metric | Before | Final |
+|---|---|---|
+| Judgment model / pipeline | 24/34 / 33/34 | 24/34 / 34/34 |
+| Tool selection model / pipeline | 18/20 / 19/20 | 20/20 / 20/20 |
+| JSON valid | 54/54 | 54/54 |
+| Judgment p50 / p95 ms | 1562 / 1997 | 3131.5 / 3892 |
+| Tool p50 / p95 ms | 1640.5 / 2173 | 518.5 / 725 |
+
+Tool generation changed from free tool arguments to verified candidate IDs; raw choice scores are therefore not the same model task. Pipeline goals use the same 20 cases. Timing is a single pass on the shared Mac, not a controlled load comparison; judgment slowed and no cause is claimed. The first intermediate candidate run remains recorded: judgment 24/34 raw, 34/34 pipeline (p50/p95 3780.5/6116 ms), tools 14/20 raw/pipeline (377/728 ms); it was not silently discarded.
+
+No V4-WIRE mocks are used. Push transport is mocked in unit tests; HTTP replay is offline/template mode; live Raon eval is separate. Optional society invite/accept/thanks and dialogueLine/sharedPlanId behavior are cut from this wave, with contract fields left untouched. No authentication/security-hardening work, deployment, protected-port changes, or external DB resets were performed.
+
+Verification in progress: first full suite 686/689 (old done/seed expectations plus stale vision worker); next full suite 689/693, all BE-1/HTTP/API tests green but four untouched pixel lit timeout/performance failures under shared load. Pixel file is being rerun alone; final suite/type result follows below. Self-review is used because this dispatch explicitly forbids helper agents.
+
 Original measured baseline: judgment 24/34 raw, 33/34 pipeline; tools 18/20 raw, 19/20 pipeline; latencies p50/p95 1562/1997 ms and 1640.5/2173 ms respectively.

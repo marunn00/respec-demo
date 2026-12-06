@@ -5,12 +5,13 @@
  */
 import { callLlmJson, type LlmCallConfig } from "../../llm/client";
 import { checkRisk } from "../../safety";
-import type { RuleId } from "../rules";
+import { ownerActivityAction, ruleActionFor, RULE_PRIORITY, type RuleId } from "../rules";
 import { cleanPetText } from "./policy";
 import { stillFormal } from "../../llm/voice";
+import { checkAction } from "./policy";
 import { SPECIES_CATALOG } from "../../catalog";
 import type { AgendaItem, Observation } from "./observe";
-import { AGENT_ACTION_SCHEMA, normalizeAction, TOOL_MENU_KO, type AgentAction } from "./tools";
+import { AGENT_ACTION_SCHEMA, DO_NOTHING, normalizeAction, TOOL_MENU_KO, type AgentAction } from "./tools";
 
 const SLOT_KO: Record<string, string> = {
   sleep: "잠자는 시간",
@@ -119,17 +120,51 @@ export async function planAction(
   config?: LlmCallConfig
 ): Promise<{ action: AgentAction; latencyMs: number; llmSource: string } | null> {
   const FAILED = Symbol("failed");
+  const candidates = buildActionCandidates(obs);
   const res = await callLlmJson<AgentAction | typeof FAILED>({
     kind: "chat",
-    system: buildAgentSystemPrompt(obs),
-    messages: [{ role: "user", content: buildAgentUserPrompt(obs) }],
-    schema: AGENT_ACTION_SCHEMA,
-    validate: normalizeAction,
+    system: buildCandidateSystemPrompt(obs),
+    messages: [{ role: "user", content: buildCandidateUserPrompt(obs, candidates) }],
+    schema: candidateSchema(candidates),
+    validate: raw => chooseCandidate(raw, candidates),
     fallback: () => FAILED,
-    config: { temperature: 0.1, maxTokens: 260, ...config },
+    config: { temperature: 0.1, maxTokens: 40, ...config },
   });
   if (res.data === FAILED || res.source === "template") return null;
   return { action: res.data as AgentAction, latencyMs: res.latencyMs, llmSource: res.source };
+}
+
+export interface ActionCandidate { id: string; action: AgentAction }
+export function buildActionCandidates(obs: Observation): ActionCandidate[] {
+  const ranked = [...obs.triggers].sort((a, b) => {
+    const rank = (rule: RuleId | null) => rule ? RULE_PRIORITY.indexOf(rule) : 100;
+    return rank(a.rule) - rank(b.rule);
+  });
+  const pool = [ownerActivityAction(obs), ...ranked.map(t => ruleActionFor(t, obs))].filter((a): a is AgentAction => !!a);
+  const unique = new Set<string>();
+  const valid: AgentAction[] = [];
+  for (const action of pool) {
+    const v = checkAction(action, obs);
+    const key = `${action.tool}:${action.trigger}`;
+    if (v.ok && !unique.has(key)) { unique.add(key); valid.push(v.action); }
+  }
+  // Deferral belongs to deterministic policy/initiative, not a model discarding a verified due action.
+  return valid.length ? valid.slice(0, 3).map((action, i) => ({ id: `c${i + 1}`, action })) : [{ id: "wait", action: { ...DO_NOTHING } }];
+}
+export function candidateSchema(candidates: ActionCandidate[]): Record<string, unknown> {
+  return { type: "object", additionalProperties: false, properties: { candidateId: { type: "string", enum: candidates.map(c => c.id) } }, required: ["candidateId"] };
+}
+export function chooseCandidate(raw: unknown, candidates: ActionCandidate[]): AgentAction {
+  const id = raw && typeof raw === "object" ? (raw as { candidateId?: unknown }).candidateId : null;
+  const chosen = candidates.find(c => c.id === id);
+  if (!chosen) throw new Error("unknown_candidate");
+  return chosen.action;
+}
+export function buildCandidateSystemPrompt(obs: Observation): string {
+  return `너는 ${obs.petName}이야. 이미 검증된 행동 후보 중 지금 가장 필요한 하나를 골라. 주인이 방금 알려 준 기억·다짐 처리가 가장 먼저야. 할 수 있는 연락이 있으면 필요한 때에만 골라. 아직 할 일이 없으면 wait. 후보에 없는 행동이나 문장은 만들지 마. candidateId 하나만 JSON으로 답해.`;
+}
+export function buildCandidateUserPrompt(obs: Observation, candidates: ActionCandidate[]): string {
+  return `지금 ${obs.date} ${obs.hhmm}. ${obs.quiet ? "조용한 시간" : "활동 시간"}.\n기억: ${obs.memories.map(m => m.content).join(" / ").slice(0, 180)}\n어제 돌아보기: ${obs.reflections.join(" / ").slice(0, 100)}\n${candidates.map(c => `${c.id}: ${c.action.tool} — ${c.action.reason}${c.action.text ? ` / ${c.action.text}` : ""}`).join("\n")}`;
 }
 
 /* ───────── Agenda ───────── */

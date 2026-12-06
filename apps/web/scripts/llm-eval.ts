@@ -17,7 +17,7 @@ import { requestSparkJson, type ChatTurn } from "../src/lib/llm/client";
 import { applyRuleJudgment, buildDialogueSystemPrompt, DIALOGUE_JSON_SCHEMA } from "../src/lib/llm/agent";
 import { extractMemoryFact, judgeCompletion } from "../src/lib/llm/judge";
 import type { LlmDialogueOutput } from "../src/lib/llm/templates";
-import { buildAgentSystemPrompt, buildAgentUserPrompt } from "../src/lib/life/agent/plan";
+import { buildActionCandidates, buildCandidateSystemPrompt, buildCandidateUserPrompt, candidateSchema, chooseCandidate } from "../src/lib/life/agent/plan";
 import { checkAction } from "../src/lib/life/agent/policy";
 import { AGENT_ACTION_SCHEMA, normalizeAction } from "../src/lib/life/agent/tools";
 import type { Observation } from "../src/lib/life/agent/observe";
@@ -85,7 +85,8 @@ async function call(system: string, messages: ChatTurn[], schema: Record<string,
 function stats(ms: number[]) {
   const s = [...ms].sort((a, b) => a - b);
   const mean = s.reduce((a, b) => a + b, 0) / Math.max(1, s.length);
-  return { mean: Math.round(mean), p95: s[Math.min(s.length - 1, Math.floor(s.length * 0.95))] ?? 0 };
+  const p50 = s.length % 2 ? s[Math.floor(s.length / 2)] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+  return { mean: Math.round(mean), p50, p95: s[Math.min(s.length - 1, Math.floor(s.length * 0.95))] ?? 0 };
 }
 
 function judgmentCorrect(out: LlmDialogueOutput, c: JudgmentCase): boolean {
@@ -148,7 +149,7 @@ async function runJudgment() {
   console.log(`  JSON valid      ${jsonOk}/${n} (${Math.round((jsonOk / n) * 100)}%)`);
   console.log(`  llm-only        ${llmOnly}/${n} (${Math.round((llmOnly / n) * 100)}%)`);
   console.log(`  pipeline(rules) ${pipeline}/${n} (${Math.round((pipeline / n) * 100)}%)`);
-  console.log(`  latency mean ${l.mean} ms, p95 ${l.p95} ms`);
+  console.log(`  latency mean ${l.mean} ms, p50 ${l.p50} ms, p95 ${l.p95} ms`);
   for (const m of misses) console.log(`  miss: ${m}`);
   return { n, jsonOk, llmOnly, pipeline, ...l };
 }
@@ -197,12 +198,13 @@ async function runAgent() {
   const misses: string[] = [];
   for (const c of cases.agent) {
     const obs = scenarioObservation(c);
-    const r = await call(buildAgentSystemPrompt(obs), [{ role: "user", content: buildAgentUserPrompt(obs) }], AGENT_ACTION_SCHEMA, 0.1);
+    const candidates = buildActionCandidates(obs);
+    const r = await call(buildCandidateSystemPrompt(obs), [{ role: "user", content: buildCandidateUserPrompt(obs, candidates) }], candidateSchema(candidates), 0.1);
     lat.push(r.ms);
     let tool = "invalid";
     let final = "do_nothing";
     try {
-      const action = normalizeAction(r.raw);
+      const action = chooseCandidate(r.raw, candidates);
       jsonOk += 1;
       tool = action.tool;
       const v = checkAction(action, obs);
@@ -229,15 +231,17 @@ async function runAgent() {
   console.log(`  JSON valid      ${jsonOk}/${n} (${Math.round((jsonOk / n) * 100)}%)`);
   console.log(`  llm-raw         ${raw}/${n} (${Math.round((raw / n) * 100)}%)`);
   console.log(`  pipeline(policy) ${pipeline}/${n} (${Math.round((pipeline / n) * 100)}%)`);
-  console.log(`  latency mean ${l.mean} ms, p95 ${l.p95} ms`);
+  console.log(`  latency mean ${l.mean} ms, p50 ${l.p50} ms, p95 ${l.p95} ms`);
   for (const m of misses) console.log(`  miss: ${m}`);
   return { n, jsonOk, raw, pipeline, ...l };
 }
 
 async function main() {
   console.log(`eval ${label} @ ${baseUrl} model=${model}`);
-  if (suite === "all" || suite === "judgment") await runJudgment();
-  if (suite === "all" || suite === "agent") await runAgent();
+  const result: Record<string, unknown> = { label, model, baseUrl };
+  if (suite === "all" || suite === "judgment") result.judgment = await runJudgment();
+  if (suite === "all" || suite === "agent") result.agent = await runAgent();
+  console.log(`RESULT_JSON ${JSON.stringify(result)}`);
 }
 
 main().then(

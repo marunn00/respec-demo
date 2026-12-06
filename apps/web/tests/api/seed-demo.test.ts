@@ -35,8 +35,10 @@ describe("v3 demo seed", () => {
     const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" }, include: { pets: true } });
     const kong = demo.pets.find((p) => p.name === "콩이")!;
     const byeol = demo.pets.find((p) => p.name === "별이")!;
-    const ka = await getLifeStateDto(demo.id, kong.id, new Date());
-    const ba = await getLifeStateDto(demo.id, byeol.id, new Date());
+    const kongActivity = await prisma.petActivity.findUniqueOrThrow({ where: { petId: kong.id } });
+    const byeolActivity = await prisma.petActivity.findUniqueOrThrow({ where: { petId: byeol.id } });
+    const ka = await getLifeStateDto(demo.id, kong.id, new Date(kongActivity.startedAt.getTime() + 1000));
+    const ba = await getLifeStateDto(demo.id, byeol.id, new Date(byeolActivity.startedAt.getTime() + 1000));
     expect(ka.activity).toMatchObject({ kind: "garden", spot: "garden_bed" });
     expect(ba.activity).toMatchObject({ kind: "read", spot: "bench" });
     for (const p of [kong, byeol]) {
