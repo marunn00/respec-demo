@@ -520,3 +520,21 @@ export interface DecorDragEvent {
   clientX: number;
   clientY: number;
 }
+
+/** 꾸미기 스튜디오 v4.1 APIs (BE-2, source of truth lib/decor/types.ts):
+ *  GET/PUT /api/pets/[id]/decor { nickname, scope, themeId?, skinId?, items } → DecorSaveResultDto (400 with per-item errors)
+ *  GET /api/decor/inventory?nickname=&scope= → DecorInventoryResponseDto
+ *  PUT /api/pets/[id]/wearables { nickname, head, face, back, allowSwap? } → WearablesPutResultDto
+ *  GET /api/shop → ShopCatalogResponseDto ; POST /api/shop/buy → ShopBuyStudioResultDto */
+export type {
+  DecorItemErrorDto,
+  DecorSaveResultDto,
+  DecorInventoryItemDto,
+  DecorInventoryResponseDto,
+  WearablesPutInputDto,
+  WearablesPutResultDto,
+  ShopItemDetailDto,
+  ShopCategoryGroupDto,
+  ShopCatalogResponseDto,
+  ShopBuyStudioResultDto,
+} from "./decor/types";
