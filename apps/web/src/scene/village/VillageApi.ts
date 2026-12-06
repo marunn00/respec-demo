@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { TimePeriod } from "../../lib/types";
 import type { Season, VillageEngineApi, VillagePetInput } from "../../lib/contracts";
 import { resolveLightingState, type LightingState } from "../clock";
-import { computeLocalSeason, estimateSunTimes, sunStateAt, timeForPeriod, type SunState } from "./sunModel";
+import { computeLocalSeason, estimateSunTimes, SOLAR_TERMS, sunStateAt, timeForPeriod, type SunState } from "./sunModel";
 import { WeatherState } from "./weatherState";
 import { ThunderFlash, windStrength } from "./weatherFx";
 import type { WeatherCondition } from "../../lib/contracts";
@@ -87,6 +87,94 @@ export function burstFor(kind: "happy" | "eat" | "drink" | "levelup"): BurstKind
 
 export { safeRoofAnchor };
 
+export interface CamPhysicsState {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+}
+
+export interface CamBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** Step pan inertia and elastic edge-spring restoration back inside bounds. */
+export function stepCameraPhysics(s: CamPhysicsState, b: CamBounds, rawDt: number, reducedMotion: boolean): void {
+  const clampX = (v: number) => Math.max(b.minX, Math.min(b.maxX, Number.isFinite(v) ? v : 0));
+  const clampZ = (v: number) => Math.max(b.minZ, Math.min(b.maxZ, Number.isFinite(v) ? v : 0));
+  if (reducedMotion || rawDt <= 0) {
+    s.x = clampX(s.x);
+    s.z = clampZ(s.z);
+    s.vx = 0;
+    s.vz = 0;
+    return;
+  }
+  const dt = Math.min(0.1, rawDt);
+  s.x += (Number.isFinite(s.vx) ? s.vx : 0) * dt;
+  s.z += (Number.isFinite(s.vz) ? s.vz : 0) * dt;
+
+  const damp = Math.exp(-8.5 * dt);
+  s.vx = Number.isFinite(s.vx) ? s.vx * damp : 0;
+  s.vz = Number.isFinite(s.vz) ? s.vz * damp : 0;
+
+  const spring = 120;
+  const edgeDamp = Math.exp(-12 * dt);
+  if (s.x < b.minX) {
+    const err = b.minX - s.x;
+    s.vx = (s.vx + err * spring * dt) * edgeDamp;
+    if (err < 0.002 && Math.abs(s.vx) < 0.02) {
+      s.x = b.minX;
+      s.vx = 0;
+    }
+  } else if (s.x > b.maxX) {
+    const err = b.maxX - s.x;
+    s.vx = (s.vx + err * spring * dt) * edgeDamp;
+    if (Math.abs(err) < 0.002 && Math.abs(s.vx) < 0.02) {
+      s.x = b.maxX;
+      s.vx = 0;
+    }
+  }
+  if (s.z < b.minZ) {
+    const err = b.minZ - s.z;
+    s.vz = (s.vz + err * spring * dt) * edgeDamp;
+    if (err < 0.002 && Math.abs(s.vz) < 0.02) {
+      s.z = b.minZ;
+      s.vz = 0;
+    }
+  } else if (s.z > b.maxZ) {
+    const err = b.maxZ - s.z;
+    s.vz = (s.vz + err * spring * dt) * edgeDamp;
+    if (Math.abs(err) < 0.002 && Math.abs(s.vz) < 0.02) {
+      s.z = b.maxZ;
+      s.vz = 0;
+    }
+  }
+
+  if (Math.abs(s.vx) < 0.01 && s.x >= b.minX && s.x <= b.maxX) s.vx = 0;
+  if (Math.abs(s.vz) < 0.01 && s.z >= b.minZ && s.z <= b.maxZ) s.vz = 0;
+}
+
+export function isDoubleTap(
+  prev: { x: number; y: number; atMs: number } | null,
+  next: { x: number; y: number; atMs: number }
+): boolean {
+  if (!prev) return false;
+  const dt = next.atMs - prev.atMs;
+  if (dt < 0 || dt > 320) return false;
+  return Math.hypot(next.x - prev.x, next.y - prev.y) <= 36;
+}
+
+export function formatPostcardCaption(date: Date, solarTermName: string): string {
+  const k = new Date(date.getTime() + 9 * 3_600_000);
+  const y = k.getUTCFullYear();
+  const m = String(k.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(k.getUTCDate()).padStart(2, "0");
+  return `별숲 섬 · ${y}.${m}.${d} · ${solarTermName}`;
+}
+
 export function createVillageEngine(canvas: HTMLCanvasElement, opts: VillageEngineOptions): VillageEngineApi {
   return new VillageEngine(canvas, opts);
 }
@@ -157,7 +245,11 @@ class VillageEngine implements VillageEngineApi {
   private gesture: { dist: number; angle: number; zoomed: boolean } | null = null;
   private moved = false;
   private wheelAcc = 0;
+  private camVel = { x: 0, z: 0 };
+  private lastDragMs = 0;
+  private lastNeutralTap: { x: number; y: number; atMs: number } | null = null;
   private raycaster = new THREE.Raycaster();
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private ndc = new THREE.Vector2();
 
   private raf = 0;
@@ -569,6 +661,91 @@ class VillageEngine implements VillageEngineApi {
     if (!this.disposed) this.audio.setEnabled(on);
   }
 
+  async capturePostcard(): Promise<string | null> {
+    if (this.disposed || typeof document === "undefined") return null;
+    const activeScene = this.mode === "room" && this.room ? this.room.scene : this.world.scene;
+    this.applyCamera();
+    this.renderActiveFrame(activeScene);
+
+    const srcW = Math.max(1, this.canvas.width);
+    const srcH = Math.max(1, this.canvas.height);
+    const innerW = Math.min(1080, Math.max(600, srcW));
+    const innerH = Math.max(320, Math.round((innerW * srcH) / srcW));
+    const pad = 22;
+    const footer = 56;
+    const totalW = innerW + pad * 2;
+    const totalH = innerH + pad * 2 + footer;
+
+    const cv = document.createElement("canvas");
+    cv.width = totalW;
+    cv.height = totalH;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = false;
+
+    // Outer cream postcard mat + crisp pixel outline
+    ctx.fillStyle = "#fbf6ec";
+    ctx.fillRect(0, 0, totalW, totalH);
+    ctx.fillStyle = "#2a2230";
+    ctx.fillRect(0, 0, totalW, 4);
+    ctx.fillRect(0, totalH - 4, totalW, 4);
+    ctx.fillRect(0, 0, 4, totalH);
+    ctx.fillRect(totalW - 4, 0, 4, totalH);
+
+    // Subtle warm paper trim around viewport
+    ctx.fillStyle = "#e6d8be";
+    ctx.fillRect(pad - 6, pad - 6, innerW + 12, innerH + 12);
+    ctx.fillStyle = "#2a2230";
+    ctx.fillRect(pad - 3, pad - 3, innerW + 6, innerH + 6);
+
+    // Captured WebGL village scene
+    ctx.drawImage(this.canvas, pad, pad, innerW, innerH);
+
+    // Corner gold pixel stars
+    const drawStar = (sx: number, sy: number) => {
+      ctx.fillStyle = "#ffd85a";
+      ctx.fillRect(sx - 1, sy - 4, 2, 8);
+      ctx.fillRect(sx - 4, sy - 1, 8, 2);
+      ctx.fillStyle = "#fff6d0";
+      ctx.fillRect(sx - 1, sy - 1, 2, 2);
+    };
+    drawStar(14, 14);
+    drawStar(totalW - 14, 14);
+    drawStar(14, totalH - 14);
+
+    // Bottom KST date & solar term caption
+    const termName =
+      SOLAR_TERMS.find((t) => t.key === this.seasonInfo.solarTermKey)?.name ??
+      computeLocalSeason(this.nowDate()).solarTerm.name;
+    const caption = formatPostcardCaption(this.nowDate(), termName);
+    ctx.font = "bold 18px 'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+    ctx.fillStyle = "#2a2230";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillText(caption, pad, pad + innerH + footer / 2 + 6);
+
+    // Tiny seasonal pixel stamp on bottom-right
+    const stX = totalW - pad - 38;
+    const stY = pad + innerH + 14;
+    ctx.fillStyle = "#2a2230";
+    ctx.fillRect(stX, stY, 36, 36);
+    ctx.fillStyle = "#fffaf0";
+    ctx.fillRect(stX + 2, stY + 2, 32, 32);
+    const stampFill: Record<Season, string> = {
+      spring: "#f6bed0",
+      summer: "#78a2ff",
+      autumn: "#e8782c",
+      winter: "#8fd0e8",
+    };
+    ctx.fillStyle = stampFill[this.seasonInfo.season];
+    ctx.fillRect(stX + 6, stY + 6, 24, 24);
+    ctx.fillStyle = "#fffaf0";
+    ctx.fillRect(stX + 16, stY + 11, 4, 14);
+    ctx.fillRect(stX + 11, stY + 16, 14, 4);
+
+    return cv.toDataURL("image/png");
+  }
+
   /* ───────── real time · real sun · real weather ───────── */
 
   /** Real-world weather at the user's location; the scene eases into it over ~3 s. */
@@ -777,27 +954,33 @@ class VillageEngine implements VillageEngineApi {
     return { x: 0.2, y: 0.7, z: -0.75, dist: this.quantDist(dist, DENSITY_ROOM, "out"), yaw: decor ? 0 : 0.32 };
   }
 
+  private camBounds(dist = this.cam.dist): CamBounds {
+    if (this.mode === "room") return { minX: -1.5, maxX: 1.5, minZ: -1.5, maxZ: 1.5 };
+    const t = Math.tan((FOV * Math.PI) / 360);
+    const halfW = dist * t * this.aspect;
+    const limX = Math.max(0, 11 - halfW * 0.75);
+    const limZ = this.aspect >= 1 ? Math.max(1.5, 9 - dist * t * 0.6) : 8;
+    return { minX: -limX, maxX: limX, minZ: -limZ, maxZ: limZ + 1 };
+  }
+
   private clampCam(c: CamState, loose = false): CamState {
     if (loose && this.mode === "village") {
       // panToPet: the pet's body must reach the requested screen point even at the island edge
       return { ...c, x: Math.max(-11, Math.min(11, c.x)), z: Math.max(-11, Math.min(11, c.z)), yaw: Math.max(-MAX_YAW, Math.min(MAX_YAW, c.yaw)) };
     }
-    if (this.mode === "room") return { ...c, x: Math.max(-1.5, Math.min(1.5, c.x)), z: Math.max(-1.5, Math.min(1.5, c.z)), yaw: Math.max(-MAX_YAW, Math.min(MAX_YAW, c.yaw)) };
-    const t = Math.tan((FOV * Math.PI) / 360);
-    const halfW = c.dist * t * this.aspect;
-    const limX = Math.max(0, 11 - halfW * 0.75);
-    // tall screens see far more ground depth than width: let the target roam the whole island
-    const limZ = this.aspect >= 1 ? Math.max(1.5, 9 - c.dist * t * 0.6) : 8;
+    const b = this.camBounds(c.dist);
     return {
       ...c,
-      x: Math.max(-limX, Math.min(limX, c.x)),
-      z: Math.max(-limZ, Math.min(limZ + 1, c.z)),
+      x: Math.max(b.minX, Math.min(b.maxX, c.x)),
+      z: Math.max(b.minZ, Math.min(b.maxZ, c.z)),
       yaw: Math.max(-MAX_YAW, Math.min(MAX_YAW, c.yaw)),
     };
   }
 
   private animateCam(to: CamState, ms: number): Promise<void> {
     return new Promise((resolve) => {
+      this.camVel.x = 0;
+      this.camVel.z = 0;
       this.camAnim?.done?.();
       if (this.opts.reducedMotion || ms <= 0) {
         this.cam = { ...to };
@@ -855,6 +1038,9 @@ class VillageEngine implements VillageEngineApi {
   private onDown = (e: PointerEvent) => {
     if (this.wipeAnim) return;
     this.audio.unlock();
+    this.camVel.x = 0;
+    this.camVel.z = 0;
+    this.lastDragMs = performance.now();
     this.canvas.setPointerCapture?.(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, shift: e.shiftKey });
     if (this.pointers.size === 1) this.moved = false;
@@ -902,14 +1088,38 @@ class VillageEngine implements VillageEngineApi {
       this.cam = this.clampCam({ ...this.cam, yaw: this.cam.yaw - dx * 0.006 });
       return;
     }
-    // pan on the ground plane
+    // pan on the ground plane with delta-based rubber-band edge resistance + flick velocity
     const t = Math.tan((FOV * Math.PI) / 360);
     const unitsPerPx = (2 * this.cam.dist * t) / Math.max(1, this.height);
     const cy = Math.cos(this.cam.yaw);
     const sy = Math.sin(this.cam.yaw);
     const mx = -dx * unitsPerPx;
     const mz = (-dy * unitsPerPx) / Math.sin(this.pitch);
-    this.cam = this.clampCam({ ...this.cam, x: this.cam.x + mx * cy + mz * sy, z: this.cam.z - mx * sy + mz * cy });
+    const b = this.camBounds();
+    const dxWorld = mx * cy + mz * sy;
+    const dzWorld = -mx * sy + mz * cy;
+    const applyPanRubber = (cur: number, delta: number, min: number, max: number) => {
+      const raw = cur + delta;
+      if (raw < min) {
+        const step = cur < min ? delta * (delta < 0 ? 0.35 : 1) : (min - cur) + (raw - min) * 0.35;
+        return Math.max(min - 2.0, cur + step);
+      }
+      if (raw > max) {
+        const step = cur > max ? delta * (delta > 0 ? 0.35 : 1) : (max - cur) + (raw - max) * 0.35;
+        return Math.min(max + 2.0, cur + step);
+      }
+      return raw;
+    };
+    const nextX = applyPanRubber(this.cam.x, dxWorld, b.minX, b.maxX);
+    const nextZ = applyPanRubber(this.cam.z, dzWorld, b.minZ, b.maxZ);
+    const nowMs = performance.now();
+    const dtMove = Math.max(0.008, (nowMs - this.lastDragMs) / 1000);
+    const ivx = Math.max(-20, Math.min(20, (nextX - this.cam.x) / dtMove));
+    const ivz = Math.max(-20, Math.min(20, (nextZ - this.cam.z) / dtMove));
+    this.camVel.x = this.camVel.x * 0.4 + ivx * 0.6;
+    this.camVel.z = this.camVel.z * 0.4 + ivz * 0.6;
+    this.lastDragMs = nowMs;
+    this.cam = { ...this.cam, x: nextX, z: nextZ };
   };
 
   private onUp = (e: PointerEvent) => {
@@ -917,6 +1127,10 @@ class VillageEngine implements VillageEngineApi {
     if (!p) return;
     this.pointers.delete(e.pointerId);
     if (this.pointers.size < 2) this.gesture = null;
+    if (this.moved && this.pointers.size === 0 && performance.now() - this.lastDragMs > 90) {
+      this.camVel.x = 0;
+      this.camVel.z = 0;
+    }
     if (!this.moved && this.pointers.size === 0 && p.button === 0) this.handleTap(e.clientX, e.clientY);
   };
 
@@ -1012,6 +1226,27 @@ class VillageEngine implements VillageEngineApi {
       const { petId } = houseHit.object.userData as { petId: number | null };
       if (petId == null) this.emptyTapCbs.forEach((cb) => cb());
       else this.houseTapCbs.forEach((cb) => cb(petId));
+      return;
+    }
+    // Neutral village tap: double-tap toggles zoom cleanly toward tapped ground
+    const tap = { x: cssX, y: cssY, atMs: performance.now() };
+    if (isDoubleTap(this.lastNeutralTap, tap)) {
+      this.lastNeutralTap = null;
+      const nextStop: 0 | 1 = this.zoomStop === 0 ? 1 : 0;
+      this.userMovedCamera = true;
+      this.zoomStop = nextStop;
+      if (nextStop === 1) {
+        const hit = new THREE.Vector3();
+        const hasHit = this.raycaster.ray.intersectPlane(this.groundPlane, hit) !== null;
+        const target = hasHit
+          ? { ...this.cam, x: this.cam.x + (hit.x - this.cam.x) * 0.7, z: this.cam.z + (hit.z - this.cam.z) * 0.7, dist: this.nearDist() }
+          : { ...this.cam, dist: this.nearDist() };
+        void this.animateCam(this.clampCam(target), 360);
+      } else {
+        void this.animateCam(this.clampCam({ ...this.cam, dist: this.farDist() }), 360);
+      }
+    } else {
+      this.lastNeutralTap = tap;
     }
   }
 
@@ -1127,6 +1362,12 @@ class VillageEngine implements VillageEngineApi {
         this.camAnim = null;
         done?.();
       }
+    } else if (this.pointers.size === 0 && this.mode === "village") {
+      const phys: CamPhysicsState = { x: this.cam.x, z: this.cam.z, vx: this.camVel.x, vz: this.camVel.z };
+      stepCameraPhysics(phys, this.camBounds(), dt, this.opts.reducedMotion);
+      this.cam = { ...this.cam, x: phys.x, z: phys.z };
+      this.camVel.x = phys.vx;
+      this.camVel.z = phys.vz;
     }
     if (this.wipeAnim) {
       const k = Math.min(1, (now - this.wipeAnim.t0) / this.wipeAnim.ms);
@@ -1214,14 +1455,18 @@ class VillageEngine implements VillageEngineApi {
       const a = this.getPetScreenAnchor(this.focusPetId);
       if (a) this.pipe.setFocusCircle(a.x, a.y, a.radius * 1.5 + 8, this.dpr);
     }
+    this.renderActiveFrame(scene);
+    this.trackFps(dt);
+  };
+
+  private renderActiveFrame(scene: THREE.Scene): void {
     this.pipe.render(this.renderer, scene);
     const r = this.wipe.mat.uniforms.uR.value as number;
     if (this.wipeAnim || r < Math.hypot(this.aspect, 1) / 2) {
       this.renderer.clearDepth();
       this.renderer.render(this.wipe.scene, this.wipe.cam);
     }
-    this.trackFps(dt);
-  };
+  }
 
   /** fps reporting + adaptive pixel ratio when the device struggles */
   private trackFps(dt: number): void {
