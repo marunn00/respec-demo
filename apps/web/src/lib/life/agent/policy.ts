@@ -56,7 +56,7 @@ export function checkPetText(
   if (cleaned.length > 220) return { ok: false, reason: "too_long" };
   if (checkRisk(cleaned).risk) return { ok: false, reason: "risky_text" };
   if (obs.minor && MINOR_DIET_RE.test(cleaned)) return { ok: false, reason: "minor_diet" };
-  if (trigger?.rule === "absence_hello" && GUILT_WORDS_RE.test(cleaned)) return { ok: false, reason: "guilt_words" };
+  if ((trigger?.rule === "absence_hello" || trigger?.rule === "ritual_gentle_nudge") && GUILT_WORDS_RE.test(cleaned)) return { ok: false, reason: "guilt_words" };
   return { ok: true, text: cleaned };
 }
 

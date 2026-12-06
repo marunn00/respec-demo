@@ -697,3 +697,26 @@ model PetMemoryDetail {
 
   @@index([petId, kind])
 }
+
+// One concrete favour, not a social graph. The event log records every transition.
+model PetSocialPlan {
+  id              Int       @id @default(autoincrement())
+  userId          Int
+  requesterId     Int
+  helperId        Int
+  commitmentId    Int
+  date            String
+  key             String    @unique
+  kind            String
+  status          String
+  baselineProgress Int      @default(0)
+  startedAt       DateTime
+  endsAt          DateTime
+  favourAt        DateTime?
+  thanksAt        DateTime?
+  thanksStartedAt DateTime?
+
+  @@index([userId, status])
+  @@index([requesterId, startedAt])
+  @@index([helperId, startedAt])
+}

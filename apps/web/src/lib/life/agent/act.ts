@@ -9,7 +9,7 @@ import { computeFourPillars, computeDailyFortune } from "../../saju";
 import { splitReplyParts } from "../../llm/templates";
 import { sajuCard, sajuMorningLine, type ChatCard } from "../sajuVoice";
 import { weatherCard } from "../../weather/petCopy";
-import { kstDateKey } from "../clock";
+import { kstDateKey, kstInstant, shiftKstDate } from "../clock";
 import { contactsTodayOf, parseFired, pruneFired, type LastAction } from "../state";
 import { consideredKey, intentOf, type Trigger } from "../rules";
 import { parseAgendaItems, type Observation } from "./observe";
@@ -44,6 +44,13 @@ export async function act(
     const petCount = contactsTodayOf(state, at);
     const userCount = peers.reduce((n, p) => n + p.contactsToday, 0);
     if (contact && (parseFired(state.firedRulesJson)[trigger!.dedupeKey] || petCount >= obs.caps.pet || userCount >= obs.caps.user)) return;
+    // Owner-wide ritual cadence is rechecked under the write lock, including other pets.
+    if (contact && trigger?.rule === "ritual_gentle_nudge") {
+      const recent = await tx.agentEvent.count({ where: { userId: obs.userId, kind: "decision", intent: "ritual_gentle_nudge", result: { in: ["sent", "inbox_only"] }, at: { gte: kstInstant(shiftKstDate(obs.date, -1), "00:00"), lte: at } } });
+      const ritual = await tx.dailyRitualProgress.findUnique({ where: { userId_date: { userId: obs.userId, date: obs.date } } });
+      if (recent || ritual?.energyDone || ritual?.mealDone || ritual?.talkDone) return;
+    }
+    if (contact && trigger?.rule === "seasonal_term" && await tx.agentEvent.count({ where: { userId: obs.userId, kind: "decision", intent: "seasonal_term", result: { in: ["sent", "inbox_only"] }, at: { gte: kstInstant(obs.date, "00:00"), lte: at } } })) return;
 
     const latest = contact ? await tx.chatMessage.findFirst({ where: { pet: { userId: obs.userId }, isProactive: true, createdAt: { lte: at } }, orderBy: { createdAt: "desc" } }) : null;
     const duplicate = contact && trigger?.kind === "rule" ? await tx.chatMessage.findFirst({ where: { pet: { userId: obs.userId }, petId: { not: obs.petId }, isProactive: true, agentIntent: intentOf(trigger!), readAt: null, createdAt: { gte: new Date(at.getTime() - 90 * 60_000), lte: at } } }) : null;

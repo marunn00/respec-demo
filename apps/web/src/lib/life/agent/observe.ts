@@ -25,6 +25,9 @@ import type { WeatherFacts } from "../../weather/petCopy";
 import { recallMemories } from "../memory";
 import { readPreferences, quietAt } from "../preferences";
 import { getActivityView } from "../activity/engine";
+import { getSeasonNow } from "../../calendar/solarTerms";
+import { countLitLamps } from "../../rituals";
+import type { SeasonDto } from "../../contracts";
 
 export interface AgendaItem {
   at: string; // "HH:MM" KST
@@ -96,6 +99,9 @@ export interface Observation {
   /** Weather pets only: cached weather for the owner's cell (never fetched here). */
   weather?: WeatherFacts | null;
   preferences?: PetPreferencesDto;
+  season?: SeasonDto;
+  ritual?: { litLamps: number; nudgedToday: boolean; nudgedYesterday: boolean };
+  seasonalGreeted?: boolean;
 }
 
 export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
@@ -239,11 +245,14 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
   const daysAway = lastSeen ? Math.floor((at.getTime() - lastSeen.getTime()) / 86400_000) : 0;
 
   const yesterday = shiftKstDate(date, -1);
-  const [recalled, reflectionRows, todayRows, preferences, activity] = await Promise.all([
+  const [recalled, reflectionRows, todayRows, preferences, activity, ritual, nudges, seasonalGreetings] = await Promise.all([
     recallMemories(petId, `${pet.category} ${lastUserMsg?.content ?? ""}`, at),
     prisma.petMemory.findMany({ where: { petId, key: { startsWith: `reflect_${yesterday}` } }, orderBy: { updatedAt: "desc" }, take: 2 }),
     prisma.petMemory.findMany({ where: { petId, content: { contains: date }, NOT: { key: { startsWith: "reflect_" } } }, take: 10 }),
     readPreferences(petId, at), getActivityView(petId, at),
+    prisma.dailyRitualProgress.findUnique({ where: { userId_date: { userId: pet.userId, date } } }),
+    prisma.agentEvent.findMany({ where: { userId: pet.userId, kind: "decision", intent: "ritual_gentle_nudge", result: { in: ["sent", "inbox_only"] }, at: { gte: kstInstant(yesterday, "00:00"), lte: at } }, select: { at: true } }),
+    prisma.agentEvent.count({ where: { userId: pet.userId, kind: "decision", intent: "seasonal_term", result: { in: ["sent", "inbox_only"] }, at: { gte: dayStart, lte: at } } }),
   ]);
   const memories = recalled.map(m => ({ key: m.key, content: m.content }));
   const reflections = reflectionRows.map(m => m.content);
@@ -277,6 +286,9 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     fired: parseFired(state.firedRulesJson),
     mutedIntents: { ...parseFired(state.quietJson), ...Object.fromEntries(preferences.mutedIntents.map(m => [m.intent, m.until])) },
     preferences,
+    season: getSeasonNow(at),
+    seasonalGreeted: seasonalGreetings > 0,
+    ritual: { litLamps: countLitLamps(ritual), nudgedToday: nudges.some(n => kstDateKey(n.at) === date), nudgedYesterday: nudges.some(n => kstDateKey(n.at) === yesterday) },
     lastContactAt: state.lastContactAt?.toISOString() ?? null,
     lastAction: parseLastAction(state.lastActionJson),
     meal,

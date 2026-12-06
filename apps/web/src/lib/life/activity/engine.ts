@@ -11,6 +11,8 @@ import type { ActivitySpot, PetActivityDto, PetActivityKind, PetNeedsDto } from 
 import { prisma, runSqliteTx } from "../../db";
 import { onActivityCompleted, emitGiftFound } from "../../gifts";
 import { publishUserEvent } from "../../events";
+import { emitPetProgressed } from "../../progression";
+import { PET_WITH_ROOM_INCLUDE, serializePet } from "../../pets";
 import { kstDateKey, now } from "../clock";
 import { ACTIVITIES, familyOf, INTERRUPTIBLE, type Needs } from "./catalog";
 import { cellOf, readCachedWeather } from "../../weather/service";
@@ -19,6 +21,7 @@ import { activityDiaryText, subj } from "./diary";
 import { addNeeds, applyActivityEffects, decayNeeds, DEFAULT_NEEDS } from "./needs";
 import { isNight, kstHourFloat, seededRandom, seedFor, selectActivity, intentBoost } from "./selector";
 import { parseAgendaItems } from "../agent/observe";
+import { coordinateSociety, settleSociety, socialActivityFields, socialKind } from "../society";
 
 const MIN = 60_000;
 
@@ -98,7 +101,9 @@ export async function getActivityView(
   const row = await prisma.petActivity.findUnique({ where: { petId } });
   if (!row) return { activity: null, needs: { ...DEFAULT_NEEDS } };
   const needs = decayNeeds(needsOf(row), at.getTime() - (row.needsAt ?? at).getTime(), row.kind as PetActivityKind);
-  return { activity: at >= row.endsAt || at < row.startedAt ? null : toActivityDto(row), needs };
+  const activity = at >= row.endsAt || at < row.startedAt ? null : toActivityDto(row);
+  if (activity && row.withPetId && ACTIVITIES[row.kind as PetActivityKind]?.social) Object.assign(activity, await socialActivityFields(petId, row.withPetId, row.startedAt));
+  return { activity, needs };
 }
 
 /** Plans a forced activity (from a user event) with a default spot/duration. */
@@ -185,9 +190,14 @@ async function loadWorking(pet: PetRow, at: Date): Promise<Working> {
             }
             await tx.petAgenda.update({ where: { id: agenda.id }, data: { itemsJson: JSON.stringify(items) } });
           }
-          return onActivityCompleted(tx, { petId: pet.id, kind, at: row!.endsAt });
+          const gift = await onActivityCompleted(tx, { petId: pet.id, kind, at: row!.endsAt });
+          // Read the hook's committed delta instead of duplicating its reward constants.
+          const log = gift.progressed ? await tx.pointLog.findUnique({ where: { idempotencyKey: `activity:${pet.id}:${kind}:${row!.endsAt.getTime()}` } }) : null;
+          const grown = log ? await tx.pet.findUniqueOrThrow({ where: { id: pet.id }, include: PET_WITH_ROOM_INCLUDE }) : null;
+          return { gift, progress: grown && log ? { applied: true, userNickname: gift.nickname, pet: serializePet(grown), xpDelta: log.xpDelta, bondDelta: log.bondDelta, pointsDelta: log.delta, cloversDelta: 0 } : null };
         });
-        if (outcome?.gift) emitGiftFound(outcome.nickname, outcome.gift, row.endsAt);
+        if (outcome?.gift.gift) emitGiftFound(outcome.gift.nickname, outcome.gift.gift, row.endsAt);
+        if (outcome?.progress) emitPetProgressed(outcome.progress, "activity", row.endsAt);
       }
     }
     return { pet, row, needs, free: true, forced };
@@ -230,6 +240,19 @@ async function tickUser(group: PetRow[], at: Date): Promise<number> {
   for (const pet of group) working.push(await loadWorking(pet, at));
   const plans = new Map<number, Plan>();
   const night = isNight(kstHourFloat(at));
+
+  const shared = await coordinateSociety(working.map(w => ({ id: w.pet.id, userId: w.pet.userId, name: w.pet.name, available: canJoin(w, at) && w.needs.hunger >= 25, energy: w.needs.energy })), at);
+  for (const pair of shared) {
+    for (const w of working.filter(w => w.pet.id === pair.requesterId || w.pet.id === pair.helperId)) {
+      if (!w.free) {
+        const total = w.row.endsAt.getTime() - w.row.startedAt.getTime();
+        w.needs = applyActivityEffects(w.needs, w.row.kind as PetActivityKind, total > 0 ? (at.getTime() - w.row.startedAt.getTime()) / total : 0);
+      }
+      const host = w.pet.id === pair.requesterId;
+      const kind = socialKind(pair);
+      plans.set(w.pet.id, { kind, spot: kind === "visit_friend" ? "home_door" : "plaza_fountain", durationMs: pair.endsAt.getTime() - at.getTime(), thought: null, withPetId: host ? pair.helperId : pair.requesterId, isHost: host });
+    }
+  }
 
   for (const w of working) {
     if (!w.free || plans.has(w.pet.id)) continue;
@@ -313,14 +336,17 @@ async function tickUser(group: PetRow[], at: Date): Promise<number> {
         lastDecorateDate,
       },
     });
+    const activity = toActivityDto(updated);
+    if (activity && updated.withPetId && ACTIVITIES[plan.kind].social) Object.assign(activity, await socialActivityFields(w.pet.id, updated.withPetId, updated.startedAt));
     publishUserEvent({
       type: "life_state_changed",
       nickname: w.pet.user.nickname,
       petId: w.pet.id,
-      payload: { activity: toActivityDto(updated), needs: { ...w.needs }, energy: w.needs.energy },
+      payload: { activity, needs: { ...w.needs }, energy: w.needs.energy },
       ts: at.toISOString(),
     });
   }
+  await settleSociety(group[0].userId, at);
   return plans.size;
 }
 
