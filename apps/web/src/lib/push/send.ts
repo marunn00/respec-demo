@@ -17,7 +17,7 @@ export interface PushPayload {
 export async function sendPushToUser(
   userId: number,
   payload: PushPayload
-): Promise<{ sent: number; removed: number }> {
+): Promise<{ sent: number; removed: number; failed?: number }> {
   const vapid = getVapidConfig();
   if (!vapid) return { sent: 0, removed: 0 };
 
@@ -33,6 +33,7 @@ export async function sendPushToUser(
 
   let sent = 0;
   let removed = 0;
+  let failed = 0;
   await Promise.all(
     subs.map(async (s) => {
       try {
@@ -53,12 +54,13 @@ export async function sendPushToUser(
           await prisma.pushSubscription.deleteMany({ where: { id: s.id } });
           removed += 1;
         } else {
+          failed += 1;
           console.warn("[push] send failed:", status ?? (err instanceof Error ? err.message : String(err)));
         }
       }
     })
   );
-  return { sent, removed };
+  return { sent, removed, ...(failed ? { failed } : {}) };
 }
 
 interface SubscriptionJson {

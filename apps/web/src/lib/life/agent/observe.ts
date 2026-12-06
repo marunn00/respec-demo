@@ -3,11 +3,11 @@
  * deterministic rules) may look at for one decision. No side effects except lazily creating
  * the PetLifeState row.
  */
-import type { RoutineSlot } from "../../contracts";
+import type { AgendaStatus, PetPreferencesDto, RoutineSlot } from "../../contracts";
 import { prisma } from "../../db";
 import { ageFromBirthYear, isMealMinor, mealTargets, type MealMode, type MealSex } from "../../meal/targets";
 import { computeDailyFortune, computeFourPillars } from "../../saju";
-import { isQuietHours, kstDateKey, kstHHMM, kstInstant, kstTime, shiftKstDate } from "../clock";
+import { kstDateKey, kstHHMM, kstInstant, kstTime, shiftKstDate } from "../clock";
 import { routineSlotAt } from "../routine";
 import {
   contactsTodayOf,
@@ -22,6 +22,9 @@ import {
 import { collectTriggers, type Trigger } from "../rules";
 import { cellOf, readCachedWeather } from "../../weather/service";
 import type { WeatherFacts } from "../../weather/petCopy";
+import { recallMemories } from "../memory";
+import { readPreferences, quietAt } from "../preferences";
+import { getActivityView } from "../activity/engine";
 
 export interface AgendaItem {
   at: string; // "HH:MM" KST
@@ -29,6 +32,9 @@ export interface AgendaItem {
   why: string;
   rule: string | null;
   done: boolean;
+  status?: AgendaStatus;
+  commitmentId?: number | null;
+  dueAt?: string | null;
 }
 
 export interface MealFacts {
@@ -89,6 +95,7 @@ export interface Observation {
   triggers: Trigger[];
   /** Weather pets only: cached weather for the owner's cell (never fetched here). */
   weather?: WeatherFacts | null;
+  preferences?: PetPreferencesDto;
 }
 
 export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
@@ -103,7 +110,11 @@ export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
         intent: typeof x.intent === "string" ? x.intent : "",
         why: typeof x.why === "string" ? x.why : "",
         rule: typeof x.rule === "string" ? x.rule : null,
-        done: x.done === true,
+        status: (["planned", "waiting", "done", "missed", "skipped"] as unknown[]).includes(x.status)
+          ? x.status as AgendaStatus : x.done === true ? "done" : "planned",
+        done: x.status ? x.status === "done" : x.done === true,
+        commitmentId: typeof x.commitmentId === "number" ? x.commitmentId : null,
+        dueAt: typeof x.dueAt === "string" ? x.dueAt : null,
       }));
   } catch {
     return [];
@@ -183,7 +194,7 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     include: {
       user: true,
       memories: { orderBy: [{ importance: "desc" }, { updatedAt: "desc" }], take: 30 },
-      chatMessages: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 6 },
+      chatMessages: { where: { createdAt: { lte: at } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 6 },
     },
   });
   if (!pet) return null;
@@ -227,14 +238,16 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
   const lastSeen = seenCandidates.length > 0 ? new Date(Math.max(...seenCandidates.map((d) => d.getTime()))) : null;
   const daysAway = lastSeen ? Math.floor((at.getTime() - lastSeen.getTime()) / 86400_000) : 0;
 
-  const memories = pet.memories
-    .filter((m) => !m.key.startsWith("reflection_") && !m.key.startsWith("reflect_"))
-    .map((m) => ({ key: m.key, content: m.content }));
   const yesterday = shiftKstDate(date, -1);
-  const reflections = pet.memories
-    .filter((m) => m.key.startsWith(`reflect_${yesterday}`))
-    .map((m) => m.content);
-  const todayMemories = memories.filter((m) => m.content.includes(date));
+  const [recalled, reflectionRows, todayRows, preferences, activity] = await Promise.all([
+    recallMemories(petId, `${pet.category} ${lastUserMsg?.content ?? ""}`, at),
+    prisma.petMemory.findMany({ where: { petId, key: { startsWith: `reflect_${yesterday}` } }, orderBy: { updatedAt: "desc" }, take: 2 }),
+    prisma.petMemory.findMany({ where: { petId, content: { contains: date }, NOT: { key: { startsWith: "reflect_" } } }, take: 10 }),
+    readPreferences(petId, at), getActivityView(petId, at),
+  ]);
+  const memories = recalled.map(m => ({ key: m.key, content: m.content }));
+  const reflections = reflectionRows.map(m => m.content);
+  const todayMemories = todayRows.map(m => ({ key: m.key, content: m.content }));
 
   const activityRef = state.activityCheckedAt ?? new Date(0);
   const newUserMessage =
@@ -255,14 +268,15 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     hhmm: kstHHMM(at),
     minutes,
     slot,
-    quiet: isQuietHours(at),
+    quiet: quietAt(kstTime(at).hour, preferences.quietStartHour, preferences.quietEndHour),
     mood: state.mood,
-    energy: state.energy,
+    energy: activity.needs.energy,
     contactsToday: contactsTodayOf(state, at),
     userContactsToday: userCount,
     caps: { pet: PET_DAILY_CAP, user: USER_DAILY_CAP },
     fired: parseFired(state.firedRulesJson),
-    mutedIntents: parseFired(state.quietJson),
+    mutedIntents: { ...parseFired(state.quietJson), ...Object.fromEntries(preferences.mutedIntents.map(m => [m.intent, m.until])) },
+    preferences,
     lastContactAt: state.lastContactAt?.toISOString() ?? null,
     lastAction: parseLastAction(state.lastActionJson),
     meal,

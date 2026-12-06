@@ -1,15 +1,5 @@
-/**
- * 식단 사진 인식 (로컬 비전 모델).
- *
- * 순서:
- *   1) Spark — LLM_API_KEY 와 MEAL_VISION_SPARK_MODEL 이 둘 다 있을 때만 (이미지 입력이 되는 모델이어야 함)
- *   2) Ollama — MEAL_VISION_MODEL (기본: OLLAMA_MODEL → gemma4:e4b, 이미지 입력 지원)
- *   3) 둘 다 실패하면 추측하지 않고 빈 초안을 돌려준다 → 사용자가 직접 검색해 추가.
- *
- * 공용 LLM 클라이언트(lib/llm/client.ts)는 건드리지 않고, 파서·시크릿 마스킹·Spark 세마포어만 재사용한다.
- * 숫자(칼로리·영양)는 여기서도 절대 받지 않는다. 모델은 음식 코드와 분량만 고르고, 계산은 서버가 한다.
- */
-import { getSparkSemaphore, parseLlmJsonContent, redactSecrets } from "../llm/client";
+/** Local Ollama vision only; failure returns a manual-entry draft without guessing nutrition. */
+import { parseLlmJsonContent, redactSecrets } from "../llm/client";
 import { RecognizeOut, cleanUnmatched, recognizeSchema, slotFromText, toDraftItems, type MealDraft } from "./ai";
 import { catalogWith, findFood, type FoodItem } from "./foods";
 
@@ -103,7 +93,6 @@ export interface VisionConfig {
   timeoutMs?: number;
 }
 
-const DEFAULT_SPARK_BASE_URL = "https://spark-b451.tail93f700.ts.net/v1";
 const DEFAULT_OLLAMA_URL = "http://localhost:11434";
 const DEFAULT_VISION_MODEL = "gemma4:e4b";
 const DEFAULT_VISION_TIMEOUT_MS = 45_000;
@@ -161,42 +150,6 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
   }
 }
 
-/** OpenAI 호환 Spark에 이미지 파트를 붙여 보낸다. */
-export async function requestSparkVision(
-  input: MealPhotoInput,
-  all: readonly FoodItem[],
-  cfg: Required<Pick<VisionConfig, "sparkBaseUrl" | "sparkApiKey" | "sparkVisionModel">> & { timeoutMs: number }
-): Promise<unknown> {
-  const dataUrl = `data:${input.mime};base64,${input.buffer.toString("base64")}`;
-  const payload = (await postJson(
-    `${cfg.sparkBaseUrl.replace(/\/+$/, "")}/chat/completions`,
-    {
-      model: cfg.sparkVisionModel,
-      messages: [
-        { role: "system", content: visionSystemPrompt(all) },
-        {
-          role: "user",
-          content: [
-            { type: "image_url", image_url: { url: dataUrl } },
-            { type: "text", text: userText(input.hint) },
-          ],
-        },
-      ],
-      temperature: 0.1,
-      max_tokens: 600,
-      chat_template_kwargs: { enable_thinking: false },
-      response_format: {
-        type: "json_schema",
-        json_schema: { name: "meal_photo", strict: true, schema: recognizeSchema(all.map((f) => f.code)) },
-      },
-    },
-    { Authorization: `Bearer ${cfg.sparkApiKey}` },
-    cfg.timeoutMs
-  )) as { choices?: { message?: { content?: unknown } }[] };
-  return parseLlmJsonContent(payload.choices?.[0]?.message?.content);
-}
-
-/** Ollama /api/chat 의 images 필드(base64)로 보낸다. 이미지가 텍스트보다 앞에 오도록 한 메시지에 넣는다. */
 export async function requestOllamaVision(
   input: MealPhotoInput,
   all: readonly FoodItem[],
@@ -229,37 +182,18 @@ export async function recognizeMealPhoto(
   const all = catalogWith(extra);
   const started = Date.now();
   const timeoutMs = config.timeoutMs ?? (Number(process.env.MEAL_VISION_TIMEOUT_MS) || DEFAULT_VISION_TIMEOUT_MS);
-  const sparkApiKey = (config.sparkApiKey ?? process.env.LLM_API_KEY ?? "").trim();
-  const sparkVisionModel = (config.sparkVisionModel ?? process.env.MEAL_VISION_SPARK_MODEL ?? "").trim();
-  const sparkBaseUrl = config.sparkBaseUrl ?? process.env.LLM_BASE_URL ?? DEFAULT_SPARK_BASE_URL;
   const ollamaUrl = config.ollamaUrl ?? process.env.OLLAMA_URL ?? DEFAULT_OLLAMA_URL;
   const ollamaVisionModel =
     config.ollamaVisionModel ?? process.env.MEAL_VISION_MODEL ?? process.env.OLLAMA_MODEL ?? DEFAULT_VISION_MODEL;
 
   let lastError: VisionError = "ollama_unreachable";
-  if (sparkApiKey && sparkVisionModel) {
-    const sem = getSparkSemaphore();
-    try {
-      await sem.acquire(timeoutMs);
-      try {
-        const raw = await requestSparkVision(input, all, { sparkBaseUrl, sparkApiKey, sparkVisionModel, timeoutMs });
-        const d = validateDraft(raw, extra, input.hint);
-        return { ...d, source: "spark-qwen", visionSource: "spark-vision", visionError: null, latencyMs: Date.now() - started };
-      } finally {
-        sem.release();
-      }
-    } catch (err) {
-      console.warn("[MealVision] Spark failed, trying Ollama:", redactSecrets(err instanceof Error ? err.message : String(err), [sparkApiKey]));
-    }
-  }
-
   try {
     const raw = await requestOllamaVision(input, all, { ollamaUrl, ollamaVisionModel, timeoutMs });
     const d = validateDraft(raw, extra, input.hint);
     return { ...d, source: "ollama", visionSource: "ollama-vision", visionError: null, latencyMs: Date.now() - started };
   } catch (err) {
     lastError = classifyVisionError(err);
-    console.warn("[MealVision] Ollama vision failed:", redactSecrets(err instanceof Error ? err.message : String(err), [sparkApiKey]));
+    console.warn("[MealVision] Ollama vision failed:", redactSecrets(err instanceof Error ? err.message : String(err), [config.sparkApiKey, process.env.LLM_API_KEY]));
   }
 
   return {

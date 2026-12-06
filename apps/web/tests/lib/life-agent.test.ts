@@ -159,6 +159,7 @@ beforeAll(async () => {
         return reply(res, { notes: [{ content: "점심 알림엔 사진으로 바로 답해 줌" }] });
       }
       calls.push("action");
+      if (system.includes("candidateId")) return reply(res, { candidateId: mode === "nothing" ? "wait" : "c1" });
       if (mode === "nothing") return reply(res, { tool: "do_nothing", trigger: null, reason: "지금은 쉬자", text: null, at: null, title: null, minutes: null, key: null, content: null, location: null, mealSlot: null });
       return reply(res, {
         tool: "request_photo",
@@ -222,25 +223,25 @@ describe("agent loop", () => {
     expect(d).toMatchObject({ tool: "request_photo", source: "rules" });
   });
 
-  it("agent may decline; the trigger is not re-asked for 30 minutes", async () => {
+  it("an invalid wait cannot discard a due action; fallback executes once", async () => {
     mode = "nothing";
     const pet = await mealPet();
     await evaluatePet(pet.id, at("13:40"), llm());
     const actionsAfterFirst = calls.filter((c) => c === "action").length;
     await evaluatePet(pet.id, at("13:50"), llm());
     expect(calls.filter((c) => c === "action").length).toBe(actionsAfterFirst);
-    expect(await prisma.chatMessage.count({ where: { petId: pet.id, isProactive: true } })).toBe(0);
+    expect(await prisma.chatMessage.count({ where: { petId: pet.id, isProactive: true } })).toBe(1);
   });
 
-  it("agenda is generated once per KST day (agent-written) and a new one next day", async () => {
+  it("agenda is derived once per KST day without spending another generation", async () => {
     mode = "nothing";
     const pet = await mealPet();
     await evaluatePet(pet.id, at("07:10"), llm());
     await evaluatePet(pet.id, at("08:10"), llm());
-    expect(calls.filter((c) => c === "agenda")).toHaveLength(1);
+    expect(calls.filter((c) => c === "agenda")).toHaveLength(0);
     const rows = await prisma.petAgenda.findMany({ where: { petId: pet.id } });
     expect(rows).toHaveLength(1);
-    expect(rows[0].source).toBe("agent");
+    expect(rows[0].source).toBe("rules");
     const items = JSON.parse(rows[0].itemsJson);
     expect(items.find((i: { intent: string }) => i.intent.includes("점심")).rule).toBe("meal_lunch_nudge");
     await evaluatePet(pet.id, at("07:10", "2026-12-06"), llm());

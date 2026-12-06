@@ -10,7 +10,7 @@ import { publishUserEvent } from "../events";
 import type { LlmCallConfig } from "../llm/client";
 import { ApiError } from "../users";
 import { isDevClockEnabled, isDevClockOverridden, kstDateKey, kstTime, now } from "./clock";
-import { energyFor, locationFor, nextRoutineEvent, routineSlotAt } from "./routine";
+import { locationFor, nextRoutineEvent, routineSlotAt } from "./routine";
 import { fallbackAction, fallbackAgenda } from "./rules";
 import {
   contactsTodayOf,
@@ -26,10 +26,12 @@ import { act, recordDecision } from "./agent/act";
 import { getActivityView, runActivityTick } from "./activity/engine";
 import { cachedNowForUser, refreshAllUserCells } from "../weather/service";
 import { observe, parseAgendaItems, reflectDateFor, type Observation } from "./agent/observe";
-import { dropPastItems, mergeAgenda, planAction, planAgenda } from "./agent/plan";
+import { dropPastItems, planAction } from "./agent/plan";
 import { checkAction } from "./agent/policy";
 import { reflectDay } from "./agent/reflect";
 import { DO_NOTHING, type ActionSource, type AgentAction } from "./agent/tools";
+import { commitmentAgenda, extractCommitment, refreshCommitments } from "./commitments";
+import { flushOutbox } from "./outbox";
 
 export interface LifeTickOptions {
   llmConfig?: LlmCallConfig;
@@ -80,7 +82,7 @@ export async function updateLifeState(petId: number, at: Date): Promise<void> {
     mood = nextMood(mood, boosts, windows);
     if (windows > 0) decayRef = new Date(decayRef.getTime() + windows * MOOD_DECAY_WINDOW_MS);
   }
-  const energy = energyFor(slot, mood);
+  const energy = (await getActivityView(petId, at)).needs.energy;
   const slotChanged = slot !== state.routineSlot;
 
   await prisma.petLifeState.update({
@@ -108,61 +110,37 @@ export async function updateLifeState(petId: number, at: Date): Promise<void> {
 
 /* ───────── agenda ───────── */
 
-const MAX_REPLANS_PER_DAY = 3;
-const REPLAN_MIN_GAP_MS = 30 * 60_000;
-
-/** Creates today's agenda (LLM, else rules) from 06:00 KST; re-plans after significant events. */
-export async function ensureAgenda(obs: Observation, at: Date, opts: LifeTickOptions): Promise<boolean> {
+/** Today's view is derived from persistent commitments and deterministic routines. */
+export async function ensureAgenda(obs: Observation, at: Date, _opts: LifeTickOptions): Promise<boolean> {
   if (kstTime(at).hour < 6) return false;
-  const useLlm = opts.useLlm !== false;
   const row = await prisma.petAgenda.findUnique({ where: { petId_date: { petId: obs.petId, date: obs.date } } });
-
-  if (!row) {
-    const llmItems = useLlm ? await planAgenda(obs, opts.llmConfig) : null;
-    const essentials = dropPastItems(fallbackAgenda(obs), obs.minutes);
-    const items = llmItems ? mergeAgenda(llmItems, essentials) : essentials;
-    await prisma.petAgenda.upsert({
-      where: { petId_date: { petId: obs.petId, date: obs.date } },
-      create: { petId: obs.petId, date: obs.date, itemsJson: JSON.stringify(items), source: llmItems ? "agent" : "rules" },
-      update: {},
-    });
-    return true;
+  const promises = commitmentAgenda(await refreshCommitments(obs.petId, at), at);
+  if (row) {
+    const old = parseAgendaItems(row.itemsJson).filter(i => !i.commitmentId);
+    const itemsJson = JSON.stringify([...promises, ...old].slice(0, 6));
+    if ((promises.length || parseAgendaItems(row.itemsJson).some(i => i.commitmentId)) && itemsJson !== row.itemsJson) {
+      await prisma.petAgenda.update({ where: { id: row.id }, data: { itemsJson, revision: { increment: 1 } } });
+      return true;
+    }
+    return false;
   }
-
-  // Re-plan when something significant happened since the agenda was last written.
-  if (!useLlm || row.revision >= MAX_REPLANS_PER_DAY) return false;
-  if (at.getTime() - row.updatedAt.getTime() < REPLAN_MIN_GAP_MS) return false;
-  const since = row.updatedAt;
-  const [userMsg, meal, alert] = await Promise.all([
-    prisma.chatMessage.count({ where: { petId: obs.petId, role: "user", createdAt: { gt: since, lte: at } } }),
-    prisma.mealLog.count({ where: { petId: obs.petId, createdAt: { gt: since, lte: at } } }),
-    prisma.mealSignal.count({ where: { petId: obs.petId, level: "alert", createdAt: { gt: since, lte: at } } }),
-  ]);
-  if (userMsg + meal + alert === 0) return false;
-  const planned = await planAgenda(obs, opts.llmConfig);
-  if (!planned) return false;
-  const items = mergeAgenda(planned, dropPastItems(fallbackAgenda(obs), obs.minutes));
-  const old = parseAgendaItems(row.itemsJson);
-  for (const it of items) {
-    if (old.some((o) => o.done && (o.intent === it.intent || (o.rule && o.rule === it.rule)))) it.done = true;
-  }
-  await prisma.petAgenda.update({
-    where: { id: row.id },
-    data: { itemsJson: JSON.stringify(items), source: "agent", revision: row.revision + 1 },
-  });
+  const items = [...promises, ...dropPastItems(fallbackAgenda(obs), obs.minutes)].slice(0, 6);
+  await prisma.petAgenda.upsert({ where: { petId_date: { petId: obs.petId, date: obs.date } },
+    create: { petId: obs.petId, date: obs.date, itemsJson: JSON.stringify(items), source: promises.length ? "commitments" : "rules", createdAt: at }, update: {} });
   return true;
 }
 
 /* ───────── decision ───────── */
 
-async function maybeReflect(obs: Observation, at: Date, opts: LifeTickOptions): Promise<void> {
-  if (obs.slot !== "sleep") return;
+async function maybeReflect(obs: Observation, at: Date, opts: LifeTickOptions): Promise<boolean> {
+  if (obs.slot !== "sleep") return false;
   const day = reflectDateFor(at);
   const key = `reflect:${day}`;
-  if (obs.fired[key]) return;
+  if (obs.fired[key]) return false;
   // Mark first so a slow LLM can't make two ticks reflect the same day.
   await recordDecision(obs, at, { considered: [], fired: [key] });
   await reflectDay(obs.petId, day, opts.useLlm === false ? { skipSpark: true, skipLocal: true, skipOllama: true } : opts.llmConfig);
+  return true;
 }
 
 /**
@@ -178,14 +156,16 @@ export async function evaluatePet(
   let obs = await observe(petId, at);
   if (!obs) return null;
 
-  await maybeReflect(obs, at, opts);
+  if (obs.newUserMessage) await extractCommitment(obs.userId, petId, obs.newUserMessage.content, obs.newUserMessage.id, at);
+
+  const reflected = await maybeReflect(obs, at, opts);
   if (await ensureAgenda(obs, at, opts)) {
     obs = (await observe(petId, at)) ?? obs;
   }
   if (obs.triggers.length === 0) return null;
 
   let rejected: string | undefined;
-  if (opts.useLlm !== false) {
+  if (opts.useLlm !== false && !reflected) {
     const planned = await planAction(obs, opts.llmConfig);
     if (planned) {
       const verdict = checkAction(planned.action, obs);
@@ -212,6 +192,7 @@ export async function evaluatePet(
         at,
         source: "rules",
         push: verdict.push,
+        followupAt: verdict.followupAt,
         considered: obs.triggers,
       });
       return { petId, tool: r.tool, reason: r.reason, source: "rules", messageId: r.messageId, pushed: r.pushed, rejected };
@@ -240,6 +221,7 @@ export async function runLifeTick(at: Date = now(), opts: LifeTickOptions & { us
 }
 
 async function runLifeTickNow(at: Date, opts: LifeTickOptions & { userId?: number }): Promise<number> {
+  await flushOutbox();
   const pets = await prisma.pet.findMany({
     where: opts.userId ? { userId: opts.userId } : {},
     select: { id: true },
@@ -309,11 +291,12 @@ export async function getLifeStateDto(userId: number, petId: number, at: Date = 
   const next = nextRoutineEvent(pet.category, at);
   const agendaRow = await prisma.petAgenda.findUnique({ where: { petId_date: { petId, date: kstDateKey(at) } } });
   const lastAction = parseLastAction(state.lastActionJson);
+  const view = await getActivityView(petId, at);
 
   const dto: PetLifeStateDto = {
     petId,
     mood: state.mood,
-    energy: energyFor(slot, state.mood),
+    energy: view.needs.energy,
     routineSlot: slot,
     location,
     nextEvent: { slot: next.slot, at: next.at.toISOString() },
@@ -321,16 +304,15 @@ export async function getLifeStateDto(userId: number, petId: number, at: Date = 
     contactsToday: contactsTodayOf(state, at),
   };
   if (agendaRow) {
-    // Items more than 90 min overdue are over: shown as done, never as an open circle (QA P1-6).
     const { minutes } = kstTime(at);
     dto.agenda = parseAgendaItems(agendaRow.itemsJson).map((a) => {
       const [h, m] = a.at.split(":").map(Number);
       const over = minutes - (h * 60 + m) > 90;
-      return { at: a.at, intent: a.intent, why: a.why, done: a.done || over };
+      const status = a.status === "planned" && over ? "missed" : (a.status ?? (a.done ? "done" : "planned"));
+      return { at: a.at, intent: a.intent, why: a.why, status, done: status === "done", commitmentId: a.commitmentId };
     });
   }
   if (lastAction) dto.lastAction = lastAction;
-  const view = await getActivityView(petId, at);
   dto.activity = view.activity;
   dto.needs = view.needs;
   // Real weather for the owner's cell so every client can sync the village (cache only).

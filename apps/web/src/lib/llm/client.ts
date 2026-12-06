@@ -41,14 +41,9 @@ export interface CallLlmJsonResult<T> {
   latencyMs: number;
 }
 
-const DEFAULT_SPARK_BASE_URL = "https://spark-b451.tail93f700.ts.net/v1";
-const DEFAULT_SPARK_MODEL = "qwen3.8-27b";
 const DEFAULT_OLLAMA_URL = "http://localhost:11434";
 const DEFAULT_OLLAMA_MODEL = "gemma4:e4b";
-const SPARK_MAX_CONCURRENT = 2;
 const DEFAULT_LOCAL_MODEL = "Raon-1-nano";
-/** Minimum time left for the Ollama tier after the local tier used its share of the budget. */
-const MIN_OLLAMA_AFTER_LOCAL_MS = 300;
 
 const DEFAULT_TIMEOUTS_MS: Record<LlmKind, number> = {
   chat: 10_000,
@@ -64,7 +59,7 @@ interface Waiter {
 }
 
 /**
- * In-process async semaphore capping concurrent in-flight requests to DGX Spark.
+ * In-process cap for local inference jobs.
  */
 export class AsyncSemaphore {
   private readonly maxConcurrent: number;
@@ -103,7 +98,7 @@ export class AsyncSemaphore {
         waiter.timer = setTimeout(() => {
           const idx = this.queue.indexOf(waiter);
           if (idx !== -1) this.queue.splice(idx, 1);
-          waiter.reject(new Error("spark_semaphore_timeout"));
+          waiter.reject(new Error("local_semaphore_timeout"));
         }, timeoutMs);
       }
 
@@ -128,16 +123,14 @@ export class AsyncSemaphore {
 }
 
 const globalForLlm = globalThis as unknown as {
-  __respecSparkSemaphore?: AsyncSemaphore;
+  __respecLocalSemaphore?: AsyncSemaphore;
 };
 
-export function getSparkSemaphore(): AsyncSemaphore {
-  if (!globalForLlm.__respecSparkSemaphore) {
-    globalForLlm.__respecSparkSemaphore = new AsyncSemaphore(
-      SPARK_MAX_CONCURRENT
-    );
+export function getLocalSemaphore(): AsyncSemaphore {
+  if (!globalForLlm.__respecLocalSemaphore) {
+    globalForLlm.__respecLocalSemaphore = new AsyncSemaphore(2);
   }
-  return globalForLlm.__respecSparkSemaphore;
+  return globalForLlm.__respecLocalSemaphore;
 }
 
 /**
@@ -397,139 +390,36 @@ export async function requestOllamaJson(
   }
 }
 
-/**
- * Text LLM router. Order: Spark (only when an API key is set, capped at 2 concurrent calls)
- * → local OpenAI-compatible server (Raon llama-server, only when LOCAL_LLM_BASE_URL/localBaseUrl is set)
- * → Ollama (unless skipped) → deterministic template. Never leaks secrets or throws.
- * The local and Ollama tiers share one chat-timeout budget so a hung local server still yields a reply in time.
- */
-export async function callLlmJson<T>(
-  opts: CallLlmJsonOptions<T>
-): Promise<CallLlmJsonResult<T>> {
+/** Local text generation only. Remote Spark configuration is ignored. */
+export async function callLlmJson<T>(opts: CallLlmJsonOptions<T>): Promise<CallLlmJsonResult<T>> {
   const startedAt = Date.now();
   const timeoutMs = readTimeoutMs(opts.kind, opts.config?.timeoutMs);
-  const sparkBaseUrl =
-    opts.config?.sparkBaseUrl ??
-    process.env.LLM_BASE_URL ??
-    DEFAULT_SPARK_BASE_URL;
-  const sparkApiKey =
-    opts.config?.sparkApiKey ?? process.env.LLM_API_KEY ?? "";
-  const sparkModel =
-    opts.config?.sparkModel ?? process.env.LLM_MODEL ?? DEFAULT_SPARK_MODEL;
-  const ollamaUrl =
-    opts.config?.ollamaUrl ?? process.env.OLLAMA_URL ?? DEFAULT_OLLAMA_URL;
-  const ollamaModel =
-    opts.config?.ollamaModel ?? process.env.OLLAMA_MODEL ?? DEFAULT_OLLAMA_MODEL;
-  const temperature = opts.config?.temperature ?? (opts.kind === "plan" ? 0.2 : 0.3);
-  const maxTokens = opts.config?.maxTokens ?? (opts.kind === "chat" ? 512 : 1200);
-
-  if (!opts.config?.skipSpark && sparkApiKey.trim().length > 0) {
-    const semaphore = getSparkSemaphore();
-    const deadline = Date.now() + timeoutMs;
-    try {
+  const localBaseUrl = opts.config?.skipLocal ? "" : (opts.config?.localBaseUrl ?? process.env.LOCAL_LLM_BASE_URL ?? "").trim();
+  const skipOllama = opts.config?.skipOllama ?? process.env.LLM_SKIP_OLLAMA === "1";
+  const ollamaUrl = opts.config?.ollamaUrl ?? process.env.OLLAMA_URL ?? DEFAULT_OLLAMA_URL;
+  const temperature = opts.config?.temperature ?? 0.1;
+  const semaphore = getLocalSemaphore();
+  let acquired = false;
+  // One job has one bounded generation. A failed Raon request goes straight to its template.
+  try {
+    const endpoint = localBaseUrl || (!skipOllama ? ollamaUrl : "");
+    if (endpoint) {
+      const host = new URL(endpoint).hostname;
+      if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) throw new Error("local_llm_endpoint_required");
       await semaphore.acquire(timeoutMs);
-      try {
-        const remainingMs = Math.max(10, deadline - Date.now());
-        const raw = await requestSparkJson({
-          baseUrl: sparkBaseUrl,
-          apiKey: sparkApiKey,
-          model: sparkModel,
-          system: opts.system,
-          messages: opts.messages,
-          schema: opts.schema,
-          schemaName: `${opts.kind}_response`,
-          timeoutMs: remainingMs,
-          temperature,
-          maxTokens,
-        });
-        const data = opts.validate ? opts.validate(raw) : (raw as T);
-        return {
-          data,
-          source: "spark-qwen",
-          latencyMs: Date.now() - startedAt,
-        };
-      } finally {
-        semaphore.release();
-      }
-    } catch (err) {
-      const safeMsg = redactSecrets(
-        err instanceof Error ? err.message : String(err),
-        [sparkApiKey]
-      );
-      console.warn(`[LLM] Spark failed (${opts.kind}), trying Ollama:`, safeMsg);
+      acquired = true;
+      const remaining = Math.max(1, timeoutMs - (Date.now() - startedAt));
+      const raw = localBaseUrl
+        ? await requestSparkJson({ baseUrl: localBaseUrl, apiKey: "local", omitAuth: true,
+          model: opts.config?.localModel ?? process.env.LOCAL_LLM_MODEL ?? DEFAULT_LOCAL_MODEL,
+          system: opts.system, messages: opts.messages, schema: opts.schema, schemaName: `${opts.kind}_response`,
+          timeoutMs: remaining, temperature: Math.min(temperature, 0.2), maxTokens: opts.config?.maxTokens ?? (opts.kind === "chat" ? 256 : 600) })
+        : await requestOllamaJson({ ollamaUrl, model: opts.config?.ollamaModel ?? process.env.OLLAMA_MODEL ?? DEFAULT_OLLAMA_MODEL,
+          system: opts.system, messages: opts.messages, schema: opts.schema, timeoutMs: Math.min(remaining, opts.config?.ollamaTimeoutMs ?? remaining), temperature });
+      return { data: opts.validate ? opts.validate(raw) : raw as T, source: localBaseUrl ? "raon" : "ollama", latencyMs: Date.now() - startedAt };
     }
-  }
-
-  const localBaseUrl = opts.config?.skipLocal
-    ? ""
-    : (opts.config?.localBaseUrl ?? process.env.LOCAL_LLM_BASE_URL ?? "").trim();
-  const localModel =
-    opts.config?.localModel ?? process.env.LOCAL_LLM_MODEL ?? DEFAULT_LOCAL_MODEL;
-  // One budget for the whole chain so a hung local server cannot push the reply past the chat timeout.
-  const chainDeadline = Date.now() + timeoutMs;
-
-  if (localBaseUrl.length > 0) {
-    try {
-      const raw = await requestSparkJson({
-        baseUrl: localBaseUrl,
-        apiKey: "local",
-        omitAuth: true,
-        model: localModel,
-        system: opts.system,
-        messages: opts.messages,
-        schema: opts.schema,
-        schemaName: `${opts.kind}_response`,
-        timeoutMs: Math.max(10, chainDeadline - Date.now() - MIN_OLLAMA_AFTER_LOCAL_MS),
-        temperature: Math.min(temperature, 0.2),
-        maxTokens,
-      });
-      const data = opts.validate ? opts.validate(raw) : (raw as T);
-      return { data, source: "raon", latencyMs: Date.now() - startedAt };
-    } catch (err) {
-      console.warn(
-        `[LLM] Local (${localModel}) failed (${opts.kind}), trying next tier:`,
-        redactSecrets(err instanceof Error ? err.message : String(err), [sparkApiKey])
-      );
-    }
-  }
-
-  const skipOllama =
-    opts.config?.skipOllama ?? process.env.LLM_SKIP_OLLAMA === "1";
-
-  if (!skipOllama) {
-    try {
-      const ollamaTimeoutMs =
-        opts.config?.ollamaTimeoutMs ??
-        (localBaseUrl.length > 0
-          ? Math.max(MIN_OLLAMA_AFTER_LOCAL_MS, chainDeadline - Date.now())
-          : timeoutMs);
-      const raw = await requestOllamaJson({
-        ollamaUrl,
-        model: ollamaModel,
-        system: opts.system,
-        messages: opts.messages,
-        schema: opts.schema,
-        timeoutMs: ollamaTimeoutMs,
-        temperature,
-      });
-      const data = opts.validate ? opts.validate(raw) : (raw as T);
-      return {
-        data,
-        source: "ollama",
-        latencyMs: Date.now() - startedAt,
-      };
-    } catch (err) {
-      const safeMsg = redactSecrets(
-        err instanceof Error ? err.message : String(err),
-        [sparkApiKey]
-      );
-      console.warn(`[LLM] Ollama failed (${opts.kind}), using template:`, safeMsg);
-    }
-  }
-
-  return {
-    data: opts.fallback(),
-    source: "template",
-    latencyMs: Date.now() - startedAt,
-  };
+  } catch (error) {
+    console.warn(`[LLM] local ${opts.kind} failed; using template:`, redactSecrets(error instanceof Error ? error.message : String(error), [opts.config?.sparkApiKey, process.env.LLM_API_KEY]));
+  } finally { if (acquired) semaphore.release(); }
+  return { data: opts.fallback(), source: "template", latencyMs: Date.now() - startedAt };
 }

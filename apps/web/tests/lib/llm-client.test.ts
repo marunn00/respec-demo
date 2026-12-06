@@ -70,7 +70,7 @@ describe("llm client", () => {
     }
   });
 
-  it("sends_enable_thinking_false_and_caps_concurrent_spark_requests_at_2", async () => {
+  it("sends_enable_thinking_false_and_caps_concurrent_local_requests_at_2", async () => {
     let inFlight = 0;
     let peakConcurrent = 0;
     const seenBodies: Record<string, unknown>[] = [];
@@ -109,7 +109,8 @@ describe("llm client", () => {
           schema: TEST_SCHEMA,
           fallback: () => ({ reply: "fallback", count: 0 }),
           config: {
-            sparkBaseUrl: `${spark.url}/v1`,
+            localBaseUrl: `${spark.url}/v1`,
+            sparkBaseUrl: "https://remote.invalid/v1",
             sparkApiKey: "sk-local-spark-key",
             ollamaUrl: "http://127.0.0.1:1",
           },
@@ -121,7 +122,7 @@ describe("llm client", () => {
     expect(peakConcurrent).toBe(2);
     expect(results).toHaveLength(5);
     for (const r of results) {
-      expect(r.source).toBe("spark-qwen");
+      expect(r.source).toBe("raon");
       expect(r.data.reply).toMatch(/^응답-\d+$/);
     }
 
@@ -129,10 +130,10 @@ describe("llm client", () => {
       expect(body.chat_template_kwargs).toEqual({ enable_thinking: false });
       expect((body.response_format as { type: string }).type).toBe("json_schema");
     }
-    expect(seenHeaders[0].authorization).toBe("Bearer sk-local-spark-key");
+    expect(seenHeaders[0].authorization).toBeUndefined();
   });
 
-  it("falls_back_to_ollama_on_spark_429_or_timeout_and_to_template_if_both_fail", async () => {
+  it("ignores_legacy_spark_config_and_uses_one_explicit_local_ollama_tier", async () => {
     let sparkMode: "429" | "slow" = "429";
     const ollamaBodies: Record<string, unknown>[] = [];
 
@@ -371,8 +372,8 @@ describe("llm client — local Raon tier", () => {
       fallback: () => ({ reply: "템플릿", count: 0 }),
       config: { sparkApiKey: "", localBaseUrl: "http://127.0.0.1:1/v1", ollamaUrl: ollama.url },
     });
-    expect(viaOllama.source).toBe("ollama");
-    expect(viaOllama.data.reply).toBe("올라마");
+    expect(viaOllama.source).toBe("template");
+    expect(viaOllama.data.reply).toBe("템플릿");
 
     ollamaFail = true;
     const viaTemplate = await callLlmJson({
