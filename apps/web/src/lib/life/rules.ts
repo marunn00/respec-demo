@@ -360,13 +360,20 @@ export function collectTriggers(obs: Observation): Trigger[] {
   return out;
 }
 
+/** '대설' → '이래.', '소한' → '이래.', '입춘' → '이래.', vowel-ending → '래.' */
+function ieraeSuffix(word: string): string {
+  const ch = word.charCodeAt(word.length - 1);
+  const hasBatchim = ch >= 0xac00 && ch <= 0xd7a3 && (ch - 0xac00) % 28 !== 0;
+  return hasBatchim ? "이래." : "래.";
+}
+
 /** Template copy per rule (no LLM). Never mentions points or kcal; no guilt words. */
 export function ruleTemplateText(trigger: Trigger, obs: Observation): string {
   switch (trigger.rule) {
     case "safety_checkin":
       return SAFETY_CHECKIN_COPY;
     case "seasonal_term":
-      return `오늘부터 ${trigger.detail}래. 계절 바뀌는 풍경을 같이 찾아보자.`;
+      return `오늘부터 ${trigger.detail ?? "새 절기"}${ieraeSuffix(trigger.detail ?? "절기")} 계절 바뀌는 풍경을 같이 찾아보자.`;
     case "ritual_gentle_nudge":
       return "잠깐 같이 쉴래? 편하면 오늘 이야기 하나만 들려줘. 쉬어도 괜찮아.";
     case "memory_event_today":

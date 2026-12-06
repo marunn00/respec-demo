@@ -75,7 +75,8 @@ export function ShopSheet({
   }, [open, load]);
 
   useEffect(() => {
-    const fn = village.api?.renderItemThumbnail;
+    const engine = village.api;
+    const fn = engine?.renderItemThumbnail?.bind(engine);
     if (!open || !fn || catalog.length === 0) return;
     let cancelled = false;
     void (async () => {

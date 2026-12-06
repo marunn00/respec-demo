@@ -297,7 +297,8 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
 
   // Lazily render 64px pixel thumbnails via the 3D engine when available.
   useEffect(() => {
-    const renderThumb = api?.renderItemThumbnail;
+    // bind: the engine method reads `this` (unbound calls threw and left plain swatches)
+    const renderThumb = api?.renderItemThumbnail?.bind(api);
     if (!renderThumb) return;
     const ids =
       tab === "furniture"
