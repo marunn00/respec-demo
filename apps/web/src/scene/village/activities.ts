@@ -89,6 +89,19 @@ const DIALOGUE_TURN_SEC = 3.2;
 const DIALOGUE_PAUSE_SEC = 0.6;
 const DIALOGUE_CYCLE_SEC = (DIALOGUE_TURN_SEC + DIALOGUE_PAUSE_SEC) * 2;
 
+/** CSS px per canvas texel of a Galmuri11 bubble sprite (exact integer device px -> consistent ~12 CSS px text). */
+export function computeBubblePixelScale(dpr: number): number {
+  const safe = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  return Math.max(1, Math.round(safe)) / safe;
+}
+
+/** Max wrapped line width (in canvas px) fitting inside `availWidthCss` at `bubbleScale`. */
+export function computeBubbleMaxLinePx(availWidthCss: number, bubbleScale: number): number {
+  const maxPx = Math.floor(availWidthCss / Math.max(1e-5, bubbleScale)) - BUBBLE_PAD_X * 2 - 4;
+  const clamped = Math.max(72, Math.min(BUBBLE_MAX_LINE_PX, maxPx));
+  return Math.max(72, Math.floor(clamped / 4) * 4);
+}
+
 /** Alternating ping-pong turn scheduler: A -> pause -> B -> pause (never both). */
 export function selectActiveSpeaker(pair: ChatPair, elapsedSec: number): VillagePetInput | null {
   const phase = ((elapsedSec % DIALOGUE_CYCLE_SEC) + DIALOGUE_CYCLE_SEC) % DIALOGUE_CYCLE_SEC;
@@ -417,11 +430,62 @@ function pixelSprite(t: THREE.Texture, unit: number, opts: { anchorBottom?: bool
 
 let nextBubbleGroupId = 1;
 const activeClampBubbles = new Set<EmoteBubble>();
-const activeDialogueBubbles = new Map<THREE.Sprite, { id: number; setMaxLinePx: (px: number) => void }>();
+
+interface DialogueOverlayMeta {
+  id: number;
+  ownerParent: THREE.Object3D;
+  anchorWorld: THREE.Vector3;
+  liftRtPx: number;
+  bobPx: number;
+  active: boolean;
+  setMaxLinePx: (px: number) => void;
+}
+const activeDialogueBubbles = new Map<THREE.Sprite, DialogueOverlayMeta>();
+
+const bubbleOverlayScene = new THREE.Scene();
+const bubbleOverlayCam = new THREE.OrthographicCamera(0, 1, 1, 0, -100, 100);
+
+function sceneRootOf(obj: THREE.Object3D): THREE.Object3D {
+  let cur: THREE.Object3D = obj;
+  while (cur.parent) cur = cur.parent;
+  return cur;
+}
+
+function overlayBubbleSprite(t: THREE.Texture, renderOrder: number): THREE.Sprite {
+  const m = new THREE.SpriteMaterial({
+    map: t,
+    alphaTest: 0.5,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const s = new THREE.Sprite(m);
+  s.center.set(0.5, 0);
+  s.renderOrder = renderOrder;
+  s.visible = false;
+  return s;
+}
+
+/** Draw all visible speech, thought, and emote bubbles at full canvas resolution after PixelPipeline blit. */
+export function renderBubbleOverlay(renderer: THREE.WebGLRenderer, width: number, height: number): void {
+  if (!bubbleOverlayScene.children.some((c) => c.visible)) return;
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  if (bubbleOverlayCam.right !== w || bubbleOverlayCam.top !== h) {
+    bubbleOverlayCam.left = 0;
+    bubbleOverlayCam.right = w;
+    bubbleOverlayCam.top = h;
+    bubbleOverlayCam.bottom = 0;
+    bubbleOverlayCam.updateProjectionMatrix();
+  }
+  renderer.clearDepth();
+  renderer.render(bubbleOverlayScene, bubbleOverlayCam);
+}
 
 /** Emote bubble + optional thought line floating over a pet. */
 export class EmoteBubble {
   readonly id = nextBubbleGroupId++;
+  readonly ownerParent: THREE.Object3D;
   private emote: THREE.Sprite | null = null;
   private thought: THREE.Sprite | null = null;
   private emoteId: string | null = null;
@@ -430,16 +494,25 @@ export class EmoteBubble {
   private maxLinePx = BUBBLE_MAX_LINE_PX;
   private suppressed = false;
   readonly lastAnchor = new THREE.Vector3();
+  private offsetRtPx = 0;
+  private sideRtPx = 0;
+  private bobPx = 0;
+  private hasAnchor = false;
   private t = Math.random() * 4;
 
   constructor(private readonly parent: THREE.Object3D, private readonly unit: number) {
+    this.ownerParent = parent;
+    void this.parent;
+    void this.unit;
     activeClampBubbles.add(this);
   }
 
   setSuppressed(on: boolean): void {
     this.suppressed = on;
-    if (this.thought) this.thought.visible = !on;
-    if (this.emote) this.emote.visible = !on;
+    if (on) {
+      if (this.thought) this.thought.visible = false;
+      if (this.emote) this.emote.visible = false;
+    }
   }
 
   setMaxLinePx(px: number): void {
@@ -454,10 +527,8 @@ export class EmoteBubble {
       this.thought.material.map?.dispose();
       this.thought.material.dispose();
     }
-    this.thought = pixelSprite(nearestTexture(paintThought(text, this.maxLinePx)), this.unit, { anchorBottom: true, overlay: true });
-    this.thought.center.set(0.5, 0);
-    this.thought.visible = !this.suppressed;
-    this.parent.add(this.thought);
+    this.thought = overlayBubbleSprite(nearestTexture(paintThought(text, this.maxLinePx)), 31);
+    bubbleOverlayScene.add(this.thought);
     this.thoughtFontVer = getPixelFontVersion();
   }
 
@@ -465,11 +536,8 @@ export class EmoteBubble {
     if (emote !== this.emoteId) {
       this.emote?.removeFromParent();
       this.emote?.material.dispose();
-      this.emote = emote ? pixelSprite(tex(`emote:${emote}`, () => paintEmoteBubble(emote)), this.unit, { anchorBottom: true, overlay: true }) : null;
-      if (this.emote) {
-        this.emote.visible = !this.suppressed;
-        this.parent.add(this.emote);
-      }
+      this.emote = emote ? overlayBubbleSprite(tex(`emote:${emote}`, () => paintEmoteBubble(emote)), 30) : null;
+      if (this.emote) bubbleOverlayScene.add(this.emote);
       this.emoteId = emote;
     }
     const text = thought && thought.trim() ? thought.trim().slice(0, 36) : null;
@@ -494,19 +562,34 @@ export class EmoteBubble {
   update(dt: number, top: THREE.Vector3, reducedMotion: boolean, offsetPx = 0, sidePx = 0): void {
     this.t += dt;
     this.lastAnchor.copy(top);
+    this.offsetRtPx = offsetPx;
+    this.sideRtPx = sidePx;
+    this.bobPx = reducedMotion ? 0 : Math.round(Math.sin(this.t * 2.6));
+    this.hasAnchor = true;
     if (this.thoughtText && this.thoughtFontVer !== getPixelFontVersion()) {
       this.paintThoughtSprite(this.thoughtText);
     }
-    const bob = reducedMotion ? 0 : Math.round(Math.sin(this.t * 2.6)) * this.unit;
-    const y = top.y + (4 + offsetPx) * this.unit;
-    if (this.emote) {
-      this.emote.visible = !this.suppressed;
-      this.emote.position.set(top.x + sidePx * this.unit, y + bob, top.z);
-    }
-    if (this.thought) {
-      this.thought.visible = !this.suppressed;
-      this.thought.position.set(top.x + sidePx * this.unit, y + (this.emote ? 24 : 0) * this.unit, top.z);
-    }
+  }
+
+  getOverlaySpec(): {
+    ownerParent: THREE.Object3D;
+    anchor: THREE.Vector3;
+    offsetRtPx: number;
+    sideRtPx: number;
+    bobPx: number;
+    emote: THREE.Sprite | null;
+    thought: THREE.Sprite | null;
+  } | null {
+    if (this.suppressed || !this.hasAnchor || (!this.emote && !this.thought)) return null;
+    return {
+      ownerParent: this.ownerParent,
+      anchor: this.lastAnchor,
+      offsetRtPx: this.offsetRtPx,
+      sideRtPx: this.sideRtPx,
+      bobPx: this.bobPx,
+      emote: this.emote,
+      thought: this.thought,
+    };
   }
 
   getClampSprites(): THREE.Sprite[] {
@@ -765,7 +848,9 @@ export class DialogueCoordinator {
     private readonly parent: THREE.Object3D,
     private readonly unit: number,
     private readonly onSpeak?: (petId: number, species: string) => void
-  ) {}
+  ) {
+    void this.unit;
+  }
 
   setPets(pets: readonly VillagePetInput[]): void {
     this.pets = pets;
@@ -814,7 +899,11 @@ export class DialogueCoordinator {
 
       const speaker = selectActiveSpeaker(pair, slot.elapsed);
       if (!speaker) {
-        if (slot.sprite) slot.sprite.visible = false;
+        if (slot.sprite) {
+          slot.sprite.visible = false;
+          const meta = activeDialogueBubbles.get(slot.sprite);
+          if (meta) meta.active = false;
+        }
         slot.lastSpeakerId = null;
         actorA.setPose("idle");
         actorB.setPose("idle");
@@ -841,13 +930,15 @@ export class DialogueCoordinator {
         }
         const curSlot = slot;
         const lineForSlot = line;
-        const unit = this.unit;
-        const sprite = pixelSprite(nearestTexture(paintDialogueBubble(line, curSlot.maxLinePx)), unit, { anchorBottom: true, overlay: true });
-        sprite.center.set(0.5, 0);
-        sprite.renderOrder = 32;
-        this.parent.add(sprite);
+        const sprite = overlayBubbleSprite(nearestTexture(paintDialogueBubble(line, curSlot.maxLinePx)), 32);
+        bubbleOverlayScene.add(sprite);
         activeDialogueBubbles.set(sprite, {
           id: nextBubbleGroupId++,
+          ownerParent: this.parent,
+          anchorWorld: new THREE.Vector3(),
+          liftRtPx: 6,
+          bobPx: 0,
+          active: true,
           setMaxLinePx(px: number) {
             if (px === curSlot.maxLinePx || !curSlot.sprite) return;
             curSlot.maxLinePx = px;
@@ -872,9 +963,14 @@ export class DialogueCoordinator {
       listenerActor.faceToward(speakerActor.group.position.x, speakerActor.group.position.z);
 
       const top = speakerActor.getBodyWorld().top;
-      const bob = reducedMotion ? 0 : Math.round(Math.sin(slot.elapsed * 3.0)) * this.unit;
-      slot.sprite.visible = true;
-      slot.sprite.position.set(top.x, top.y + (speaker.hasUnread ? 20 : 8) * this.unit + bob, top.z);
+      const bobPx = reducedMotion ? 0 : Math.round(Math.sin(slot.elapsed * 3.0));
+      const meta = activeDialogueBubbles.get(slot.sprite);
+      if (meta) {
+        meta.active = true;
+        meta.anchorWorld.copy(top);
+        meta.liftRtPx = speaker.hasUnread ? 26 : 8;
+        meta.bobPx = bobPx;
+      }
     }
 
     // Dispose stale dialogue slots
@@ -905,11 +1001,17 @@ export class DialogueCoordinator {
 }
 
 const tmpProj = new THREE.Vector3();
-const tmpAlign = new THREE.Vector3();
-const camRight = new THREE.Vector3();
-const camUp = new THREE.Vector3();
 
-/** Clamp and de-overlap all visible pixel emote/thought/dialogue bubbles inside the viewport & clear of chimneys. */
+interface OverlayPlacement {
+  sp: THREE.Sprite;
+  cx: number;
+  by: number;
+  w: number;
+  h: number;
+  z: number;
+}
+
+/** Project, wrap, clamp, and de-overlap active speech/thought/emote bubbles in full-resolution screen CSS space. */
 export function clampBubblesToViewport(
   camera: THREE.Camera,
   pipe: PixelPipeline,
@@ -917,34 +1019,16 @@ export function clampBubblesToViewport(
   height: number,
   insets: { top: number; right: number; bottom: number; left: number },
   dpr: number,
-  chimneys: readonly THREE.Vector3[]
+  chimneys: readonly THREE.Vector3[],
+  activeScene?: THREE.Scene
 ): void {
-  const e = camera.matrixWorld.elements;
-  camRight.set(e[0], e[1], e[2]).normalize();
-  camUp.set(e[4], e[5], e[6]).normalize();
-  const cssPerWorld = pipe.k / Math.max(1e-5, pipe.texel * dpr);
-  const worldPerCss = 1 / Math.max(1e-5, cssPerWorld);
-  const clampInsets = insets.right > 0 ? { ...insets, right: insets.right + 14 } : insets;
-  const availWidthCss = Math.max(96, width - clampInsets.left - clampInsets.right - 20);
-  const rawMaxLine = Math.max(
-    72,
-    Math.min(BUBBLE_MAX_LINE_PX, Math.floor(availWidthCss / Math.max(1e-5, cssPerWorld)) - BUBBLE_PAD_X * 2 - 4)
-  );
-  const targetMaxLinePx = Math.max(72, Math.floor(rawMaxLine / 4) * 4);
+  for (const child of bubbleOverlayScene.children) child.visible = false;
 
-  const rawGroups: { id: number; priority: number; sprites: THREE.Sprite[] }[] = [];
-  activeClampBubbles.forEach((b) => {
-    b.setMaxLinePx(targetMaxLinePx);
-    const list = b.getClampSprites();
-    if (list.length) rawGroups.push({ id: b.id, priority: 1, sprites: list });
-  });
-  activeDialogueBubbles.forEach((meta, s) => {
-    if (s.visible) {
-      meta.setMaxLinePx(targetMaxLinePx);
-      rawGroups.push({ id: meta.id, priority: 2, sprites: [s] });
-    }
-  });
-  if (!rawGroups.length) return;
+  const bubbleScale = computeBubblePixelScale(dpr);
+  const cssPerRtPx = pipe.k / Math.max(1e-5, dpr);
+  const clampInsets = insets.right > 0 ? { ...insets, right: insets.right + 14 } : insets;
+  const availWidthCss = Math.max(120, width - clampInsets.left - clampInsets.right - 20);
+  const targetMaxLinePx = computeBubbleMaxLinePx(availWidthCss, bubbleScale);
 
   const chimneyCss: { x: number; y: number }[] = [];
   for (const ch of chimneys) {
@@ -952,47 +1036,119 @@ export function clampBubblesToViewport(
     if (tmpProj.z <= 1) chimneyCss.push(pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr));
   }
 
-  const projected: { vis: THREE.Sprite[]; box: BubbleLayoutBox }[] = [];
-  for (const grp of rawGroups) {
-    let minL = Infinity;
-    let maxR = -Infinity;
-    let minT = Infinity;
-    let maxB = -Infinity;
-    const vis: THREE.Sprite[] = [];
-    for (const sp of grp.sprites) {
-      const img = sp.material.map?.image as { width?: number; height?: number } | undefined;
-      if (img && img.width && img.height && pipe.texel > 0) {
-        sp.scale.set(img.width * pipe.texel, img.height * pipe.texel, 1);
-      }
-      tmpProj.copy(sp.position).project(camera);
-      if (tmpProj.z > 1) continue;
-      const css = pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr);
-      const wCss = sp.scale.x * cssPerWorld;
-      const hCss = sp.scale.y * cssPerWorld;
-      minL = Math.min(minL, css.x - sp.center.x * wCss);
-      maxR = Math.max(maxR, css.x + (1 - sp.center.x) * wCss);
-      minT = Math.min(minT, css.y - (1 - sp.center.y) * hCss);
-      maxB = Math.max(maxB, css.y + sp.center.y * hCss);
-      vis.push(sp);
-    }
-    if (!vis.length) continue;
-    const box: BubbleLayoutBox = { id: grp.id, priority: grp.priority, left: minL, right: maxR, top: minT, bottom: maxB };
-    const cx = (box.left + box.right) / 2;
-
-    // Push gently away from chimney smoke plumes (keep grouped stack intact)
+  const pushChimney = (box: BubbleLayoutBox, items: OverlayPlacement[]) => {
+    const cxMid = (box.left + box.right) / 2;
     for (const c of chimneyCss) {
       const overlapX = box.right > c.x - 20 && box.left < c.x + 28;
       const overlapY = box.bottom > c.y - 42 && box.top < c.y + 10;
       if (overlapX && overlapY) {
-        const pushDx = cx < c.x ? c.x - 22 - box.right : c.x + 30 - box.left;
+        const pushDx = cxMid < c.x ? c.x - 22 - box.right : c.x + 30 - box.left;
         box.left += pushDx;
         box.right += pushDx;
-        for (const sp of vis) sp.position.addScaledVector(camRight, pushDx * worldPerCss);
+        for (const it of items) it.cx += pushDx;
       }
     }
+  };
 
-    projected.push({ vis, box });
-  }
+  const projected: { items: OverlayPlacement[]; box: BubbleLayoutBox }[] = [];
+
+  activeClampBubbles.forEach((b) => {
+    const spec = b.getOverlaySpec();
+    if (!spec) return;
+    if (activeScene && sceneRootOf(spec.ownerParent) !== activeScene) return;
+    b.setMaxLinePx(targetMaxLinePx);
+    const live = b.getOverlaySpec();
+    if (!live) return;
+
+    tmpProj.copy(live.anchor).project(camera);
+    if (tmpProj.z > 1) return;
+    const anchorCss = pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr);
+    if (anchorCss.x < -80 || anchorCss.x > width + 80 || anchorCss.y < -60 || anchorCss.y > height + 100) return;
+
+    const sideCss = live.sideRtPx * cssPerRtPx;
+    const baseCssY = anchorCss.y - (4 + live.offsetRtPx) * cssPerRtPx;
+    const items: OverlayPlacement[] = [];
+    let emoteH = 0;
+
+    if (live.emote) {
+      const img = live.emote.material.map?.image as { width?: number; height?: number } | undefined;
+      if (img?.width && img?.height) {
+        const w = img.width * bubbleScale;
+        const h = img.height * bubbleScale;
+        emoteH = h;
+        items.push({
+          sp: live.emote,
+          cx: anchorCss.x + sideCss,
+          by: baseCssY - live.bobPx * bubbleScale,
+          w,
+          h,
+          z: 0,
+        });
+      }
+    }
+    if (live.thought) {
+      const img = live.thought.material.map?.image as { width?: number; height?: number } | undefined;
+      if (img?.width && img?.height) {
+        const w = img.width * bubbleScale;
+        const h = img.height * bubbleScale;
+        const stackedBy = baseCssY - (emoteH > 0 ? emoteH + 4 * bubbleScale : 0);
+        const by = live.sideRtPx > 0 ? Math.min(anchorCss.y - 22 * cssPerRtPx, stackedBy) : stackedBy;
+        items.push({
+          sp: live.thought,
+          cx: anchorCss.x + sideCss,
+          by,
+          w,
+          h,
+          z: 1,
+        });
+      }
+    }
+    if (!items.length) return;
+
+    let minL = Infinity;
+    let maxR = -Infinity;
+    let minT = Infinity;
+    let maxB = -Infinity;
+    for (const it of items) {
+      minL = Math.min(minL, it.cx - it.w / 2);
+      maxR = Math.max(maxR, it.cx + it.w / 2);
+      minT = Math.min(minT, it.by - it.h);
+      maxB = Math.max(maxB, it.by);
+    }
+    const box: BubbleLayoutBox = { id: b.id, priority: 1, left: minL, right: maxR, top: minT, bottom: maxB };
+    pushChimney(box, items);
+    projected.push({ items, box });
+  });
+
+  activeDialogueBubbles.forEach((meta, sp) => {
+    if (!meta.active) return;
+    if (activeScene && sceneRootOf(meta.ownerParent) !== activeScene) return;
+    meta.setMaxLinePx(targetMaxLinePx);
+
+    tmpProj.copy(meta.anchorWorld).project(camera);
+    if (tmpProj.z > 1) return;
+    const anchorCss = pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr);
+    if (anchorCss.x < -80 || anchorCss.x > width + 80 || anchorCss.y < -60 || anchorCss.y > height + 100) return;
+
+    const img = sp.material.map?.image as { width?: number; height?: number } | undefined;
+    if (!img?.width || !img?.height) return;
+    const w = img.width * bubbleScale;
+    const h = img.height * bubbleScale;
+    const cx = anchorCss.x;
+    const by = anchorCss.y - meta.liftRtPx * cssPerRtPx - meta.bobPx * bubbleScale;
+    const items: OverlayPlacement[] = [{ sp, cx, by, w, h, z: 2 }];
+    const box: BubbleLayoutBox = {
+      id: meta.id,
+      priority: 2,
+      left: cx - w / 2,
+      right: cx + w / 2,
+      top: by - h,
+      bottom: by,
+    };
+    pushChimney(box, items);
+    projected.push({ items, box });
+  });
+
   if (!projected.length) return;
 
   const shifts = resolveBubbleOverlaps(
@@ -1002,13 +1158,14 @@ export function clampBubblesToViewport(
     { margin: 10, gap: 6 }
   );
   for (let i = 0; i < projected.length; i++) {
-    const { vis } = projected[i];
+    const { items } = projected[i];
     const { dx, dy } = shifts[i];
-    for (const sp of vis) {
-      if (dx !== 0) sp.position.addScaledVector(camRight, dx * worldPerCss);
-      if (dy !== 0) sp.position.addScaledVector(camUp, -dy * worldPerCss);
-      pipe.alignOffset(sp.position, tmpAlign);
-      sp.position.add(tmpAlign);
+    for (const it of items) {
+      const snapCx = Math.round((it.cx + dx) * dpr) / dpr;
+      const snapBy = Math.round((it.by + dy) * dpr) / dpr;
+      it.sp.scale.set(it.w, it.h, 1);
+      it.sp.position.set(snapCx, height - snapBy, it.z);
+      it.sp.visible = true;
     }
   }
 }
