@@ -798,3 +798,37 @@
     transition: none;
   }
 }
+
+/* ───── v5 studio: gestures instead of buttons ───── */
+.hintLine {
+  pointer-events: none;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  box-shadow: var(--shadow-1);
+  text-align: center;
+  word-break: keep-all;
+  max-width: min(520px, 100%);
+}
+.hintLineDrop {
+  background: var(--accent);
+  color: var(--accent-ink, var(--ink));
+}
+.cardNote {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+  word-break: keep-all;
+}
+.walletSub { color: var(--muted); font-weight: 650; }
+.walletPill, .shopChipBtn { border-radius: 12px; }
+.shopChipBtn { background: var(--surface); border-color: var(--line); color: var(--ink); }
+.card { border-width: 1px; background: var(--surface); }
+.cardElsewhere { border-color: var(--line); background: var(--surface); }
+.cardOut { opacity: 1; }
+.infoPill, .pickBanner { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }

@@ -46,7 +46,6 @@ import { PetDressPreview } from "./PetDressPreview";
 import { formatShortTileSize } from "./footprintBridge";
 import {
   applyDropToDraft,
-  clampToolbarAnchor,
   commitStudio,
   computeStudioInsets,
   decorSaveReaction,
@@ -94,7 +93,6 @@ const EMPTY_PET: PetStudioDraft = {
   moveFromPet: {},
 };
 
-const TIP_SEEN_KEY = "respec.v41.decorTipSeen";
 
 function itemSwatch(itemId: string): string {
   const hex = CATALOG_ITEMS.find((c) => c.id === itemId)?.paletteHex;
@@ -167,7 +165,6 @@ export function DecorStudio({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [itemErrorKeys, setItemErrorKeys] = useState<Record<string, string>>({});
   const [shake, setShake] = useState(0);
-  const [showTip, setShowTip] = useState(false);
 
   const [points, setPoints] = useState<number>(user?.points ?? 0);
   const [clovers, setClovers] = useState<number>(0);
@@ -197,7 +194,6 @@ export function DecorStudio({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [liveDrag, setLiveDrag] = useState<DecorDragEvent | null>(null);
   const [pointerOverDrawer, setPointerOverDrawer] = useState(false);
-  const [anchorPos, setAnchorPos] = useState<{ x: number; y: number; visible: boolean } | null>(null);
 
   const seqRef = useRef(0);
   const lastPlacedItemRef = useRef<string | null>(null);
@@ -212,6 +208,8 @@ export function DecorStudio({
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const pointerSessionRef = useRef<{
     itemId: string;
+    item: DecorInventoryItemDto;
+    stockLeft: number;
     pointerId: number;
     startX: number;
     startY: number;
@@ -223,6 +221,10 @@ export function DecorStudio({
   pointerOverDrawerRef.current = pointerOverDrawer;
   const switchingRoomRef = useRef(false);
   const suppressClickRef = useRef(false);
+  const selectedKeyRef = useRef<string | null>(null);
+  selectedKeyRef.current = selectedKey;
+  /** A card whose last copy sits in another pet's room: the drop brings it over (no confirm step). */
+  const recallOnDropRef = useRef<DecorInventoryItemDto | null>(null);
 
   const roomDraft = roomHistory.present;
   const yardDraft = yardHistory.present;
@@ -249,18 +251,6 @@ export function DecorStudio({
       : scope === "yard"
         ? yardHistory.future.length > 0
         : petHistory.future.length > 0;
-
-  useEffect(() => {
-    if (!open) return;
-    try {
-      if (!window.localStorage.getItem(TIP_SEEN_KEY)) {
-        setShowTip(true);
-        window.localStorage.setItem(TIP_SEEN_KEY, "1");
-      }
-    } catch {
-      // ignore storage failure
-    }
-  }, [open]);
 
   const loadAll = useCallback(async () => {
     if (!nickname || !pet) return;
@@ -385,8 +375,14 @@ export function DecorStudio({
         : 0;
     if (boardScope === "yard") setYardFilter("props");
     else setRoomFilter("all");
-    setPicked({ itemId: item.id, x: free.x, y: free.y, rotation: initRot });
-    setSelectedKey(null);
+    const shopKey = `new:${++seqRef.current}`;
+    if (boardScope === "room") {
+      setRoomHistory((h) => commitStudio(h, placeStudioItem(h.present, item.id, free.x, free.y, initRot, shopKey)));
+    } else {
+      setYardHistory((h) => commitStudio(h, placeStudioItem(h.present, item.id, free.x, free.y, initRot, shopKey)));
+    }
+    lastPlacedItemRef.current = item.id;
+    setSelectedKey(shopKey);
   }, [
     open,
     hidden,
@@ -536,26 +532,13 @@ export function DecorStudio({
     }
   }, [open, hidden, scope, picked, pickedProblem, api]);
 
-  // Selection sync + screen anchor polling for floating toolbar
+  // Selection sync (the engine draws the highlight; no floating toolbar any more)
   useEffect(() => {
     if (!open || hidden || scope === "pet") {
       api?.setDecorSelection?.(null);
-      setAnchorPos(null);
       return;
     }
     api?.setDecorSelection?.(selectedKey);
-    if (!selectedKey || !api?.getDecorItemScreenAnchor) {
-      setAnchorPos(null);
-      return;
-    }
-    let raf = 0;
-    const tick = () => {
-      const a = api.getDecorItemScreenAnchor?.(selectedKey) ?? null;
-      setAnchorPos(a);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
   }, [open, hidden, scope, selectedKey, api]);
 
   const commitDraftMutation = useCallback(
@@ -633,7 +616,7 @@ export function DecorStudio({
             commitDraftMutation(e.scope, () => nextDraft);
             setSelectedKey((cur) => (cur === e.sourceKey ? null : cur));
             haptic("tap");
-            toast.show("보관함에 넣었어요");
+            toast.show("서랍에 넣었어요");
             return;
           }
           if (!e.sourceKey && overDrawer) {
@@ -661,6 +644,9 @@ export function DecorStudio({
           haptic("tap");
           setPicked(null);
           setItemErrorKeys({});
+          const recall = recallOnDropRef.current;
+          recallOnDropRef.current = null;
+          if (recall && res.key && recall.itemId === e.itemId) void bringFromOtherRoomRef.current?.(recall, e.scope, res.key);
         })
       );
     }
@@ -681,6 +667,11 @@ export function DecorStudio({
           }
           activeCanvasDragRef.current = null;
           haptic("tap");
+          if (selectedKeyRef.current === e.key) {
+            // Second tap on the same piece turns it 90° (no toolbar button needed).
+            commitDraftMutation(e.scope, (d) => rotateStudioItem(d, e.key));
+            return;
+          }
           setSelectedKey(e.key);
         })
       );
@@ -965,68 +956,64 @@ export function DecorStudio({
     }
   };
 
-  // Edge case: item in use in another pet's room or yard -> recall flow
-  const handleRecallFromOther = async (item: DecorInventoryItemDto) => {
+  /**
+   * The last copy sits in another pet's room: take it from there in the same gesture
+   * (the drop/tap already placed it here; on failure the placement is rolled back).
+   */
+  const bringFromOtherRoom = async (item: DecorInventoryItemDto, targetScope: DecorScope, placedKey: string) => {
     if (!nickname || !pet) return;
     const otherRoom = item.usedIn.find((u) => u.scope === "room" && u.petId !== pet.id);
     if (!otherRoom) return;
-    const answer = await sheets.confirm({
-      title: `${otherRoom.petName} 방에 놓여 있어요`,
-      body: `${josa(item.name, "을/를")} 지금 이 방으로 가져올까요?`,
-      confirmLabel: "가져오기",
-      cancelLabel: "취소",
-    });
-    if (answer !== "confirm") return;
     try {
       await recallItemFromRoom(nickname, pet.id, otherRoom.placementId, item.itemId, otherRoom.petId);
-      await Promise.all([loadAll(), refresh()]);
-      toast.show(`${josa(item.name, "을/를")} 가방으로 가져왔어요`, "success");
+      const inv = await fetchDecorInventory(nickname, "all").catch(() => null);
+      if (inv) setInventory(inv);
+      toast.show(`${otherRoom.petName} 방에서 ${josa(item.name, "을/를")} 가져왔어요`);
     } catch {
-      toast.show("다른 방에서 가져오지 못했어요.", "error");
+      commitDraftMutation(targetScope, (d) => removeStudioItem(d, placedKey));
+      setSelectedKey(null);
+      toast.show(`${otherRoom.petName} 방에서 가져오지 못했어요.`, "error");
     }
   };
+  const bringFromOtherRoomRef = useRef(bringFromOtherRoom);
+  const tapPickRef = useRef<((item: DecorInventoryItemDto, stockLeft: number) => void) | null>(null);
+  bringFromOtherRoomRef.current = bringFromOtherRoom;
 
+  /** Tap a card: it goes straight onto the nearest free tile and stays selected (drag it to fine-tune). */
   const handleTapPickItem = (item: DecorInventoryItemDto, stockLeft: number) => {
-    if (stockLeft <= 0) {
-      const otherRoom = item.usedIn.find((u) => u.scope === "room" && u.petId !== pet?.id);
-      if (otherRoom && scope === "room") {
-        void handleRecallFromOther(item);
+    if (scope !== "room" && scope !== "yard") return;
+    const activeItems = scope === "room" ? roomDraft.items : yardDraft.items;
+    const elsewhere =
+      stockLeft <= 0 && scope === "room" ? item.usedIn.find((u) => u.scope === "room" && u.petId !== pet?.id) : null;
+    if (stockLeft <= 0 && !elsewhere) {
+      // Already in this room: point at it instead of doing nothing.
+      const here = activeItems.find((it) => it.itemId === item.itemId);
+      if (here) {
+        setSelectedKey(here.key);
+        haptic("tap");
       }
       return;
     }
-    if (scope !== "room" && scope !== "yard") return;
-    const activeItems = scope === "room" ? roomDraft.items : yardDraft.items;
     const free = nearestFreeTile(scope, activeItems, item.itemId, 0);
     if (!free) {
       setShake((n) => n + 1);
-      toast.show("빈 칸이 없어요. 놓인 가구를 넣은 뒤 다시 놓아 보세요.");
+      toast.show("빈 칸이 없어요. 놓인 가구 하나를 서랍으로 끌어 넣어 보세요.");
       return;
     }
     const initRot: DecorRotation =
       scope === "room" && isWallSnapItem(item.itemId)
         ? snapWallPlacement(item.itemId, free.x, free.y, 0).rotation
         : 0;
-    setSelectedKey(null);
-    setPicked({ itemId: item.itemId, x: free.x, y: free.y, rotation: initRot });
+    const newKey = `new:${++seqRef.current}`;
+    commitDraftMutation(scope, (d) => placeStudioItem(d, item.itemId, free.x, free.y, initRot, newKey));
+    lastPlacedItemRef.current = item.itemId;
+    setPicked(null);
+    setSelectedKey(newKey);
     haptic("tap");
+    if (elsewhere) void bringFromOtherRoom(item, scope, newKey);
   };
 
-  const handleConfirmTapPickPlacement = () => {
-    if (!picked || (scope !== "room" && scope !== "yard")) return;
-    if (pickedProblem) {
-      setShake((n) => n + 1);
-      toast.show(pickedProblem);
-      return;
-    }
-    const newKey = `new:${++seqRef.current}`;
-    commitDraftMutation(scope, (d) =>
-      placeStudioItem(d, picked.itemId, picked.x, picked.y, picked.rotation, newKey)
-    );
-    lastPlacedItemRef.current = picked.itemId;
-    setSelectedKey(newKey);
-    setPicked(null);
-    haptic("tap");
-  };
+  tapPickRef.current = handleTapPickItem;
 
   const handleTryWearable = (item: DecorInventoryItemDto) => {
     if (!pet) return;
@@ -1059,10 +1046,19 @@ export function DecorStudio({
   // Drawer card pointerdown -> drag or tap
   const handleCardPointerDown = (e: React.PointerEvent<HTMLButtonElement>, item: DecorInventoryItemDto, stockLeft: number) => {
     if (e.button > 0) return;
-    if (scope === "pet" || stockLeft <= 0) return;
+    if (scope === "pet") return;
+    if (stockLeft <= 0) {
+      const elsewhere = scope === "room" && item.usedIn.find((u) => u.scope === "room" && u.petId !== pet?.id);
+      if (!elsewhere) return; // the plain click selects the piece already in this room
+      recallOnDropRef.current = item;
+    } else {
+      recallOnDropRef.current = null;
+    }
     lastPointerRef.current = { x: e.clientX, y: e.clientY };
     pointerSessionRef.current = {
       itemId: item.itemId,
+      item,
+      stockLeft,
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
@@ -1131,8 +1127,16 @@ export function DecorStudio({
               handleTapPickItem(item, 1);
             }
           }
-        } else if (!api?.onDecorDrop) {
+        } else {
+          // A press without movement is a tap: the engine holds the pointer, so the button's
+          // click may never fire. Place the piece from here and swallow a late click.
           api?.cancelDecorDrag?.();
+          recallOnDropRef.current = null;
+          suppressClickRef.current = true;
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 120);
+          tapPickRef.current?.(ps.item, ps.stockLeft);
         }
         setLiveDrag(null);
         setPointerOverDrawer(false);
@@ -1201,18 +1205,6 @@ export function DecorStudio({
   const selectedItem =
     selectedKey && scope !== "pet"
       ? (scope === "room" ? roomDraft.items : yardDraft.items).find((it) => it.key === selectedKey) ?? null
-      : null;
-
-  const viewportW = typeof window !== "undefined" ? window.innerWidth : 390;
-  const viewportH = typeof window !== "undefined" ? window.innerHeight : 844;
-  const toolbarStyle =
-    selectedItem && !liveDrag && !picked
-      ? anchorPos && anchorPos.visible
-        ? clampToolbarAnchor(anchorPos, { width: viewportW, height: viewportH })
-        : {
-            left: Math.max(16, Math.round((viewportW >= 1024 ? viewportW - 366 : viewportW) / 2 - 88)),
-            bottom: viewportW >= 1024 ? 28 : 232,
-          }
       : null;
 
   const fullGridNow =
@@ -1294,9 +1286,8 @@ export function DecorStudio({
               onClick={() => onOpenShop(pet.id, studioScopeToShopCategory(scope))}
               aria-label="보유 재화, 눌러서 상점 열기"
             >
-              <span>{points.toLocaleString()} P</span>
-              <span>·</span>
-              <span>네잎 {clovers}</span>
+              <span>{points.toLocaleString()}P</span>
+              <span className={styles.walletSub}>네잎 {clovers}</span>
             </button>
             <button
               type="button"
@@ -1336,55 +1327,12 @@ export function DecorStudio({
             </div>
           ) : null}
 
-          {showTip && !picked && !liveDrag && !saveError && scope !== "pet" ? (
-            <div className={styles.infoPill}>
-              <span>카드를 끌어 칸에 놓거나, 탭해서 돌려 보세요</span>
-              <button
-                type="button"
-                className="rs-text-btn"
-                aria-label="안내 닫기"
-                onClick={() => setShowTip(false)}
-              >
-                닫기
-              </button>
-            </div>
-          ) : null}
-
           {fullGridNow && !picked && !liveDrag ? (
             <div className={styles.infoPill}>
-              놓을 빈 칸이 없어요. 놓인 가구를 넣은 뒤 다시 놓아 보세요.
+              빈 칸이 없어요. 놓인 가구 하나를 서랍으로 끌어 넣어 보세요.
             </div>
           ) : null}
 
-          {picked && !liveDrag ? (
-            <div className={styles.pickBanner}>
-              <span>
-                {getCatalogItem(picked.itemId)?.name ?? picked.itemId} ({picked.rotation}°)
-              </span>
-              <button
-                type="button"
-                className="rs-btn rs-btn--soft rs-btn--sm"
-                onClick={handleRotateSelected}
-              >
-                돌리기
-              </button>
-              <button
-                type="button"
-                className="rs-btn rs-btn--primary rs-btn--sm"
-                disabled={Boolean(pickedProblem)}
-                onClick={handleConfirmTapPickPlacement}
-              >
-                여기에 놓기
-              </button>
-              <button
-                type="button"
-                className="rs-btn rs-btn--ghost rs-btn--sm"
-                onClick={() => setPicked(null)}
-              >
-                취소
-              </button>
-            </div>
-          ) : null}
         </div>
 
         {scope === "pet" ? (
@@ -1407,13 +1355,18 @@ export function DecorStudio({
           <span />
         )}
 
-        {liveDrag ? (
-          <div
-            className={`${styles.dragHintPill} ${pointerOverDrawer ? styles.dragHintDrawer : ""}`}
-            role="status"
-          >
-            {pointerOverDrawer ? "여기에 놓으면 넣어요" : "R 돌리기 · 놓을 수 없는 곳은 빨간색"}
-          </div>
+        {scope !== "pet" ? (
+          <p className={`${styles.hintLine} ${liveDrag && pointerOverDrawer ? styles.hintLineDrop : ""}`} role="status">
+            {liveDrag
+              ? pointerOverDrawer
+                ? "놓으면 서랍에 넣어요"
+                : liveDrag.sourceKey
+                  ? "원하는 칸에 놓아요. 서랍으로 끌면 넣어요"
+                  : "원하는 칸에 놓아요. 빨간 칸에는 놓을 수 없어요"
+              : selectedItem
+                ? "한 번 더 누르면 돌아가요. 끌어서 옮기고, 서랍으로 끌면 넣어요"
+                : "카드를 누르거나 끌어서 놓아요"}
+          </p>
         ) : null}
       </div>
 
@@ -1429,22 +1382,6 @@ export function DecorStudio({
             thumb={thumbs[liveDrag.itemId]}
           />
           <span>{getCatalogItem(liveDrag.itemId)?.name ?? liveDrag.itemId}</span>
-        </div>
-      ) : null}
-
-      {/* Floating Item Toolbar at getDecorItemScreenAnchor */}
-      {selectedItem && toolbarStyle ? (
-        <div className={styles.itemToolbar} style={toolbarStyle} role="toolbar" aria-label="선택한 가구 도구">
-          <button type="button" className={styles.toolBtn} onClick={handleRotateSelected}>
-            <Icon name="rotate" size={16} /> 돌리기
-          </button>
-          <button
-            type="button"
-            className={`${styles.toolBtn} ${styles.toolBtnDanger}`}
-            onClick={handlePutAwaySelected}
-          >
-            <Icon name="download" size={16} /> 넣기
-          </button>
         </div>
       ) : null}
 
@@ -1575,7 +1512,7 @@ export function DecorStudio({
                   <button
                     key={it.itemId}
                     type="button"
-                    disabled={placedHere}
+                    aria-label={`${it.name}${placedHere ? ", 이 방에 놓여 있음" : elsewhere && otherRoom ? `, ${otherRoom.petName} 방에 있음` : ""}`}
                     onPointerDown={(e) => handleCardPointerDown(e, it, left)}
                     onClick={() => {
                       if (suppressClickRef.current) return;
@@ -1585,14 +1522,16 @@ export function DecorStudio({
                       elsewhere ? styles.cardElsewhere : placedHere ? styles.cardOut : ""
                     } ${hasErr ? styles.cardError : ""}`}
                   >
-                    <span className={styles.sizeTag}>{formatShortTileSize(it.itemId)}</span>
-                    {left > 0 ? <span className={styles.qtyBadge}>{left}</span> : null}
+                    {formatShortTileSize(it.itemId) !== "1×1" ? (
+                      <span className={styles.sizeTag}>{formatShortTileSize(it.itemId)}</span>
+                    ) : null}
+                    {left > 1 ? <span className={styles.qtyBadge}>{left}</span> : null}
                     <DrawerThumb itemId={it.itemId} name={it.name} thumb={thumbs[it.itemId]} />
                     <span className={styles.cardName}>{it.name}</span>
-                    {elsewhere ? (
-                      <span className={`${styles.statusTag} ${styles.statusTagAccent}`}>다른 방</span>
+                    {elsewhere && otherRoom ? (
+                      <span className={styles.cardNote}>{otherRoom.petName} 방에 있어요</span>
                     ) : placedHere ? (
-                      <span className={styles.statusTag}>배치됨</span>
+                      <span className={styles.cardNote}>놓여 있어요</span>
                     ) : null}
                   </button>
                 );
@@ -1640,7 +1579,6 @@ export function DecorStudio({
                   <button
                     key={it.itemId}
                     type="button"
-                    disabled={placedHere}
                     onPointerDown={(e) => handleCardPointerDown(e, it, left)}
                     onClick={() => {
                       if (suppressClickRef.current) return;
@@ -1650,16 +1588,16 @@ export function DecorStudio({
                       placedHere ? styles.cardOut : ""
                     } ${hasErr ? styles.cardError : ""}`}
                   >
-                    <span className={styles.sizeTag}>{formatShortTileSize(it.itemId)}</span>
-                    {left > 0 ? <span className={styles.qtyBadge}>{left}</span> : null}
+                    {formatShortTileSize(it.itemId) !== "1×1" ? (
+                      <span className={styles.sizeTag}>{formatShortTileSize(it.itemId)}</span>
+                    ) : null}
+                    {left > 1 ? <span className={styles.qtyBadge}>{left}</span> : null}
                     <DrawerThumb itemId={it.itemId} name={it.name} thumb={thumbs[it.itemId]} />
                     <span className={styles.cardName}>{it.name}</span>
                     {otherYard ? (
-                      <span className={`${styles.statusTag} ${styles.statusTagAccent}`}>
-                        {otherYard.petName} 마당
-                      </span>
+                      <span className={styles.cardNote}>{otherYard.petName} 마당에 있어요</span>
                     ) : placedHere ? (
-                      <span className={styles.statusTag}>배치됨</span>
+                      <span className={styles.cardNote}>놓여 있어요</span>
                     ) : null}
                   </button>
                 );
