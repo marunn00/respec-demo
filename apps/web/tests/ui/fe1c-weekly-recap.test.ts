@@ -83,6 +83,76 @@ describe("fe1c Weekly Recap postcard model & styling", () => {
     ]);
     expect(rising.points.map((p) => p.dayLabel)).toEqual(["월", "화", "수"]);
     expect(rising.areaPath).toContain("Z");
+    expect(rising.pendingPath).toBe("");
+  });
+
+  it("renders unlit today as a pending dashed carry-over with no 0 label and never drops future days", () => {
+    const sundayPending = buildWarmthChartPoints(
+      [
+        { date: "2026-11-30", lit: 3, shielded: false, warmth: 2 },
+        { date: "2026-12-01", lit: 2, shielded: false, warmth: 3 },
+        { date: "2026-12-02", lit: 0, shielded: true, warmth: 3 },
+        { date: "2026-12-03", lit: 3, shielded: false, warmth: 4 },
+        { date: "2026-12-04", lit: 2, shielded: false, warmth: 5 },
+        { date: "2026-12-05", lit: 3, shielded: false, warmth: 6 },
+        { date: "2026-12-06", lit: 0, shielded: false, warmth: 0 },
+      ],
+      { todayKey: "2026-12-06", currentWarmth: 6 }
+    );
+    const sat = sundayPending.points[5];
+    const sun = sundayPending.points[6];
+    expect(sun.state).toBe("pending");
+    expect(sun.displayWarmth).toBe(6);
+    expect(sun.y).toBe(sat.y);
+    expect(sun.showLabel).toBe(false);
+    expect(sat.showLabel).toBe(true);
+    expect(sundayPending.pendingPath).toBe(`M ${sat.x} ${sat.y} L ${sun.x} ${sun.y}`);
+    expect(sundayPending.linePath).not.toContain(`${sun.x} ${sun.y}`);
+
+    const midWeekPending = buildWarmthChartPoints(
+      [
+        { date: "2026-11-30", lit: 2, shielded: false, warmth: 2 },
+        { date: "2026-12-01", lit: 1, shielded: false, warmth: 3 },
+        { date: "2026-12-02", lit: 0, shielded: false, warmth: 0 },
+        { date: "2026-12-03", lit: 0, shielded: false, warmth: 0 },
+      ],
+      { todayKey: "2026-12-02", currentWarmth: 3 }
+    );
+    expect(midWeekPending.points[2]).toMatchObject({
+      state: "pending",
+      displayWarmth: 3,
+      showLabel: false,
+      y: midWeekPending.points[1].y,
+    });
+    expect(midWeekPending.points[3]).toMatchObject({ state: "future", showLabel: false });
+    expect(midWeekPending.pendingPath).toBe(
+      `M ${midWeekPending.points[1].x} ${midWeekPending.points[1].y} L ${midWeekPending.points[2].x} ${midWeekPending.points[2].y}`
+    );
+
+    const litToday = buildWarmthChartPoints(
+      [
+        { date: "2026-12-05", lit: 2, shielded: false, warmth: 6 },
+        { date: "2026-12-06", lit: 1, shielded: false, warmth: 7 },
+      ],
+      { todayKey: "2026-12-06", currentWarmth: 7 }
+    );
+    expect(litToday.points[1]).toMatchObject({ state: "lit", displayWarmth: 7, showLabel: true });
+    expect(litToday.pendingPath).toBe("");
+  });
+
+  it("uses '쉬어가기 이불' terminology and never '방패' in recap UI", () => {
+    const sheetSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/records/WeeklyRecapSheet.tsx"),
+      "utf-8"
+    );
+    const cardSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/records/WeeklyRecapCard.tsx"),
+      "utf-8"
+    );
+    expect(sheetSrc).toContain("쉬어가기 이불");
+    expect(sheetSrc).toContain("이불");
+    expect(sheetSrc).not.toContain("방패");
+    expect(cardSrc).not.toContain("방패");
   });
 
   it("maps every WeeklyRecapDto suggestionKey to an actionable lamp CTA", () => {

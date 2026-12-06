@@ -1,11 +1,16 @@
 import type { WeeklyRecapDto, WeeklyWarmthDayDto } from "@/lib/recap";
 
+export type WarmthPointState = "lit" | "shielded" | "past_empty" | "pending" | "future";
+
 export interface WarmthChartPoint {
   date: string;
   dayLabel: string;
   warmth: number;
+  displayWarmth: number;
   lit: number;
   shielded: boolean;
+  state: WarmthPointState;
+  showLabel: boolean;
   x: number;
   y: number;
 }
@@ -153,51 +158,121 @@ export function resolveSuggestionAction(key: WeeklyRecapDto["suggestionKey"]): {
   }
 }
 
+export interface WarmthChartOptions {
+  todayKey?: string;
+  currentWarmth?: number;
+  width?: number;
+  height?: number;
+  padX?: number;
+  padY?: number;
+}
+
 export function buildWarmthChartPoints(
   trend: WeeklyWarmthDayDto[],
-  width = 280,
-  height = 92,
-  padX = 18,
-  padY = 16
+  opts?: WarmthChartOptions
 ): {
   points: WarmthChartPoint[];
   linePath: string;
   areaPath: string;
+  pendingPath: string;
   maxWarmth: number;
 } {
   if (trend.length === 0) {
-    return { points: [], linePath: "", areaPath: "", maxWarmth: 1 };
+    return { points: [], linePath: "", areaPath: "", pendingPath: "", maxWarmth: 1 };
   }
-  const rawMax = Math.max(1, ...trend.map((d) => d.warmth));
-  const rawMin = Math.min(...trend.map((d) => d.warmth));
-  const span = Math.max(1, rawMax - Math.min(0, rawMin));
+  const width = opts?.width ?? 280;
+  const height = opts?.height ?? 92;
+  const padX = opts?.padX ?? 18;
+  const padY = opts?.padY ?? 16;
+  const todayKey = opts?.todayKey;
+
+  let prevDisplayWarmth = opts?.currentWarmth ?? 0;
+  const resolved = trend.map((d, i) => {
+    let state: WarmthPointState;
+    let displayWarmth = d.warmth;
+
+    if (todayKey && d.date > todayKey) {
+      state = "future";
+      displayWarmth = prevDisplayWarmth;
+    } else if (todayKey && d.date === todayKey && d.lit === 0 && !d.shielded) {
+      state = "pending";
+      displayWarmth = i > 0 ? prevDisplayWarmth : (opts?.currentWarmth ?? d.warmth);
+    } else if (d.lit > 0) {
+      state = "lit";
+    } else if (d.shielded) {
+      state = "shielded";
+    } else {
+      state = "past_empty";
+    }
+
+    if (state !== "future") {
+      prevDisplayWarmth = displayWarmth;
+    }
+
+    return { d, state, displayWarmth };
+  });
+
+  const plotted = resolved.filter((r) => r.state !== "future");
+  const rawMax = Math.max(1, ...plotted.map((r) => r.displayWarmth));
+  const rawMin = plotted.length > 0 ? Math.min(0, ...plotted.map((r) => r.displayWarmth)) : 0;
+  const span = Math.max(1, rawMax - rawMin);
   const plotW = Math.max(1, width - padX * 2);
   const plotH = Math.max(1, height - padY * 2);
   const count = trend.length;
 
-  const points: WarmthChartPoint[] = trend.map((d, i) => {
+  const settledIndices: number[] = [];
+  for (let i = 0; i < resolved.length; i++) {
+    const st = resolved[i].state;
+    if (st !== "pending" && st !== "future") settledIndices.push(i);
+  }
+  const firstSettledIdx = settledIndices[0] ?? -1;
+  const lastSettledIdx = settledIndices[settledIndices.length - 1] ?? -1;
+  const settledMax =
+    settledIndices.length > 0 ? Math.max(...settledIndices.map((idx) => resolved[idx].displayWarmth)) : 0;
+
+  const points: WarmthChartPoint[] = resolved.map(({ d, state, displayWarmth }, i) => {
     const x = count === 1 ? width / 2 : padX + (i / (count - 1)) * plotW;
-    const ratio = (d.warmth - Math.min(0, rawMin)) / span;
+    const ratio = (displayWarmth - rawMin) / span;
     const y = padY + plotH - ratio * plotH;
+    const isSettled = state !== "pending" && state !== "future";
+    const showLabel =
+      isSettled &&
+      (i === firstSettledIdx ||
+        i === lastSettledIdx ||
+        (settledMax > 0 && displayWarmth === settledMax));
+
     return {
       date: d.date,
       dayLabel: weekdayKo(d.date),
       warmth: d.warmth,
+      displayWarmth,
       lit: d.lit,
       shielded: d.shielded,
+      state,
+      showLabel,
       x: Math.round(x * 10) / 10,
       y: Math.round(y * 10) / 10,
     };
   });
 
-  const linePath = points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+  const settledPoints = points.filter((p) => p.state !== "pending" && p.state !== "future");
+  const linePath =
+    settledPoints.length >= 2
+      ? settledPoints.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ")
+      : "";
   const baseline = height - padY + 4;
   const areaPath =
-    points.length > 0
-      ? `${linePath} L ${points[points.length - 1].x} ${baseline} L ${points[0].x} ${baseline} Z`
+    settledPoints.length >= 2
+      ? `${linePath} L ${settledPoints[settledPoints.length - 1].x} ${baseline} L ${settledPoints[0].x} ${baseline} Z`
       : "";
 
-  return { points, linePath, areaPath, maxWarmth: rawMax };
+  const pendingIdx = points.findIndex((p) => p.state === "pending");
+  const pendingPath =
+    pendingIdx > 0 && points[pendingIdx - 1].state !== "future"
+      ? `M ${points[pendingIdx - 1].x} ${points[pendingIdx - 1].y} L ${points[pendingIdx].x} ${points[pendingIdx].y}`
+      : "";
+
+  return { points, linePath, areaPath, pendingPath, maxWarmth: rawMax };
 }
 
 export async function fetchWeeklyRecap(
