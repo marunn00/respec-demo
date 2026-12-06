@@ -1320,3 +1320,23 @@
   .card, .pendingBar { animation: none; }
   .chip, .btn, .choiceBtn, .slotBtn, .cupBtn, .suggestionBtn { transition: none; }
 }
+
+/* ───── Simplify (lead): one strong thing per screen ───── */
+/* caption is a quiet line in the pet's colour, not a pill */
+.card .text_caption {
+  padding: 0;
+  background: transparent;
+  font-size: var(--fs-12);
+  font-weight: 650;
+}
+/* next steps: two quiet outlined buttons under the last message */
+.suggestionBtn {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.suggestionsWrap { gap: 8px; }
+.card > .divider:last-child, .column > .divider:last-child, .card > .column:last-child > .divider:last-child { display: none; }

@@ -537,7 +537,8 @@ async function handleRoomAction(action, payload = {}, sourceSurface = null) {
     await window.respecPet?.openSheet?.(action.context || {});
     return;
   }
-  if (action.name === "send_message") {
+  const isHomeSurface = typeof payload.surfaceId === "string" && payload.surfaceId.startsWith("home:") && !isPreview;
+  if (action.name === "send_message" && !isHomeSurface) {
     const text =
       typeof action.context?.text === "string" ? action.context.text.trim() : payload.label || "";
     if (text) await sendMessage(text);

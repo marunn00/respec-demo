@@ -147,7 +147,7 @@ export function ChatThread({
   const [boardCollapsed, setBoardCollapsed] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     try {
-      return window.localStorage.getItem(boardCollapseStorageKey(petId)) === "1";
+      return window.localStorage.getItem(boardCollapseStorageKey(petId)) !== "0";
     } catch {
       return false;
     }
@@ -252,7 +252,7 @@ export function ChatThread({
 
   useEffect(() => {
     try {
-      setBoardCollapsed(window.localStorage.getItem(boardCollapseStorageKey(petId)) === "1");
+      setBoardCollapsed(window.localStorage.getItem(boardCollapseStorageKey(petId)) !== "0");
     } catch {
       setBoardCollapsed(false);
     }
@@ -524,7 +524,10 @@ export function ChatThread({
       openSheetFromContext(sheets, (href) => router.push(href), petId, action.context);
       return;
     }
-    if (action.name === "send_message") {
+    // Home tools (surfaceId "home:…") go through chat/action so the tool card resolves and the reply is
+    // recorded against it; other send_message chips are plain sends.
+    const isHomeSurface = (payload.surfaceId ?? "").startsWith("home:") && !previewMode;
+    if (action.name === "send_message" && !isHomeSurface) {
       setActiveToolId(null);
       setStageSurfaceOverride(null);
       const text = typeof action.context?.text === "string" ? action.context.text.trim() : payload.label ?? "";
@@ -1020,11 +1023,10 @@ export function ChatThread({
   const greeting = pet ? `${josa(pet.name, "와/과")} 이야기해 보세요` : "이야기해 보세요";
   const lastIdx = shown.length - 1;
   const lastItemIsPet = lastIdx >= 0 && shown[lastIdx]?.role === "pet";
-  const activeSuggestions = lastItemIsPet
-    ? liveSuggestions.length > 0
-      ? liveSuggestions
-      : findLastPetSuggestions(shown)
-    : [];
+  // One clear next step or two, never a wall of options.
+  const activeSuggestions = (
+    lastItemIsPet ? (liveSuggestions.length > 0 ? liveSuggestions : findLastPetSuggestions(shown)) : []
+  ).slice(0, 2);
 
   return (
     <div

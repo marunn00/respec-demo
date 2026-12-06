@@ -318,10 +318,6 @@ export function SurfaceRenderer({
     });
   };
 
-  // Topic icon shown in front of a card's caption tag (crystal ball / umbrella / rice bowl).
-  let cardTone: string | null = null;
-  const TONE_ICON: Record<string, string> = { saju: "crystal", weather: "umbrella", meal: "bowl" };
-
   const renderNode = (
     id: string,
     visited: Set<string>,
@@ -371,7 +367,6 @@ export function SurfaceRenderer({
 
     switch (comp.type) {
       case "Card": {
-        cardTone = comp.tone ?? null;
         const children = renderChildren(comp.children, { groupFacts: true });
         if (children.length === 0) return null;
         return (
@@ -428,14 +423,6 @@ export function SurfaceRenderer({
         const variant = comp.style ?? "body";
         const cls = `${styles.text} ${styles[`text_${variant}`] ?? styles.text_body}`;
         if (variant === "title") return <h4 className={cls}>{comp.text}</h4>;
-        if (variant === "caption" && cardTone && TONE_ICON[cardTone]) {
-          return (
-            <p className={cls}>
-              <PixelIcon name={TONE_ICON[cardTone]} size={12} />
-              {comp.text}
-            </p>
-          );
-        }
         return <p className={cls}>{comp.text}</p>;
       }
 
@@ -507,6 +494,8 @@ export function SurfaceRenderer({
         );
 
       case "Chips":
+        // Inside a reply card the chips repeat the suggestions shown under the message: drop them.
+        if (variant === "message" && depth > 0) return null;
         return (
           <div className={`${styles.chips} ${depth > 0 ? styles.chipsInCard : ""}`} role="group" aria-label="이어서 보기">
             {comp.options.map((opt, idx) => (
