@@ -1644,3 +1644,51 @@ html, body { overflow-x: clip; }
 }
 .tool-btn:first-child .tool-label { transform: none; }
 .tool-btn svg { color: var(--room-accent, var(--brand)); }
+
+/* ───── PC chat: cards read as part of the conversation, not a stack of boxes ───── */
+.msg-row.pet .a2ui-card:not(.is-tool):not(.is-board) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 4px 4px 2px 12px;
+  margin-left: 6px;
+}
+.msg-row.pet .a2ui-card:not(.is-tool):not(.is-board)::before {
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 2px;
+  opacity: 0.6;
+}
+.msg-row.pet .a2ui-card .a2ui-row > .a2ui-stat { background: transparent; border: 0; padding: 2px 0; }
+.a2ui-fold {
+  margin: 2px 0 0 18px;
+  padding: 4px 8px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.a2ui-fold:hover { background: var(--surface-2); color: var(--ink-2); }
+.a2ui-fold:focus-visible { outline: 2px solid var(--focus, var(--brand)); outline-offset: 2px; }
+/* tools: icon over label, no tiles */
+.tool-btn {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 10px;
+}
+.tool-btn:hover:not(:disabled) { background: var(--surface-2); }
+.tool-btn.is-active, .tool-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--room-accent, var(--brand)) 12%, transparent); }
+/* next steps: quiet text pills */
+.suggestion-chip, .quick-chip { border-color: var(--line); background: transparent; font-weight: 600; }

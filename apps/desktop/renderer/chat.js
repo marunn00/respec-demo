@@ -430,6 +430,23 @@ function appendReplyToMessages(res) {
   serverSuggestions = parsedSuggestions;
 }
 
+const openedSurfaceIds = new Set();
+
+function firstSentence(text) {
+  const m = String(text || "").match(/^[\s\S]*?[.!?~](?=\s|$)/);
+  return (m ? m[0] : String(text || "")).trim();
+}
+
+/** One line for a folded card: its title, then its lead fact. */
+function surfaceSummary(surface) {
+  const comps = Array.isArray(surface?.components) ? surface.components : [];
+  const title = comps.find((c) => c.type === "Text" && (c.style === "title" || c.style === "emphasis"));
+  const lead = comps.find((c) => c.type === "Stat" && c.value);
+  const parts = [title?.text, lead ? lead.value : null].filter(Boolean).map((t) => String(t).trim());
+  if (surface?.resolved?.label) parts.push(surface.resolved.label);
+  return parts.slice(0, 2).join(", ");
+}
+
 function renderMessages() {
   messagesEl.innerHTML = "";
   if (messages.length === 0) {
@@ -438,9 +455,15 @@ function renderMessages() {
     li.textContent = pending ? "" : "아직 나눈 대화가 없어요. 먼저 말을 걸어 보세요!";
     messagesEl.appendChild(li);
   }
-  for (const m of messages) {
+  // Only the newest card is open; older ones fold into one line (click to open again).
+  let lastSurfaceIdx = -1;
+  messages.forEach((m, i) => {
+    if (m.role !== "user" && hasVisibleSurfaceContent(m.surface)) lastSurfaceIdx = i;
+  });
+  messages.forEach((m, idx) => {
     const roleCls = chatRoleClass(m);
     const hasSurface = m.role !== "user" && hasVisibleSurfaceContent(m.surface);
+    const folded = hasSurface && idx !== lastSurfaceIdx && !openedSurfaceIds.has(m.surface.surfaceId);
     const row = document.createElement("li");
     row.className = `msg-row ${roleCls}${hasSurface ? " has-surface" : ""}`;
 
@@ -450,7 +473,8 @@ function renderMessages() {
       if (m.content) {
         const bodyEl = document.createElement("span");
         bodyEl.className = "msg-body";
-        bodyEl.textContent = m.content;
+        // With a card attached, the bubble keeps the pet's opening line; the card holds the rest.
+        bodyEl.textContent = hasSurface ? firstSentence(m.content) : m.content;
         bubble.appendChild(bodyEl);
       }
       const reason = extractAgentReason(m);
@@ -467,7 +491,18 @@ function renderMessages() {
       row.appendChild(bubble);
     }
 
-    if (hasSurface) {
+    if (hasSurface && folded) {
+      const line = document.createElement("button");
+      line.type = "button";
+      line.className = "a2ui-fold";
+      line.textContent = surfaceSummary(m.surface) || "카드 열기";
+      line.setAttribute("aria-label", `${line.textContent}, 카드 펼치기`);
+      line.addEventListener("click", () => {
+        openedSurfaceIds.add(m.surface.surfaceId);
+        renderMessages();
+      });
+      row.appendChild(line);
+    } else if (hasSurface) {
       const surfaceEl = renderSurfaceElement(m.surface, {
         pending: pendingSurfaceIds.has(m.surface.surfaceId),
         disabled: pending && !pendingSurfaceIds.has(m.surface.surfaceId),
@@ -487,7 +522,7 @@ function renderMessages() {
     }
 
     messagesEl.appendChild(row);
-  }
+  });
   if (pending) {
     const li = document.createElement("li");
     li.className = "msg-row pet";
