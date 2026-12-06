@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { PetMemoryDto } from "@/lib/contracts";
 import type { PetSummary } from "@/lib/pets";
 import { BottomSheet } from "@/components/shell/BottomSheet";
@@ -43,22 +43,28 @@ export function PetMemorySheet({
   const [editDraft, setEditDraft] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const resolvedPetId = pet?.id ?? null;
+  const loadedPetIdRef = useRef<number | null>(null);
+
   const load = useCallback(async () => {
-    if (!nickname || !pet) return;
-    setLoading(true);
+    if (!nickname || !resolvedPetId) return;
+    if (loadedPetIdRef.current !== resolvedPetId) {
+      setLoading(true);
+    }
     try {
-      setMemories(await fetchPetMemories(nickname, pet.id));
+      setMemories(await fetchPetMemories(nickname, resolvedPetId));
+      loadedPetIdRef.current = resolvedPetId;
     } finally {
       setLoading(false);
     }
-  }, [nickname, pet]);
+  }, [nickname, resolvedPetId]);
 
   useEffect(() => {
     if (!open) return;
     setEditingId(null);
     setNewContent("");
     void load();
-  }, [open, pet?.id, load]);
+  }, [open, load]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();

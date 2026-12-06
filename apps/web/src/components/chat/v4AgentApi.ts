@@ -82,7 +82,7 @@ function buildFallbackReceipt(
   const contacts = Math.min(4, Math.max(1, life?.contactsToday ?? 1));
 
   const evidence: DecisionReceiptDto["evidence"] = [
-    { kind: "time", label: `연락 시각 ${hhmm}`, observedAt: item.createdAt },
+    { kind: "time", label: hhmm === "지금" ? "연락 시각 지금" : "연락 시각", observedAt: item.createdAt },
   ];
 
   if (pet.category === "meal") {

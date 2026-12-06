@@ -4,19 +4,10 @@
   gap: 14px;
 }
 
-.reasonHead {
+.reasonMetaRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-}
-
-.reasonHead h3 {
-  margin: 0;
-  font-size: var(--fs-20);
-  font-weight: 720;
-  letter-spacing: -0.03em;
-  color: var(--ink);
 }
 
 .reasonBody {

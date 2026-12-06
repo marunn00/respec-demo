@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPetSpriteDataUrl } from "@respec/pixel-engine";
 import { evolvePet, formatApiError, getPetEvolution } from "@/lib/apiClient";
 import type { PetProgressionDto } from "@/lib/contracts";
@@ -43,14 +43,23 @@ export function GrowthSheet({
   const [eligibility, setEligibility] = useState<EvolutionEligibility | null>(null);
   const [history, setHistory] = useState<EvolutionLogSummary[]>([]);
 
+  const resolvedPetId = pet?.id ?? null;
+  const petRef = useRef(pet);
+  petRef.current = pet;
+  const loadedPetIdRef = useRef<number | null>(null);
+
   const load = useCallback(async () => {
-    if (!nickname || !pet) return;
-    setLoading(true);
+    const currentPet = petRef.current;
+    if (!nickname || !currentPet || !resolvedPetId) return;
+    if (loadedPetIdRef.current !== resolvedPetId) {
+      setLoading(true);
+    }
     try {
       const [prog, evo] = await Promise.all([
-        fetchPetProgression(nickname, pet),
-        getPetEvolution(nickname, pet.id).catch(() => null),
+        fetchPetProgression(nickname, currentPet),
+        getPetEvolution(nickname, resolvedPetId).catch(() => null),
       ]);
+      loadedPetIdRef.current = resolvedPetId;
       setProgression(prog);
       if (evo) {
         setEligibility(evo.eligibility);
@@ -59,13 +68,13 @@ export function GrowthSheet({
     } finally {
       setLoading(false);
     }
-  }, [nickname, pet]);
+  }, [nickname, resolvedPetId]);
 
   useEffect(() => {
     if (!open) return;
     setAnim("idle");
     void load();
-  }, [open, pet?.id, load]);
+  }, [open, load]);
 
   const spriteSrc = useMemo(() => {
     if (!pet) return "";
@@ -165,6 +174,7 @@ export function GrowthSheet({
                   <span className={styles.eyebrow}>유대감 · {bondStageTitle(progression?.bondLevel ?? 1)}</span>
                   <strong className={styles.valStrong}>
                     유대 Lv.{progression?.bondLevel ?? 1}/10
+                    {progression ? ` (${progression.bondXp} · 다음까지 ${progression.bondToNext})` : ""}
                   </strong>
                 </div>
                 <div className={styles.track} aria-label="유대감 진행도">

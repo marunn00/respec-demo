@@ -85,14 +85,14 @@ export function ReasonSheet({
     <BottomSheet
       open={Boolean(item)}
       onClose={onClose}
-      snaps={[0.62, 0.9]}
+      snaps={[0.66, 0.92]}
+      title={item ? `${josa(pet.name, "이/가")} 연락한 이유` : "연락한 이유"}
       ariaLabel="연락한 이유"
       className="rs-sheet--reason"
     >
       {item ? (
         <div className={styles.reasonWrap}>
-          <div className={styles.reasonHead}>
-            <h3>{josa(pet.name, "이/가")} 연락한 이유</h3>
+          <div className={styles.reasonMetaRow}>
             <span className={`${styles.statusBadge} ${receipt?.source === "agent" ? styles.tone_brand : styles.tone_neutral}`}>
               {(receipt?.source ?? item.reasonSource) === "agent" ? "스스로 세운 계획" : "정해 둔 루틴"}
             </span>
@@ -111,12 +111,16 @@ export function ReasonSheet({
                 <section className={styles.block} aria-label="판단 근거">
                   <span className={styles.blockLabel}>살펴본 기록 · 상황</span>
                   <div className={styles.chipList}>
-                    {receipt.evidence.map((ev, i) => (
-                      <span key={`${ev.kind}-${i}`} className={styles.evidenceChip}>
-                        {ev.label}
-                        {ev.observedAt ? ` · ${formatKstTime(ev.observedAt)}` : ""}
-                      </span>
-                    ))}
+                    {receipt.evidence.map((ev, i) => {
+                      const timeLabel = ev.observedAt ? formatKstTime(ev.observedAt) : "";
+                      const showTime = timeLabel && !ev.label.includes(timeLabel);
+                      return (
+                        <span key={`${ev.kind}-${i}`} className={styles.evidenceChip}>
+                          {ev.label}
+                          {showTime ? ` · ${timeLabel}` : ""}
+                        </span>
+                      );
+                    })}
                   </div>
                 </section>
               ) : null}

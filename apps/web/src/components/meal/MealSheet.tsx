@@ -94,15 +94,18 @@ export function MealSheet({
   const albumRef = useRef<HTMLInputElement | null>(null);
   const editPhotoRef = useRef<HTMLInputElement | null>(null);
 
+  const resolvedPetId = pet?.id ?? null;
+  const isMeal = Boolean(pet && isMealCategory(pet.category));
+
   const load = useCallback(async () => {
-    if (!nickname || !pet || !isMealCategory(pet.category)) return;
+    if (!nickname || !resolvedPetId || !isMeal) return;
     try {
-      const res = await getMealToday(nickname, pet.id);
+      const res = await getMealToday(nickname, resolvedPetId);
       setToday(res.today);
     } catch (err) {
       toast.show(formatApiError(err), "error");
     }
-  }, [nickname, pet, toast]);
+  }, [nickname, resolvedPetId, isMeal, toast]);
 
   useEffect(() => {
     if (!open) return;
@@ -111,8 +114,12 @@ export function MealSheet({
     setWeight(null);
     setWeekly(null);
     setSuggestion(null);
+  }, [open, resolvedPetId]);
+
+  useEffect(() => {
+    if (!open || !resolvedPetId || !isMeal) return;
     void load();
-  }, [open, pet?.id, load]);
+  }, [open, resolvedPetId, isMeal, load]);
 
   useEffect(() => {
     if (!open || !draft) return;

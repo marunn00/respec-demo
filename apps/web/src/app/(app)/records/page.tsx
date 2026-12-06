@@ -54,40 +54,43 @@ export default function RecordsPage() {
   const [selected, setSelected] = useState<string>("");
   const [busy, setBusy] = useState<string | null>(null);
 
-  useEffect(() => {
-    const q = Number(new URLSearchParams(window.location.search).get("pet"));
-    const pick = mealPets.find((p) => p.id === q) ?? mealPets[0];
-    if (pick && mealPetId === null) setMealPetId(pick.id);
-  }, [mealPets, mealPetId]);
-
-  const mealPet = mealPets.find((p) => p.id === mealPetId) ?? null;
   const sajuPet = sajuPets[0] ?? null;
   const weatherPet = weatherPets[0] ?? null;
 
+  useEffect(() => {
+    const q = Number(new URLSearchParams(window.location.search).get("pet"));
+    const pick = mealPets.find((p) => p.id === q);
+    if (pick && mealPetId === null) setMealPetId(pick.id);
+  }, [mealPets, mealPetId]);
+
+  const mealPet = mealPets.find((p) => p.id === mealPetId) ?? mealPets[0] ?? null;
+  const effectiveMealPetId = mealPet?.id ?? null;
+  const sajuPetId = sajuPet?.id ?? null;
+
   const loadMeal = useCallback(async () => {
-    if (!nickname || !mealPet) return;
+    if (!nickname || !effectiveMealPetId) return;
     try {
-      const res = await getMealToday(nickname, mealPet.id);
+      const res = await getMealToday(nickname, effectiveMealPetId);
       setToday(res.today);
       const fromUrl = new URLSearchParams(window.location.search).get("date");
       setSelected((s) => s || (fromUrl && /^\d{4}-\d{2}-\d{2}$/.test(fromUrl) ? fromUrl : res.today.date));
     } catch (err) {
       toast.show(formatApiError(err), "error");
     }
-  }, [nickname, mealPet, toast]);
+  }, [nickname, effectiveMealPetId, toast]);
 
   const loadSaju = useCallback(async () => {
-    if (!nickname || !sajuPet) {
+    if (!nickname || !sajuPetId) {
       setReadings([]);
       return;
     }
     try {
-      const res = await getLifeReadings(nickname, sajuPet.id);
+      const res = await getLifeReadings(nickname, sajuPetId);
       setReadings(res.readings);
     } catch {
       setReadings([]);
     }
-  }, [nickname, sajuPet]);
+  }, [nickname, sajuPetId]);
 
   useEffect(() => {
     void loadMeal();
@@ -154,7 +157,7 @@ export default function RecordsPage() {
         {mealPets.length > 1 ? (
           <div className="rs-seg">
             {mealPets.map((p) => (
-              <button key={p.id} type="button" className={p.id === mealPetId ? "is-on" : ""} onClick={() => setMealPetId(p.id)}>
+              <button key={p.id} type="button" className={p.id === effectiveMealPetId ? "is-on" : ""} onClick={() => setMealPetId(p.id)}>
                 {p.name}
               </button>
             ))}

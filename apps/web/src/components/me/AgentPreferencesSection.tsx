@@ -23,7 +23,7 @@ export function AgentPreferencesSection() {
   const toast = useToast();
   const [selectedPetId, setSelectedPetId] = useState<number | null>(null);
   const [prefs, setPrefs] = useState<PetPreferencesDto | null>(null);
-  const [memoryCount, setMemoryCount] = useState<number>(0);
+  const [memoryCount, setMemoryCount] = useState<number | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -34,16 +34,17 @@ export function AgentPreferencesSection() {
   }, [pets, selectedPetId]);
 
   const activePet = pets.find((p) => p.id === selectedPetId) ?? pets[0] ?? null;
+  const activePetId = activePet?.id ?? null;
 
   const load = useCallback(async () => {
-    if (!nickname || !activePet) return;
+    if (!nickname || !activePetId) return;
     const [p, m] = await Promise.all([
-      fetchPetPreferences(nickname, activePet.id),
-      fetchPetMemories(nickname, activePet.id),
+      fetchPetPreferences(nickname, activePetId),
+      fetchPetMemories(nickname, activePetId),
     ]);
     setPrefs(p);
     setMemoryCount(m.length);
-  }, [nickname, activePet]);
+  }, [nickname, activePetId]);
 
   useEffect(() => {
     void load();
@@ -153,7 +154,7 @@ export function AgentPreferencesSection() {
           <strong>{activePet.name}의 기억 노트</strong>
           <small>나에 대해 기억하고 있는 내용을 보고 고칠 수 있어요</small>
         </span>
-        <span className="rs-row__value">{memoryCount}개</span>
+        <span className="rs-row__value">{memoryCount === null ? "확인 중" : `${memoryCount}개`}</span>
         <Icon name="chevron" size={16} className="rs-row__chev" />
       </button>
 
