@@ -236,8 +236,9 @@ function pixelSprite(t: THREE.Texture, unit: number, opts: { anchorBottom?: bool
   const m = new THREE.SpriteMaterial({
     map: t,
     alphaTest: 0.5,
-    depthTest: !opts.overlay,
-    depthWrite: !!opts.overlay,
+    depthTest: true,
+    depthFunc: opts.overlay ? THREE.AlwaysDepth : THREE.LessEqualDepth,
+    depthWrite: opts.overlay ? true : undefined,
     transparent: !!opts.overlay,
   });
   const s = new THREE.Sprite(m);
