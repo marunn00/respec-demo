@@ -4,6 +4,7 @@
  * or contains emoji is rejected and the template is used instead.
  */
 import { callLlmJson, type LlmSource } from "@/lib/llm/client";
+import { PET_VOICE_RULE } from "@/lib/llm/voice";
 import { ELEMENT_EASY_LABELS, ELEMENT_TRAIT_HINTS, type FiveElement } from "@/lib/saju";
 import type { SajuChartV2 } from "./chart";
 import type { CompatibilityV2 } from "./compat";
@@ -141,7 +142,7 @@ export async function narrateSaju(
     kind: "reading",
     system:
       "너는 사주 펫이야. 친구에게 말하듯 반말로 2~3문장만 말해. 아래 사실만 써. 사실에 없는 간지, 숫자, 점수는 절대 만들지 마. " +
-      "죽음·병·사고·이별·결혼 압박·숙명론은 말하지 마. 재미와 자기이해로, 다정하고 바로 해 볼 수 있는 행동 하나로 끝내. 이모지 금지.",
+      "죽음·병·사고·이별·결혼 압박·숙명론은 말하지 마. 재미와 자기이해로, 바로 해 볼 수 있는 행동 하나로 끝내. 이모지 금지. " + PET_VOICE_RULE,
     messages: [
       {
         role: "user",

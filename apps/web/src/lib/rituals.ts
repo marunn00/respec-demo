@@ -229,7 +229,7 @@ async function buildRitualDtoTx(
         label: "펫과 한마디",
         done: Boolean(todayRow?.talkDone),
         petId: todayRow?.talkPetId ?? talkDefaultPet,
-        hint: "펫에게 먼저 말을 걸어 보세요",
+        hint: "펫에게 먼저 말을 걸어 봐요",
       },
     ],
     warmth: state.warmth,

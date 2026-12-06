@@ -25,11 +25,11 @@ const ROUND_THEMES = [
   "아침 기운 모으기",
   "한낮 별빛 산책",
   "저녁 호흡 맞추기",
-  "밤하늘 별무리 피날레",
+  "밤하늘 별무리 마무리",
 ] as const;
 
 export const DRAFT_OFFER_POOL: readonly Omit<ClashCardDto, "id" | "source">[] = [
-  { key: "offer_sprout", name: "새벽 이슬 잎사귀", element: "wood", baseStars: 2, synergyTag: "saju_harmony", description: "상생 사슬을 여는 맑은 나무 카드" },
+  { key: "offer_sprout", name: "새벽 이슬 잎사귀", element: "wood", baseStars: 2, synergyTag: "saju_harmony", description: "상생을 처음 이어 주는 나무 카드" },
   { key: "offer_sunbeam", name: "따스한 햇살 한 줌", element: "fire", baseStars: 2, synergyTag: "weather_sync", description: "화창한 날 반짝이는 불 기운 카드" },
   { key: "offer_hearth", name: "따끈한 뚝배기", element: "earth", baseStars: 2, synergyTag: "meal_balance", description: "균형 잡힌 식단과 어울리는 흙 카드" },
   { key: "offer_windbell", name: "은빛 풍경 소리", element: "metal", baseStars: 2, synergyTag: "saju_harmony", description: "맑은 바람을 부르는 쇠 기운 카드" },
@@ -310,7 +310,7 @@ function evaluatePairEvents(
         side,
         effect: "기운 공명",
         starsDelta: 1,
-        text: "오늘의 오행과 반짝 공명해".slice(0, 30),
+        text: "오늘 오행과 맞아떨어졌어".slice(0, 30),
       });
     }
 

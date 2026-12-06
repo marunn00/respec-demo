@@ -51,30 +51,80 @@ function firstTip(tips: string): string {
  * Direct answer to a saju question from the deterministic reading (QA P1-4): flow, what to
  * lean into, what to watch out for, one routine. 반말, ≤3 short sentences, no jargon or numbers.
  */
+const TEN_GOD_EASY: Record<string, string> = {
+  일간: "내 기운이 그대로 드러나는",
+  비견: "내 페이스대로 밀고 가기 좋은",
+  겁재: "경쟁심이 살짝 올라오는",
+  식신: "하고 싶은 걸 즐기면서 풀어내기 좋은",
+  상관: "말과 아이디어가 톡톡 튀는",
+  편재: "여기저기 기회가 눈에 띄는",
+  정재: "차근차근 챙긴 만큼 돌아오는",
+  편관: "할 일이 몰려도 버티면 크는",
+  정관: "약속과 규칙을 지키면 인정받는",
+  편인: "혼자 생각이 깊어지는",
+  정인: "배우고 도움받기 좋은",
+};
+
+const STAGE_CAUTION: Record<string, string> = {
+  장생: "새로 시작하는 건 좋은데, 한 번에 여러 개 벌이진 마.",
+  목욕: "기분 따라 결정이 흔들릴 수 있어. 큰 결정은 하루 묵혀 봐.",
+  관대: "자신감이 넘쳐서 말이 앞설 수 있어. 한 번 더 듣고 말하자.",
+  건록: "힘이 넘치는 날이라 무리하기 쉬워. 쉬는 시간도 잡아 둬.",
+  제왕: "밀어붙이는 힘이 센 날이라 주변 말을 놓치기 쉬워.",
+  쇠: "속도가 조금 느려지는 날이야. 마감은 여유 있게 잡아.",
+  병: "에너지가 낮은 날이래. 일정은 꼭 필요한 것만 남겨.",
+  사: "마무리하기 좋은 날이라 새 일은 내일로 미뤄도 돼.",
+  묘: "모아 두기 좋은 날이라 돈 쓰는 건 한 번 더 생각해.",
+  절: "끊어 낼 건 끊기 좋은 날이야. 미련 남는 약속은 정리해.",
+  태: "구상하기 좋은 날이라 실행은 작게만 해 봐.",
+  양: "준비하는 날이야. 서두르면 놓치는 게 생겨.",
+};
+
+/** Picks a tip that fits the time of day (no "아침 산책" in the evening). */
+function tipFor(tips: string, at: Date): string {
+  const list = tips.split(",").map((t) => t.trim()).filter(Boolean);
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", hour: "numeric", hourCycle: "h23" }).format(at));
+  const fit = list.filter((t) => (hour >= 11 ? !/아침/.test(t) : true));
+  return fit[0] ?? list[0] ?? tips;
+}
+
+/**
+ * Direct answer to a saju question from the deterministic reading (QA P1-4). The shape follows the
+ * question: a quick "오늘 어때", a fuller "풀이", or "조심할 거". 반말, ≤3 short sentences, no numbers.
+ */
 export function sajuAnswer(
   saju: Pick<SajuProfile, "yongshin" | "lacking">,
   f: DailyFortuneSummary | null,
-  question = ""
+  question = "",
+  at: Date = new Date()
 ): string {
   const boost = saju.yongshin ?? saju.lacking;
-  const tip = firstTip(ELEMENT_ACTION_TIPS[boost]);
+  const tip = tipFor(ELEMENT_ACTION_TIPS[boost], at);
   if (!f) {
     return `너한테는 ${ELEMENT_EASY_LABELS[boost]} 기운이 힘이 돼. 오늘은 ${tip}부터 해 보자.`;
   }
   const focus = f.yongshinMatch
     ? "미뤄 둔 일이나 중요한 결정을 밀고 나가기 좋대."
     : f.missingMatch
-      ? "평소 부족한 기운이 채워져서 컨디션이 한결 부드러울 거야."
+      ? "평소 부족한 기운이 채워지는 날이래. 하고 싶던 일 하나 해 보자."
       : "꼭 끝내고 싶은 일 하나만 깔끔하게 마무리해 보자.";
-  const caution =
+  const relationCaution =
     f.dayBranchRelation === "일정 변수 챙기기 좋은 날"
       ? "약속이나 이동 시간이 바뀔 수 있으니 여유 있게 잡아 둬."
-      : f.dayBranchRelation === "대인 호흡이 잘 맞는 날"
-        ? "조심할 건 크게 없어. 먼저 안부를 건네 보면 더 좋아."
-        : "한꺼번에 여러 일을 벌이지만 않으면 괜찮아.";
-  const asksCaution = /(조심|주의|피해|나쁜|안 좋)/.test(question);
-  const lead = `오늘 키워드는 ${rae(f.theme)}.`;
-  return asksCaution ? `${lead} ${caution} ${focus}` : `${lead} ${focus} ${tip} 같은 걸 해 보면 좋아.`;
+      : f.dayBranchRelation === "사람 만나기 좋은 날"
+        ? "사람 일은 걱정 없어. 먼저 안부를 건네 보면 더 좋아."
+        : null;
+  const stageCaution = STAGE_CAUTION[f.twelveStage] ?? "한꺼번에 여러 일을 벌이지만 않으면 괜찮아.";
+  const tenGod = TEN_GOD_EASY[f.stemTenGod] ?? "";
+
+  if (/(조심|주의|피해|나쁜|안\s*좋|걱정)/.test(question)) {
+    return relationCaution ? `${stageCaution} ${relationCaution}` : stageCaution;
+  }
+  if (/(풀이|자세히|왜|설명|분석)/.test(question)) {
+    const lead = tenGod ? `오늘은 ${f.dayPillar}일이라 ${tenGod} 날이야.` : `오늘은 ${f.dayPillar}일이야.`;
+    return `${lead} 키워드는 ${rae(f.theme)}. ${focus} ${tip} 같은 걸 해 보면 기운이 잘 맞아.`;
+  }
+  return `오늘 키워드는 ${rae(f.theme)}. ${focus} ${tip} 같은 걸 해 보면 좋아.`;
 }
 
 /** Compatibility in words, never a score (QA P1-14). */

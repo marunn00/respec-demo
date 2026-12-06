@@ -58,8 +58,8 @@ export async function coordinateSociety(peers: SocietyPeer[], at: Date): Promise
       if (pets !== 2 || !current) return null;
       const accepted = requester.available && helper.available && requester.energy >= 30 && helper.energy >= 30;
       const row = await tx.petSocialPlan.create({ data: { userId, requesterId: requester.id, helperId: helper.id, commitmentId: c.id, date: kstDateKey(at), key, kind: c.kind === "task" ? "chat_friend" : "visit_friend", status: accepted ? "accepted" : "declined", baselineProgress: c.progress, startedAt: at, endsAt: new Date(at.getTime() + 5 * 60_000) } });
-      await record(tx, row, "invite", at, "수락한 약속의 준비를 같이 하자고 부탁했어");
-      await record(tx, row, accepted ? "accept" : "decline", at, accepted ? "함께 준비하기로 했어" : "지금은 쉬고 싶어. 다음에 같이 하자");
+      await record(tx, row, "invite", at, "약속 준비를 같이 하자고 했어");
+      await record(tx, row, accepted ? "accept" : "decline", at, accepted ? "같이 준비하기로 했어" : "지금은 쉬고 싶어. 다음에 같이 하자");
       return accepted ? row : null;
     });
     if (plan) { plans.push(plan); busy.add(requester.id); busy.add(helper.id); }
@@ -79,7 +79,7 @@ export async function settleSociety(userId: number, at: Date): Promise<void> {
       const friends = await tx.pet.findMany({ where: { id: { in: [p.requesterId, p.helperId] }, userId }, select: { id: true, name: true } });
       if (!c || friends.length !== 2 || ["cancelled", "expired", "snoozed"].includes(c.status)) {
         await tx.petSocialPlan.update({ where: { id: p.id }, data: { status: "cancelled" } });
-        await record(tx, p, "cancel", at, "약속이 바뀌어서 함께할 준비도 멈췄어");
+        await record(tx, p, "cancel", at, "약속이 바뀌어서 준비는 그만하기로 했어");
         return;
       }
       if (p.status === "accepted" && at >= p.endsAt) {
@@ -93,15 +93,15 @@ export async function settleSociety(userId: number, at: Date): Promise<void> {
           return;
         }
         await tx.petSocialPlan.update({ where: { id: p.id }, data: { status: "favoured", favourAt: p.endsAt } });
-        await record(tx, p, "favour_done", p.endsAt, "둘의 실제 활동 기록으로 함께한 준비를 확인했어");
+        await record(tx, p, "favour_done", p.endsAt, "둘이 같이 준비를 마쳤어");
         p.status = "favoured";
       }
       if (p.status === "favoured" && c.progress > p.baselineProgress) {
         await tx.petSocialPlan.update({ where: { id: p.id }, data: { status: "thanked", thanksAt: at } });
-        await record(tx, p, "thanks", at, "주인의 실제 기록이 남아 함께한 친구에게 고마움을 전했어");
+        await record(tx, p, "thanks", at, "약속이 지켜져서 친구에게 고맙다고 했어");
         for (const friend of friends) {
           const other = friends.find(f => f.id !== friend.id)!;
-          const text = `${withP(other.name)} 준비한 ${c.title}, 실제 기록이 남아서 서로 고맙다고 했어`;
+          const text = `${withP(other.name)} 같이 준비한 '${c.title}' 약속을 네가 지켜서 둘이 서로 고맙다고 했어`;
           const old = await tx.petDiaryEntry.findUnique({ where: { petId_kind_at: { petId: friend.id, kind: "user_event", at } } });
           await tx.petDiaryEntry.upsert({ where: { petId_kind_at: { petId: friend.id, kind: "user_event", at } }, create: { petId: friend.id, kind: "user_event", at, text }, update: { text: old ? `${old.text}\n${text}` : text } });
         }

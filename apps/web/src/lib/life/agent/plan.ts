@@ -7,7 +7,7 @@ import { callLlmJson, type LlmCallConfig } from "../../llm/client";
 import { checkRisk } from "../../safety";
 import { ownerActivityAction, ruleActionFor, RULE_PRIORITY, type RuleId } from "../rules";
 import { cleanPetText } from "./policy";
-import { stillFormal } from "../../llm/voice";
+import { PET_VOICE_RULE, stillFormal } from "../../llm/voice";
 import { checkAction } from "./policy";
 import { SPECIES_CATALOG } from "../../catalog";
 import type { AgendaItem, Observation } from "./observe";
@@ -71,7 +71,7 @@ ${TOOL_MENU_KO}
 - 트리거가 없거나, 오늘 연락 한도에 도달했거나, 잠자는 시간이면 do_nothing.
 - 사용자가 방금 한 말(activity)에는 먼저 말 걸지 말고, 기억할 사실이면 save_memory, 하겠다는 일이면 create_task, 나중에 물어볼 일이면 schedule_followup, 아니면 do_nothing.
 - reason은 왜 이렇게 하는지 40자 이내 한국어.
-- text는 다정한 반말 한 문장(길어도 두 문장). 숫자·이모지·점수·칼로리 금지. 죄책감 주는 말 금지. 먼저 말 거는 거니까 "응"/"그래"로 시작하지 말고 같은 말을 두 번 쓰지 마.
+- text는 반말 한 문장(길어도 두 문장). ${PET_VOICE_RULE} 숫자·이모지·점수·칼로리 금지. 죄책감 주는 말 금지. 먼저 말 거는 거니까 "응"/"그래"로 시작하지 말고 같은 말을 두 번 쓰지 마.
 - reason은 따뜻한 1인칭 이유(예: "점심은 잘 챙겼는지 궁금해서"). "기록이 없어서", "목표 미달", 시각·퍼센트 같은 내부 표현 금지.
 - 쓰지 않는 칸은 null.
 ${fewShot(obs.category)}`;

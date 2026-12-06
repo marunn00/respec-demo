@@ -39,7 +39,7 @@ export const COLLECTION_CATALOG: readonly CollectionCatalogItem[] = [
   { kind: "food", itemKey: "herb_basil", name: "향긋한 바질 잎", rarity: 1, hint: "텃밭을 가꾸거나 물 주기를 하면 자라요", seasonal: null },
   { kind: "food", itemKey: "sweet_tomato", name: "방울토마토 바구니", rarity: 1, hint: "식단 펫이 텃밭에서 직접 수확해 와요", seasonal: "summer" },
   { kind: "food", itemKey: "persimmon_dry", name: "가을 곶감 꼬치", rarity: 2, hint: "가을에 텃밭이나 산책을 하다 얻어요", seasonal: "autumn" },
-  { kind: "food", itemKey: "citrus_yuja", name: "따뜻한 유자청", rarity: 2, hint: "겨울에 펫이 챙겨 주는 향긋한 선물이예요", seasonal: "winter" },
+  { kind: "food", itemKey: "citrus_yuja", name: "따뜻한 유자청", rarity: 2, hint: "겨울에 펫이 챙겨 주는 향긋한 선물이에요", seasonal: "winter" },
 
   // Keepsake (산책 · 우정 · 생활 기념품)
   { kind: "keepsake", itemKey: "shell_chime", name: "조개껍질 풍경", rarity: 1, hint: "해변 산책 중 펫이 주워 오는 작은 기념품이에요", seasonal: null },

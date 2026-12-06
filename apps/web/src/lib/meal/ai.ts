@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import { callLlmJson, type LlmCallConfig, type LlmSource } from "../llm/client";
+import { PET_VOICE_RULE } from "../llm/voice";
 import { TASTE_LABEL, tasteReason, tastesOf, type Taste } from "./taste";
 import {
   FOOD_CATALOG,
@@ -339,8 +340,8 @@ function makeOption(codes: string[]): Omit<SuggestOption, "angle"> {
 /** 영양 후보 기본 이유 (숫자는 서버 값만). showKcal=false면 kcal 숫자는 빼고 단백질만. */
 export function nutritionReason(o: SuggestOption, mode: PlanMode, showKcal: boolean): string {
   const kcal = showKcal ? `약 ${o.kcal}kcal, ` : "";
-  if (mode === "lose") return `${kcal}단백질 ${o.proteinG}g이라 양은 가볍게, 배는 든든하게`;
-  if (mode === "gain") return `${kcal}단백질 ${o.proteinG}g으로 든든하게 채울 수 있어`;
+  if (mode === "lose") return `${kcal}단백질 ${o.proteinG}g이라 양에 비해 든든해`;
+  if (mode === "gain") return `${kcal}단백질 ${o.proteinG}g이라 든든하게 먹을 수 있어`;
   return `${kcal}단백질 ${o.proteinG}g으로 균형 잡기 좋아`;
 }
 
@@ -455,7 +456,7 @@ export async function weeklyFinding(params: {
   const ids = candidates.map((c) => c.id);
   const facts = JSON.stringify(candidates);
   const allowedNumbers = new Set((facts.match(/\d+/g) ?? []).map(String));
-  const system = `너는 식단 펫 "${params.petName}"이다. 서버가 고른 후보 중 이번 주에 가장 도움이 될 하나를 골라 반말 두 문장으로 말해라.
+  const system = `너는 식단 펫 "${params.petName}"이다. 서버가 고른 후보 중 이번 주에 가장 도움이 될 하나를 골라 반말 두 문장으로 말해라. ${PET_VOICE_RULE}
 - 원인을 추측하지 말고(…때문에 금지), 체중·외모 얘기를 하지 마라.
 - 숫자는 후보에 있는 것만 쓸 수 있다.
 후보: ${facts}`;
@@ -498,7 +499,7 @@ export async function mealVoice(params: {
   config?: LlmCallConfig;
 }): Promise<{ text: string; source: LlmSource }> {
   const { facts } = params;
-  const system = `너는 식단 펫 "${params.petName}"이다. 사용자가 방금 끼니를 기록했다. 반말 두 문장 이내로 다정하게 반응해라.
+  const system = `너는 식단 펫 "${params.petName}"이다. 사용자가 방금 끼니를 기록했다. 반말 두 문장 이내로 반응해라. ${PET_VOICE_RULE}
 - 칼로리·숫자는 쓰지 마라. 평가하거나 혼내지 말고, 먹은 것을 구체적으로 언급해라.
 - 단 음료가 있으면 다음엔 물도 같이 마시자고 가볍게 한 번만 말해도 된다.
 사실: ${JSON.stringify(facts)}`;
@@ -519,8 +520,8 @@ export async function mealVoice(params: {
     },
     fallback: () => ({
       text: facts.sweetDrink
-        ? `${facts.foods[0]} 기록 완료! 다음엔 물 한 컵도 같이 챙기자.`
-        : `${facts.foods.join(", ")} 기록 완료! 오늘도 잘 챙기고 있어.`,
+        ? `${facts.foods[0]} 기록했어. 다음엔 물 한 컵도 같이 마시자.`
+        : `${facts.foods.join(", ")} 기록했어.`,
     }),
     config: params.config,
   });

@@ -418,7 +418,7 @@ export function WeeklyRecapSheet({
                   <span className={styles.statSub}>
                     {recap.clash.plays > 0
                       ? `앞섬 ${recap.clash.aheadCount} · 비김 ${recap.clash.tiedCount} · 다음 기회에 ${recap.clash.behindCount}`
-                      : "카드 한 판으로 가볍게 쉬어 보세요"}
+                      : "광장 게시판에서 한 판 해 보세요"}
                   </span>
                 </div>
 
@@ -427,7 +427,7 @@ export function WeeklyRecapSheet({
                   <strong className={styles.statVal}>{mealCopy?.primary}</strong>
                   <span className={styles.statSub}>
                     {recap.isMinor
-                      ? "건강한 리듬 위주로 살피고 있어요"
+                      ? "양은 따로 세지 않아요"
                       : mealCopy?.secondary ?? `기운 ${recap.sajuReadings}번 · 날씨 ${recap.weatherCheckins}번`}
                   </span>
                 </div>

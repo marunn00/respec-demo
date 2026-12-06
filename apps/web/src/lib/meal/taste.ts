@@ -123,13 +123,13 @@ export function tasteReason(codes: string[], wanted: Taste[]): string {
   const pick = wanted.find((t) => tags.has(t)) ?? (["sweet", "spicy", "warm", "cold", "crispy", "hearty", "fresh", "light", "savory"] as Taste[]).find((t) => tags.has(t));
   switch (pick) {
     case "sweet":
-      return "달달해서 기분 전환에 딱이야";
+      return "달달해서 기분 전환돼";
     case "spicy":
-      return "매콤해서 입맛이 확 살아";
+      return "매콤해서 입맛이 돌아";
     case "warm":
       return "뜨끈해서 속이 편해져";
     case "cold":
-      return "시원하게 한 번 리프레시";
+      return "시원해서 개운해져";
     case "crispy":
       return "바삭한 식감이 재밌어";
     case "hearty":
@@ -137,13 +137,13 @@ export function tasteReason(codes: string[], wanted: Taste[]): string {
     case "fresh":
       return "상큼하게 입가심하기 좋아";
     case "light":
-      return "부담 없이 가볍게 먹기 좋아";
+      return "양이 적당해서 부담 없어";
     case "savory":
       return "고소해서 질리지 않아";
     case "noodle":
-      return "후루룩 면 당길 때 최고야";
+      return "면 당길 때 먹기 좋아";
     case "meat":
-      return "고기 한 입이 주는 만족감!";
+      return "고기라 먹고 나면 든든해";
     case "soup":
       return "국물이 있어서 든든해";
     default:

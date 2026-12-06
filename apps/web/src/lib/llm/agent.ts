@@ -28,7 +28,7 @@ import { ApiError } from "../users";
 import type { AgentReasonFields } from "../contracts";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "./client";
 import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type MemoryFact } from "./judge";
-import { toBanmal } from "./voice";
+import { PET_VOICE_RULE, PET_VOICE_RULE_SHORT, tamePetText, toBanmal } from "./voice";
 import { cellOf, readCachedWeather } from "../weather/service";
 import { isWeatherQuestion, weatherAnswer, weatherCard } from "../weather/petCopy";
 import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../life/sajuVoice";
@@ -62,7 +62,7 @@ function stripBubbleEmojis(raw: string): string {
 }
 
 function sanitizePetBubbleReply(raw: string): string {
-  return sanitizeReply(toBanmal(stripBubbleEmojis(raw)));
+  return tamePetText(sanitizeReply(toBanmal(stripBubbleEmojis(raw))));
 }
 
 async function persistDialogue(userId: number, petId: number, message: string, reply: string, factBadge: string | null, card: ChatCard | null = null): Promise<void> {
@@ -88,7 +88,7 @@ export function formatDialogueLifeReadingReply(
 ): string {
   const { saju, dailyFortune, compatibility } = reading;
   if (reading.reading.kind === "saju") {
-    return sajuAnswer(saju, dailyFortune, question);
+    return sajuAnswer(saju, dailyFortune, question, clockNow());
   }
   const who = reading.reading.targetName ? `${reading.reading.targetName}랑은 ` : "";
   const synergyEasy =
@@ -534,7 +534,14 @@ export function buildDialogueSystemPrompt(params: {
     ? `- 최근 사주/라이프 풀이: ${params.latestReadingSummary}`
     : "- 최근 사주/라이프 풀이 없음";
 
-  return `너는 다정한 펫 "${params.pet.name}"이야. ${params.pet.archetype}, ${params.pet.category}, 기분 ${params.pet.mood}.
+  const roleLine =
+    params.pet.category === "weather"
+      ? "날씨 펫. 날씨는 지어내지 말고 사주 얘기 금지."
+      : params.pet.category === "meal"
+        ? "식단 펫. 영양 숫자 지어내기와 사주 얘기 금지."
+        : "사주 펫. 운세 내용은 지어내지 마.";
+  return `너는 펫 "${params.pet.name}"이야. ${params.pet.archetype}, 기분 ${params.pet.mood}. ${roleLine}
+앞 대화에 이어 바로 답하고, 모르면 모른다고 해.
 사용자 정보(이미 알고 있으니 다시 묻지 마): ${describeUser(params.user)}
 ${params.activePlanTitle ? `목표: ${params.activePlanTitle}` : ""}
 기억:
@@ -548,7 +555,7 @@ JSON: intent, taskIndex, reply는 필수. 완료가 아니면 taskIndex=null. �
 - add_task: 추가 요청만 title. adjust_plan: 조정 요청만 adjustmentInstruction.
 - generate_reading: 사주/운세/연애 요청, readingKind=saju/compat/love. save_reflection: 회고 기록 요청, reflectionText.
 - 그 외 chat. 오래 기억할 사실만 memoryNote {key,content,importance:1~3}. 없으면 생략.
-- reply: 따뜻한 한국어 반말 한 문장, 25자 안팎. 이모지, 점수, 도구명, 내부 번호, 기다리라는 말 금지.
+- reply: 한국어 반말 한 문장, 25자 안팎. 이모지, 점수, 도구명, 내부 번호, 기다리라는 말 금지. ${PET_VOICE_RULE_SHORT}
 예(할 일: 1. 빨래, 2. 설거지):
 "설거지 다 했어. 빨래는 내일" → {"intent":"complete_task","taskIndex":2,"reply":"설거지 끝냈네. 고생했어."}
 "빨래는 반만 했어" → {"intent":"chat","taskIndex":null,"reply":"남은 건 천천히 해도 돼."}
@@ -1032,6 +1039,18 @@ export async function runPetDialogue(
     judgeCompletion(message, pet.tasks),
     extractMemoryFact(message, clockNow())
   );
+  // A saju pet asked about today's fortune always answers from the computed reading, never a free guess.
+  if (
+    pet.track === "life" &&
+    pet.category !== "weather" &&
+    pet.category !== "meal" &&
+    ai.intent === "chat" &&
+    /(운세|사주|기운|풀이|조심|주의|오늘\s*(어때|어떨|어떤\s*날)|궁합|연애운)/.test(message)
+  ) {
+    ai.intent = "generate_reading";
+    ai.readingKind = /궁합/.test(message) ? "compat" : /연애/.test(message) ? "love" : "saju";
+    ai.readingTopic = message.slice(0, 80);
+  }
   const { effectiveIntent, factBadge, replyOverride, skipSanitize, card } =
     await executeDialogueIntent({
       userId,
@@ -1843,11 +1862,13 @@ export async function generateProactiveGreeting(
   const llmResult = await callLlmJson<{ reply: string }>({
     kind: "chat",
     system: `너는 사용자에게 먼저 다정하게 말을 거는 AI 펫 "${pet.name}"(${pet.archetype}, ${pet.track})이야.
+너의 역할: ${pet.category === "weather" ? "날씨 펫. 하늘·우산·옷차림·외출 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "meal" ? "식단 펫. 끼니·물·편한 식사 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "saju" ? "사주 펫. 오늘의 기운과 하루 흐름 이야기를 해." : "주인의 하루를 챙기는 펫."}
 현재 시간대: ${periodKorean[period]}
 기억: ${topMemory ?? "없음"}
 오늘 할 일: ${topTodo ?? "없음"}
 최근 풀이: ${latestSummary ?? "없음"}
-규칙: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 선톡(proactive) 인사를 건네고, 이모지 사용 금지이며 점수나 내부 ID는 절대 말하지 마라.`,
+규칙: 한국어 반말 1~2문장으로 끝맺음이 완결된 선톡(proactive) 인사를 건네고, 이모지 사용 금지이며 점수나 내부 ID는 절대 말하지 마라.
+${PET_VOICE_RULE}`,
     messages: [
       {
         role: "user",
@@ -1860,6 +1881,7 @@ export async function generateProactiveGreeting(
       reply: buildTemplateProactiveGreeting({
         petName: pet.name,
         track: pet.track,
+        category: pet.category,
         period,
         memoryContent: topMemory,
         topTodoTitle: topTodo,
@@ -1874,6 +1896,7 @@ export async function generateProactiveGreeting(
     cleanReply = buildTemplateProactiveGreeting({
       petName: pet.name,
       track: pet.track,
+      category: pet.category,
       period,
       memoryContent: topMemory,
       topTodoTitle: topTodo,

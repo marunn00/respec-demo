@@ -72,7 +72,31 @@ function renderAvatar() {
   }
 }
 
+const QUICK_CHIPS = {
+  weather: [["오늘 날씨", "오늘 날씨 어때?"], ["우산 필요해?", "오늘 우산 필요해?"], ["뭐 입을까", "오늘 뭐 입을까?"]],
+  meal: [["물 한 잔", "물 한 잔 마셨어"], ["점심 기록", "점심 먹었어"], ["뭐 먹지", "뭐 먹을까?"]],
+  saju: [["오늘 기운", "오늘 운세 어때?"], ["조심할 것", "오늘 조심할 거 있어?"]],
+};
+
+/** Quick chips follow the pet's job (a weather pet never offers 오늘 기운). */
+function renderQuickChips() {
+  if (!quickChipsEl) return;
+  const cat = pet && pet.category;
+  const chips = QUICK_CHIPS[cat === "compat" || cat === "love" ? "saju" : cat] || QUICK_CHIPS.saju;
+  quickChipsEl.replaceChildren(
+    ...chips.map(([label, msg]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "quick-chip";
+      b.dataset.msg = msg;
+      b.textContent = label;
+      return b;
+    })
+  );
+}
+
 function renderHeader() {
+  renderQuickChips();
   nameEl.textContent = pet && pet.name ? pet.name : "내 펫";
   levelEl.textContent = pet ? `Lv.${pet.level || 1}` : "Lv.-";
   renderAvatar();
