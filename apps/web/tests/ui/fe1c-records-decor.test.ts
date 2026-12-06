@@ -183,8 +183,8 @@ describe("fe1c DecorEditor interaction & layout", () => {
     ).toBe("water");
 
     const roomSrc = fs.readFileSync(path.resolve(__dirname, "../../src/components/home/RoomView.tsx"), "utf-8");
-    expect(roomSrc).toContain("setMealContext");
-    expect(roomSrc).toContain("setSajuElement");
+    expect(roomSrc).toContain("setMealContext?.(pet.id");
+    expect(roomSrc).toContain("setSajuElement?.(pet.id");
     expect(roomSrc).toContain("sheets.openSaju(pet.id");
   });
 });

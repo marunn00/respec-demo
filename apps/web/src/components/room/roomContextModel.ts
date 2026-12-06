@@ -12,8 +12,8 @@ export interface RoomMealContext {
 }
 
 export interface RoomContextBridge {
-  setMealContext?: (ctx: RoomMealContext) => void;
-  setSajuElement?: (element: string | null) => void;
+  setMealContext?: (petIdOrCtx: number | RoomMealContext, maybeCtx?: RoomMealContext) => void;
+  setSajuElement?: (petIdOrEl: number | string | null, maybeEl?: string | null) => void;
 }
 
 /** Extracts logged food names and today's water gauge for `RoomWorld.setMealContext`. */
