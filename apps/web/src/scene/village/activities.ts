@@ -4,9 +4,126 @@
  * (pose, facing, small body offset) plus its own props, particles and the emote/thought bubble.
  */
 import * as THREE from "three";
-import type { PetActivityKind } from "../../lib/contracts";
-import { nearestTexture, paintEmoteBubble, paintProp, paintThought, toEmoteId, type EmoteId, type PropId } from "./activityArt";
+import type { PetActivityKind, VillagePetInput } from "../../lib/contracts";
+import { nearestTexture, paintDialogueBubble, paintEmoteBubble, paintProp, paintThought, toEmoteId, type EmoteId, type PropId } from "./activityArt";
 import type { Bursts } from "./effects";
+import { findPath, isRoomSpot, isWalkable, type VillageLayout } from "./layout";
+import { surfaceY, worldToTile } from "./terrain";
+import type { PixelPipeline } from "./pixelPipeline";
+
+/* ───────────────────────── layout & pure dialogue/clamp helpers ───────────────────────── */
+
+let activityLayout: VillageLayout | null = null;
+export function setActivityLayout(layout: VillageLayout | null): void {
+  activityLayout = layout;
+}
+
+export interface ChatPair {
+  key: string;
+  a: VillagePetInput;
+  b: VillagePetInput;
+}
+
+const FALLBACK_CHAT_A = ["오늘 기분 어때?", "산책하니까 좋다", "여기 바람 시원해", "밥은 맛있게 먹었어?"];
+const FALLBACK_CHAT_B = ["덕분에 엄청 좋아!", "그러게 딱 좋네", "기운이 펄펄 나!", "응 배부르고 든든해"];
+
+/** Strip emojis/pictographs and enforce ≤20-char 반말 limit for speech bubbles. */
+export function sanitizePetLine(raw: string | null | undefined, fallback: string): string {
+  const cleaned = (raw ?? "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0E}\u{FE0F}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const text = cleaned || fallback;
+  return text.slice(0, 20);
+}
+
+/** Pair outdoor pets currently sharing chat_friend / visit_friend activities. */
+export function resolveChatPairs(pets: readonly VillagePetInput[]): ChatPair[] {
+  const candidates = pets
+    .filter(
+      (p) =>
+        p.activity &&
+        !isRoomSpot(p.activity.spot) &&
+        (p.activity.kind === "chat_friend" || p.activity.kind === "visit_friend")
+    )
+    .sort((a, b) => a.id - b.id);
+
+  const used = new Set<number>();
+  const pairs: ChatPair[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const p1 = candidates[i];
+    if (used.has(p1.id)) continue;
+    let partner = candidates.find(
+      (p2) =>
+        p2.id !== p1.id &&
+        !used.has(p2.id) &&
+        (p1.activity?.withPetId === p2.id || p2.activity?.withPetId === p1.id)
+    );
+    if (!partner) {
+      partner = candidates.find(
+        (p2) => p2.id !== p1.id && !used.has(p2.id) && p1.activity?.spot === p2.activity?.spot
+      );
+    }
+    if (!partner) continue;
+    used.add(p1.id);
+    used.add(partner.id);
+    const [a, b] = p1.id < partner.id ? [p1, partner] : [partner, p1];
+    pairs.push({ key: `${a.id}-${b.id}`, a, b });
+  }
+  return pairs;
+}
+
+const DIALOGUE_TURN_SEC = 3.2;
+const DIALOGUE_PAUSE_SEC = 0.6;
+const DIALOGUE_CYCLE_SEC = (DIALOGUE_TURN_SEC + DIALOGUE_PAUSE_SEC) * 2;
+
+/** Alternating ping-pong turn scheduler: A -> pause -> B -> pause (never both). */
+export function selectActiveSpeaker(pair: ChatPair, elapsedSec: number): VillagePetInput | null {
+  const phase = ((elapsedSec % DIALOGUE_CYCLE_SEC) + DIALOGUE_CYCLE_SEC) % DIALOGUE_CYCLE_SEC;
+  if (phase < DIALOGUE_TURN_SEC) return pair.a;
+  if (phase < DIALOGUE_TURN_SEC + DIALOGUE_PAUSE_SEC) return null;
+  if (phase < DIALOGUE_TURN_SEC * 2 + DIALOGUE_PAUSE_SEC) return pair.b;
+  return null;
+}
+
+export function computeBubbleClampShift(
+  box: { left: number; right: number; top: number; bottom: number },
+  viewport: { width: number; height: number },
+  insets: { top: number; right: number; bottom: number; left: number },
+  margin = 8
+): { dx: number; dy: number } {
+  const minX = insets.left + margin;
+  const maxX = Math.max(minX, viewport.width - insets.right - margin);
+  const minY = insets.top + margin;
+  const maxY = Math.max(minY, viewport.height - insets.bottom - margin);
+  const w = box.right - box.left;
+  const h = box.bottom - box.top;
+  let dx = 0;
+  if (w > maxX - minX) dx = (minX + maxX) / 2 - (box.left + box.right) / 2;
+  else if (box.left < minX) dx = minX - box.left;
+  else if (box.right > maxX) dx = maxX - box.right;
+
+  let dy = 0;
+  if (h > maxY - minY) dy = (minY + maxY) / 2 - (box.top + box.bottom) / 2;
+  else if (box.top < minY) dy = minY - box.top;
+  else if (box.bottom > maxY) dy = maxY - box.bottom;
+
+  return { dx, dy };
+}
+
+/** Roof anchor for indoor bubbles that keeps clear of chimneys & weather vanes. */
+export function safeRoofAnchor(center: { x: number; y: number; z: number }, houseKind: string | null): THREE.Vector3 {
+  if (houseKind === "kitchen") {
+    return new THREE.Vector3(center.x - 0.95, center.y + 2.15, center.z + 0.65);
+  }
+  if (houseKind === "observatory") {
+    return new THREE.Vector3(center.x - 0.72, center.y + 2.65, center.z + 0.65);
+  }
+  if (houseKind === "weather") {
+    return new THREE.Vector3(center.x, center.y + 2.75, center.z + 0.55);
+  }
+  return new THREE.Vector3(center.x, center.y + 2.65, center.z + 0.55);
+}
 
 export type ActivityPose = "idle" | "walk" | "talk" | "happy" | "rest";
 
@@ -110,9 +227,12 @@ function pixelSprite(t: THREE.Texture, unit: number, opts: { anchorBottom?: bool
   const s = new THREE.Sprite(m);
   s.scale.set(img.width * unit, img.height * unit, 1);
   if (opts.anchorBottom) s.center.set(0.5, 0);
-  s.renderOrder = opts.overlay ? 30 : 6;
+  s.renderOrder = opts.overlay ? 30 : 7;
   return s;
 }
+
+const activeClampBubbles = new Set<EmoteBubble>();
+const activeDialogueBubbles = new Set<THREE.Sprite>();
 
 /** Emote bubble + optional thought line floating over a pet. */
 export class EmoteBubble {
@@ -120,16 +240,29 @@ export class EmoteBubble {
   private thought: THREE.Sprite | null = null;
   private emoteId: string | null = null;
   private thoughtText: string | null = null;
+  private suppressed = false;
+  readonly lastAnchor = new THREE.Vector3();
   private t = Math.random() * 4;
 
-  constructor(private readonly parent: THREE.Object3D, private readonly unit: number) {}
+  constructor(private readonly parent: THREE.Object3D, private readonly unit: number) {
+    activeClampBubbles.add(this);
+  }
+
+  setSuppressed(on: boolean): void {
+    this.suppressed = on;
+    if (this.thought) this.thought.visible = !on;
+    if (this.emote) this.emote.visible = !on;
+  }
 
   set(emote: EmoteId | null, thought: string | null): void {
     if (emote !== this.emoteId) {
       this.emote?.removeFromParent();
       this.emote?.material.dispose();
       this.emote = emote ? pixelSprite(tex(`emote:${emote}`, () => paintEmoteBubble(emote)), this.unit, { anchorBottom: true, overlay: true }) : null;
-      if (this.emote) this.parent.add(this.emote);
+      if (this.emote) {
+        this.emote.visible = !this.suppressed;
+        this.parent.add(this.emote);
+      }
       this.emoteId = emote;
     }
     const text = thought && thought.trim() ? thought.trim().slice(0, 24) : null;
@@ -141,7 +274,8 @@ export class EmoteBubble {
       }
       this.thought = text ? pixelSprite(nearestTexture(paintThought(text)), this.unit, { anchorBottom: true, overlay: true }) : null;
       if (this.thought) {
-        this.thought.center.set(0.1, 0);
+        this.thought.center.set(0.5, 0);
+        this.thought.visible = !this.suppressed;
         this.parent.add(this.thought);
       }
       this.thoughtText = text;
@@ -152,17 +286,32 @@ export class EmoteBubble {
   /** `sidePx` moves the bubble beside the head (e.g. when the "!" badge already sits on top). */
   update(dt: number, top: THREE.Vector3, reducedMotion: boolean, offsetPx = 0, sidePx = 0): void {
     this.t += dt;
+    this.lastAnchor.copy(top);
     const bob = reducedMotion ? 0 : Math.round(Math.sin(this.t * 2.6)) * this.unit;
     const y = top.y + (4 + offsetPx) * this.unit;
-    if (this.emote) this.emote.position.set(top.x + sidePx * this.unit, y + bob, top.z);
-    if (this.thought) this.thought.position.set(top.x + (8 + sidePx) * this.unit, y + (this.emote ? 17 : 0) * this.unit, top.z);
+    if (this.emote) {
+      this.emote.visible = !this.suppressed;
+      this.emote.position.set(top.x + sidePx * this.unit, y + bob, top.z);
+    }
+    if (this.thought) {
+      this.thought.visible = !this.suppressed;
+      this.thought.position.set(top.x + sidePx * this.unit, y + (this.emote ? 20 : 0) * this.unit, top.z);
+    }
+  }
+
+  getClampSprites(): THREE.Sprite[] {
+    const list: THREE.Sprite[] = [];
+    if (this.emote && this.emote.visible) list.push(this.emote);
+    if (this.thought && this.thought.visible) list.push(this.thought);
+    return list;
   }
 
   get height(): number {
-    return (this.emote ? 17 : 0) + (this.thought ? 25 : 0);
+    return (this.emote ? 20 : 0) + (this.thought ? 25 : 0);
   }
 
   dispose(): void {
+    activeClampBubbles.delete(this);
     this.set(null, null);
   }
 }
@@ -198,13 +347,26 @@ export class ActivityPlayer {
       }
     }
     if (this.kind === "stroll") {
-      const r = 0.8;
-      this.strollPts = [
+      const r = 0.85;
+      const rawPts = [
         this.base.clone().add(new THREE.Vector3(r, 0, 0)),
-        this.base.clone().add(new THREE.Vector3(0, 0, r * 0.7)),
+        this.base.clone().add(new THREE.Vector3(0, 0, r * 0.75)),
         this.base.clone().add(new THREE.Vector3(-r, 0, 0)),
         this.base.clone(),
       ];
+      if (activityLayout) {
+        const L = activityLayout;
+        const baseTile = worldToTile(this.base.x, this.base.z);
+        const valid = rawPts.filter((pt) => {
+          const t = worldToTile(pt.x, pt.z);
+          if (!isWalkable(L, t.x, t.z)) return false;
+          return findPath(L, baseTile, t).length > 0;
+        });
+        for (const pt of valid) pt.y = surfaceY(L, pt.x, pt.z);
+        this.strollPts = valid.length >= 2 ? valid : [this.base.clone()];
+      } else {
+        this.strollPts = rawPts;
+      }
     }
     ctx.actor.setPose(BASE_POSE[this.kind]);
     this.faceDefault();
@@ -320,7 +482,7 @@ export class ActivityPlayer {
         break;
       }
       case "stroll": {
-        if (rm) break;
+        if (rm || this.strollPts.length < 2) break;
         const target = this.strollPts[this.strollIdx];
         const d = new THREE.Vector3(target.x - pos.x, 0, target.z - pos.z);
         const len = d.length();
@@ -328,6 +490,7 @@ export class ActivityPlayer {
         else {
           d.multiplyScalar(Math.min(1, (dt * 0.9) / len));
           actor.group.position.add(d);
+          if (activityLayout) actor.group.position.y = surfaceY(activityLayout, actor.group.position.x, actor.group.position.z);
           actor.faceToward(target.x, target.z);
         }
         break;
@@ -367,3 +530,223 @@ export class ActivityPlayer {
 }
 
 export { toEmoteId };
+
+/* ───────────────────────── ping-pong dialogue & screen clamping ───────────────────────── */
+
+interface DialogueSlot {
+  sprite: THREE.Sprite | null;
+  text: string | null;
+  lastSpeakerId: number | null;
+  elapsed: number;
+}
+
+/**
+ * Coordinates pet-to-pet alternating `dialogueLine` speech bubbles so paired pets
+ * never speak simultaneously or overlap bubbles.
+ */
+export class DialogueCoordinator {
+  private pets: readonly VillagePetInput[] = [];
+  private slots = new Map<string, DialogueSlot>();
+
+  constructor(
+    private readonly parent: THREE.Object3D,
+    private readonly unit: number,
+    private readonly onSpeak?: (petId: number, species: string) => void
+  ) {}
+
+  setPets(pets: readonly VillagePetInput[]): void {
+    this.pets = pets;
+  }
+
+  update(
+    dt: number,
+    getActor: (petId: number) => ActivityActor | null,
+    isInside: (petId: number) => boolean,
+    reducedMotion: boolean
+  ): void {
+    activeClampBubbles.forEach((b) => b.setSuppressed(false));
+    const pairs = resolveChatPairs(this.pets);
+    const activeKeys = new Set<string>();
+
+    for (let pi = 0; pi < pairs.length; pi++) {
+      const pair = pairs[pi];
+      if (isInside(pair.a.id) || isInside(pair.b.id)) continue;
+      const actorA = getActor(pair.a.id);
+      const actorB = getActor(pair.b.id);
+      if (!actorA || !actorB) continue;
+      // Wait until friends have walked within conversation distance
+      if (actorA.group.position.distanceTo(actorB.group.position) > 3.6) continue;
+
+      activeKeys.add(pair.key);
+      let slot = this.slots.get(pair.key);
+      if (!slot) {
+        slot = { sprite: null, text: null, lastSpeakerId: null, elapsed: 0 };
+        this.slots.set(pair.key, slot);
+      }
+      slot.elapsed += dt;
+
+      // Suppress overlapping static emote/thought bubbles for both conversing friends
+      const topA = actorA.getBodyWorld().top;
+      const topB = actorB.getBodyWorld().top;
+      activeClampBubbles.forEach((b) => {
+        if (b.lastAnchor.distanceToSquared(topA) < 0.09 || b.lastAnchor.distanceToSquared(topB) < 0.09) {
+          b.setSuppressed(true);
+        }
+      });
+
+      const speaker = selectActiveSpeaker(pair, slot.elapsed);
+      if (!speaker) {
+        if (slot.sprite) slot.sprite.visible = false;
+        slot.lastSpeakerId = null;
+        actorA.setPose("idle");
+        actorB.setPose("idle");
+        continue;
+      }
+
+      const listener = speaker.id === pair.a.id ? pair.b : pair.a;
+      const speakerActor = speaker.id === pair.a.id ? actorA : actorB;
+      const listenerActor = speaker.id === pair.a.id ? actorB : actorA;
+
+      const fallbackPool = speaker.id === pair.a.id ? FALLBACK_CHAT_A : FALLBACK_CHAT_B;
+      const line = sanitizePetLine(
+        speaker.activity?.dialogueLine ?? speaker.activity?.thought,
+        fallbackPool[(Math.floor(slot.elapsed / DIALOGUE_CYCLE_SEC) + pi) % fallbackPool.length]
+      );
+
+      if (line !== slot.text || !slot.sprite) {
+        if (slot.sprite) {
+          activeDialogueBubbles.delete(slot.sprite);
+          slot.sprite.removeFromParent();
+          slot.sprite.material.map?.dispose();
+          slot.sprite.material.dispose();
+        }
+        slot.sprite = pixelSprite(nearestTexture(paintDialogueBubble(line)), this.unit, { anchorBottom: true, overlay: true });
+        slot.sprite.center.set(0.5, 0);
+        slot.sprite.renderOrder = 32;
+        this.parent.add(slot.sprite);
+        activeDialogueBubbles.add(slot.sprite);
+        slot.text = line;
+      }
+
+      if (slot.lastSpeakerId !== speaker.id) {
+        slot.lastSpeakerId = speaker.id;
+        this.onSpeak?.(speaker.id, speaker.species);
+      }
+
+      speakerActor.setPose("talk");
+      listenerActor.setPose("idle");
+      speakerActor.faceToward(listenerActor.group.position.x, listenerActor.group.position.z);
+      listenerActor.faceToward(speakerActor.group.position.x, speakerActor.group.position.z);
+
+      const top = speakerActor.getBodyWorld().top;
+      const bob = reducedMotion ? 0 : Math.round(Math.sin(slot.elapsed * 3.0)) * this.unit;
+      slot.sprite.visible = true;
+      slot.sprite.position.set(top.x, top.y + 6 * this.unit + bob, top.z);
+    }
+
+    // Dispose stale dialogue slots
+    for (const [key, slot] of this.slots) {
+      if (!activeKeys.has(key)) {
+        if (slot.sprite) {
+          activeDialogueBubbles.delete(slot.sprite);
+          slot.sprite.removeFromParent();
+          slot.sprite.material.map?.dispose();
+          slot.sprite.material.dispose();
+        }
+        this.slots.delete(key);
+      }
+    }
+  }
+
+  dispose(): void {
+    for (const slot of this.slots.values()) {
+      if (slot.sprite) {
+        activeDialogueBubbles.delete(slot.sprite);
+        slot.sprite.removeFromParent();
+        slot.sprite.material.map?.dispose();
+        slot.sprite.material.dispose();
+      }
+    }
+    this.slots.clear();
+  }
+}
+
+const tmpProj = new THREE.Vector3();
+const camRight = new THREE.Vector3();
+const camUp = new THREE.Vector3();
+
+/** Clamp all visible pixel emote/thought/dialogue bubbles inside the visible viewport & clear of chimneys. */
+export function clampBubblesToViewport(
+  camera: THREE.Camera,
+  pipe: PixelPipeline,
+  width: number,
+  height: number,
+  insets: { top: number; right: number; bottom: number; left: number },
+  dpr: number,
+  chimneys: readonly THREE.Vector3[]
+): void {
+  const groups: THREE.Sprite[][] = [];
+  activeClampBubbles.forEach((b) => {
+    const list = b.getClampSprites();
+    if (list.length) groups.push(list);
+  });
+  activeDialogueBubbles.forEach((s) => {
+    if (s.visible) groups.push([s]);
+  });
+  if (!groups.length) return;
+
+  const e = camera.matrixWorld.elements;
+  camRight.set(e[0], e[1], e[2]).normalize();
+  camUp.set(e[4], e[5], e[6]).normalize();
+  const cssPerWorld = pipe.k / Math.max(1e-5, pipe.texel * dpr);
+  const worldPerCss = 1 / Math.max(1e-5, cssPerWorld);
+
+  const chimneyCss: { x: number; y: number }[] = [];
+  for (const ch of chimneys) {
+    tmpProj.set(ch.x + 0.15, ch.y + 0.55, ch.z).project(camera);
+    if (tmpProj.z <= 1) chimneyCss.push(pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr));
+  }
+
+  const clampInsets = insets.right > 0 ? { ...insets, right: insets.right + 14 } : insets;
+
+  for (const grp of groups) {
+    let minL = Infinity;
+    let maxR = -Infinity;
+    let minT = Infinity;
+    let maxB = -Infinity;
+    const vis: THREE.Sprite[] = [];
+    for (const sp of grp) {
+      tmpProj.copy(sp.position).project(camera);
+      if (tmpProj.z > 1) continue;
+      const css = pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr);
+      const wCss = sp.scale.x * cssPerWorld;
+      const hCss = sp.scale.y * cssPerWorld;
+      minL = Math.min(minL, css.x - sp.center.x * wCss);
+      maxR = Math.max(maxR, css.x + (1 - sp.center.x) * wCss);
+      minT = Math.min(minT, css.y - (1 - sp.center.y) * hCss);
+      maxB = Math.max(maxB, css.y + sp.center.y * hCss);
+      vis.push(sp);
+    }
+    if (!vis.length) continue;
+    const box = { left: minL, right: maxR, top: minT, bottom: maxB };
+    const cx = (box.left + box.right) / 2;
+
+    // Push gently away from chimney smoke plumes (keep grouped stack intact)
+    for (const c of chimneyCss) {
+      const overlapX = box.right > c.x - 20 && box.left < c.x + 28;
+      const overlapY = box.bottom > c.y - 42 && box.top < c.y + 10;
+      if (overlapX && overlapY) {
+        const pushDx = cx < c.x ? c.x - 22 - box.right : c.x + 30 - box.left;
+        box.left += pushDx;
+        box.right += pushDx;
+        for (const sp of vis) sp.position.addScaledVector(camRight, pushDx * worldPerCss);
+      }
+    }
+
+    const { dx, dy } = computeBubbleClampShift(box, { width, height }, clampInsets, 10);
+    for (const sp of vis) {
+      if (dx !== 0) sp.position.addScaledVector(camRight, dx * worldPerCss);
+      if (dy !== 0) sp.position.addScaledVector(camUp, -dy * worldPerCss);
+    }
+  }
+}

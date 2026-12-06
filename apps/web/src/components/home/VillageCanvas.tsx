@@ -5,18 +5,29 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/components/shell/AppSession";
 import { haptic } from "@/components/shell/haptics";
 import { classifyTimePeriod } from "@/scene/clock";
+import { getMealToday } from "@/lib/apiClient";
+import { computeLocalSeason } from "@/scene/village/sunModel";
 import { buildHomeModel, kstHour } from "./homeModel";
 import { getVillageEngine } from "./getVillageEngine";
 import { useVillage } from "./VillageProvider";
 import { categoryColor } from "./petColors";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { consumeFirstValue } from "./firstValue";
+import { measureWorldInsets } from "./worldInsets";
+
+type RoomContextEngine = {
+  setMealContext?: (
+    petIdOrCtx: number | { foods?: string[]; water?: { ml: number; goalMl: number; cupMl: number } | null },
+    ctx?: { foods?: string[]; water?: { ml: number; goalMl: number; cupMl: number } | null }
+  ) => void;
+  setSajuElement?: (petIdOrEl: number | string | null, el?: string | null) => void;
+};
 
 /** Persistent village stage. Lives in the (app) layout so tab switches never re-create the WebGL scene. */
 export function VillageCanvas() {
   const router = useRouter();
-  const { pets, lifeStates, threads, now, devClock, weather } = useSession();
-  const { setApi, api, selectPet, enterRoom } = useVillage();
+  const { nickname, user, pets, lifeStates, threads, now, devClock, weather, lastEvent } = useSession();
+  const { setApi, api, selectPet, enterRoom, roomPetId } = useVillage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(false);
@@ -60,6 +71,14 @@ export function VillageCanvas() {
         void enterRoom(petId, categoryColor(pet?.category ?? "custom"));
       }),
       engine.onEmptyLotTap(() => router.push("/adopt")),
+      engine.onBoardTap?.(() => {
+        haptic("tap");
+        // V4-WIRE: Wave 2 별숲 한판 / 게시판 전용 시트 연결 시 respec:board-tap preventDefault() 처리
+        const ev = new CustomEvent("respec:board-tap", { cancelable: true });
+        if (window.dispatchEvent(ev)) {
+          sheetsRef.current.openToday();
+        }
+      }) ?? (() => {}),
     ];
     const t = window.setTimeout(() => setShown(true), 250);
     return () => {
@@ -78,6 +97,19 @@ export function VillageCanvas() {
     api?.setVillagePets(model.villagePets);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, villageKey]);
+
+  // Refresh viewport insets once home chrome settles after initial session load
+  useEffect(() => {
+    if (!api?.setViewportInsets || pets.length === 0) return;
+    const push = () => api.setViewportInsets?.(measureWorldInsets(true));
+    push();
+    const t1 = window.setTimeout(push, 150);
+    const t2 = window.setTimeout(push, 450);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [api, pets.length]);
 
   useEffect(() => {
     if (!api) return;
@@ -108,6 +140,106 @@ export function VillageCanvas() {
     if (!api?.setSunTimes || !wNow?.sunrise || !wNow?.sunset) return;
     api.setSunTimes(wNow.sunrise, wNow.sunset);
   }, [api, wNow?.sunrise, wNow?.sunset]);
+
+  // Immediate local KST seasonal palette on first mount; GameProvider keeps it synced with /api/season/now.
+  const seasonDayKey = useMemo(() => {
+    const k = new Date(now.getTime() + 9 * 3_600_000);
+    return `${k.getUTCFullYear()}-${String(k.getUTCMonth() + 1).padStart(2, "0")}-${String(k.getUTCDate()).padStart(2, "0")}`;
+  }, [now]);
+
+  useEffect(() => {
+    if (!api?.setSeason) return;
+    const local = computeLocalSeason(now);
+    api.setSeason({ season: local.season, solarTermKey: local.solarTerm.key, festivalId: local.festivalId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, seasonDayKey]);
+
+  // Forward owner dominant 오행 to saju rooms (crystal & dome tint) via read-only chart view.
+  const sajuPetId = pets.find((p) => p.category === "saju")?.id ?? null;
+  useEffect(() => {
+    const ext = api as RoomContextEngine | null;
+    if (!ext?.setSajuElement) return;
+    if (!nickname || !user?.birthDate || sajuPetId === null) {
+      ext.setSajuElement(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    fetch(`/api/pets/${sajuPetId}/life/reading?nickname=${encodeURIComponent(nickname)}&kind=chart`, {
+      signal: ctrl.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; view?: { chart?: { elements?: Record<string, number> } } } | null) => {
+        if (ctrl.signal.aborted) return;
+        const els = data?.view?.chart?.elements;
+        if (!els) return;
+        let dom: string | null = null;
+        let best = -Infinity;
+        for (const [k, v] of Object.entries(els)) {
+          if (typeof v === "number" && v > best) {
+            best = v;
+            dom = k;
+          }
+        }
+        ext.setSajuElement?.(sajuPetId, dom);
+        ext.setSajuElement?.(dom);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [api, nickname, sajuPetId, user?.birthDate, user?.birthHour, user?.birthMinute, user?.birthCalendar, user?.birthIsLeapMonth]);
+
+  // Forward real logged foods & today's water gauge into meal rooms.
+  const mealEvent = lastEvent?.type === "meal_logged" || lastEvent?.type === "water_logged" ? lastEvent : null;
+  useEffect(() => {
+    const ext = api as RoomContextEngine | null;
+    if (!ext?.setMealContext || !nickname || roomPetId === null) return;
+    const active = pets.find((p) => p.id === roomPetId);
+    if (!active || active.category !== "meal") return;
+    let alive = true;
+    getMealToday(nickname, roomPetId)
+      .then((res) => {
+        if (!alive || res.today.needsSetup) return;
+        const foods = res.today.logs
+          .flatMap((l) => l.items.map((it) => it.name))
+          .filter(Boolean)
+          .slice(-6);
+        const water = {
+          ml: res.today.water.ml,
+          goalMl: res.today.water.goalMl,
+          cupMl: res.today.profile.cupMl,
+        };
+        ext.setMealContext?.(roomPetId, { foods, water });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [api, nickname, roomPetId, pets, mealEvent]);
+
+  useEffect(() => {
+    if (!api?.setAudioEnabled) return;
+    const readPref = () => {
+      try {
+        return window.localStorage.getItem("respec.audio") === "1";
+      } catch {
+        return false;
+      }
+    };
+    api.setAudioEnabled(readPref());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === "respec.audio") api.setAudioEnabled?.(readPref());
+    };
+    const onToggle = (e: Event) => {
+      const detail = (e as CustomEvent<{ enabled?: boolean }>).detail;
+      const next = typeof detail?.enabled === "boolean" ? detail.enabled : readPref();
+      api.setAudioEnabled?.(next);
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("respec:audio-toggle", onToggle);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("respec:audio-toggle", onToggle);
+    };
+  }, [api]);
 
   return (
     <div className={`rs-village ${shown ? "is-shown" : ""}`} aria-label="별숲 섬 마을">

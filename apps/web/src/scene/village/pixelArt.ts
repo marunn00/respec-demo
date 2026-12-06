@@ -3,6 +3,7 @@
  * Everything is painted once into canvases and uploaded as nearest-filtered textures.
  */
 import * as THREE from "three";
+import type { Season } from "../../lib/contracts";
 
 export const TEXELS_PER_TILE = 16;
 
@@ -231,6 +232,75 @@ export const PAL = {
   outline: "#2a2230",
 };
 
+export interface SeasonPalette {
+  grass: string[];
+  sand: string[];
+  tree0: string[];
+  tree1: string[];
+  tree1Fruit: string | null;
+  tree2: string[];
+  pine: string[];
+  snowPineTips: boolean;
+  bush: string[];
+  bushBerry: string;
+  flowers: [string, string, string, string]; // W, P, Y, B petal colors
+}
+
+export const SEASON_PAL: Record<Season, SeasonPalette> = {
+  spring: {
+    grass: ["#509446", "#64ab52", "#7bc05e", "#94d46c", "#afe37f"],
+    sand: PAL.sand,
+    tree0: ["#2f6237", "#417f44", "#5aa050", "#76bc5e", "#98d474"],
+    tree1: ["#944864", "#c76c8b", "#e898b2", "#f6bed0", "#ffdfea"],
+    tree1Fruit: "#fff6fa",
+    tree2: ["#6d5a33", "#9b8c40", "#c2b652", "#dce072", "#f4f29e"],
+    pine: ["#1f4a3c", "#2b6049", "#3a7a57", "#539b6a"],
+    snowPineTips: false,
+    bush: ["#32683b", "#458549", "#5ea456", "#7cc267", "#9fd97c"],
+    bushBerry: "#f7a6c1",
+    flowers: ["#fbf6ec", "#f7a6c1", "#ffd96b", "#9bb6ff"],
+  },
+  summer: {
+    grass: ["#43843c", "#549a47", "#67ae52", "#7fc45e", "#9ad670"],
+    sand: PAL.sand,
+    tree0: PAL.leaf,
+    tree1: ["#2e5a35", "#3b7440", "#4f914b", "#6aad58", "#8ccc70"],
+    tree1Fruit: "#e8564a",
+    tree2: ["#264f34", "#356842", "#478550", "#5ea460", "#7ec478"],
+    pine: PAL.pine,
+    snowPineTips: false,
+    bush: PAL.leaf,
+    bushBerry: "#7da6ff",
+    flowers: ["#ffffff", "#b69cff", "#ffd34d", "#78a2ff"],
+  },
+  autumn: {
+    grass: ["#6d7232", "#868b3d", "#9ea14a", "#b6b75a", "#cdcc70"],
+    sand: PAL.sand,
+    tree0: ["#544828", "#7d6934", "#9e8640", "#bf9f4e", "#dbb963"],
+    tree1: ["#6e2624", "#9b382f", "#c9523c", "#e4724f", "#f69a6b"],
+    tree1Fruit: null,
+    tree2: ["#7a541a", "#a97723", "#d49f2e", "#eec244", "#fde070"],
+    pine: ["#25493a", "#325e48", "#427756", "#568f65"],
+    snowPineTips: false,
+    bush: ["#54512a", "#726d35", "#8f8942", "#ad9f52", "#cab965"],
+    bushBerry: "#f08030",
+    flowers: ["#fff3e6", "#f288a8", "#f2a83b", "#b08ce2"],
+  },
+  winter: {
+    grass: ["#4e6a64", "#64827a", "#7b9b92", "#95b4aa", "#b3cec5"],
+    sand: PAL.sand,
+    tree0: ["#4d5c68", "#657886", "#7e94a2", "#9bb0be", "#c2d4de"],
+    tree1: ["#43525e", "#5a6e7c", "#748998", "#91a6b5", "#d9ebf5"],
+    tree1Fruit: "#d94f4f",
+    tree2: ["#5c6572", "#75808f", "#929dad", "#b4becb", "#dde6f0"],
+    pine: ["#1e3e3c", "#2a544c", "#3a6e5e", "#76a2a8"],
+    snowPineTips: true,
+    bush: ["#2f4c46", "#3e6258", "#507a6d", "#6c9586", "#9cc0b4"],
+    bushBerry: "#e04848",
+    flowers: ["#ffffff", "#e6556a", "#ffd873", "#a6c8e8"],
+  },
+};
+
 /* ───────────────────────── terrain atlas ───────────────────────── */
 
 export const ATLAS_CELLS = 16; // 16×16 cells of 16 px → 256 px
@@ -265,9 +335,8 @@ export function cellUv(cell: number): [number, number, number, number] {
   return [cx * s + eps, 1 - (cy + 1) * s + eps, (cx + 1) * s - eps, 1 - cy * s - eps];
 }
 
-function paintGrass(p: Painter, ox: number, oy: number, seed: number, flowers = false): void {
+function paintGrass(p: Painter, ox: number, oy: number, seed: number, flowers = false, G = PAL.grass, flowerCols = ["#f6f1e7", "#f7c6d9", "#ffd96b", "#c9b6f2", "#ff9f8a"]): void {
   const r = rng(seed);
-  const G = PAL.grass;
   p.rect(ox, oy, CELL, CELL, G[2]);
   // soft mottling
   for (let i = 0; i < 26; i++) {
@@ -285,11 +354,10 @@ function paintGrass(p: Painter, ox: number, oy: number, seed: number, flowers = 
     p.px(x + 1, y + 2, G[1]);
   }
   if (flowers) {
-    const colors = ["#f6f1e7", "#f7c6d9", "#ffd96b", "#c9b6f2", "#ff9f8a"];
     for (let i = 0; i < 7; i++) {
       const x = ox + 1 + Math.floor(r() * (CELL - 3));
       const y = oy + 1 + Math.floor(r() * (CELL - 3));
-      const c = colors[Math.floor(r() * colors.length)];
+      const c = flowerCols[Math.floor(r() * flowerCols.length)];
       p.px(x, y + 1, G[0]);
       p.px(x, y, c);
       p.px(x + 1, y, c);
@@ -299,17 +367,16 @@ function paintGrass(p: Painter, ox: number, oy: number, seed: number, flowers = 
   }
 }
 
-function paintSand(p: Painter, ox: number, oy: number, seed: number, mask: number): void {
+function paintSand(p: Painter, ox: number, oy: number, seed: number, mask: number, G = PAL.grass, S = PAL.sand): void {
   const r = rng(seed);
-  const S = PAL.sand;
   p.rect(ox, oy, CELL, CELL, S[2]);
   for (let i = 0; i < 22; i++) p.px(ox + Math.floor(r() * CELL), oy + Math.floor(r() * CELL), r() < 0.5 ? S[1] : S[3]);
   for (let i = 0; i < 3; i++) p.px(ox + Math.floor(r() * CELL), oy + Math.floor(r() * CELL), S[4]);
   for (let i = 0; i < 2; i++) p.px(ox + Math.floor(r() * CELL), oy + Math.floor(r() * CELL), "#b89a68");
-  grassFringe(p, ox, oy, mask, seed + 7);
+  grassFringe(p, ox, oy, mask, seed + 7, G);
 }
 
-function paintPath(p: Painter, ox: number, oy: number, seed: number, mask: number): void {
+function paintPath(p: Painter, ox: number, oy: number, seed: number, mask: number, G = PAL.grass): void {
   const r = rng(seed);
   const P = PAL.path;
   p.rect(ox, oy, CELL, CELL, P[2]);
@@ -321,13 +388,12 @@ function paintPath(p: Painter, ox: number, oy: number, seed: number, mask: numbe
     p.rect(x, y, 2, 1, P[4]);
     p.rect(x, y + 1, 2, 1, P[0]);
   }
-  grassFringe(p, ox, oy, mask, seed + 3);
+  grassFringe(p, ox, oy, mask, seed + 3, G);
 }
 
 /** Irregular grass edge (2–3 px) on the sides whose mask bit is set. */
-function grassFringe(p: Painter, ox: number, oy: number, mask: number, seed: number): void {
+function grassFringe(p: Painter, ox: number, oy: number, mask: number, seed: number, G = PAL.grass): void {
   const r = rng(seed);
-  const G = PAL.grass;
   for (let i = 0; i < CELL; i++) {
     const d = 1 + Math.floor(r() * 2.4);
     if (mask & 1) for (let k = 0; k < d; k++) p.px(ox + i, oy + k, k === d - 1 ? G[1] : G[2]);
@@ -363,7 +429,7 @@ function paintPlanks(p: Painter, ox: number, oy: number, vertical: boolean, seed
   }
 }
 
-function paintSideLip(p: Painter, ox: number, oy: number, seed: number, kind: "grass" | "cliff" | "path"): void {
+function paintSideLip(p: Painter, ox: number, oy: number, seed: number, kind: "grass" | "cliff" | "path", G = PAL.grass): void {
   const r = rng(seed);
   const D = PAL.dirt;
   const St = PAL.stone;
@@ -389,7 +455,7 @@ function paintSideLip(p: Painter, ox: number, oy: number, seed: number, kind: "g
     }
   }
   // overhanging top
-  const top = kind === "path" ? PAL.path : PAL.grass;
+  const top = kind === "path" ? PAL.path : G;
   for (let i = 0; i < CELL; i++) {
     const d = 2 + Math.floor(r() * 2.5);
     for (let k = 0; k < d; k++) p.px(ox + i, oy + k, k === 0 ? top[3] : k === d - 1 ? top[0] : top[2]);
@@ -475,23 +541,25 @@ function paintSoil(p: Painter, ox: number, oy: number, seed: number): void {
   if (r() < 0.7) p.px(ox + Math.floor(r() * CELL), oy + Math.floor(r() * CELL), PAL.grass[3]);
 }
 
-let atlasCache: THREE.CanvasTexture | null = null;
+const atlasCache = new Map<Season, THREE.CanvasTexture>();
 
-export function getTerrainAtlas(): THREE.CanvasTexture {
-  if (atlasCache) return atlasCache;
+export function getTerrainAtlas(season: Season = "spring"): THREE.CanvasTexture {
+  const hit = atlasCache.get(season);
+  if (hit) return hit;
+  const sp = SEASON_PAL[season];
   const size = ATLAS_CELLS * CELL;
   const p = new Painter(size, size);
   const at = (cell: number): [number, number] => [(cell % ATLAS_CELLS) * CELL, Math.floor(cell / ATLAS_CELLS) * CELL];
-  ATLAS.grass.forEach((c, i) => paintGrass(p, ...at(c), 100 + i));
-  ATLAS.flower.forEach((c, i) => paintGrass(p, ...at(c), 200 + i, true));
+  ATLAS.grass.forEach((c, i) => paintGrass(p, ...at(c), 100 + i, false, sp.grass));
+  ATLAS.flower.forEach((c, i) => paintGrass(p, ...at(c), 200 + i, true, sp.grass, sp.flowers));
   for (let m = 0; m < 16; m++) {
-    paintSand(p, ...at(ATLAS.sandBase + m + (m >= 8 ? ATLAS_CELLS - 8 : 0)), 300 + m, m);
-    paintPath(p, ...at(ATLAS.pathBase + m), 400 + m, m);
+    paintSand(p, ...at(ATLAS.sandBase + m + (m >= 8 ? ATLAS_CELLS - 8 : 0)), 300 + m, m, sp.grass, sp.sand);
+    paintPath(p, ...at(ATLAS.pathBase + m), 400 + m, m, sp.grass);
   }
   paintPlanks(p, ...at(ATLAS.bridgeEW), true, 501);
   paintPlanks(p, ...at(ATLAS.bridgeNS), false, 502);
   ATLAS.cliffTop.forEach((c, i) => {
-    paintGrass(p, ...at(c), 600 + i);
+    paintGrass(p, ...at(c), 600 + i, false, sp.grass);
     const r = rng(610 + i);
     const [ox, oy] = at(c);
     for (let k = 0; k < 3; k++) {
@@ -501,17 +569,18 @@ export function getTerrainAtlas(): THREE.CanvasTexture {
       p.rect(x, y, 3, 1, PAL.stone[3]);
     }
   });
-  paintSideLip(p, ...at(ATLAS.sideLip), 700, "grass");
+  paintSideLip(p, ...at(ATLAS.sideLip), 700, "grass", sp.grass);
   paintSideDirt(p, ...at(ATLAS.sideDirt), 701, false);
   ATLAS.sideCliff.forEach((c, i) => paintSideDirt(p, ...at(c), 702 + i, true));
   paintSideSand(p, ...at(ATLAS.sideSand), 705);
-  paintSideLip(p, ...at(ATLAS.sideCliffLip), 706, "cliff");
+  paintSideLip(p, ...at(ATLAS.sideCliffLip), 706, "cliff", sp.grass);
   paintStairs(p, ...at(ATLAS.stairs));
-  paintSideLip(p, ...at(ATLAS.sidePathLip), 707, "path");
+  paintSideLip(p, ...at(ATLAS.sidePathLip), 707, "path", sp.grass);
   ATLAS.plazaStone.forEach((c, i) => paintPlazaStone(p, ...at(c), 800 + i));
   paintSoil(p, ...at(ATLAS.soil), 900);
-  atlasCache = pixelTexture(p, false, { village: true, speckle: true });
-  return atlasCache;
+  const tex = pixelTexture(p, false, { village: true, speckle: true });
+  atlasCache.set(season, tex);
+  return tex;
 }
 
 /** Sand autotile cell for a mask (cells 8..15 and 24..31). */
@@ -543,7 +612,8 @@ function paintRoundTree(w: number, h: number, seed: number, palette: string[], f
   p.rect(cx - tw / 2, trunkTop, 1, h - trunkTop - 1, PAL.wood[3]);
   p.rect(cx + tw / 2 - 1, trunkTop, 1, h - trunkTop - 1, PAL.wood[1]);
   p.rect(cx - tw / 2 - 1, h - 2, tw + 2, 1, PAL.wood[1]); // root flare
-  // canopy built from blobs
+  // canopy built from blobs on separate buffer so non-green palettes (sakura/maple/gold/frost) shade properly
+  const canopy = new Painter(w, h);
   const blobs: [number, number, number][] = [];
   const cy = h * 0.36;
   const R = w * 0.3;
@@ -552,48 +622,45 @@ function paintRoundTree(w: number, h: number, seed: number, palette: string[], f
     const a = (i / 6) * Math.PI * 2 + r() * 0.6;
     blobs.push([cx + Math.cos(a) * R * 0.62, cy + Math.sin(a) * R * 0.5, R * (0.55 + r() * 0.15)]);
   }
-  for (const [bx, by, br] of blobs) p.disc(bx, by, br, palette[1]);
+  for (const [bx, by, br] of blobs) canopy.disc(bx, by, br, palette[1]);
   // shading: light from top-left
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      if (!p.get(x, y) || y >= trunkTop + 2) continue;
-      const i = (y * w + x) * 4;
-      const isLeaf = p.data[i + 1] > p.data[i]; // green-ish
-      if (!isLeaf) continue;
+      if (!canopy.get(x, y)) continue;
       const nx = (x - cx) / R;
       const ny = (y - cy) / R;
       const l = -nx * 0.55 - ny * 0.8 + (r() - 0.5) * 0.35;
       const c = l > 0.55 ? palette[4] : l > 0.15 ? palette[3] : l > -0.45 ? palette[2] : palette[1];
-      p.px(x, y, c);
+      canopy.px(x, y, c);
     }
   // leaf clusters texture: little arcs
   for (let i = 0; i < 18; i++) {
     const x = Math.floor(cx - R + r() * R * 2);
     const y = Math.floor(cy - R * 0.9 + r() * R * 1.6);
-    if (!p.get(x, y) || !p.get(x + 2, y + 1)) continue;
-    p.px(x, y + 1, palette[1]);
-    p.px(x + 1, y + 1, palette[1]);
-    p.px(x + 2, y, palette[1]);
-    p.px(x + 1, y, palette[3]);
+    if (!canopy.get(x, y) || !canopy.get(x + 2, y + 1)) continue;
+    canopy.px(x, y + 1, palette[1]);
+    canopy.px(x + 1, y + 1, palette[1]);
+    canopy.px(x + 2, y, palette[1]);
+    canopy.px(x + 1, y, palette[3]);
   }
   if (fruit) {
     for (let i = 0; i < 5; i++) {
       const x = Math.floor(cx - R * 0.8 + r() * R * 1.6);
       const y = Math.floor(cy - R * 0.4 + r() * R * 1.0);
-      if (!p.get(x, y)) continue;
-      p.rect(x, y, 2, 2, fruit);
-      p.px(x, y, "#ffffff");
+      if (!canopy.get(x, y)) continue;
+      canopy.rect(x, y, 2, 2, fruit);
+      canopy.px(x, y, "#ffffff");
     }
   }
+  p.blit(canopy, 0, 0);
   p.outline(palette[0]);
   return p;
 }
 
-function paintPine(w: number, h: number, seed: number): Painter {
+function paintPine(w: number, h: number, seed: number, P = PAL.pine, snowTips = false): Painter {
   const p = new Painter(w, h);
   const r = rng(seed);
   const cx = w / 2;
-  const P = PAL.pine;
   p.rect(cx - 2, h - 7, 4, 6, PAL.wood[1]);
   p.rect(cx - 2, h - 7, 1, 6, PAL.wood[2]);
   const tiers = 4;
@@ -607,24 +674,24 @@ function paintPine(w: number, h: number, seed: number): Painter {
       for (let x = Math.floor(cx - hw); x <= Math.ceil(cx + hw); x++) {
         const side = (x - cx) / hw;
         const c = side < -0.3 ? P[3] : side < 0.35 ? P[2] : P[1];
-        p.px(x, y, k > 0.85 && r() < 0.5 ? P[1] : c);
+        if (snowTips && k < 0.25 && side < 0.45) p.px(x, y, "#e6f2fa");
+        else p.px(x, y, k > 0.85 && r() < 0.5 ? P[1] : c);
       }
     }
   }
-  // snow-less highlights
+  // highlights
   for (let i = 0; i < 10; i++) {
     const x = Math.floor(cx - 4 + r() * 6);
     const y = Math.floor(4 + r() * (h - 14));
-    if (p.get(x, y)) p.px(x, y, "#6fae7c");
+    if (p.get(x, y)) p.px(x, y, snowTips ? "#ffffff" : P[3]);
   }
-  p.outline(PAL.pine[0]);
+  p.outline(P[0]);
   return p;
 }
 
-function paintBush(w: number, h: number, seed: number, berries: string | null): Painter {
+function paintBush(w: number, h: number, seed: number, berries: string | null, L = PAL.leaf): Painter {
   const p = new Painter(w, h);
   const r = rng(seed);
-  const L = PAL.leaf;
   p.disc(w * 0.32, h * 0.62, h * 0.38, L[2]);
   p.disc(w * 0.66, h * 0.6, h * 0.4, L[2]);
   p.disc(w * 0.5, h * 0.45, h * 0.42, L[2]);
@@ -635,12 +702,13 @@ function paintBush(w: number, h: number, seed: number, berries: string | null): 
       p.px(x, y, l > 0.45 ? L[4] : l > 0.05 ? L[3] : l > -0.4 ? L[2] : L[1]);
     }
   if (berries)
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const x = Math.floor(2 + r() * (w - 4));
-      const y = Math.floor(3 + r() * (h - 6));
+      const y = Math.floor(2 + r() * (h - 5));
       if (p.get(x, y)) {
         p.px(x, y, berries);
         p.px(x + 1, y, berries);
+        if (berries === "#7da6ff") p.px(x, y + 1, "#b4ccff"); // hydrangea cluster feel
       }
     }
   p.outline(L[0]);
@@ -798,25 +866,27 @@ export type SpriteName =
   | "veg2"
   | "cloud";
 
-let spriteSheetCache: SpriteSheet | null = null;
+const spriteSheetCache = new Map<Season, SpriteSheet>();
 
-/** One packed sheet for all instanced billboard sprites (shelf packing). */
-export function getSpriteSheet(): SpriteSheet {
-  if (spriteSheetCache) return spriteSheetCache;
+/** One packed sheet for all instanced billboard sprites (shelf packing), per season. */
+export function getSpriteSheet(season: Season = "spring"): SpriteSheet {
+  const hit = spriteSheetCache.get(season);
+  if (hit) return hit;
+  const sp = SEASON_PAL[season];
   const items: [SpriteName, Painter][] = [
-    ["tree0", paintRoundTree(32, 40, 11, PAL.leaf, null)],
-    ["tree1", paintRoundTree(32, 40, 12, ["#2e5a35", "#3b7440", "#4f914b", "#6aad58", "#8ccc70"], "#e8564a")],
-    ["tree2", paintRoundTree(28, 34, 13, ["#46402a", "#a0662f", "#cf8a3c", "#e8ac50", "#f6cd74"], null)],
-    ["pine0", paintPine(24, 44, 21)],
-    ["pine1", paintPine(20, 36, 22)],
-    ["bush0", paintBush(16, 12, 31, null)],
-    ["bush1", paintBush(16, 12, 32, "#f06d8a")],
-    ["tuft0", paintTuft(41, [PAL.grass[1], PAL.grass[2], PAL.grass[4]])],
-    ["tuft1", paintTuft(42, [PAL.grass[0], PAL.grass[2], PAL.grass[3]])],
-    ["flowerW", paintFlowerClump(51, "#fbf6ec", "#f4c542")],
-    ["flowerP", paintFlowerClump(52, "#f59bbd", "#fff0a8")],
-    ["flowerY", paintFlowerClump(53, "#ffd34d", "#d0702c")],
-    ["flowerB", paintFlowerClump(54, "#9bb6ff", "#ffffff")],
+    ["tree0", paintRoundTree(32, 40, 11, sp.tree0, null)],
+    ["tree1", paintRoundTree(32, 40, 12, sp.tree1, sp.tree1Fruit)],
+    ["tree2", paintRoundTree(28, 34, 13, sp.tree2, null)],
+    ["pine0", paintPine(24, 44, 21, sp.pine, sp.snowPineTips)],
+    ["pine1", paintPine(20, 36, 22, sp.pine, sp.snowPineTips)],
+    ["bush0", paintBush(16, 12, 31, null, sp.bush)],
+    ["bush1", paintBush(16, 12, 32, sp.bushBerry, sp.bush)],
+    ["tuft0", paintTuft(41, [sp.grass[1], sp.grass[2], sp.grass[4]])],
+    ["tuft1", paintTuft(42, [sp.grass[0], sp.grass[2], sp.grass[3]])],
+    ["flowerW", paintFlowerClump(51, sp.flowers[0], "#f4c542")],
+    ["flowerP", paintFlowerClump(52, sp.flowers[1], "#fff0a8")],
+    ["flowerY", paintFlowerClump(53, sp.flowers[2], "#d0702c")],
+    ["flowerB", paintFlowerClump(54, sp.flowers[3], "#ffffff")],
     ["reeds0", paintReeds(61)],
     ["reeds1", paintReeds(62)],
     ["rock0", paintRock(71, false)],
@@ -848,8 +918,9 @@ export function getSpriteSheet(): SpriteSheet {
     x += p.w + 1;
     rowH = Math.max(rowH, p.h);
   }
-  spriteSheetCache = { texture: pixelTexture(sheet, false, { village: true }), frames, sizes };
-  return spriteSheetCache;
+  const built: SpriteSheet = { texture: pixelTexture(sheet, false, { village: true }), frames, sizes };
+  spriteSheetCache.set(season, built);
+  return built;
 }
 
 /* ───────────────────────── building materials (repeatable 16 px) ───────────────────────── */
@@ -1062,8 +1133,8 @@ const buildCache = new Map<BuildTex, THREE.CanvasTexture>();
 scaleListeners.push(() => {
   // textures are regenerated at the new scale on next use (old ones are left to their owners)
   buildCache.clear();
-  atlasCache = null;
-  spriteSheetCache = null;
+  atlasCache.clear();
+  spriteSheetCache.clear();
 });
 
 export function getBuildTexture(kind: BuildTex): THREE.CanvasTexture {
@@ -1244,8 +1315,10 @@ export function getWindowGlowMask(round: boolean): THREE.CanvasTexture {
   return tex;
 }
 
-/** Small UI-ish sprites (badge, hearts, zzz, sparkle, smoke, firefly). */
-export function paintIcon(kind: "bang" | "heart" | "star" | "zzz" | "smoke" | "plus" | "note" | "sparkle"): HTMLCanvasElement {
+/** Small UI-ish sprites (badge, hearts, zzz, sparkle, smoke, firefly, drop). */
+export type IconKind = "bang" | "heart" | "star" | "zzz" | "smoke" | "plus" | "note" | "sparkle" | "drop";
+
+export function paintIconPainter(kind: IconKind): Painter {
   const p = new Painter(16, 16);
   switch (kind) {
     case "bang":
@@ -1311,6 +1384,28 @@ export function paintIcon(kind: "bang" | "heart" | "star" | "zzz" | "smoke" | "p
       p.rect(2, 7, 12, 2, "#ffffff");
       p.rect(6, 6, 4, 4, "#ffffff");
       break;
+    case "drop": {
+      // Original 16×16 water drop with hue-shifted cool ramp and dark outline
+      p.rect(7, 2, 2, 2, "#9fd6ff");
+      p.rect(6, 4, 4, 2, "#9fd6ff");
+      p.rect(5, 6, 6, 2, "#6cb4ee");
+      p.rect(4, 8, 8, 4, "#6cb4ee");
+      p.rect(5, 12, 6, 1, "#3d86c6");
+      p.rect(6, 13, 4, 1, "#3d86c6");
+      // Cool shadow on bottom-right
+      p.rect(9, 9, 2, 3, "#3d86c6");
+      p.rect(7, 12, 4, 1, "#3d86c6");
+      // Top-left specular highlight
+      p.px(7, 4, "#e9f6ff");
+      p.rect(6, 6, 2, 3, "#e9f6ff");
+      p.px(5, 8, "#ffffff");
+      p.outline("#244a7a");
+      break;
+    }
   }
-  return p.toCanvas();
+  return p;
+}
+
+export function paintIcon(kind: IconKind): HTMLCanvasElement {
+  return paintIconPainter(kind).toCanvas();
 }

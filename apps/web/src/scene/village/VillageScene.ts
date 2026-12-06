@@ -9,9 +9,11 @@ import { buildTerrain, type TerrainBuild } from "./terrain";
 import { buildNature, type NatureBuild } from "./nature";
 import { buildProps, type PropsBuild } from "./houses";
 import { createWorldUniforms, type WorldUniforms } from "./worldShader";
+import type { Season } from "../../lib/contracts";
 import type { SunState } from "./sunModel";
 import type { WeatherMix } from "./weatherState";
 import { PrecipLayer } from "./weatherFx";
+import { AmbientLife } from "./ambientLife";
 
 export interface Palette {
   skyTop: THREE.Color;
@@ -221,6 +223,13 @@ export class VillageWorld {
   terrain: TerrainBuild | null = null;
   nature: NatureBuild | null = null;
   props: PropsBuild | null = null;
+  ambient: AmbientLife | null = null;
+
+  private season: Season = "spring";
+  private festivalId: string | null = null;
+  private windKmh = 8;
+  private snowCover = 0;
+  private thunder = 0;
 
   private sky: THREE.Mesh;
   private skyUniforms: { uTop: { value: THREE.Color }; uHorizon: { value: THREE.Color }; uStars: { value: number }; uTime: { value: number } };
@@ -279,7 +288,7 @@ export class VillageWorld {
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight("#fff5e2", 2.6);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(1024, 1024);
     const sc = this.sun.shadow.camera;
     sc.left = -16;
     sc.right = 16;
@@ -302,16 +311,32 @@ export class VillageWorld {
     this.terrain = buildTerrain(layout, this.uniforms, empty);
     this.props = buildProps(layout, this.uniforms);
     this.nature = buildNature(layout, this.uniforms, { veggies: this.props.veggies });
-    this.content.add(this.terrain.group, this.props.group, this.nature.group);
+    this.ambient = new AmbientLife(layout);
+    this.splash.setHeightMap(this.terrain.heightMap, layout.size);
+    this.terrain.setSeason(this.season);
+    this.nature.setSeason(this.season);
+    this.props.setSeason(this.season, this.festivalId);
+    this.content.add(this.terrain.group, this.props.group, this.nature.group, this.ambient.group);
     if (this.current) this.applyPalette(this.current);
   }
 
+  setSeason(s: { season: Season; solarTermKey: string; festivalId: string | null }): void {
+    this.season = s.season;
+    this.festivalId = s.festivalId;
+    this.terrain?.setSeason(s.season);
+    this.nature?.setSeason(s.season);
+    this.props?.setSeason(s.season, s.festivalId);
+    void s.solarTermKey;
+  }
+
   clear(): void {
+    this.splash.setHeightMap(null);
     this.terrain?.dispose();
     this.props?.dispose();
     this.nature?.dispose();
+    this.ambient?.dispose();
     this.content.clear();
-    this.terrain = this.props = this.nature = null;
+    this.terrain = this.props = this.nature = this.ambient = null;
   }
 
   /** weather particle layers (added to the scene, updated from the engine) */
@@ -327,6 +352,9 @@ export class VillageWorld {
     this.target = pal;
     this.targetSunDir.set(sun.dir[0], sun.dir[1], sun.dir[2]).normalize();
     this.fogAmount = weather.fog;
+    this.windKmh = weather.wind;
+    this.snowCover = weather.snowCover;
+    this.thunder = weather.thunder;
     if (!this.current || instant) {
       this.current = paletteForSun(sun, weather);
       this.sunDir.copy(this.targetSunDir);
@@ -356,7 +384,7 @@ export class VillageWorld {
     }
   }
 
-  update(dt: number, t: number, reducedMotion: boolean): Palette | null {
+  update(dt: number, t: number, reducedMotion: boolean, px = 1 / 32): Palette | null {
     this.uniforms.uTime.value = t;
     if (this.current && this.target) {
       const k = 1 - Math.exp(-dt * 2.5);
@@ -366,10 +394,23 @@ export class VillageWorld {
     }
     const p = this.current;
     if (p) {
-      this.props?.update(dt, t, p.glow, p.night, reducedMotion);
-      this.nature?.update(dt, t, p.night, reducedMotion);
+      this.props?.update(dt, t, p.glow, p.night, reducedMotion, px);
+      this.nature?.update(dt, t, p.night, reducedMotion, px);
+      this.ambient?.update(dt, {
+        time: t,
+        night: p.night,
+        windKmh: this.windKmh,
+        snowCover: this.snowCover,
+        thunder: this.thunder,
+        season: this.season,
+        reducedMotion,
+      });
     }
     return p;
+  }
+
+  get skyColor(): THREE.Color | null {
+    return this.current?.skyHorizon ?? this.target?.skyHorizon ?? null;
   }
 
   private applyPalette(p: Palette): void {
