@@ -686,6 +686,38 @@ export function isHouseSkinId(itemId: string): boolean {
   return itemId === "skin_default" || itemId.startsWith("skin_");
 }
 
+export type ShopCategoryKey =
+  | "room_furniture"
+  | "yard"
+  | "theme"
+  | "house_skin"
+  | "wearable";
+
+export interface CatalogFootprint {
+  width: number;
+  depth: number;
+  w: number;
+  h: number;
+}
+
+const CUSTOM_FOOTPRINTS: Record<string, { width: number; depth: number }> = {
+  // Extends cleanly when FE-2A's src/lib/decor/footprint.ts lands.
+};
+
+export function getCatalogItemFootprint(itemId: string): CatalogFootprint {
+  const base = CUSTOM_FOOTPRINTS[itemId] ?? { width: 1, depth: 1 };
+  return { width: base.width, depth: base.depth, w: base.width, h: base.depth };
+}
+
+export function getShopCategoryKey(itemId: string): ShopCategoryKey {
+  const item = getCatalogItem(itemId);
+  if (item?.type === "wearable") return "wearable";
+  if (item?.type === "room_theme") {
+    return isHouseSkinId(itemId) ? "house_skin" : "theme";
+  }
+  return YARD_ITEM_IDS.has(itemId) ? "yard" : "room_furniture";
+}
+
 export function getCatalogItemMeta(itemId: string): CatalogItemMeta {
   const item = getCatalogItem(itemId);
   const currency = CLOVER_ITEM_IDS.has(itemId) ? "clovers" : "points";

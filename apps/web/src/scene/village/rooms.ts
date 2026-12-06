@@ -10,7 +10,19 @@
  */
 import * as THREE from "three";
 import type { PetCategory, TimePeriod } from "../../lib/types";
-import type { RoutineSlot, VillagePetInput } from "../../lib/contracts";
+import type { DecorDraftDto, DecorDragEvent, DecorRotation, RoutineSlot, VillagePetInput } from "../../lib/contracts";
+import {
+  ROOM_DOOR_TILE,
+  footprintWorldCenter,
+  getFurnitureFootprint,
+  getOccupiedTiles,
+  isWalkableFurniture,
+  isWallSnapItem,
+  normalizeDecorRotation,
+  snapWallPlacement,
+  validateRoomPlacement,
+  type PlacementInvalidReason,
+} from "../../lib/decor/footprint";
 import type { LightingState } from "../clock";
 import {
   applyFurnitureLighting,
@@ -51,6 +63,10 @@ import type { WeatherMix } from "./weatherState";
 
 export type RoomTheme = "saju" | "meal" | "weather" | "cozy";
 export type Rot = 0 | 90 | 180 | 270;
+
+export const ROOM_SELECTION_RING_COLOR = "#ffe07a";
+export const ROOM_SELECTION_BOX_COLOR = "#ffd24a";
+export const ROOM_SELECTION_TILE_COLOR = "#ffd85a";
 
 export const SAJU_ELEMENT_COLORS: Record<string, string> = {
   목: "#5ec47a",
@@ -123,6 +139,21 @@ export interface DecorGhost {
   y: number;
   rotation: Rot;
   valid: boolean;
+}
+
+export type DecorSoundKind =
+  | "pickup"
+  | "drop_valid"
+  | "drop_invalid"
+  | "rotate"
+  | "hover_tile"
+  | "cancel";
+
+export interface RoomDecorCallbacks {
+  onDragMove?: (ev: DecorDragEvent | null) => void;
+  onDrop?: (ev: DecorDragEvent) => void;
+  onPickUp?: (ev: { scope: "room"; key: string; itemId: string; dragging: boolean }) => void;
+  onSound?: (kind: DecorSoundKind) => void;
 }
 
 export function roomThemeFor(category: PetCategory | string): RoomTheme {
@@ -263,9 +294,55 @@ interface PlacedItem {
   gx: number;
   gz: number;
   rotation: Rot;
+  contextSig: string;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
   group: THREE.Group;
+  lamps: LampHandle[];
   landingT: number | null;
+  rotFromYaw: number;
+  rotToYaw: number;
+  rotT: number | null;
+  returnAnim: {
+    fromX: number;
+    fromZ: number;
+    fromYaw: number;
+    toX: number;
+    toZ: number;
+    toYaw: number;
+    t: number;
+  } | null;
 }
+
+interface ActiveDecorDrag {
+  active: boolean;
+  sourceKey: string | null;
+  pendingPickKey: string | null;
+  itemId: string;
+  originX: number;
+  originY: number;
+  originRot: DecorRotation;
+  targetX: number;
+  targetY: number;
+  rotation: DecorRotation;
+  valid: boolean;
+  reason?: PlacementInvalidReason;
+  overBoard: boolean;
+  pointerDownX: number;
+  pointerDownY: number;
+  clientX: number;
+  clientY: number;
+  targetWX: number;
+  targetWZ: number;
+  targetYaw: number;
+  visualWX: number;
+  visualWZ: number;
+  visualYaw: number;
+}
+
+const MAX_FOOTPRINT_CELLS = 4;
+const DRAG_SLOP_PX = 6;
 
 export class RoomWorld {
   readonly scene = new THREE.Scene();
@@ -307,13 +384,26 @@ export class RoomWorld {
   private decorMode = false;
   private grid: THREE.LineSegments;
   private tileHighlight: THREE.Mesh;
+  private footprintCells: THREE.Mesh[] = [];
+  private doorMarker: THREE.Group;
+  private selectionRing: THREE.Mesh;
   private ghost: THREE.Group | null = null;
   private ghostSig = "";
   private ghostTile: [number, number] | null = null;
   private ghostSnapTimer = 0;
   private ghostShake = 0;
+  private ghostTargetX = 0;
+  private ghostTargetZ = 0;
+  private ghostTargetYaw = 0;
+  private dragState: ActiveDecorDrag | null = null;
+  private decorCallbacks: RoomDecorCallbacks = {};
   private hasTicked = false;
   private decorWaitTile: [number, number] | null = null;
+  private readonly _floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private readonly _rayHit = new THREE.Vector3();
+  private readonly _anchorBox = new THREE.Box3();
+  private readonly _anchorWorld = new THREE.Vector3();
+  private readonly _tempOccupied = new Set<string>();
   private seatState: {
     key: string;
     kind: SeatKind;
@@ -442,6 +532,49 @@ export class RoomWorld {
     this.tileHighlight.renderOrder = 3;
     this.decorGroup.add(this.tileHighlight);
     this.disposables.push(gg, gm, hg, hm);
+
+    const fpGeo = new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2);
+    this.disposables.push(fpGeo);
+    for (let i = 0; i < MAX_FOOTPRINT_CELLS; i++) {
+      const fm = new THREE.MeshBasicMaterial({ color: "#52c98a", transparent: true, opacity: 0.45, depthWrite: false });
+      const cell = new THREE.Mesh(fpGeo, fm);
+      cell.position.y = 0.026;
+      cell.visible = false;
+      cell.renderOrder = 3;
+      this.decorGroup.add(cell);
+      this.footprintCells.push(cell);
+      this.disposables.push(fm);
+    }
+
+    this.doorMarker = new THREE.Group();
+    const doorGeo = new THREE.PlaneGeometry(0.84, 0.84).rotateX(-Math.PI / 2);
+    const doorMat = new THREE.MeshBasicMaterial({ color: "#f0dfbf", transparent: true, opacity: 0.36, depthWrite: false });
+    const doorPad = new THREE.Mesh(doorGeo, doorMat);
+    const lipGeo = new THREE.PlaneGeometry(0.7, 0.14).rotateX(-Math.PI / 2);
+    const lipMat = new THREE.MeshBasicMaterial({ color: "#d99d55", transparent: true, opacity: 0.72, depthWrite: false });
+    const doorLip = new THREE.Mesh(lipGeo, lipMat);
+    doorLip.position.set(0, 0.002, 0.34);
+    this.doorMarker.add(doorPad, doorLip);
+    this.doorMarker.position.set(g2w(ROOM_DOOR_TILE.x), 0.021, g2w(ROOM_DOOR_TILE.y));
+    this.doorMarker.visible = false;
+    this.doorMarker.renderOrder = 2;
+    this.decorGroup.add(this.doorMarker);
+    this.disposables.push(doorGeo, doorMat, lipGeo, lipMat);
+
+    const ringGeo = new THREE.RingGeometry(0.41, 0.49, 28).rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: ROOM_SELECTION_RING_COLOR,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.selectionRing = new THREE.Mesh(ringGeo, ringMat);
+    this.selectionRing.position.y = 0.03;
+    this.selectionRing.visible = false;
+    this.selectionRing.renderOrder = 5;
+    this.decorGroup.add(this.selectionRing);
+    this.disposables.push(ringGeo, ringMat);
 
     this.actor = new PetActor(
       {
@@ -862,28 +995,66 @@ export class RoomWorld {
     });
   }
 
+  private computeVisualPlacement(
+    itemId: string,
+    gx: number,
+    gz: number,
+    rotation: number
+  ): { wx: number; wz: number; visualRot: Rot; yaw: number } {
+    const normRot = normalizeDecorRotation(rotation);
+    const fp = getFurnitureFootprint(itemId, normRot);
+    const center = footprintWorldCenter(gx, gz, fp.w, fp.h);
+    let wx = center.wx;
+    let wz = center.wz;
+    let visualRot: Rot = normRot;
+
+    if (isWallSnapItem(itemId)) {
+      const onLeft = gx === 0 && (gz > 0 || normRot === 90 || normRot === 270);
+      if (onLeft) {
+        visualRot = 90;
+        wx -= 0.34;
+      } else {
+        visualRot = 0;
+        if (gz === 0) wz -= 0.34;
+      }
+    }
+    return { wx, wz, visualRot, yaw: (visualRot * Math.PI) / 180 };
+  }
+
+  private rebuildBlockedFromPlaced(): void {
+    this.blocked.clear();
+    for (const p of this.placed.values()) {
+      if (isWalkableFurniture(p.itemId)) continue;
+      for (const t of getOccupiedTiles(p.itemId, p.gx, p.gz, p.rotation)) {
+        this.blocked.add(`${t.x},${t.y}`);
+      }
+    }
+  }
+
   setFurniture(items: DecorItemInput[]): void {
     const sig = items.map((i) => `${i.key}:${i.itemId}:${i.x},${i.y}:${i.rotation}`).join("|");
     if (sig === this.furnitureSig) return;
     this.furnitureSig = sig;
 
-    const prevMap = new Map<string, { itemId: string; gx: number; gz: number }>();
-    for (const [k, p] of this.placed) prevMap.set(k, { itemId: p.itemId, gx: p.gx, gz: p.gz });
-    const canAnimatePlace = (this.hasTicked || this.decorMode) && this.placed.size > 0;
+    const prevMap = new Map<string, PlacedItem>();
+    for (const [k, p] of this.placed) prevMap.set(k, p);
+    const canAnimatePlace = (this.hasTicked || this.decorMode) && prevMap.size > 0;
 
-    for (const p of this.placed.values()) {
-      this.furnitureGroup.remove(p.group);
-      this.disposeGroup(p.group);
-    }
-    this.placed.clear();
-    this.blocked.clear();
-    this.lamps = [];
-
-    const normalized = items.map((it) => ({
-      ...it,
-      gx: Math.max(0, Math.min(7, Math.round(it.x))),
-      gz: Math.max(0, Math.min(7, Math.round(it.y))),
-    }));
+    const normalized = items.map((it) => {
+      const gx = Math.max(0, Math.min(7, Math.round(it.x)));
+      const gz = Math.max(0, Math.min(7, Math.round(it.y)));
+      const normRot = normalizeDecorRotation(it.rotation);
+      const vis = this.computeVisualPlacement(it.itemId, gx, gz, normRot);
+      return {
+        ...it,
+        gx,
+        gz,
+        rotation: vis.visualRot,
+        wx: vis.wx,
+        wz: vis.wz,
+        yaw: vis.yaw,
+      };
+    });
     const contextProps = resolveContextProps(normalized);
     const propsByTarget = new Map<string, typeof contextProps>();
     for (const cp of contextProps) {
@@ -895,54 +1066,127 @@ export class RoomWorld {
       arr.push(cp);
     }
 
+    const nextKeys = new Set<string>(normalized.map((it) => it.key));
+    for (const [key, prev] of prevMap) {
+      if (!nextKeys.has(key)) {
+        this.furnitureGroup.remove(prev.group);
+        this.disposeGroup(prev.group);
+      }
+    }
+
+    this.placed.clear();
+    this.lamps = [];
+
     for (const it of normalized) {
-      const { gx, gz } = it;
-      const built = buildFurnitureMesh(it.itemId, it.rotation, this.opts.textures, this.worldUniforms);
+      const { gx, gz, wx, wz, yaw, rotation } = it;
       const attachedProps = propsByTarget.get(it.key);
-      if (attachedProps) {
-        for (const cp of attachedProps) {
-          built.group.add(buildContextPropMesh(cp.kind, cp.surfaceY, this.opts.textures, this.worldUniforms));
-        }
-      }
-      built.group.position.set(g2w(gx), 0, g2w(gz));
-      built.group.userData.furnitureItemId = it.itemId;
-      built.group.userData.furniturePlacementId = null;
-      built.group.userData.decorKey = it.key;
-      built.group.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-          o.userData.decorKey = it.key;
-        }
-      });
-
+      const contextSig = attachedProps
+        ? attachedProps.map((cp) => `${cp.kind}:${cp.surfaceY}`).sort().join(",")
+        : "";
       const prev = prevMap.get(it.key);
-      const isPlacedNow =
-        canAnimatePlace && (!prev || prev.gx !== gx || prev.gz !== gz || prev.itemId !== it.itemId);
-      const landingT = isPlacedNow && !this.opts.reducedMotion ? 0 : null;
-      if (landingT !== null) {
-        const ls = furnitureLandingScaleAt(0);
-        built.group.scale.set(ls.sx, ls.sy, ls.sz);
-        built.group.position.y = ls.yOffset;
-      }
-      if (isPlacedNow) {
-        this._dustPos.set(g2w(gx), 0.08, g2w(gz));
-        this.bursts?.spawn(this._dustPos, "dust", this.opts.reducedMotion);
+      const canReuseGroup =
+        prev !== undefined && prev.itemId === it.itemId && prev.contextSig === contextSig;
+
+      let group: THREE.Group;
+      let itemLamps: LampHandle[];
+
+      if (canReuseGroup) {
+        group = prev.group;
+        itemLamps = prev.lamps;
+      } else {
+        if (prev) {
+          this.furnitureGroup.remove(prev.group);
+          this.disposeGroup(prev.group);
+        }
+        const built = buildFurnitureMesh(it.itemId, rotation, this.opts.textures, this.worldUniforms);
+        if (attachedProps) {
+          for (const cp of attachedProps) {
+            built.group.add(buildContextPropMesh(cp.kind, cp.surfaceY, this.opts.textures, this.worldUniforms));
+          }
+        }
+        group = built.group;
+        itemLamps = built.lamps;
+        group.userData.furnitureItemId = it.itemId;
+        group.userData.furniturePlacementId = null;
+        group.userData.decorKey = it.key;
+        group.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.castShadow = true;
+            o.receiveShadow = true;
+            o.userData.decorKey = it.key;
+          }
+        });
+        this.furnitureGroup.add(group);
       }
 
-      this.furnitureGroup.add(built.group);
-      if (!built.isWalkableSurface) this.blocked.add(`${gx},${gz}`);
-      this.lamps.push(...built.lamps);
+      const prevPosChanged =
+        !prev || prev.gx !== gx || prev.gz !== gz || prev.itemId !== it.itemId;
+      const isPlacedNow = canAnimatePlace && prevPosChanged;
+      const rotChanged = prev !== undefined && prev.rotation !== rotation && canReuseGroup;
+
+      group.visible =
+        this.dragState?.active && this.dragState.sourceKey === it.key ? false : true;
+      group.position.set(wx, 0, wz);
+
+      let rotFromYaw = yaw;
+      let rotToYaw = yaw;
+      let rotT: number | null = null;
+      if (rotChanged && !this.opts.reducedMotion) {
+        const curYaw = prev.group.rotation.y;
+        const delta = Math.atan2(Math.sin(yaw - curYaw), Math.cos(yaw - curYaw));
+        if (Math.abs(delta) > 1e-3) {
+          rotFromYaw = curYaw;
+          rotToYaw = curYaw + delta;
+          rotT = 0;
+          group.rotation.y = rotFromYaw;
+        } else {
+          group.rotation.y = yaw;
+        }
+      } else {
+        group.rotation.y = yaw;
+      }
+
+      let landingT: number | null = canReuseGroup ? prev.landingT : null;
+      if (isPlacedNow && !this.opts.reducedMotion) {
+        landingT = 0;
+      } else if (this.opts.reducedMotion) {
+        landingT = null;
+      }
+      if (landingT !== null) {
+        const ls = furnitureLandingScaleAt(landingT);
+        group.scale.set(ls.sx, ls.sy, ls.sz);
+        group.position.y = ls.yOffset;
+      } else {
+        group.scale.set(1, 1, 1);
+      }
+
+      if (isPlacedNow) {
+        this._dustPos.set(wx, 0.08, wz);
+        this.bursts?.spawn(this._dustPos, "dust", this.opts.reducedMotion);
+        if (this.decorMode) this.decorCallbacks.onSound?.("drop_valid");
+      }
+
+      this.lamps.push(...itemLamps);
       this.placed.set(it.key, {
         key: it.key,
         itemId: it.itemId,
         gx,
         gz,
-        rotation: it.rotation,
-        group: built.group,
+        rotation,
+        contextSig,
+        baseX: wx,
+        baseY: 0,
+        baseZ: wz,
+        group,
+        lamps: itemLamps,
         landingT,
+        rotFromYaw,
+        rotToYaw,
+        rotT,
+        returnAnim: canReuseGroup && !isPlacedNow && !rotChanged ? prev.returnAnim : null,
       });
     }
+    this.rebuildBlockedFromPlaced();
     this.meal?.onFurnitureRebuilt();
     if (this.savedWaterGauge) this.meal?.setWaterGauge(this.savedWaterGauge);
     if (this.recentFoods.length > 0) this.meal?.showStaticFoods(this.recentFoods);
@@ -964,7 +1208,9 @@ export class RoomWorld {
     }
     if (this.decorMode && this.actor) {
       const curWait = this.decorWaitTile;
-      if (!curWait || this.blocked.has(`${curWait[0]},${curWait[1]}`)) {
+      const doorBlocked =
+        curWait && curWait[0] === ROOM_DOOR_TILE.x && curWait[1] === ROOM_DOOR_TILE.y;
+      if (!curWait || doorBlocked || this.blocked.has(`${curWait[0]},${curWait[1]}`)) {
         this.sendPetToDecorCorner(false);
       }
     }
@@ -978,12 +1224,30 @@ export class RoomWorld {
     if (on) {
       this.ghostShake = 0;
       this.ghostSnapTimer = 0;
-      if (this.ghost) this.ghost.scale.set(1, 1, 1);
+      if (this.ghost) {
+        this.ghost.scale.set(1, 1, 1);
+        this.ghost.position.set(this.ghostTargetX, 0.02, this.ghostTargetZ);
+        this.ghost.rotation.y = this.ghostTargetYaw;
+      }
+      if (this.dragState) {
+        this.dragState.visualWX = this.dragState.targetWX;
+        this.dragState.visualWZ = this.dragState.targetWZ;
+        this.dragState.visualYaw = this.dragState.targetYaw;
+      }
       for (const p of this.placed.values()) {
         if (p.landingT !== null) {
           p.landingT = null;
           p.group.scale.set(1, 1, 1);
-          p.group.position.y = 0;
+          p.group.position.set(p.baseX, p.baseY, p.baseZ);
+        }
+        if (p.rotT !== null) {
+          p.rotT = null;
+          p.group.rotation.y = p.rotToYaw;
+        }
+        if (p.returnAnim) {
+          p.group.position.set(p.returnAnim.toX, p.baseY, p.returnAnim.toZ);
+          p.group.rotation.y = p.returnAnim.toYaw;
+          p.returnAnim = null;
         }
       }
     }
@@ -1000,7 +1264,9 @@ export class RoomWorld {
   private sendPetToDecorCorner(animate = true): void {
     const a = this.actor;
     if (!a) return;
-    const wait = findDecorWaitTile(this.blocked, this.ghostTile);
+    const blockedWithDoor = new Set(this.blocked);
+    blockedWithDoor.add(`${ROOM_DOOR_TILE.x},${ROOM_DOOR_TILE.y}`);
+    const wait = findDecorWaitTile(blockedWithDoor, this.ghostTile);
     this.decorWaitTile = wait;
     this._walkTarget.set(g2w(wait[0]), 0, g2w(wait[1]));
     if (animate) {
@@ -1024,16 +1290,27 @@ export class RoomWorld {
     this.setFurniture(draft.items);
   }
 
+  /** v4.1 Studio draft setter (supports DecorDraftDto). */
+  setDecorDraft(draft: DecorDraftDto): void {
+    this.themeId = draft.themeId ?? null;
+    this.buildShell(this.themeId);
+    this.setFurniture(draft.items);
+  }
+
   /* ───────── decorating ───────── */
 
   setDecorMode(on: boolean): void {
     this.decorMode = on;
     this.grid.visible = on;
+    this.doorMarker.visible = on;
     if (!on) {
+      this.cancelDecorDrag();
       this.decorWaitTile = null;
       this.setGhost(null);
-      this.select(null);
+      this.setDecorSelection(null);
       this.tileHighlight.visible = false;
+      this.clearFootprintCells();
+      this.actor?.setPose(null);
     } else {
       this.disembarkSeat(false);
     }
@@ -1047,8 +1324,682 @@ export class RoomWorld {
     }
   }
 
+  setDecorCallbacks(callbacks: RoomDecorCallbacks | null): void {
+    this.decorCallbacks = callbacks ?? {};
+  }
+
+  /** VillageApi may hand over a bare THREE.Ray; room picking needs a Raycaster. */
+  private readonly decorRaycaster = new THREE.Raycaster();
+  private asRaycaster(r: THREE.Raycaster | THREE.Ray | null): THREE.Raycaster | null {
+    if (!r) return null;
+    if (r instanceof THREE.Raycaster) return r;
+    this.decorRaycaster.ray.copy(r);
+    return this.decorRaycaster;
+  }
+
+  setDecorSelection(key: string | null): void {
+    this.select(key);
+  }
+
+  isDecorDragging(): boolean {
+    return Boolean(this.dragState?.active);
+  }
+
   get inDecorMode(): boolean {
     return this.decorMode;
+  }
+
+  private clearFootprintCells(): void {
+    for (const cell of this.footprintCells) cell.visible = false;
+  }
+
+  private updateFootprintCells(
+    tiles: readonly { x: number; y: number }[],
+    valid: boolean,
+    occupiedSet?: ReadonlySet<string>
+  ): void {
+    this.tileHighlight.visible = false;
+    for (let i = 0; i < MAX_FOOTPRINT_CELLS; i++) {
+      const cell = this.footprintCells[i];
+      if (!cell) continue;
+      if (i < tiles.length) {
+        const t = tiles[i];
+        cell.visible = true;
+        cell.position.set(g2w(t.x), 0.026, g2w(t.y));
+        const mat = cell.material as THREE.MeshBasicMaterial;
+        const outOfBounds = t.x < 0 || t.y < 0 || t.x >= 8 || t.y >= 8;
+        const isDoor = t.x === ROOM_DOOR_TILE.x && t.y === ROOM_DOOR_TILE.y;
+        const isWait =
+          this.decorWaitTile !== null &&
+          t.x === this.decorWaitTile[0] &&
+          t.y === this.decorWaitTile[1];
+        const isHit = outOfBounds || isDoor || isWait || Boolean(occupiedSet?.has(`${t.x},${t.y}`));
+        if (valid) {
+          mat.color.set("#52c98a");
+          mat.opacity = 0.44;
+        } else if (isHit) {
+          mat.color.set("#ff4e42");
+          mat.opacity = 0.62;
+        } else {
+          mat.color.set("#e2674f");
+          mat.opacity = 0.36;
+        }
+      } else {
+        cell.visible = false;
+      }
+    }
+  }
+
+  private ensureDragGhostMesh(itemId: string, valid: boolean): void {
+    const sig = `drag:${itemId}:${valid}`;
+    if (sig === this.ghostSig && this.ghost) return;
+    if (this.ghost) {
+      this.decorGroup.remove(this.ghost);
+      this.disposeGroup(this.ghost);
+    }
+    const built = buildFurnitureMesh(itemId, 0, this.opts.textures);
+    const validCol = new THREE.Color("#6de0a8");
+    built.group.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        const src = o.material as THREE.MeshStandardMaterial;
+        const m = src.clone();
+        m.transparent = true;
+        m.depthWrite = false;
+        if (valid) {
+          m.opacity = 0.74;
+          m.color.lerp(validCol, 0.35);
+          m.emissive.set("#2b7a58");
+          m.emissiveIntensity = 0.35;
+        } else {
+          m.opacity = 0.68;
+          m.color.set("#e2674f");
+          m.map = null;
+          m.emissive.set("#8a2018");
+          m.emissiveIntensity = 0.55;
+        }
+        o.material = m;
+        o.castShadow = false;
+        o.raycast = () => {};
+      }
+    });
+    for (const l of built.lamps) l.light.intensity = 0;
+    this.ghost = built.group;
+    this.ghost.renderOrder = 6;
+    this.decorGroup.add(this.ghost);
+    this.ghostSig = sig;
+  }
+
+  private collectPlacedInputs(): { key: string; itemId: string; x: number; y: number; rotation: number }[] {
+    const list: { key: string; itemId: string; x: number; y: number; rotation: number }[] = [];
+    for (const p of this.placed.values()) {
+      list.push({ key: p.key, itemId: p.itemId, x: p.gx, y: p.gz, rotation: p.rotation });
+    }
+    return list;
+  }
+
+  private validateDragCandidate(
+    itemId: string,
+    x: number,
+    y: number,
+    rotation: number,
+    ignoreKey: string | null
+  ) {
+    const existing = this.collectPlacedInputs();
+    this._tempOccupied.clear();
+    for (const it of existing) {
+      if (ignoreKey && it.key === ignoreKey) continue;
+      for (const t of getOccupiedTiles(it.itemId, it.x, it.y, it.rotation)) {
+        this._tempOccupied.add(`${t.x},${t.y}`);
+      }
+    }
+    return validateRoomPlacement(
+      { itemId, x, y, rotation },
+      { existingItems: existing, ignoreKey, petWaitTile: this.decorWaitTile }
+    );
+  }
+
+  private rayToAnchor(
+    ray: THREE.Raycaster,
+    itemId: string,
+    rotation: number
+  ): { x: number; y: number } | null {
+    const hit = ray.ray.intersectPlane(this._floorPlane, this._rayHit);
+    if (!hit) return null;
+    if (Math.abs(hit.x) > 5.2 || hit.z > 5.2 || hit.z < -6.2) return null;
+    const fp = getFurnitureFootprint(itemId, rotation);
+    const gx = Math.max(-1, Math.min(8, Math.floor(hit.x + 4 - (fp.w - 1) * 0.5)));
+    const gz = Math.max(-1, Math.min(8, Math.floor(hit.z + 4 - (fp.h - 1) * 0.5)));
+    return { x: gx, y: gz };
+  }
+
+  private findFreeStartTile(itemId: string, rotation: DecorRotation): { x: number; y: number; rotation: DecorRotation } {
+    const existing = this.collectPlacedInputs();
+    const candidates: [number, number][] = [];
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) candidates.push([x, y]);
+    }
+    candidates.sort((a, b) => Math.hypot(a[0] - 3, a[1] - 3) - Math.hypot(b[0] - 3, b[1] - 3));
+    for (const [cx, cy] of candidates) {
+      const snapped = isWallSnapItem(itemId)
+        ? snapWallPlacement(itemId, cx, cy, rotation)
+        : { x: cx, y: cy, rotation };
+      const res = validateRoomPlacement(
+        { itemId, x: snapped.x, y: snapped.y, rotation: snapped.rotation },
+        { existingItems: existing, petWaitTile: this.decorWaitTile }
+      );
+      if (res.valid) return snapped;
+    }
+    return isWallSnapItem(itemId) ? snapWallPlacement(itemId, 3, 0, rotation) : { x: 3, y: 3, rotation };
+  }
+
+  private syncDragGhostVisual(d: ActiveDecorDrag, forceSnapPos: boolean): DecorDragEvent | null {
+    if (!d.overBoard) {
+      if (this.ghost) this.ghost.visible = false;
+      this.clearFootprintCells();
+      return null;
+    }
+    const res = this.validateDragCandidate(d.itemId, d.targetX, d.targetY, d.rotation, d.sourceKey);
+    d.valid = res.valid;
+    d.reason = res.reason;
+
+    const vis = this.computeVisualPlacement(d.itemId, d.targetX, d.targetY, d.rotation);
+    d.targetWX = vis.wx;
+    d.targetWZ = vis.wz;
+    d.targetYaw = vis.yaw;
+    if (forceSnapPos || this.opts.reducedMotion) {
+      d.visualWX = vis.wx;
+      d.visualWZ = vis.wz;
+      d.visualYaw = vis.yaw;
+    }
+
+    this.ensureDragGhostMesh(d.itemId, res.valid);
+    if (this.ghost) {
+      this.ghost.visible = true;
+      this.ghost.position.set(d.visualWX, 0.02, d.visualWZ);
+      this.ghost.rotation.y = d.visualYaw;
+      this.ghost.userData.baseX = d.visualWX;
+      this.ghostTargetX = d.targetWX;
+      this.ghostTargetZ = d.targetWZ;
+      this.ghostTargetYaw = d.targetYaw;
+    }
+    this.ghostTile = [d.targetX, d.targetY];
+    this.updateFootprintCells(res.tiles, res.valid, this._tempOccupied);
+
+    return {
+      scope: "room",
+      itemId: d.itemId,
+      sourceKey: d.sourceKey,
+      x: d.targetX,
+      y: d.targetY,
+      rotation: d.rotation,
+      valid: res.valid,
+      clientX: d.clientX,
+      clientY: d.clientY,
+    };
+  }
+
+  beginDecorDrag(
+    itemId: string,
+    rayIn: THREE.Raycaster | THREE.Ray | null,
+    pointer: { clientX: number; clientY: number },
+    rotation: DecorRotation = 0
+  ): void {
+    const ray = this.asRaycaster(rayIn);
+    this.cancelDecorDrag();
+    this.setDecorSelection(null);
+    const rot = normalizeDecorRotation(rotation);
+    const hit = ray ? this.rayToAnchor(ray, itemId, rot) : null;
+    let initX: number;
+    let initY: number;
+    let initRot: DecorRotation;
+    let overBoard = false;
+
+    if (hit) {
+      overBoard = true;
+      if (isWallSnapItem(itemId)) {
+        const s = snapWallPlacement(itemId, hit.x, hit.y, rot);
+        initX = s.x;
+        initY = s.y;
+        initRot = s.rotation;
+      } else {
+        initX = hit.x;
+        initY = hit.y;
+        initRot = rot;
+      }
+    } else {
+      const free = this.findFreeStartTile(itemId, rot);
+      initX = free.x;
+      initY = free.y;
+      initRot = free.rotation;
+    }
+
+    const vis = this.computeVisualPlacement(itemId, initX, initY, initRot);
+    const drag: ActiveDecorDrag = {
+      active: true,
+      sourceKey: null,
+      pendingPickKey: null,
+      itemId,
+      originX: initX,
+      originY: initY,
+      originRot: initRot,
+      targetX: initX,
+      targetY: initY,
+      rotation: initRot,
+      valid: false,
+      overBoard,
+      pointerDownX: pointer.clientX,
+      pointerDownY: pointer.clientY,
+      clientX: pointer.clientX,
+      clientY: pointer.clientY,
+      targetWX: vis.wx,
+      targetWZ: vis.wz,
+      targetYaw: vis.yaw,
+      visualWX: vis.wx,
+      visualWZ: vis.wz,
+      visualYaw: vis.yaw,
+    };
+    this.dragState = drag;
+    const ev = this.syncDragGhostVisual(drag, true);
+    if (!this.opts.reducedMotion && overBoard) {
+      this.ghostSnapTimer = 0.14;
+      if (!drag.valid) this.ghostShake = 0.24;
+    }
+    this.decorCallbacks.onSound?.("pickup");
+    this.decorCallbacks.onDragMove?.(ev);
+  }
+
+  private pickPlacedKey(ray: THREE.Raycaster): string | null {
+    this.furnitureGroup.updateMatrixWorld(true);
+    const hits = ray.intersectObject(this.furnitureGroup, true);
+    for (const h of hits) {
+      const key = h.object.userData.decorKey as string | undefined;
+      if (key && this.placed.has(key)) return key;
+    }
+    return null;
+  }
+
+  handleDecorPointerDown(
+    rayIn: THREE.Raycaster | THREE.Ray,
+    pointer: { clientX: number; clientY: number }
+  ): string | null {
+    const ray = this.asRaycaster(rayIn) as THREE.Raycaster;
+    if (!this.decorMode) return null;
+    if (this.dragState?.active) return this.dragState.sourceKey;
+    const key = this.pickPlacedKey(ray);
+    if (!key) {
+      this.dragState = {
+        active: false,
+        sourceKey: null,
+        pendingPickKey: null,
+        itemId: "",
+        originX: 0,
+        originY: 0,
+        originRot: 0,
+        targetX: 0,
+        targetY: 0,
+        rotation: 0,
+        valid: false,
+        overBoard: false,
+        pointerDownX: pointer.clientX,
+        pointerDownY: pointer.clientY,
+        clientX: pointer.clientX,
+        clientY: pointer.clientY,
+        targetWX: 0,
+        targetWZ: 0,
+        targetYaw: 0,
+        visualWX: 0,
+        visualWZ: 0,
+        visualYaw: 0,
+      };
+      return null;
+    }
+    const p = this.placed.get(key)!;
+    const vis = this.computeVisualPlacement(p.itemId, p.gx, p.gz, p.rotation);
+    this.dragState = {
+      active: false,
+      sourceKey: key,
+      pendingPickKey: key,
+      itemId: p.itemId,
+      originX: p.gx,
+      originY: p.gz,
+      originRot: p.rotation,
+      targetX: p.gx,
+      targetY: p.gz,
+      rotation: p.rotation,
+      valid: true,
+      overBoard: true,
+      pointerDownX: pointer.clientX,
+      pointerDownY: pointer.clientY,
+      clientX: pointer.clientX,
+      clientY: pointer.clientY,
+      targetWX: vis.wx,
+      targetWZ: vis.wz,
+      targetYaw: vis.yaw,
+      visualWX: vis.wx,
+      visualWZ: vis.wz,
+      visualYaw: vis.yaw,
+    };
+    return key;
+  }
+
+  handleDecorPointerMove(
+    rayIn: THREE.Raycaster | THREE.Ray,
+    pointer: { clientX: number; clientY: number }
+  ): DecorDragEvent | null {
+    const ray = this.asRaycaster(rayIn) as THREE.Raycaster;
+    const d = this.dragState;
+    if (!this.decorMode || !d) return null;
+    d.clientX = pointer.clientX;
+    d.clientY = pointer.clientY;
+
+    let justActivated = false;
+    if (!d.active) {
+      if (!d.pendingPickKey) return null;
+      const dist = Math.hypot(pointer.clientX - d.pointerDownX, pointer.clientY - d.pointerDownY);
+      if (dist < DRAG_SLOP_PX) return null;
+      d.active = true;
+      justActivated = true;
+      const orig = this.placed.get(d.pendingPickKey);
+      if (orig) orig.group.visible = false;
+      this.setDecorSelection(null);
+      this.decorCallbacks.onPickUp?.({
+        scope: "room",
+        key: d.pendingPickKey,
+        itemId: d.itemId,
+        dragging: true,
+      });
+      this.decorCallbacks.onSound?.("pickup");
+    }
+
+    const wasOverBoard = d.overBoard;
+    const prevX = d.targetX;
+    const prevY = d.targetY;
+    const prevValid = d.valid;
+
+    const hit = this.rayToAnchor(ray, d.itemId, d.rotation);
+    if (!hit) {
+      d.overBoard = false;
+      const ev = this.syncDragGhostVisual(d, false);
+      this.decorCallbacks.onDragMove?.(ev);
+      return ev;
+    }
+
+    d.overBoard = true;
+    if (isWallSnapItem(d.itemId)) {
+      const snapped = snapWallPlacement(d.itemId, hit.x, hit.y, d.rotation);
+      d.targetX = snapped.x;
+      d.targetY = snapped.y;
+      d.rotation = snapped.rotation;
+    } else {
+      d.targetX = hit.x;
+      d.targetY = hit.y;
+    }
+
+    const forceSnap = justActivated || !wasOverBoard;
+    const ev = this.syncDragGhostVisual(d, forceSnap);
+    if (d.targetX !== prevX || d.targetY !== prevY || !wasOverBoard) {
+      if (!this.opts.reducedMotion) this.ghostSnapTimer = 0.14;
+      if (!d.valid && (prevValid || d.targetX !== prevX || d.targetY !== prevY)) {
+        if (!this.opts.reducedMotion) this.ghostShake = 0.24;
+      }
+      if (!justActivated) this.decorCallbacks.onSound?.("hover_tile");
+    }
+    this.decorCallbacks.onDragMove?.(ev);
+    return ev;
+  }
+
+  handleDecorPointerUp(
+    rayIn: THREE.Raycaster | THREE.Ray | null,
+    pointer: { clientX: number; clientY: number }
+  ): DecorDragEvent | null {
+    const ray = this.asRaycaster(rayIn);
+    const d = this.dragState;
+    if (!d) return null;
+    d.clientX = pointer.clientX;
+    d.clientY = pointer.clientY;
+
+    if (!d.active) {
+      this.dragState = null;
+      if (d.pendingPickKey && this.placed.has(d.pendingPickKey)) {
+        this.setDecorSelection(d.pendingPickKey);
+        this.decorCallbacks.onPickUp?.({
+          scope: "room",
+          key: d.pendingPickKey,
+          itemId: d.itemId,
+          dragging: false,
+        });
+      } else {
+        this.setDecorSelection(null);
+      }
+      return null;
+    }
+
+    if (ray) {
+      this.handleDecorPointerMove(ray, pointer);
+    }
+
+    const dropValid = d.overBoard && d.valid;
+    const ev: DecorDragEvent = {
+      scope: "room",
+      itemId: d.itemId,
+      sourceKey: d.sourceKey,
+      x: dropValid ? d.targetX : d.sourceKey ? d.originX : d.targetX,
+      y: dropValid ? d.targetY : d.sourceKey ? d.originY : d.targetY,
+      rotation: dropValid ? d.rotation : d.sourceKey ? d.originRot : d.rotation,
+      valid: dropValid,
+      clientX: pointer.clientX,
+      clientY: pointer.clientY,
+    };
+
+    const dropGhostX = d.visualWX;
+    const dropGhostZ = d.visualWZ;
+    const dropGhostYaw = d.visualYaw;
+    const wasOverBoard = d.overBoard;
+    this.dragState = null;
+    this.setGhost(null);
+    this.clearFootprintCells();
+
+    if (d.sourceKey) {
+      const orig = this.placed.get(d.sourceKey);
+      if (orig) {
+        orig.group.visible = true;
+        if (dropValid) {
+          const vis = this.computeVisualPlacement(orig.itemId, ev.x, ev.y, ev.rotation);
+          orig.gx = ev.x;
+          orig.gz = ev.y;
+          orig.rotation = vis.visualRot;
+          orig.baseX = vis.wx;
+          orig.baseZ = vis.wz;
+          orig.returnAnim = null;
+          orig.rotT = null;
+          orig.rotToYaw = vis.yaw;
+          orig.group.rotation.y = vis.yaw;
+          orig.group.position.set(vis.wx, 0, vis.wz);
+          orig.landingT = this.opts.reducedMotion ? null : 0;
+          if (orig.landingT !== null) {
+            const ls = furnitureLandingScaleAt(0);
+            orig.group.scale.set(ls.sx, ls.sy, ls.sz);
+            orig.group.position.y = ls.yOffset;
+          } else {
+            orig.group.scale.set(1, 1, 1);
+          }
+          this._dustPos.set(vis.wx, 0.08, vis.wz);
+          this.bursts?.spawn(this._dustPos, "dust", this.opts.reducedMotion);
+          this.rebuildBlockedFromPlaced();
+          this.furnitureSig = "";
+          this.setDecorSelection(d.sourceKey);
+        } else {
+          const origVis = this.computeVisualPlacement(
+            orig.itemId,
+            d.originX,
+            d.originY,
+            d.originRot
+          );
+          if (!this.opts.reducedMotion && wasOverBoard) {
+            orig.returnAnim = {
+              fromX: dropGhostX,
+              fromZ: dropGhostZ,
+              fromYaw: dropGhostYaw,
+              toX: origVis.wx,
+              toZ: origVis.wz,
+              toYaw: origVis.yaw,
+              t: 0,
+            };
+            orig.group.position.set(dropGhostX, 0.04, dropGhostZ);
+            orig.group.rotation.y = dropGhostYaw;
+          } else {
+            orig.returnAnim = null;
+            orig.group.position.set(origVis.wx, 0, origVis.wz);
+            orig.group.rotation.y = origVis.yaw;
+          }
+          this.setDecorSelection(null);
+        }
+      }
+    }
+
+    if (dropValid) {
+      this.decorCallbacks.onSound?.("drop_valid");
+      this.actor?.triggerHappy(0.8);
+    } else {
+      this.decorCallbacks.onSound?.("drop_invalid");
+    }
+
+    this.decorCallbacks.onDrop?.(ev);
+    return ev;
+  }
+
+  rotateDecorDrag(): boolean {
+    const d = this.dragState;
+    if (d && d.active) {
+      if (isWallSnapItem(d.itemId)) {
+        if (d.targetX === 0 && d.targetY === 0) {
+          d.rotation = d.rotation === 90 ? 0 : 90;
+        }
+      } else {
+        d.rotation = normalizeDecorRotation(d.rotation + 90);
+      }
+      const ev = this.syncDragGhostVisual(d, false);
+      if (!this.opts.reducedMotion) {
+        this.ghostSnapTimer = 0.14;
+        if (!d.valid) this.ghostShake = 0.24;
+      }
+      this.decorCallbacks.onSound?.("rotate");
+      this.decorCallbacks.onDragMove?.(ev);
+      return true;
+    }
+
+    if (!this.decorMode || !this.selectedKey) return false;
+    const p = this.placed.get(this.selectedKey);
+    if (!p) return false;
+
+    const reqRot = normalizeDecorRotation(p.rotation + 90);
+    let nextX = p.gx;
+    let nextY = p.gz;
+    let nextRot: DecorRotation = reqRot;
+    if (isWallSnapItem(p.itemId)) {
+      const snapped = snapWallPlacement(p.itemId, p.gx, p.gz, reqRot);
+      nextX = snapped.x;
+      nextY = snapped.y;
+      nextRot = snapped.rotation;
+    }
+    const res = this.validateDragCandidate(p.itemId, nextX, nextY, nextRot, p.key);
+    if (!res.valid) {
+      this.decorCallbacks.onSound?.("drop_invalid");
+      return false;
+    }
+
+    const vis = this.computeVisualPlacement(p.itemId, nextX, nextY, nextRot);
+    p.gx = nextX;
+    p.gz = nextY;
+    p.rotation = vis.visualRot;
+    p.baseX = vis.wx;
+    p.baseZ = vis.wz;
+    p.group.position.set(vis.wx, 0, vis.wz);
+    if (!this.opts.reducedMotion) {
+      const curYaw = p.group.rotation.y;
+      const delta = Math.atan2(Math.sin(vis.yaw - curYaw), Math.cos(vis.yaw - curYaw));
+      p.rotFromYaw = curYaw;
+      p.rotToYaw = curYaw + delta;
+      p.rotT = 0;
+    } else {
+      p.rotT = null;
+      p.rotToYaw = vis.yaw;
+      p.group.rotation.y = vis.yaw;
+    }
+    this.rebuildBlockedFromPlaced();
+    this.furnitureSig = "";
+    this.refreshSelection();
+    this.decorCallbacks.onSound?.("rotate");
+    this.decorCallbacks.onDrop?.({
+      scope: "room",
+      itemId: p.itemId,
+      sourceKey: p.key,
+      x: p.gx,
+      y: p.gz,
+      rotation: p.rotation,
+      valid: true,
+      clientX: 0,
+      clientY: 0,
+    });
+    return true;
+  }
+
+  cancelDecorDrag(): void {
+    const d = this.dragState;
+    this.dragState = null;
+    if (d?.active && d.sourceKey) {
+      const orig = this.placed.get(d.sourceKey);
+      if (orig) {
+        const vis = this.computeVisualPlacement(
+          orig.itemId,
+          d.originX,
+          d.originY,
+          d.originRot
+        );
+        orig.returnAnim = null;
+        orig.group.visible = true;
+        orig.group.position.set(vis.wx, 0, vis.wz);
+        orig.group.rotation.y = vis.yaw;
+      }
+    }
+    this.setGhost(null);
+    this.clearFootprintCells();
+    if (d?.active) this.decorCallbacks.onSound?.("cancel");
+  }
+
+  getDecorItemScreenAnchor(
+    key: string,
+    camera: THREE.Camera,
+    pipe: PixelPipeline,
+    dpr: number
+  ): { x: number; y: number; visible: boolean } | null {
+    const p = this.placed.get(key);
+    if (!p) return null;
+    p.group.updateMatrixWorld(true);
+    this._anchorBox.setFromObject(p.group);
+    if (this._anchorBox.isEmpty()) {
+      this._anchorWorld.set(p.group.position.x, p.group.position.y + 0.65, p.group.position.z);
+    } else {
+      this._anchorWorld.set(
+        (this._anchorBox.min.x + this._anchorBox.max.x) * 0.5,
+        this._anchorBox.max.y + 0.14,
+        (this._anchorBox.min.z + this._anchorBox.max.z) * 0.5
+      );
+    }
+    this._anchorWorld.project(camera);
+    const { x, y } = pipe.ndcToCss(this._anchorWorld.x, this._anchorWorld.y, dpr);
+    const cssW = pipe.deviceW / Math.max(0.5, dpr);
+    const cssH = pipe.deviceH / Math.max(0.5, dpr);
+    const visible =
+      Number.isFinite(x) &&
+      Number.isFinite(y) &&
+      this._anchorWorld.z >= -1 &&
+      this._anchorWorld.z <= 1 &&
+      x >= -32 &&
+      x <= cssW + 32 &&
+      y >= -32 &&
+      y <= cssH + 32;
+    return { x, y, visible };
   }
 
   setGhost(g: DecorGhost | null): void {
@@ -1061,67 +2012,39 @@ export class RoomWorld {
       this.ghostSig = "";
       this.ghostTile = null;
       this.ghostSnapTimer = 0;
+      this.clearFootprintCells();
       if (!this.selectedKey) this.tileHighlight.visible = false;
       return;
     }
     const gx = Math.max(0, Math.min(7, Math.round(g.x)));
     const gz = Math.max(0, Math.min(7, Math.round(g.y)));
     const tileChanged = !this.ghostTile || this.ghostTile[0] !== gx || this.ghostTile[1] !== gz;
-    const sig = `${g.itemId}:${g.rotation}:${g.valid}`;
-    if (sig !== this.ghostSig) {
-      if (this.ghost) {
-        this.decorGroup.remove(this.ghost);
-        this.disposeGroup(this.ghost);
-      }
-      const built = buildFurnitureMesh(g.itemId, g.rotation, this.opts.textures);
-      const validCol = new THREE.Color("#6de0a8");
-      built.group.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
-          const src = o.material as THREE.MeshStandardMaterial;
-          const m = src.clone();
-          m.transparent = true;
-          m.depthWrite = false;
-          if (g.valid) {
-            m.opacity = 0.72;
-            m.color.lerp(validCol, 0.35);
-            m.emissive.set("#2b7a58");
-            m.emissiveIntensity = 0.35;
-          } else {
-            m.opacity = 0.68;
-            m.color.set("#e2674f");
-            m.map = null;
-            m.emissive.set("#8a2018");
-            m.emissiveIntensity = 0.55;
-          }
-          o.material = m;
-          o.castShadow = false;
-          o.raycast = () => {};
-        }
-      });
-      for (const l of built.lamps) l.light.intensity = 0;
-      this.ghost = built.group;
-      this.decorGroup.add(this.ghost);
-      if (this.ghostSig && !g.valid && !this.opts.reducedMotion) this.ghostShake = 0.24;
-      this.ghostSig = sig;
-    }
+    this.ensureDragGhostMesh(g.itemId, g.valid);
+
+    const vis = this.computeVisualPlacement(g.itemId, gx, gz, g.rotation);
+    this.ghostTile = [gx, gz];
+    this.ghostTargetX = vis.wx;
+    this.ghostTargetZ = vis.wz;
+    this.ghostTargetYaw = vis.yaw;
     if (tileChanged && !this.opts.reducedMotion) {
       this.ghostSnapTimer = 0.14;
       if (!g.valid) this.ghostShake = 0.24;
     }
-    this.ghostTile = [gx, gz];
-    this.ghost!.position.set(g2w(gx), 0.02, g2w(gz));
-    this.ghost!.userData.baseX = g2w(gx);
-    const hm = this.tileHighlight.material as THREE.MeshBasicMaterial;
-    hm.color.set(g.valid ? "#4f8a6b" : "#e2674f");
-    hm.opacity = g.valid ? 0.42 : 0.52;
-    this.tileHighlight.position.set(g2w(gx), 0.025, g2w(gz));
-    this.tileHighlight.visible = true;
+    this.ghost!.visible = true;
+    this.ghost!.position.set(vis.wx, 0.02, vis.wz);
+    this.ghost!.rotation.y = vis.yaw;
+    this.ghost!.userData.baseX = vis.wx;
+    const tiles = getOccupiedTiles(g.itemId, gx, gz, g.rotation);
+    this.updateFootprintCells(tiles, g.valid);
 
     if (this.decorMode && this.actor) {
       const ax = Math.floor(this.actor.group.position.x + 4);
       const az = Math.floor(this.actor.group.position.z + 4);
-      const waitMatches = this.decorWaitTile && this.decorWaitTile[0] === gx && this.decorWaitTile[1] === gz;
-      if ((ax === gx && az === gz) || waitMatches) {
+      const touchesActor = tiles.some((t) => t.x === ax && t.y === az);
+      const touchesWait =
+        this.decorWaitTile !== null &&
+        tiles.some((t) => t.x === this.decorWaitTile![0] && t.y === this.decorWaitTile![1]);
+      if (touchesActor || touchesWait) {
         this.sendPetToDecorCorner(true);
       }
     }
@@ -1147,22 +2070,35 @@ export class RoomWorld {
     }
     const p = this.selectedKey ? this.placed.get(this.selectedKey) : null;
     if (!p) {
+      if (this.selectionRing) this.selectionRing.visible = false;
       if (!this.ghost) this.tileHighlight.visible = false;
       return;
     }
     const box = new THREE.Box3().setFromObject(p.group);
     box.expandByScalar(0.04);
-    const helper = new THREE.Box3Helper(box, this.accent);
+    const helper = new THREE.Box3Helper(box, new THREE.Color(ROOM_SELECTION_BOX_COLOR));
     (helper.material as THREE.LineBasicMaterial).depthTest = false;
     helper.renderOrder = 10;
     this.selection = helper;
     this.decorGroup.add(helper);
-    if (!this.ghost) {
-      const hm = this.tileHighlight.material as THREE.MeshBasicMaterial;
-      hm.color.copy(this.accent);
-      hm.opacity = 0.35;
-      this.tileHighlight.position.set(g2w(p.gx), 0.025, g2w(p.gz));
-      this.tileHighlight.visible = true;
+
+    const fp = getFurnitureFootprint(p.itemId, p.rotation);
+    const center = footprintWorldCenter(p.gx, p.gz, fp.w, fp.h);
+    this.selectionRing.visible = true;
+    this.selectionRing.position.set(center.wx, 0.03, center.wz);
+    this.selectionRing.scale.set(fp.w, 1, fp.h);
+
+    if (!this.ghost && !this.dragState?.active) {
+      const tiles = getOccupiedTiles(p.itemId, p.gx, p.gz, p.rotation);
+      this.updateFootprintCells(tiles, true);
+      for (let i = 0; i < tiles.length; i++) {
+        const cell = this.footprintCells[i];
+        if (cell) {
+          const fm = cell.material as THREE.MeshBasicMaterial;
+          fm.color.set(ROOM_SELECTION_TILE_COLOR);
+          fm.opacity = 0.28;
+        }
+      }
     }
   }
 
@@ -1235,10 +2171,10 @@ export class RoomWorld {
     const a = this.actor;
     if (!a || this.decorMode) return;
     const free = this.nearestFree(p.gx, p.gz);
-    const disembarkX = spec.kind === "rug" ? g2w(p.gx) : g2w(free[0]);
-    const disembarkZ = spec.kind === "rug" ? g2w(p.gz) : g2w(free[1]);
+    const disembarkX = spec.kind === "rug" ? p.baseX : g2w(free[0]);
+    const disembarkZ = spec.kind === "rug" ? p.baseZ : g2w(free[1]);
     a.wander = false;
-    a.group.position.set(g2w(p.gx), spec.seatY, g2w(p.gz));
+    a.group.position.set(p.baseX, spec.seatY, p.baseZ);
     const faceYaw = (p.rotation * Math.PI) / 180;
     a.setSeated({ y: spec.seatY, pose: spec.pose, faceYaw });
     this.seatState = {
@@ -1552,11 +2488,49 @@ export class RoomWorld {
     const rm = this.opts.reducedMotion;
 
     for (const p of this.placed.values()) {
+      if (p.returnAnim) {
+        if (rm) {
+          p.group.position.set(p.returnAnim.toX, p.baseY, p.returnAnim.toZ);
+          p.group.rotation.y = p.returnAnim.toYaw;
+          p.returnAnim = null;
+        } else {
+          p.returnAnim.t += dt;
+          const k = Math.min(1, p.returnAnim.t / 0.18);
+          const ease = 1 - (1 - k) * (1 - k);
+          p.group.position.set(
+            p.returnAnim.fromX + (p.returnAnim.toX - p.returnAnim.fromX) * ease,
+            p.baseY + Math.sin(k * Math.PI) * 0.12,
+            p.returnAnim.fromZ + (p.returnAnim.toZ - p.returnAnim.fromZ) * ease
+          );
+          p.group.rotation.y =
+            p.returnAnim.fromYaw + (p.returnAnim.toYaw - p.returnAnim.fromYaw) * ease;
+          if (k >= 1) {
+            p.group.position.set(p.returnAnim.toX, p.baseY, p.returnAnim.toZ);
+            p.group.rotation.y = p.returnAnim.toYaw;
+            p.returnAnim = null;
+          }
+        }
+      }
+      if (p.rotT !== null) {
+        if (rm) {
+          p.group.rotation.y = p.rotToYaw;
+          p.rotT = null;
+        } else {
+          p.rotT += dt;
+          const k = Math.min(1, p.rotT / 0.14);
+          const ease = 1 - Math.pow(1 - k, 3);
+          p.group.rotation.y = p.rotFromYaw + (p.rotToYaw - p.rotFromYaw) * ease;
+          if (k >= 1) {
+            p.group.rotation.y = p.rotToYaw;
+            p.rotT = null;
+          }
+        }
+      }
       if (p.landingT === null) continue;
       p.landingT += dt;
       const ls = furnitureLandingScaleAt(p.landingT);
       p.group.scale.set(ls.sx, ls.sy, ls.sz);
-      p.group.position.y = ls.yOffset;
+      p.group.position.y = p.baseY + ls.yOffset;
       if (ls.done) p.landingT = null;
     }
 
@@ -1687,7 +2661,7 @@ export class RoomWorld {
           const spec = seatSpecForItem(p.itemId);
           if (!spec) continue;
           if (seatCount > 1 && p.key === this.lastSeatKey) continue;
-          const dist = Math.hypot(ax - g2w(p.gx), az - g2w(p.gz));
+          const dist = Math.hypot(ax - p.baseX, az - p.baseZ);
           if (dist <= (spec.kind === "rug" ? 0.5 : 1.2)) {
             this.sitOnItem(p, spec);
             break;
@@ -1696,6 +2670,9 @@ export class RoomWorld {
       }
 
       a.update(dt, this.decorMode ? 0 : cameraYaw, this.bounds, period, [a]);
+      if (this.decorMode && this.dragState?.active && this.dragState.overBoard && !a.isWalking) {
+        a.faceToward(this.dragState.targetWX, this.dragState.targetWZ);
+      }
       const top = a.getTopWorldPosition();
       const headY = a.group.position.y + (top.y - a.group.position.y) * ROOM_PET_SCALE * this.stretch;
       this.zzz.position.set(top.x + 0.45, headY + ((this.time * 0.4) % 1) * 0.35, top.z);
@@ -1707,7 +2684,27 @@ export class RoomWorld {
     if (this.bubble && this.actor) this.bubble.update(dt, this.actor.getBodyWorld().top, rm);
 
     if (this.ghost) {
-      if (this.ghostSnapTimer > 0) {
+      if (this.dragState?.active && this.dragState.overBoard) {
+        const d = this.dragState;
+        if (rm) {
+          d.visualWX = d.targetWX;
+          d.visualWZ = d.targetWZ;
+          d.visualYaw = d.targetYaw;
+        } else {
+          const lerpK = 1 - Math.exp(-26 * dt);
+          d.visualWX += (d.targetWX - d.visualWX) * lerpK;
+          d.visualWZ += (d.targetWZ - d.visualWZ) * lerpK;
+          const dy = Math.atan2(
+            Math.sin(d.targetYaw - d.visualYaw),
+            Math.cos(d.targetYaw - d.visualYaw)
+          );
+          d.visualYaw += dy * lerpK;
+        }
+        this.ghost.userData.baseX = d.visualWX;
+        this.ghost.position.z = d.visualWZ;
+        this.ghost.rotation.y = d.visualYaw;
+      }
+      if (this.ghostSnapTimer > 0 && !rm) {
         this.ghostSnapTimer = Math.max(0, this.ghostSnapTimer - dt);
         const k = this.ghostSnapTimer / 0.14;
         const s = 1 + 0.07 * k;
@@ -1717,11 +2714,25 @@ export class RoomWorld {
         this.ghost.scale.set(1, 1, 1);
         this.ghost.position.y = 0.02;
       }
-      if (this.ghostShake > 0) {
+      if (this.ghostShake > 0 && !rm) {
         this.ghostShake = Math.max(0, this.ghostShake - dt);
-        this.ghost.position.x = (this.ghost.userData.baseX as number) + Math.sin(this.ghostShake * 52) * 0.06 * (this.ghostShake / 0.24);
+        this.ghost.position.x =
+          (this.ghost.userData.baseX as number) +
+          Math.sin(this.ghostShake * 52) * 0.06 * (this.ghostShake / 0.24);
       } else {
         this.ghost.position.x = this.ghost.userData.baseX as number;
+      }
+    }
+
+    if (this.selectionRing.visible && this.selectedKey) {
+      const sel = this.placed.get(this.selectedKey);
+      if (sel) {
+        const fp = getFurnitureFootprint(sel.itemId, sel.rotation);
+        const pulse = rm ? 1 : 1 + Math.sin(this.time * 4.2) * 0.035;
+        this.selectionRing.scale.set(fp.w * pulse, 1, fp.h * pulse);
+        (this.selectionRing.material as THREE.MeshBasicMaterial).opacity = rm
+          ? 0.88
+          : 0.72 + 0.2 * Math.sin(this.time * 4.2);
       }
     }
 

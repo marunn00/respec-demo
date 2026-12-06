@@ -116,6 +116,43 @@ describe("catalog item thumbnailer & wearable icons", () => {
     }
   });
 
+  it("renders unique, multi-color 64px PNG thumbnails (no plain squares) for every furniture item and room theme", async () => {
+    const furnitureAndThemes = CATALOG_ITEMS.filter(
+      (it) => it.type === "furniture" || it.type === "room_theme"
+    );
+    expect(furnitureAndThemes.length).toBeGreaterThanOrEqual(38);
+
+    const fingerprints = new Set<string>();
+    for (const item of furnitureAndThemes) {
+      const sprite = composeProceduralThumbnailRgba(item.id);
+      expect(sprite, `${item.id} procedural sprite`).not.toBeNull();
+      const { width, height, rgba } = sprite!;
+      expect(width).toBe(20);
+      expect(height).toBe(20);
+
+      let opaque = 0;
+      const colors = new Set<number>();
+      for (let i = 0; i < rgba.length; i += 4) {
+        const a = rgba[i + 3];
+        expect(a === 0 || a === 255, `${item.id} binary alpha`).toBe(true);
+        if (a === 255) {
+          opaque += 1;
+          colors.add((rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2]);
+        }
+      }
+      expect(opaque, `${item.id} opaque count`).toBeGreaterThanOrEqual(40);
+      expect(colors.size, `${item.id} color richness (must not be a plain square)`).toBeGreaterThanOrEqual(3);
+
+      const fp = Buffer.from(rgba).toString("base64");
+      expect(fingerprints.has(fp), `${item.id} duplicate artwork`).toBe(false);
+      fingerprints.add(fp);
+
+      const url64 = await renderItemThumbnail(item.id, 64);
+      expect(url64, `${item.id}@64`).toMatch(/^data:image\/png;base64,/);
+      expect(decodePngHeader(url64!)).toEqual({ magic: "PNG", width: 64, height: 64 });
+    }
+  });
+
   it("returns null gracefully for unknown catalog item ids", async () => {
     expect(await renderItemThumbnail("no_such_item")).toBeNull();
   });

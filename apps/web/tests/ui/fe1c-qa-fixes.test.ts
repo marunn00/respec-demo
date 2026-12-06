@@ -52,13 +52,12 @@ describe("fe1c Wave 2 QA fixes", () => {
   it("has zero raw Korean josa placeholders in touched components", () => {
     const rawPlaceholder = /\((이|가|을|를|은|는|와|과|으|으로|로|아|야)\)|을\(를\)|은\(는\)|이\(가\)|\(으\)로/;
     for (const rel of [
-      "room/ShopSheet.tsx",
-      "room/DecorEditor.tsx",
+      "shop/ShopScreen.tsx",
+      "decor/DecorStudio.tsx",
       "meal/MealSheet.tsx",
       "meal/mealModel.ts",
       "panels/MealPanel.tsx",
       "panels/EvolutionPanel.tsx",
-      "panels/ShopPanel.tsx",
       "growth/GrowthSheet.tsx",
       "me/AgentPreferencesSection.tsx",
       "me/NotificationSettings.tsx",
