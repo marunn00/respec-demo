@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { getPushPublicKey } from "@/lib/apiClient";
+import { formatApiError, getPushPublicKey } from "@/lib/apiClient";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { useToast } from "@/components/shell/Toast";
@@ -100,10 +100,6 @@ export function NotificationSettings() {
           const sub = await reg?.pushManager?.getSubscription();
           if (sub) await sub.unsubscribe().catch(() => false);
         }
-        // V4-WIRE: DELETE /api/push/subscribe
-        await fetch(`/api/push/subscribe?nickname=${encodeURIComponent(nickname)}`, { method: "DELETE" }).catch(
-          () => undefined
-        );
         setState(await currentPushState());
         toast.show("알림을 껐어요", "success");
       } else {
@@ -128,13 +124,21 @@ export function NotificationSettings() {
   };
 
   const saveQuietHours = async (start: number, end: number) => {
+    const prevStart = quietStart;
+    const prevEnd = quietEnd;
     setQuietStart(start);
     setQuietEnd(end);
     if (!nickname) return;
-    await Promise.all(
-      pets.map((p) => patchPetPreferences(nickname, p.id, { quietStartHour: start, quietEndHour: end }))
-    );
-    toast.show(`조용한 시간을 ${formatHourKo(start)} ~ ${formatHourKo(end)}(으)로 바꿨어요`, "success");
+    try {
+      await Promise.all(
+        pets.map((p) => patchPetPreferences(nickname, p.id, { quietStartHour: start, quietEndHour: end }))
+      );
+      toast.show(`조용한 시간을 ${formatHourKo(start)} ~ ${formatHourKo(end)}(으)로 바꿨어요`, "success");
+    } catch (err) {
+      setQuietStart(prevStart);
+      setQuietEnd(prevEnd);
+      toast.show(formatApiError(err), "error");
+    }
   };
 
   return (

@@ -1,8 +1,8 @@
 /**
  * Pet-level glue: every animation frame × facing of a pet gets its height/normal map,
  * palette-index map and selective outline, sharing one ramp lookup texture.
- * Left facings are the mirrored right sprites, so they reuse the right maps mirrored by the
- * renderer (flip u and negate normal.x); only front / back / right are built here.
+ * Left / front_left / back_left reuse the right / front_right / back_right maps mirrored by
+ * the renderer (flip u and negate normal.x); only the 5 unmirrored facings are built here.
  */
 import { composePetFrame, getAnimationFrameCount } from "../compositor";
 import { resolvePetPalette } from "../palettes";
@@ -12,17 +12,17 @@ import { buildSpriteHeightNormal, LitSpriteCache, type SpriteHeightNormal } from
 import { buildPaletteIndexMap, buildShadeRamps, collectPalette, type ShadeRamps } from "./ramps";
 import { buildSelOut } from "./selout";
 
-export const LIT_FACINGS = ["front", "back", "right"] as const;
+export const LIT_FACINGS = ["front", "back", "right", "front_right", "back_right"] as const;
 export type LitFacing = (typeof LIT_FACINGS)[number];
 const STATES: AnimState[] = ["idle", "walk", "talk", "happy", "rest"];
 
 export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 6;
+export const ATLAS_ROWS = 10;
 export const ATLAS_CELL_SIZE = GRID_SIZE;
 export const ATLAS_W = ATLAS_COLS * ATLAS_CELL_SIZE; // 512
-export const ATLAS_H = ATLAS_ROWS * ATLAS_CELL_SIZE; // 384
+export const ATLAS_H = ATLAS_ROWS * ATLAS_CELL_SIZE; // 640
 export const ATLAS_FRAMES_PER_FACING = 16;
-export const ATLAS_CELL_COUNT = LIT_FACINGS.length * ATLAS_FRAMES_PER_FACING; // 48
+export const ATLAS_CELL_COUNT = LIT_FACINGS.length * ATLAS_FRAMES_PER_FACING; // 80
 
 export function atlasCellIndex(
   state: AnimState,
@@ -30,7 +30,16 @@ export function atlasCellIndex(
   facing: LitFacing,
   blink = false
 ): number {
-  const facingIdx = facing === "front" ? 0 : facing === "back" ? 1 : 2;
+  const facingIdx =
+    facing === "front"
+      ? 0
+      : facing === "back"
+        ? 1
+        : facing === "right"
+          ? 2
+          : facing === "front_right"
+            ? 3
+            : 4;
   let slot = 0;
   switch (state) {
     case "idle":
@@ -196,8 +205,8 @@ function spriteHash(rgba: Uint8ClampedArray): string {
 }
 
 /**
- * Composes and packs all 48 unmirrored lit frames (16 frames × 3 lit facings) for one pet
- * into single GPU-ready bottom-up atlas buffers (512×384) plus the shared shade-ramp LUT.
+ * Composes and packs all 80 unmirrored lit frames (16 frames × 5 lit facings) for one pet
+ * into single GPU-ready bottom-up atlas buffers (512×640) plus the shared shade-ramp LUT.
  * Safe to execute inside a Web Worker (pure typed-array math, zero DOM dependencies).
  */
 export function packPetLitAtlasData(

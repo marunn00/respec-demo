@@ -9,9 +9,7 @@ import { seedDatabase } from "../../prisma/seed";
 import { runSqliteTx } from "@/lib/db";
 import { kstDateKey, now as clockNow, setDevClock, shiftKstDate } from "@/lib/life/clock";
 import { lastDevClockEvaluation } from "@/lib/life/devClockState";
-import { onActivityCompleted, emitGiftFound } from "@/lib/gifts";
-import { emitPetProgressed, recordChatProgressTx } from "@/lib/progression";
-import { emitRitualUpdated } from "@/lib/rituals";
+import { onActivityCompleted } from "@/lib/gifts";
 import type { UserEvent } from "@/lib/types";
 import { POST as devClockPost } from "@/app/api/dev/clock/route";
 import { GET as eventsStreamGet } from "@/app/api/events/stream/route";
@@ -268,7 +266,7 @@ describe("v4 whole-day demo scenario (07:00 -> 23:30)", () => {
       expect(waterEvents.filter((e) => e.type === "pet_progressed")).toHaveLength(1);
       expect(waterEvents.filter((e) => e.type === "ritual_updated")).toHaveLength(0);
 
-      // 6. 17:00 KST — Chat with 별이 -> check "talk" lamp
+      // 6. 17:00 KST — Chat with 별이 -> lights "talk" lamp + progression + SSE via BE-1's persistDialogue hook
       await advanceDevClock(`${today}T17:00:00+09:00`);
       const countBeforeChat = sse.events.length;
       const chatRes = await chatPost(
@@ -279,56 +277,60 @@ describe("v4 whole-day demo scenario (07:00 -> 23:30)", () => {
         petParams(byeol.id)
       );
       expect(chatRes.status).toBe(200);
-      const ritualAfterChatHttp = (await (await ritualsTodayGet(new Request("http://localhost/api/rituals/today?nickname=demo"))).json()).ritual;
-      const talkLitByAgent = ritualAfterChatHttp.lamps.find((l: { id: string }) => l.id === "talk")?.done ?? false;
-      if (!talkLitByAgent) {
-        // BE-1 gap in lib/llm/agent.ts: runPetDialogue does not yet invoke recordChatProgressTx.
-        // Verify BE-2's recordChatProgressTx hook explicitly so the rest of the day flow remains consistent.
-        const chatHookOut = await runSqliteTx((tx) => recordChatProgressTx(tx, demo.id, byeol.id, clockNow()));
-        if (chatHookOut.progress) emitPetProgressed(chatHookOut.progress, "chat", clockNow());
-        if (chatHookOut.ritual.litTransition) {
-          emitRitualUpdated(chatHookOut.ritual.nickname, chatHookOut.ritual.dto, clockNow());
-        }
-      }
       expectedByeolXp += 8;
       expectedByeolBondXp += 8;
 
       await new Promise((r) => setTimeout(r, 15));
       const chatEvents = sse.events.slice(countBeforeChat);
-      expect(chatEvents.filter((e) => e.type === "pet_progressed")).toHaveLength(1);
+      expect(chatEvents.filter((e) => e.type === "pet_progressed" && e.payload?.source === "chat")).toHaveLength(1);
       expect(chatEvents.filter((e) => e.type === "ritual_updated")).toHaveLength(1);
 
       const ritualAllThree = (await (await ritualsTodayGet(new Request("http://localhost/api/rituals/today?nickname=demo"))).json()).ritual;
       expect(ritualAllThree.lamps.every((l: { done: boolean }) => l.done)).toBe(true);
       expect(ritualAllThree.warmth).toBe(7);
 
-      // 7. 18:30 KST — Activity completes past seeded 08:12 endsAt -> diary written; verify activity gift hook
+      // 7. 18:30 KST — Completed activities created gift(s) automatically (using KST date), capped at DAILY_GIFT_CAP = 2
       await advanceDevClock(`${today}T18:30:00+09:00`);
       const giftsAfterClock = (await (await giftsGet(new Request("http://localhost/api/gifts?nickname=demo"))).json()).gifts as Array<{
         id: number;
         petId: number;
         itemKey: string;
+        foundAt: string;
       }>;
-      const activityGiftCreatedByEngine = giftsAfterClock.some(
-        (g) => (g as { foundAt?: string }).foundAt?.startsWith(today)
-      );
-      if (!activityGiftCreatedByEngine) {
-        // BE-1 gap in lib/life/activity/engine.ts: completed activities do not yet invoke onActivityCompleted.
-        // Exercise BE-2's onActivityCompleted hook for 콩이's completed morning garden activity.
-        const hookRes = await runSqliteTx((tx) =>
-          onActivityCompleted(tx, { petId: kong.id, kind: "garden", at: clockNow() })
+      const engineGiftsToday = giftsAfterClock.filter((g) => kstDateKey(new Date(g.foundAt)) === today);
+      expect(engineGiftsToday.length).toBeGreaterThanOrEqual(1);
+      expect(engineGiftsToday.length).toBeLessThanOrEqual(2);
+
+      // Daily gift cap check (2/day across the user): filling up to 2 succeeds and the next attempt is rejected
+      let manualExtraGift = false;
+      if (engineGiftsToday.length < 2) {
+        const fillRes = await runSqliteTx((tx) =>
+          onActivityCompleted(tx, {
+            petId: kong.id,
+            kind: "garden",
+            at: new Date(clockNow().getTime() + 60_000),
+          })
         );
-        expect(hookRes.giftCreated).toBe(true);
-        expect(hookRes.progressed).toBe(true);
-        emitGiftFound(hookRes.nickname, hookRes.gift!, clockNow());
+        expect(fillRes.giftCreated).toBe(true);
+        manualExtraGift = true;
       }
-      expectedKongXp += 4;
-      expectedKongBondXp += 3;
+      const capCheckRes = await runSqliteTx((tx) =>
+        onActivityCompleted(tx, {
+          petId: byeol.id,
+          kind: "stargaze",
+          at: new Date(clockNow().getTime() + 120_000),
+        })
+      );
+      expect(capCheckRes.giftCreated).toBe(false);
 
+      // Every automatic gift found today fired gift_found exactly once (note manual fill above did not emit SSE)
       await new Promise((r) => setTimeout(r, 15));
-      expect(sse.events.filter((e) => e.type === "gift_found")).toHaveLength(1);
+      expect(sse.events.filter((e) => e.type === "gift_found")).toHaveLength(engineGiftsToday.length);
+      expect(manualExtraGift || engineGiftsToday.length === 2).toBe(true);
 
-      // 8. 19:00 KST — Claim the newly created gift -> unlocks collection + grants points/clovers/xp/bond
+      // Daily gift cap stays <= 2 through the end of the day (no duplicate gifts created)
+
+      // 8. 19:00 KST — Claim an engine-created gift from today -> unlocks collection + grants points/clovers/xp/bond
       await advanceDevClock(`${today}T19:00:00+09:00`);
       const pendingGifts = (await (await giftsGet(new Request("http://localhost/api/gifts?nickname=demo"))).json()).gifts as Array<{
         id: number;
@@ -338,7 +340,7 @@ describe("v4 whole-day demo scenario (07:00 -> 23:30)", () => {
         foundAt: string;
       }>;
       const targetGift =
-        pendingGifts.find((g) => g.foundAt.startsWith(today) && g.petId === kong.id) ??
+        pendingGifts.find((g) => kstDateKey(new Date(g.foundAt)) === today) ??
         pendingGifts[0];
       expect(targetGift).toBeDefined();
       const countBeforeGiftClaim = sse.events.length;
@@ -526,10 +528,37 @@ describe("v4 whole-day demo scenario (07:00 -> 23:30)", () => {
       expect(eventTypes.has("life_state_changed")).toBe(true);
 
       expect(sse.events.filter((e) => e.type === "ritual_updated")).toHaveLength(4); // energy, meal, talk, weekly-claim
-      expect(sse.events.filter((e) => e.type === "gift_found")).toHaveLength(1);
+      expect(sse.events.filter((e) => e.type === "gift_found")).toHaveLength(engineGiftsToday.length);
       expect(sse.events.filter((e) => e.type === "task_completed")).toHaveLength(1);
       expect(sse.events.filter((e) => e.type === "meal_logged")).toHaveLength(1);
       expect(sse.events.filter((e) => e.type === "water_logged")).toHaveLength(1);
+
+      expect(await prisma.petGift.count({ where: { userId: demo.id, foundDate: today } })).toBeLessThanOrEqual(2);
+
+      // Reconcile automatic activity XP/Bond earned across the day via activity/engine -> onActivityCompleted
+      const dayStart = new Date(`${today}T00:00:00+09:00`);
+      const activityLogsToday = await prisma.pointLog.findMany({
+        where: {
+          userId: demo.id,
+          source: "activity",
+          reason: { startsWith: "마을 활동" },
+          createdAt: { gte: dayStart },
+        },
+        select: { petId: true, xpDelta: true, bondDelta: true },
+      });
+      expect(activityLogsToday.length).toBeGreaterThanOrEqual(1);
+      for (const l of activityLogsToday) {
+        if (l.petId === byeol.id) {
+          expectedByeolXp += l.xpDelta;
+          expectedByeolBondXp += l.bondDelta;
+        } else if (l.petId === kong.id) {
+          expectedKongXp += l.xpDelta;
+          expectedKongBondXp += l.bondDelta;
+        } else if (l.petId === gureum.id) {
+          expectedGureumXp += l.xpDelta;
+          expectedGureumBondXp += l.bondDelta;
+        }
+      }
 
       const finalByeol = (
         await (

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import type { DecisionReceiptDto } from "@/lib/contracts";
+import { formatApiError } from "@/lib/apiClient";
 import type { PetSummary } from "@/lib/pets";
 import { BottomSheet } from "@/components/shell/BottomSheet";
 import { useSession } from "@/components/shell/AppSession";
@@ -35,7 +36,7 @@ export function ReasonSheet({
   item: ChatItem | null;
   onClose: () => void;
 }) {
-  const { nickname } = useSession();
+  const { nickname, now } = useSession();
   const life = useLifeState(pet.id);
   const toast = useToast();
   const [receipt, setReceipt] = useState<DecisionReceiptDto | null>(null);
@@ -55,6 +56,9 @@ export function ReasonSheet({
       .then((r) => {
         if (!cancelled) setReceipt(r);
       })
+      .catch(() => {
+        if (!cancelled) setReceipt(null);
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -64,18 +68,21 @@ export function ReasonSheet({
   }, [item, nickname, pet, life]);
 
   const handleReduce = async () => {
-    if (!nickname || !receipt?.intent) return;
+    const targetIntent = receipt?.intent ?? item?.intent;
+    if (!nickname || !targetIntent) return;
     setBusy(true);
     try {
-      const res = await mutePetIntent(nickname, pet.id, receipt.intent, days);
+      const res = await mutePetIntent(nickname, pet.id, targetIntent, days, now);
       const dayLabel = days === 1 ? "오늘 하루" : days === 3 ? "3일" : "일주일";
       toast.show(
         res.ok
-          ? `${dayLabel} 동안 '${intentLabel(receipt.intent)}' 연락을 줄일게요`
+          ? `${dayLabel} 동안 '${intentLabel(targetIntent)}' 연락을 줄일게요`
           : "지금은 줄이기 설정을 바꾸지 못했어요",
         res.ok ? "success" : "error"
       );
       if (res.ok) onClose();
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
     } finally {
       setBusy(false);
     }
@@ -137,6 +144,15 @@ export function ReasonSheet({
                     ))}
                   </div>
                 </section>
+              ) : null}
+
+              {!receipt ? (
+                <div className={styles.block}>
+                  <span className={styles.blockLabel}>상세 판단 영수증</span>
+                  <p style={{ margin: 0, fontSize: "var(--fs-13)", color: "var(--muted)" }}>
+                    이전 대화 기록이라 상세 근거 영수증이 남아 있지 않아요.
+                  </p>
+                </div>
               ) : null}
 
               {receipt ? (

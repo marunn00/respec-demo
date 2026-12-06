@@ -238,6 +238,8 @@ interface VillagePet {
   bubble: EmoteBubble;
   /** true while a room:* activity keeps the pet inside its house */
   inside: boolean;
+  prevY: number;
+  descendAccum: number;
   glow: THREE.Sprite;
   umbrella: THREE.Sprite | null;
 }
@@ -378,10 +380,29 @@ export class VillagePets {
 
   private bursts: Bursts | null = null;
   private reducedMotion = false;
+  private reducedMotionOverride: boolean | null = null;
 
   /** Particle pool for activities (owned by the engine). */
   setBursts(b: Bursts): void {
     this.bursts = b;
+  }
+
+  /** App-level accessibility toggle for prefers-reduced-motion. */
+  setReducedMotion(on: boolean): void {
+    this.reducedMotionOverride = on;
+    this.reducedMotion = on;
+    for (const pet of this.pets.values()) {
+      pet.actor.setReducedMotion(on);
+    }
+  }
+
+  /** Plays curious head tilt + happy hop + name tag on pet tap. */
+  tapPet(petId: number, durationSec = 1.0): void {
+    const pet = this.pets.get(petId);
+    if (!pet) return;
+    pet.actor.triggerTap();
+    pet.actor.triggerHappy(durationSec);
+    this.showTag(petId);
   }
 
   private activitySpot(pet: VillagePetInput) {
@@ -465,9 +486,14 @@ export class VillagePets {
           player: null,
           bubble: new EmoteBubble(this.group, 1 / this.density),
           inside: false,
+          prevY: 0,
+          descendAccum: 0,
           glow: this.makeGlow(),
           umbrella: null,
         };
+        if (this.reducedMotionOverride !== null) {
+          actor.setReducedMotion(this.reducedMotionOverride);
+        }
         this.group.add(pet.glow);
         this.pets.set(input.id, pet);
         this.placeAt(pet, tile, slotIndex);
@@ -578,7 +604,10 @@ export class VillagePets {
 
   private placeAt(pet: VillagePet, tile: TilePoint, slot: number): void {
     const pos = findWalkableSlotPos(this.layout!, tile, slot);
-    pet.actor.group.position.set(pos.x, surfaceY(this.layout!, pos.x, pos.z), pos.z);
+    const y = surfaceY(this.layout!, pos.x, pos.z);
+    pet.actor.group.position.set(pos.x, y, pos.z);
+    pet.prevY = y;
+    pet.descendAccum = 0;
     pet.actor.cancelScript();
     this.startActivity(pet);
   }
@@ -674,12 +703,13 @@ export class VillagePets {
   lampLevel = 0;
   /** pixel-grid aligner from the render pipeline */
   aligner: ((p: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3) | null = null;
-  facings8 = false;
+  facings8 = true;
 
   update(dt: number, cameraYaw: number, period: TimePeriod, reducedMotion: boolean): void {
     if (!this.layout) return;
     this.time += dt;
-    this.reducedMotion = reducedMotion;
+    const rm = this.reducedMotionOverride ?? reducedMotion;
+    this.reducedMotion = rm;
 
     this._outdoorActors.length = 0;
     for (const pet of this.pets.values()) {
@@ -735,7 +765,7 @@ export class VillagePets {
       if (!this.aligner) actor.renderOffset.set(0, 0, 0);
       else this.aligner(actor.group.position, actor.renderOffset);
       actor.facings8 = this.facings8;
-      actor.reducedMotion = reducedMotion;
+      actor.setReducedMotion(rm);
       actor.rim = period === "night" ? 0.7 : period === "sunset" ? 0.3 : 0;
 
       if (!pet.inside) {
@@ -744,14 +774,29 @@ export class VillagePets {
 
       const p = actor.group.position;
       p.y = surfaceY(this.layout, p.x, p.z);
+      if (!pet.inside) {
+        const dy = p.y - pet.prevY;
+        if (dy < -0.005) {
+          pet.descendAccum += -dy;
+        } else if (Math.abs(dy) <= 0.005 && pet.descendAccum >= 0.35) {
+          actor.triggerLandingBounce();
+          pet.descendAccum = 0;
+        } else if (dy > 0.005) {
+          pet.descendAccum = 0;
+        }
+      } else {
+        pet.descendAccum = 0;
+      }
+      pet.prevY = p.y;
+
       const top = actor.getTopWorldPosition();
       const headY = p.y + (top.y - p.y) * this.petScale * this.stretch;
-      const bob = reducedMotion ? 0 : Math.sin(this.time * 4 + pet.input.id) * 0.06;
+      const bob = rm ? 0 : Math.sin(this.time * 4 + pet.input.id) * 0.06;
       pet.badge.position.set(p.x, headY + 0.6 + bob, p.z);
       // name tag: fade in while focused/hovered
       if (pet.tagTimer > 0) pet.tagTimer = Math.max(0, pet.tagTimer - dt);
       const want = this.focused !== pet.input.id && (pet.tagTimer > 0 || this.hovered === pet.input.id) ? 1 : 0;
-      pet.tagAlpha += (want - pet.tagAlpha) * Math.min(1, reducedMotion ? 1 : dt * 10);
+      pet.tagAlpha += (want - pet.tagAlpha) * Math.min(1, rm ? 1 : dt * 10);
       pet.tag.visible = pet.tagAlpha > 0.02;
       pet.tag.material.opacity = pet.tagAlpha;
       pet.tag.position.set(p.x, headY + (pet.badge.visible ? 1.5 : 0.6), p.z);
@@ -783,18 +828,18 @@ export class VillagePets {
       }
       const roof = pet.inside ? this.homes.roofOf?.(pet.input.id) ?? null : null;
       // with an unread "!" on top of the head, the emote floats beside it instead of over it
-      pet.bubble.update(dt, roof ?? actor.getBodyWorld().top, reducedMotion, 0, pet.badge.visible ? 22 : 0);
+      pet.bubble.update(dt, roof ?? actor.getBodyWorld().top, rm, 0, pet.badge.visible ? 22 : 0);
       // lit window while the pet is home (stronger at night)
       const front = pet.inside ? this.homes.frontOf?.(pet.input.id) ?? null : null;
       pet.glow.visible = !!front;
       if (front) {
         pet.glow.position.copy(front);
-        const flick = reducedMotion ? 1 : 0.92 + Math.sin(this.time * 3 + pet.input.id) * 0.08;
+        const flick = rm ? 1 : 0.92 + Math.sin(this.time * 3 + pet.input.id) * 0.08;
         pet.glow.material.opacity = (period === "night" ? 0.75 : period === "sunset" ? 0.5 : 0.28) * flick;
       }
       pet.zzz.visible = pet.input.routineSlot === "sleep" && !pet.input.activity && !pet.inside;
-      pet.zzz.position.set(p.x + 0.8, headY + 0.2 + (reducedMotion ? 0 : (this.time * 0.4 + pet.input.id) % 1) * 0.5, p.z);
-      (pet.zzz.material as THREE.SpriteMaterial).opacity = reducedMotion ? 1 : 1 - ((this.time * 0.4 + pet.input.id) % 1);
+      pet.zzz.position.set(p.x + 0.8, headY + 0.2 + (rm ? 0 : (this.time * 0.4 + pet.input.id) % 1) * 0.5, p.z);
+      (pet.zzz.material as THREE.SpriteMaterial).opacity = rm ? 1 : 1 - ((this.time * 0.4 + pet.input.id) % 1);
     }
   }
 

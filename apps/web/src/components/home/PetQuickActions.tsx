@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { formatApiError, togglePetDesktop } from "@/lib/apiClient";
-import { MAX_DESKTOP_PETS } from "@/lib/contracts";
+import { MAX_DESKTOP_PETS, type CommitmentDto } from "@/lib/contracts";
 import type { PetSummary } from "@/lib/pets";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
@@ -11,6 +11,9 @@ import { Icon } from "@/components/shell/Icon";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { josa } from "@/components/shell/josa";
 import { haptic } from "@/components/shell/haptics";
+import { CommitmentCard } from "@/components/chat/CommitmentCard";
+import { actOnCommitment, fetchPetCommitments } from "@/components/chat/v4AgentApi";
+import styles from "@/components/chat/agentUi.module.css";
 import { useLifeState } from "@/hooks/useLifeState";
 import { AgendaList, Meter } from "./AgendaList";
 import { ActivityNow, DiaryFeed, NeedsBars } from "./LifeWidgets";
@@ -71,15 +74,60 @@ export function useDesktopToggle() {
   return { toggle, busyId };
 }
 
-/** H2 빠른 보기 (UX spec §7.4). */
+/** H2 빠른 보기 (UX spec §7.4): commitments, honest AgendaList, and native sheet links. */
 export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () => void }) {
   const sheets = useSheets();
   const village = useVillage();
-  const { now } = useSession();
+  const toast = useToast();
+  const { nickname, now, lastEvent } = useSession();
   const life = useLifeState(pet.id);
   const { toggle, busyId } = useDesktopToggle();
+  const [commitments, setCommitments] = useState<CommitmentDto[]>([]);
   const meal = isMealCategory(pet.category);
   const saju = isSajuCategory(pet.category);
+
+  const loadCommitments = useCallback(async () => {
+    if (!nickname) return;
+    try {
+      setCommitments(await fetchPetCommitments(nickname, pet.id));
+    } catch {
+      // keep existing list on transient error
+    }
+  }, [nickname, pet.id]);
+
+  useEffect(() => {
+    void loadCommitments();
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ petId?: number }>).detail;
+      if (!detail?.petId || detail.petId === pet.id) void loadCommitments();
+    };
+    window.addEventListener("respec:commitments-changed", onChanged);
+    return () => window.removeEventListener("respec:commitments-changed", onChanged);
+  }, [loadCommitments, pet.id]);
+
+  useEffect(() => {
+    if (lastEvent?.type === "commitment_updated" && (!lastEvent.petId || lastEvent.petId === pet.id)) {
+      void loadCommitments();
+    }
+  }, [lastEvent, loadCommitments, pet.id]);
+
+  const handleCommitmentAction = async (commitmentId: number, action: "accept" | "snooze" | "cancel") => {
+    if (!nickname) return;
+    try {
+      await actOnCommitment(nickname, pet.id, commitmentId, action);
+      await loadCommitments();
+      toast.show(
+        action === "accept"
+          ? "약속을 수락했어요"
+          : action === "snooze"
+            ? "확인 시각을 조금 미뤘어요"
+            : "약속을 취소했어요",
+        "success"
+      );
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
+    }
+  };
 
   return (
     <div className="rs-quick">
@@ -103,6 +151,16 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
           <Meter label="에너지" value={life?.energy ?? 60} tone="brand" />
         </div>
       )}
+      {commitments.length > 0 ? (
+        <section className={styles.commitmentSection} aria-label={`${pet.name}와 맺은 약속`}>
+          <div className={styles.commitmentHead}>
+            <h4>함께 지키는 약속</h4>
+          </div>
+          {commitments.map((c) => (
+            <CommitmentCard key={c.id} commitment={c} onAction={(id, action) => handleCommitmentAction(id, action)} />
+          ))}
+        </section>
+      ) : null}
       <AgendaList name={pet.name} state={life} now={now} />
       <DiaryFeed petId={pet.id} petName={pet.name} now={now} />
       <div className="rs-quick__secondary">

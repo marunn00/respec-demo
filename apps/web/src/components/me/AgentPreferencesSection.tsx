@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import type { AutonomyLevel, PetPreferencesDto } from "@/lib/contracts";
+import { formatApiError } from "@/lib/apiClient";
 import { useSession } from "@/components/shell/AppSession";
 import { Icon } from "@/components/shell/Icon";
 import { PetAvatar } from "@/components/shell/PetAvatar";
@@ -65,6 +66,8 @@ export function AgentPreferencesSection() {
       const next = await patchPetPreferences(nickname, activePet.id, { autonomyLevel: level });
       setPrefs(next);
       toast.show(`${activePet.name} 연락 빈도를 '${AUTONOMY_OPTIONS.find((o) => o.value === level)?.label}'(으)로 바꿨어요`, "success");
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
     } finally {
       setBusy(false);
     }
@@ -77,6 +80,8 @@ export function AgentPreferencesSection() {
       const next = await unmutePetIntent(nickname, activePet.id, intent);
       setPrefs(next);
       toast.show(`'${label}' 연락을 다시 받을게요`, "success");
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
     } finally {
       setBusy(false);
     }

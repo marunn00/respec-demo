@@ -49,7 +49,7 @@ describe("per-pet lit atlas and single-pass unlit shader", () => {
     resetPetLitPerfStats();
   });
 
-  it("assigns 48 distinct, non-overlapping normalized UV rects across all states and facings", () => {
+  it("assigns 80 distinct, non-overlapping normalized UV rects across all states and 5 unmirrored facings", () => {
     const seen = new Set<number>();
     const rects = new Set<string>();
     const defs: [AnimState, number, boolean][] = [
@@ -70,7 +70,7 @@ describe("per-pet lit atlas and single-pass unlit shader", () => {
       ["rest", 0, false],
       ["rest", 1, false],
     ];
-    for (const facing of ["front", "back", "right"] as const) {
+    for (const facing of ["front", "back", "right", "front_right", "back_right"] as const) {
       for (const [state, idx, blink] of defs) {
         const cell = atlasCellIndex(state, idx, facing, blink);
         expect(cell).toBeGreaterThanOrEqual(0);
@@ -88,10 +88,11 @@ describe("per-pet lit atlas and single-pass unlit shader", () => {
     expect(rects.size).toBe(ATLAS_CELL_COUNT);
   });
 
-  it("packs all 48 lit frames into 512x384 RGBA/litA/litB buffers + ramp LUT", () => {
+  it("packs all 80 lit frames into 512x640 RGBA/litA/litB buffers + ramp LUT", () => {
     const packed = packPetLitAtlasData(SAMPLE_GENOME, SAMPLE_WEARABLES);
     expect(packed.width).toBe(ATLAS_W);
     expect(packed.height).toBe(ATLAS_H);
+    expect(ATLAS_CELL_COUNT).toBe(80);
     expect(packed.color.length).toBe(ATLAS_W * ATLAS_H * 4);
     expect(packed.litA.length).toBe(ATLAS_W * ATLAS_H * 4);
     expect(packed.litB.length).toBe(ATLAS_W * ATLAS_H * 4);
@@ -117,7 +118,7 @@ describe("per-pet lit atlas and single-pass unlit shader", () => {
     tex.dispose();
   });
 
-  it("uploads 0 textures when switching animation frames and mirrored facings via PetLitAtlas", () => {
+  it("uploads 0 textures when switching animation frames across all 8 facings via PetLitAtlas", () => {
     const bounds: WanderBounds = {
       mode: "room",
       minX: -3,
@@ -133,6 +134,7 @@ describe("per-pet lit atlas and single-pass unlit shader", () => {
       1,
       bounds
     );
+    expect(actor.facings8).toBe(true);
     expect(actor.hitMesh.material).toBeInstanceOf(THREE.ShaderMaterial);
     expect(actor.hitMesh.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial);
 
@@ -140,9 +142,9 @@ describe("per-pet lit atlas and single-pass unlit shader", () => {
     actor.setLit(true);
     resetPetLitPerfStats();
 
-    // Exercise walk + happy + talk across all 4 cardinal directions (including left mirror)
+    // Exercise walk + happy + talk across all 8 facings (cardinals + 3/4 diagonals, including mirrors)
     const states: AnimState[] = ["idle", "walk", "happy", "talk", "rest"];
-    const yaws = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+    const yaws = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, Math.PI, -(3 * Math.PI) / 4, -Math.PI / 2, -Math.PI / 4];
     for (const s of states) {
       actor.setPose(s);
       for (const y of yaws) {
