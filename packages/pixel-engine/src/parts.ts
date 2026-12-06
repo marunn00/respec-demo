@@ -1,4 +1,4 @@
-import { FIXED_SWATCHES, type PetPalette } from "./palettes";
+import { FIXED_SWATCHES, resolvePetPalette, type PetPalette } from "./palettes";
 import { PixelGrid } from "./primitives";
 import type { DirectionalAnchors, FrameMotion } from "./speciesSprites";
 import type { AnimState, FacingView } from "./types";
@@ -471,6 +471,59 @@ export function drawBackWearable(
           G: sw.goldMain,
         }
       );
+      break;
+    }
+    case "clover_rain_cape": {
+      const capeMap = {
+        L: [158, 224, 245, 255] as const,
+        M: [114, 183, 217, 255] as const,
+        S: [66, 128, 173, 255] as const,
+        R: sw.capLight,
+        G: sw.goldLight,
+        K: k,
+      };
+      if (view === "back") {
+        grid.drawStamp(
+          bx - 9,
+          sy - 2,
+          [
+            "..KKKKKKKKKKKKK..",
+            ".KLLLLLLLLLLLLLK.",
+            ".KLMMMMMMMMMMMMK.",
+            "KLMRRMMMMGGGMMMSS",
+            "KLMLLMMMMMMMMMMSS",
+            "KSMMMGGGGMMMMMMMS",
+            "KSSSSSSSSSSSSSSSS",
+            ".KKKKKKKKKKKKKKK.",
+          ],
+          capeMap
+        );
+      } else if (view === "side") {
+        grid.drawStamp(
+          bx - 8,
+          sy - 1,
+          [
+            "..KKLLK",
+            ".KLMMMK",
+            "KLMRMGK",
+            "KLMLLMK",
+            "KSSSSSK",
+          ],
+          capeMap
+        );
+      } else {
+        grid.drawStamp(
+          sx - 12,
+          sy - 1,
+          [
+            "..LLLL........LLLL..",
+            ".LMMGMS......SMGMMS.",
+            "SMMMMMSS....SSMMMMMS",
+            "SSSSSSSS....SSSSSSSS",
+          ],
+          capeMap
+        );
+      }
       break;
     }
   }
@@ -1017,7 +1070,71 @@ export function drawHeadWearable(
       );
       break;
     }
+    case "clover_crown_leaf": {
+      grid.drawStamp(
+        cx - 6,
+        topY - 3,
+        [
+          "..LL.LL..LL.LL..",
+          ".KLLMKKLLKKMMLK.",
+          ".KMMMGMMMMGMMMK.",
+          "..KSSSSSSSSSSK..",
+        ],
+        {
+          K: k,
+          L: [148, 224, 152, 255] as const,
+          M: [95, 181, 115, 255] as const,
+          S: [55, 122, 74, 255] as const,
+          G: sw.goldLight,
+        }
+      );
+      break;
+    }
   }
+}
+
+const ICON_ANCHORS: DirectionalAnchors = {
+  headX: 32,
+  headTopY: 26,
+  leftEyeX: 25,
+  rightEyeX: 36,
+  eyeY: 31,
+  mouthX: 32,
+  mouthY: 36,
+  cheekY: 35,
+  sideEyeX: 35,
+  sideEyeY: 31,
+  shoulderY: 33,
+  backX: 32,
+  backY: 38,
+  tailX: 32,
+  tailY: 46,
+};
+
+/**
+ * Renders any catalog wearable (`head`, `face`, or `back`) isolated on a clean 64×64 RGBA buffer
+ * with zero WebGL dependencies, used by the catalog item thumbnailer.
+ */
+export function composeWearableIcon(wearableId: string): Uint8ClampedArray | null {
+  if (!wearableId) return null;
+  const grid = new PixelGrid(64);
+  const palette = resolvePetPalette({
+    species: "fox",
+    formStage: 1,
+    paletteId: "default",
+    rarity: "common",
+    traits: { headGear: "none", tailBack: "tail_1", auraWing: "none", eyes: "default", effect: "none" },
+    archetype: "default",
+  });
+  drawHeadWearable(grid, wearableId, ICON_ANCHORS, palette, "front");
+  drawFaceWearable(grid, wearableId, ICON_ANCHORS, "front");
+  drawBackWearable(grid, wearableId, ICON_ANCHORS, 0, 0, "back", palette.outline);
+
+  let opaque = 0;
+  for (let i = 3; i < grid.data.length; i += 4) {
+    if (grid.data[i] > 0) opaque++;
+  }
+  return opaque > 0 ? grid.data : null;
 }
 
 /** Draws clustered (2px+ connected, zero 1px orphan) foreground effects + happy/rest particles. */
