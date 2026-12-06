@@ -463,3 +463,49 @@ export interface HouseDecorDto {
 
 /** Weekly recap. GET /api/recap/weekly?nickname=&week=YYYY-MM-DD (KST Monday) → { ok, recap: WeeklyRecapDto }. Source: lib/recap.ts (BE-2). */
 export type { WeeklyRecapDto } from "./recap";
+
+// ───────────────────────── 대화 UI v4.2: A2UI-lite (docs/v4/chat-a2ui-plan.md) ─────────────────────────
+// Inspired by Google's A2UI: the pet (agent) sends a declarative surface; each client (web chat, Mac chat)
+// renders it with its own native components. No code is sent, only data from a fixed catalog.
+
+export interface ChatActionDto {
+  /** send_message {text} · open_sheet {sheet, petId?} · commitment {id, action} · log_water {} ·
+   *  set_outing_time {time?} · submit {formId} (uses the surface data model) · show_day {offset} */
+  name: string;
+  context?: Record<string, unknown>;
+}
+
+export type ChatComponentDto = { id: string } & (
+  | { type: "Card"; children: string[]; tone?: "saju" | "weather" | "meal" | "neutral" }
+  | { type: "Column" | "Row"; children: string[]; gap?: "s" | "m" }
+  | { type: "Text"; text: string; style?: "title" | "body" | "caption" | "emphasis" }
+  | { type: "Stat"; label: string; value: string; hint?: string }
+  | { type: "Meter"; label: string; value: number; tone?: "good" | "calm" | "warn" } // value 0..1
+  | { type: "Timeline"; items: { time: string; label: string; icon?: string; emphasis?: boolean }[] }
+  | { type: "Chips"; options: { label: string; action: ChatActionDto }[] }
+  | { type: "Button"; label: string; action: ChatActionDto; variant?: "primary" | "secondary" }
+  | { type: "ChoicePicker"; bind: string; options: { value: string; label: string }[]; multiple?: boolean; label?: string }
+  | { type: "Stepper"; bind: string; min: number; max: number; step: number; label: string; unit?: string }
+  | { type: "TextField"; bind: string; placeholder?: string; label?: string }
+  | { type: "Divider" }
+);
+
+/** One renderable surface attached to a pet message. Components are a flat list (adjacency by id). */
+export interface ChatSurfaceDto {
+  version: "a2ui-lite/1";
+  surfaceId: string;
+  root: string;
+  components: ChatComponentDto[];
+  /** Data model the inputs bind to (bind = key). Sent back with "submit" actions. */
+  data?: Record<string, string | number | boolean | string[] | null>;
+  /** Once acted on, clients show the surface read-only with this caption (e.g. "수락했어요"). */
+  resolved?: { label: string; at: string } | null;
+}
+
+/** POST /api/pets/[id]/chat/action { nickname, messageId, surfaceId, action, data? }
+ *  → same response shape as POST /api/pets/[id]/chat (reply, replyParts, surface?, …). Chat history items
+ *  (GET /api/pets/[id]/chat) carry `surface?: ChatSurfaceDto | null`; replies may also carry `suggestions?: ChatActionDto-labelled chips`. */
+export interface ChatSuggestionDto {
+  label: string;
+  action: ChatActionDto;
+}
