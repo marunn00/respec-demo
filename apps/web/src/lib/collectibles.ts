@@ -29,15 +29,8 @@ const COLLECTIBLE_SPAWN_TILES: readonly { tileX: number; tileZ: number }[] = [
 
 const DAILY_COLLECTIBLE_COUNT = 4;
 
-export interface WorldCollectibleDto {
-  id: number;
-  itemKey: string;
-  kind: CollectionKind;
-  name: string;
-  rarity: 1 | 2 | 3;
-  tileX: number;
-  tileZ: number;
-}
+export type { WorldCollectibleDto } from "./contracts";
+import type { WorldCollectibleDto } from "./contracts";
 
 function hashSeed(text: string): number {
   let h = 2166136261;

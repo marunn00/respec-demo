@@ -152,8 +152,8 @@ export interface VillageEngineApi {
   setGifts?(gifts: { id: number; petId: number; itemKey: string }[]): void;
   onGiftTap?(cb: (giftId: number) => void): () => void;
   /** Today's world collectibles spawned on the island (tap to collect). */
-  setCollectibles?(items: { id: string; itemKey: string; tileX: number; tileZ: number }[]): void;
-  onCollectibleTap?(cb: (id: string) => void): () => void;
+  setCollectibles?(items: { id: number; itemKey: string; tileX: number; tileZ: number }[]): void;
+  onCollectibleTap?(cb: (id: number) => void): () => void;
   /** Plaza notice board (opens today's 한판 / news). */
   onBoardTap?(cb: () => void): () => void;
   /** 64px pixel thumbnail (data URL) of a catalog item for drawers and the collection book. */
@@ -418,4 +418,16 @@ export interface RewardDto {
 export interface WalletDto {
   points: number;
   clovers: number;
+}
+
+/** Daily items spawned on the island. GET /api/village/collectibles?nickname= → { ok, date, collectibles: WorldCollectibleDto[] }
+ *  POST /api/village/collectibles/collect { nickname, collectibleId } → { ok, collectibleId, entry: CollectionEntryDto, reward: RewardDto } */
+export interface WorldCollectibleDto {
+  id: number;
+  itemKey: string;
+  kind: CollectionKind;
+  name: string;
+  rarity: 1 | 2 | 3;
+  tileX: number;
+  tileZ: number;
 }
