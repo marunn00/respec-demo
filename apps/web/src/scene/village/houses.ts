@@ -9,6 +9,7 @@ import { getBuildTexture, getWindowGlowMask, paintIcon, pixelTexture, type Build
 import { gableEnd, gableRoof, MeshBatcher, scaleUv, worldBox, type Tint } from "./batch";
 import { patchWorldMaterial, type WorldUniforms } from "./worldShader";
 import { surfaceY, tileToWorld, WATER_Y } from "./terrain";
+import { PixelQuadParticles } from "./effects";
 
 export interface HouseHit {
   lotId: number;
@@ -23,6 +24,10 @@ export interface PropsBuild {
   group: THREE.Group;
   /** warm light sources (lanterns, hearth, crystal) — world positions, for lit pet sprites */
   lights: THREE.Vector3[];
+  /** world origins of chimneys/hearths (for avoiding smoke overlap on bubbles) */
+  chimneys: THREE.Vector3[];
+  /** hit proxy for the plaza notice board */
+  boardTarget: THREE.Object3D | null;
   playBuild(lotId: number, reducedMotion: boolean): Promise<void>;
   /** wind (km/h) for anemometers, weather vanes and windsocks */
   setWind(kmh: number): void;
@@ -31,7 +36,7 @@ export interface PropsBuild {
   hitTargets: THREE.Object3D[];
   houses: Map<number, HouseHit>; // by lotId
   veggies: { x: number; z: number; v: number }[];
-  update(dt: number, t: number, glow: number, night: number, reducedMotion: boolean): void;
+  update(dt: number, t: number, glow: number, night: number, reducedMotion: boolean, px?: number): void;
   dispose(): void;
 }
 
@@ -182,7 +187,9 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   const smokeTex = pixelTexture(paintIcon("smoke"));
   disposables.push(smokeTex);
   const smoke: { sprite: THREE.Sprite; origin: THREE.Vector3; age: number; life: number }[] = [];
+  const chimneys: THREE.Vector3[] = [];
   const addChimney = (x: number, y: number, z: number) => {
+    chimneys.push(new THREE.Vector3(x, y, z));
     for (let i = 0; i < 7; i++) {
       const mat = new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0.0, color: "#f4f1ea" });
       const s = new THREE.Sprite(mat);
@@ -195,7 +202,11 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
 
   /* ───────── flags ───────── */
   const flags: { mesh: THREE.Mesh; ph: number }[] = [];
-  const flagMat = new THREE.MeshLambertMaterial({ map: getBuildTexture("starFlag"), side: THREE.DoubleSide, alphaTest: 0.5 });
+  const flagMat = patchWorldMaterial(
+    new THREE.MeshLambertMaterial({ map: getBuildTexture("starFlag"), side: THREE.DoubleSide, alphaTest: 0.5 }),
+    uniforms,
+    { cloud: true }
+  );
   disposables.push(flagMat);
 
   /* ───────── badges (+ over empty lots) ───────── */
@@ -204,6 +215,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   const badges: { sprite: THREE.Sprite; y: number; ph: number }[] = [];
 
   const hitTargets: THREE.Object3D[] = [];
+  let boardTarget: THREE.Object3D | null = null;
   const houseGroups = new Map<number, THREE.Group>();
   let windKmh = 8;
   const houses = new Map<number, HouseHit>();
@@ -224,12 +236,12 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   /* ───────── weather station cottage (weather pet) ───────── */
   const spinners: { obj: THREE.Object3D; kind: "anemo" | "vane" | "sock"; base: number }[] = [];
   const stationMats = {
-    metal: new THREE.MeshLambertMaterial({ color: "#c7ccd2" }),
-    dark: new THREE.MeshLambertMaterial({ color: "#4a4f5a" }),
-    cup: new THREE.MeshLambertMaterial({ color: "#f2f4f7" }),
-    sockA: new THREE.MeshLambertMaterial({ color: "#f08a3c", side: THREE.DoubleSide }),
-    sockB: new THREE.MeshLambertMaterial({ color: "#fbf6ec", side: THREE.DoubleSide }),
-    vane: new THREE.MeshLambertMaterial({ color: "#d1a645" }),
+    metal: patchWorldMaterial(new THREE.MeshLambertMaterial({ color: "#c7ccd2" }), uniforms, { cloud: true }),
+    dark: patchWorldMaterial(new THREE.MeshLambertMaterial({ color: "#4a4f5a" }), uniforms, { cloud: true }),
+    cup: patchWorldMaterial(new THREE.MeshLambertMaterial({ color: "#f2f4f7" }), uniforms, { cloud: true }),
+    sockA: patchWorldMaterial(new THREE.MeshLambertMaterial({ color: "#f08a3c", side: THREE.DoubleSide }), uniforms, { cloud: true }),
+    sockB: patchWorldMaterial(new THREE.MeshLambertMaterial({ color: "#fbf6ec", side: THREE.DoubleSide }), uniforms, { cloud: true }),
+    vane: patchWorldMaterial(new THREE.MeshLambertMaterial({ color: "#d1a645" }), uniforms, { cloud: true }),
   };
   Object.values(stationMats).forEach((m) => disposables.push(m));
   const liveBox = (parent: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
@@ -519,7 +531,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   }
 
   /* ───────── plaza + decor props ───────── */
-  let fountainSpray: THREE.Points | null = null;
+  let fountainSpray: PixelQuadParticles | null = null;
   const sprayData: { ph: number; sp: number; a: number }[] = [];
   let fountainWater: THREE.Mesh | null = null;
   const w0 = tileToWorld(0, 0);
@@ -540,16 +552,11 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
         group.add(fountainWater);
         disposables.push(fwMat, fountainWater.geometry);
         const n = 40;
-        const pos = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) sprayData.push({ ph: i / n, sp: 0.8 + hash2(i, 1, 1) * 0.5, a: hash2(i, 2, 2) * Math.PI * 2 });
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-        const pm = new THREE.PointsMaterial({ color: "#e9fbff", size: 4, sizeAttenuation: false, transparent: true, opacity: 0.9, depthWrite: false });
-        fountainSpray = new THREE.Points(g, pm);
-        fountainSpray.position.set(x, y, z);
-        fountainSpray.frustumCulled = false;
-        group.add(fountainSpray);
-        disposables.push(g, pm);
+        fountainSpray = new PixelQuadParticles(n, { renderOrder: 7 });
+        fountainSpray.mesh.position.set(x, y, z);
+        group.add(fountainSpray.mesh);
+        disposables.push(fountainSpray);
         break;
       }
       case "notice": {
@@ -561,6 +568,13 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
         scaleUv(g, 1, 1);
         batch.add(g, "notice", { position: [x, y + 0.95, z + 0.035] });
         batch.add(gableRoof(1.3, 0.3, 0.22, 0.06), "roofRed", { position: [x, y + 1.5, z] });
+        const bHitGeom = new THREE.BoxGeometry(1.5, 1.75, 0.7);
+        const bHit = new THREE.Mesh(bHitGeom, hitMat);
+        bHit.position.set(x, y + 0.88, z);
+        bHit.userData = { kind: "notice_board" };
+        group.add(bHit);
+        boardTarget = bHit;
+        disposables.push(bHitGeom);
         break;
       }
       case "bench": {
@@ -693,6 +707,8 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   return {
     group,
     lights: glows.map((g) => g.sprite.position.clone()),
+    chimneys,
+    boardTarget,
     hitTargets,
     houses,
     veggies,
@@ -729,9 +745,10 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     setWind(kmh: number) {
       windKmh = kmh;
     },
-    update(dt, t, glow, night, reducedMotion) {
+    update(dt, t, glow, night, reducedMotion, px = 1 / 32) {
       // weather station: anemometer spins with the wind, vane hunts, windsock lifts
       const wf = Math.max(0, Math.min(1, windKmh / 35));
+      const windPush = Math.max(0, Math.min(1.5, windKmh / 24));
       for (const sp of spinners) {
         if (sp.kind === "anemo") sp.obj.rotation.y += reducedMotion ? 0 : dt * (0.6 + wf * 9);
         else if (sp.kind === "vane") sp.obj.rotation.y = sp.base + (reducedMotion ? 0 : Math.sin(t * 0.35) * (0.25 + wf * 0.5) + Math.sin(t * 1.7) * 0.08 * wf);
@@ -758,31 +775,36 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
         (g.sprite.material as THREE.SpriteMaterial).opacity = lit * 0.85 * flicker;
         if (g.pool) (g.pool.material as THREE.MeshBasicMaterial).opacity = lit * 0.5 * flicker;
       }
-      // smoke
+      // smoke responds to real wind speed
       for (const s of smoke) {
         s.age += reducedMotion ? 0 : dt;
         if (s.age > s.life) s.age -= s.life;
         const k = s.age / s.life;
-        s.sprite.position.set(s.origin.x + Math.sin(k * 3 + s.origin.x) * 0.18 + k * 0.35, s.origin.y + k * 1.6, s.origin.z - k * 0.2);
+        const driftX = Math.sin(k * 3 + s.origin.x) * 0.14 + k * (0.28 + windPush * 1.15);
+        const riseY = k * (1.75 - Math.min(0.65, windPush * 0.42));
+        s.sprite.position.set(s.origin.x + driftX, s.origin.y + riseY, s.origin.z - k * 0.2);
         const sc = 0.22 + k * 0.45;
         s.sprite.scale.set(sc, sc, 1);
         const m = s.sprite.material as THREE.SpriteMaterial;
         m.opacity = (k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85) * (reducedMotion ? 0.45 : 0.7);
         m.color.setRGB(0.95 - night * 0.45, 0.94 - night * 0.42, 0.92 - night * 0.35);
       }
-      for (const f of flags) f.mesh.rotation.y = reducedMotion ? 0.2 : Math.sin(t * 2.1 + f.ph) * 0.35 + 0.15;
+      for (const f of flags) {
+        f.mesh.rotation.y = reducedMotion ? 0.2 : Math.sin(t * (2.0 + windPush * 4.5) + f.ph) * (0.22 + windPush * 0.25) + 0.15;
+      }
       for (const b of badges) b.sprite.position.y = b.y + (reducedMotion ? 0 : Math.sin(t * 2.4 + b.ph) * 0.08);
       if (fountainSpray) {
-        const arr = fountainSpray.geometry.attributes.position.array as Float32Array;
         for (let i = 0; i < sprayData.length; i++) {
           const s = sprayData[i];
           const k = reducedMotion ? s.ph : (t * 0.6 * s.sp + s.ph) % 1;
           const r = 0.12 + k * 0.62;
-          arr[i * 3] = Math.cos(s.a) * r;
-          arr[i * 3 + 1] = 1.32 + Math.sin(k * Math.PI) * 0.38 - k * 0.85;
-          arr[i * 3 + 2] = Math.sin(s.a) * r;
+          const x = Math.cos(s.a) * r;
+          const y = 1.32 + Math.sin(k * Math.PI) * 0.38 - k * 0.85;
+          const z = Math.sin(s.a) * r;
+          const fade = k < 0.75 ? 0.92 : Math.max(0, (1 - k) / 0.25) * 0.92;
+          fountainSpray.setParticle(i, x, y, z, 0.85, 0.96, 1.0, fade * (1 - night * 0.25), k < 0.5 ? 1.5 : 1.0);
         }
-        fountainSpray.geometry.attributes.position.needsUpdate = true;
+        fountainSpray.commit(px);
       }
       if (fountainWater) (fountainWater.material as THREE.MeshBasicMaterial).color.setRGB(0.5 - night * 0.3, 0.84 - night * 0.45, 0.9 - night * 0.35);
     },

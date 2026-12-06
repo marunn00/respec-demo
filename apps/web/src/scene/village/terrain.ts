@@ -9,6 +9,8 @@ import { patchWorldMaterial, type WorldUniforms } from "./worldShader";
 import { MeshBatcher, worldBox } from "./batch";
 
 export const WATER_Y = -0.3;
+export const HEIGHT_MIN = -0.5;
+export const HEIGHT_MAX = 1.5;
 const BOTTOM_Y = -0.75;
 const HALF = VILLAGE_SIZE / 2;
 
@@ -74,7 +76,44 @@ function family(t: TileKind | undefined): Family {
 export interface TerrainBuild {
   group: THREE.Group;
   waterMaterial: THREE.ShaderMaterial;
+  heightMap: THREE.DataTexture;
   dispose(): void;
+}
+
+/** Pure height + openness map (24×24 RGBA) for GPU rain splash placement. */
+export function buildHeightMapData(layout: VillageLayout): { data: Uint8Array; size: number } {
+  const N = layout.size;
+  const data = new Uint8Array(N * N * 4);
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      const t = layout.tiles[z][x];
+      let y: number;
+      if (t === "water") y = WATER_Y + 0.02;
+      else if (t === "bridge") y = 0.08;
+      else if (t === "sand") y = -0.105;
+      else if (stairDir(layout, x, z)) y = 0.52;
+      else y = topY(layout, x, z) + 0.02;
+      const norm = Math.max(0, Math.min(1, (y - HEIGHT_MIN) / (HEIGHT_MAX - HEIGHT_MIN)));
+      const open = !layout.blocked[z][x] || t === "water" || t === "bridge" ? 255 : 0;
+      const i = (z * N + x) * 4;
+      data[i] = Math.round(norm * 255);
+      data[i + 1] = open;
+      data[i + 2] = 0;
+      data[i + 3] = 255;
+    }
+  }
+  return { data, size: N };
+}
+
+export function buildHeightMapTexture(layout: VillageLayout): THREE.DataTexture {
+  const { data, size } = buildHeightMapData(layout);
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emptyLots: { x: number; z: number }[]): TerrainBuild {
@@ -85,6 +124,7 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
   const nor: number[] = [];
   const uvs: number[] = [];
   const col: number[] = [];
+  const sandAttr: number[] = [];
 
   const soilTiles = new Set<string>();
   for (const lot of emptyLots) for (let z = lot.z; z < lot.z + 3; z++) for (let x = lot.x; x < lot.x + 3; x++) soilTiles.add(`${x},${z}`);
@@ -98,7 +138,8 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
     cell: number,
     vRange: [number, number] = [0, 1],
     shade: [number, number, number, number] = [1, 1, 1, 1],
-    rotate = 0
+    rotate = 0,
+    isSand = 0
   ) => {
     const [u0, v0c, u1, v1c] = cellUv(cell);
     const vh = v1c - v0c;
@@ -120,6 +161,7 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
       nor.push(...n);
       uvs.push(...vuv[i]);
       col.push(vs[i], vs[i], vs[i]);
+      sandAttr.push(isSand);
     }
   };
 
@@ -183,7 +225,8 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
           tileTopCell(x, z),
           [0, 1],
           [ao(-1, 1), ao(1, 1), ao(1, -1), ao(-1, -1)],
-          rot
+          rot,
+          t === "sand" ? 1 : 0
         );
       } else {
         // four steps rising toward the plateau
@@ -267,7 +310,9 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
             s.n,
             cell,
             [1 - hseg, 1],
-            [shBot, shBot, shTop, shTop]
+            [shBot, shBot, shTop, shTop],
+            0,
+            fam === "sand" ? 1 : 0
           );
           remaining -= hseg;
           yTop = yBot;
@@ -282,12 +327,28 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
   geom.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
   geom.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geom.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geom.setAttribute("aSand", new THREE.Float32BufferAttribute(sandAttr, 1));
   geom.computeBoundingSphere();
   const terrainMat = patchWorldMaterial(
     new THREE.MeshLambertMaterial({ map: getTerrainAtlas(), vertexColors: true, side: THREE.DoubleSide }),
     uniforms,
     { cloud: true }
   );
+  // Keep beach sand distinct from snowy grass under winter snow (without modifying worldShader.ts)
+  const prevTerrainCompile = terrainMat.onBeforeCompile;
+  terrainMat.onBeforeCompile = (shader, renderer) => {
+    prevTerrainCompile?.call(terrainMat, shader, renderer);
+    shader.vertexShader = "attribute float aSand;\nvarying float vSand;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\nvSand = aSand;"
+    );
+    shader.fragmentShader =
+      "varying float vSand;\n" +
+      shader.fragmentShader
+        .replace("uSnowCover * 1.35", "uSnowCover * mix(1.35, 0.48, vSand)")
+        .replace("cover * 0.84", "cover * mix(0.84, 0.28, vSand)");
+  };
+  terrainMat.customProgramCacheKey = () => "vg-terrain-sand-v4";
   const terrain = new THREE.Mesh(geom, terrainMat);
   terrain.receiveShadow = true;
   terrain.castShadow = true;
@@ -331,9 +392,12 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
   water.renderOrder = -1;
   group.add(water);
 
+  const heightMap = buildHeightMapTexture(layout);
+
   return {
     group,
     waterMaterial,
+    heightMap,
     dispose() {
       group.traverse((o) => {
         if (o instanceof THREE.Mesh) {
@@ -343,6 +407,7 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
         }
       });
       (waterMaterial.uniforms.uShore.value as THREE.Texture).dispose();
+      heightMap.dispose();
     },
   };
 }
@@ -451,11 +516,12 @@ function buildWaterMaterial(layout: VillageLayout, uniforms: WorldUniforms): THR
         float foam = step(0.18, s) * step(s, 0.62) * step(0.86, ring);
         float edge = step(0.5, s) * step(s, 0.9);
         col = mix(col, uFoam, max(foam * 0.85, edge * (0.55 + 0.45 * step(0.5, h21(floor(p * 4.0) + floor(uTime * 2.0))))));
-        // sparkles
+        // sparkles (shore & river channels only — no open-ocean confetti)
         vec2 cell = floor(p * 4.0);
         float g = h21(cell + floor(uTime * 1.3) * 7.13);
-        float tw = step(0.996, g) * (1.0 - edge);
-        col = mix(col, uGlint, tw * 0.9);
+        float nearShore = smoothstep(0.03, 0.16, s) * (1.0 - edge);
+        float tw = step(0.994, g) * nearShore;
+        col = mix(col, uGlint, tw * 0.85);
         // rain: tiny pixel ripple rings popping up across the surface
         if (uRain > 0.01) {
           vec2 rc = floor(p * 3.0);

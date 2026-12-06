@@ -7,6 +7,7 @@ import { hash2, type VillageLayout } from "./layout";
 import { getSpriteSheet, TEXELS_PER_TILE, type SpriteName } from "./pixelArt";
 import { patchWorldMaterial, type WorldUniforms } from "./worldShader";
 import { isPlaza, surfaceY, tileToWorld } from "./terrain";
+import { PixelQuadParticles } from "./effects";
 
 interface Placement {
   name: SpriteName;
@@ -22,7 +23,7 @@ const SWAY: Record<MatKind, number> = { tree: 0.018, grass: 0.1, rigid: 0 };
 
 export interface NatureBuild {
   group: THREE.Group;
-  update(dt: number, t: number, night: number, reducedMotion: boolean): void;
+  update(dt: number, t: number, night: number, reducedMotion: boolean, px?: number): void;
   dispose(): void;
 }
 
@@ -180,10 +181,8 @@ export function buildNature(
     butterflies.push({ sprite, cx: spot.x, cz: spot.z, r: 0.6 + hash2(i, 1, 4) * 0.9, ph: i * 1.7, sp: 0.5 + hash2(i, 2, 5) * 0.5, y: surfaceY(layout, spot.x, spot.z) });
   }
 
-  /* fireflies */
+  /* fireflies: 1–2 RT px crisp billboard quads */
   const FF = 70;
-  const ffPos = new Float32Array(FF * 3);
-  const ffCol = new Float32Array(FF * 3);
   const ffBase: { x: number; y: number; z: number; ph: number; sp: number }[] = [];
   const treeSpots = layout.decor.filter((d) => d.kind === "tree" || d.kind === "pine" || d.kind === "reeds");
   for (let i = 0; i < FF; i++) {
@@ -193,25 +192,12 @@ export function buildNature(
     const bz = w.z + (hash2(i, 9, 9) - 0.5) * 2.2;
     ffBase.push({ x: bx, y: surfaceY(layout, bx, bz) + 0.4 + hash2(i, 10, 10) * 1.4, z: bz, ph: hash2(i, 11, 11) * 6.28, sp: 0.4 + hash2(i, 12, 12) * 0.6 });
   }
-  const ffGeom = new THREE.BufferGeometry();
-  ffGeom.setAttribute("position", new THREE.BufferAttribute(ffPos, 3));
-  ffGeom.setAttribute("color", new THREE.BufferAttribute(ffCol, 3));
-  const ffMat = new THREE.PointsMaterial({
-    size: 7,
-    sizeAttenuation: false,
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    map: makeDotTexture(),
-  });
-  const fireflies = new THREE.Points(ffGeom, ffMat);
-  fireflies.frustumCulled = false;
-  group.add(fireflies);
+  const fireflies = new PixelQuadParticles(FF, { blending: THREE.AdditiveBlending, renderOrder: 7 });
+  group.add(fireflies.mesh);
 
   return {
     group,
-    update(dt, t, night, reducedMotion) {
+    update(dt, t, night, reducedMotion, px = 1 / 32) {
       const day = 1 - night;
       for (const b of butterflies) {
         b.sprite.visible = day > 0.5;
@@ -221,21 +207,18 @@ export function buildNature(
         const flap = reducedMotion ? 1 : Math.abs(Math.sin(t * 14 + b.ph));
         b.sprite.scale.set(0.08 + 0.2 * flap, 0.26, 1);
       }
-      fireflies.visible = night > 0.05;
-      if (fireflies.visible) {
+      fireflies.mesh.visible = night > 0.05;
+      if (fireflies.mesh.visible) {
         for (let i = 0; i < FF; i++) {
           const f = ffBase[i];
           const tt = reducedMotion ? f.ph : t * f.sp + f.ph;
-          ffPos[i * 3] = f.x + Math.sin(tt * 0.7) * 0.5;
-          ffPos[i * 3 + 1] = f.y + Math.sin(tt * 1.3) * 0.25;
-          ffPos[i * 3 + 2] = f.z + Math.cos(tt * 0.5) * 0.5;
+          const fx = f.x + Math.sin(tt * 0.7) * 0.5;
+          const fy = f.y + Math.sin(tt * 1.3) * 0.25;
+          const fz = f.z + Math.cos(tt * 0.5) * 0.5;
           const blink = Math.max(0, Math.sin(tt * 2.2)) ** 2 * night;
-          ffCol[i * 3] = 1.0 * blink;
-          ffCol[i * 3 + 1] = 0.92 * blink;
-          ffCol[i * 3 + 2] = 0.45 * blink;
+          fireflies.setParticle(i, fx, fy, fz, 1.0 * blink, 0.84 * blink, 0.22 * blink, blink, blink > 0.55 ? 2.0 : 1.0);
         }
-        ffGeom.attributes.position.needsUpdate = true;
-        ffGeom.attributes.color.needsUpdate = true;
+        fireflies.commit(px);
       }
       void dt;
     },
@@ -245,9 +228,7 @@ export function buildNature(
       depthMats.forEach((m) => m.dispose());
       for (const b of butterflies) b.sprite.material.dispose();
       flyTex.dispose();
-      ffGeom.dispose();
-      ffMat.map?.dispose();
-      ffMat.dispose();
+      fireflies.dispose();
     },
   };
 }

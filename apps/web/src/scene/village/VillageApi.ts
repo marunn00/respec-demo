@@ -8,7 +8,7 @@ import type { VillageEngineApi, VillagePetInput } from "../../lib/contracts";
 import { resolveLightingState, type LightingState } from "../clock";
 import { estimateSunTimes, sunStateAt, timeForPeriod, type SunState } from "./sunModel";
 import { WeatherState } from "./weatherState";
-import { ThunderFlash } from "./weatherFx";
+import { ThunderFlash, windStrength } from "./weatherFx";
 import type { WeatherCondition } from "../../lib/contracts";
 import { TextureRegistry } from "../textures";
 import { VfxPool } from "../petBillboard";
@@ -988,7 +988,8 @@ class VillageEngine implements VillageEngineApi {
     this.applyCamera();
 
     const rm = this.opts.reducedMotion;
-    this.world.uniforms.uWind.value = rm ? 0 : 1;
+    const wx = this.weather.mix;
+    this.world.uniforms.uWind.value = windStrength(wx.wind, rm);
     let scene: THREE.Scene;
     if (this.mode === "room" && this.room) {
       const lean = this.opts.petMotion === false ? 0 : PET_LEAN;
@@ -1004,7 +1005,8 @@ class VillageEngine implements VillageEngineApi {
       this.roomBursts?.update(dt);
       scene = this.room.scene;
     } else {
-      this.world.update(dt, rm ? 0 : this.elapsed, rm);
+      const px = 1 / this.densityVillage;
+      const pal = this.world.update(dt, rm ? 0 : this.elapsed, rm, px);
       const lean = this.opts.petMotion === false ? 0 : PET_LEAN;
       this.pets.stretch = 1 / Math.cos(this.pitch - lean);
       this.pets.lift = this.opts.petMotion === false ? 1 : 1 / Math.cos(this.pitch);
@@ -1014,11 +1016,10 @@ class VillageEngine implements VillageEngineApi {
       this.pets.lit = this.opts.litSprites !== false;
       this.pets.lightDir.copy(this.world.sun.position).normalize();
       this.pets.lamps = this.world.props?.lights ?? [];
-      this.pets.lampLevel = this.sun ? Math.min(1, this.sun.glow * 1.2) : 0;
-      this.pets.rain = this.weather.mix.rain + this.weather.mix.snow * 0.6;
+      // Storm overcast raises pal.glow even during the day, so lamp rim lights up properly
+      this.pets.lampLevel = Math.min(1, (pal ? pal.glow : this.sun?.glow ?? 0) * 1.2);
+      this.pets.rain = wx.rain + wx.snow * 0.6;
       // weather particles around the camera target, sized in RT pixels
-      const wx = this.weather.mix;
-      const px = 1 / this.densityVillage;
       this.camTarget.set(this.cam.x, 0, this.cam.z);
       this.world.rain.update(this.elapsed, wx.rain, this.camTarget, wx.wind, px, rm);
       this.world.snow.update(this.elapsed, wx.snow, this.camTarget, wx.wind, px, rm);

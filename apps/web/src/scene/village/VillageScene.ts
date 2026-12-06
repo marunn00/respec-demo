@@ -302,11 +302,13 @@ export class VillageWorld {
     this.terrain = buildTerrain(layout, this.uniforms, empty);
     this.props = buildProps(layout, this.uniforms);
     this.nature = buildNature(layout, this.uniforms, { veggies: this.props.veggies });
+    this.splash.setHeightMap(this.terrain.heightMap, layout.size);
     this.content.add(this.terrain.group, this.props.group, this.nature.group);
     if (this.current) this.applyPalette(this.current);
   }
 
   clear(): void {
+    this.splash.setHeightMap(null);
     this.terrain?.dispose();
     this.props?.dispose();
     this.nature?.dispose();
@@ -356,7 +358,7 @@ export class VillageWorld {
     }
   }
 
-  update(dt: number, t: number, reducedMotion: boolean): Palette | null {
+  update(dt: number, t: number, reducedMotion: boolean, px = 1 / 32): Palette | null {
     this.uniforms.uTime.value = t;
     if (this.current && this.target) {
       const k = 1 - Math.exp(-dt * 2.5);
@@ -366,8 +368,8 @@ export class VillageWorld {
     }
     const p = this.current;
     if (p) {
-      this.props?.update(dt, t, p.glow, p.night, reducedMotion);
-      this.nature?.update(dt, t, p.night, reducedMotion);
+      this.props?.update(dt, t, p.glow, p.night, reducedMotion, px);
+      this.nature?.update(dt, t, p.night, reducedMotion, px);
     }
     return p;
   }

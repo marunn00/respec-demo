@@ -1244,8 +1244,10 @@ export function getWindowGlowMask(round: boolean): THREE.CanvasTexture {
   return tex;
 }
 
-/** Small UI-ish sprites (badge, hearts, zzz, sparkle, smoke, firefly). */
-export function paintIcon(kind: "bang" | "heart" | "star" | "zzz" | "smoke" | "plus" | "note" | "sparkle"): HTMLCanvasElement {
+/** Small UI-ish sprites (badge, hearts, zzz, sparkle, smoke, firefly, drop). */
+export type IconKind = "bang" | "heart" | "star" | "zzz" | "smoke" | "plus" | "note" | "sparkle" | "drop";
+
+export function paintIconPainter(kind: IconKind): Painter {
   const p = new Painter(16, 16);
   switch (kind) {
     case "bang":
@@ -1311,6 +1313,28 @@ export function paintIcon(kind: "bang" | "heart" | "star" | "zzz" | "smoke" | "p
       p.rect(2, 7, 12, 2, "#ffffff");
       p.rect(6, 6, 4, 4, "#ffffff");
       break;
+    case "drop": {
+      // Original 16×16 water drop with hue-shifted cool ramp and dark outline
+      p.rect(7, 2, 2, 2, "#9fd6ff");
+      p.rect(6, 4, 4, 2, "#9fd6ff");
+      p.rect(5, 6, 6, 2, "#6cb4ee");
+      p.rect(4, 8, 8, 4, "#6cb4ee");
+      p.rect(5, 12, 6, 1, "#3d86c6");
+      p.rect(6, 13, 4, 1, "#3d86c6");
+      // Cool shadow on bottom-right
+      p.rect(9, 9, 2, 3, "#3d86c6");
+      p.rect(7, 12, 4, 1, "#3d86c6");
+      // Top-left specular highlight
+      p.px(7, 4, "#e9f6ff");
+      p.rect(6, 6, 2, 3, "#e9f6ff");
+      p.px(5, 8, "#ffffff");
+      p.outline("#244a7a");
+      break;
+    }
   }
-  return p.toCanvas();
+  return p;
+}
+
+export function paintIcon(kind: IconKind): HTMLCanvasElement {
+  return paintIconPainter(kind).toCanvas();
 }
