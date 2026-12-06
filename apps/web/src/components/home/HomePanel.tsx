@@ -19,6 +19,7 @@ import { nextPlanLine, statusLine } from "./homeModel";
 import { activityLine } from "./lifeModel";
 import { NeedsBars } from "./LifeWidgets";
 import { categoryColor, categoryLabel } from "./petColors";
+import { useDesktopToggle } from "./PetQuickActions";
 
 const DOW = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
 
@@ -36,7 +37,15 @@ function moodWord(needs: { hunger: number; energy: number; fun: number; social: 
   return low[1] < 35 ? low[2] : "기분 좋아요";
 }
 
-function PetTile({ pet }: { pet: PetSummary }) {
+function PetTile({
+  pet,
+  onToggleDesktop,
+  desktopBusy,
+}: {
+  pet: PetSummary;
+  onToggleDesktop: (pet: PetSummary) => Promise<void>;
+  desktopBusy: boolean;
+}) {
   const { now } = useSession();
   const sheets = useSheets();
   const life = useLifeState(pet.id);
@@ -74,11 +83,25 @@ function PetTile({ pet }: { pet: PetSummary }) {
         </button>
       </div>
       {life?.needs ? <div className="rs-bento__needs"><NeedsBars needs={life.needs} /></div> : null}
-      {next ? (
-        <span className="rs-bento__next">
-          <Icon name="clock" size={14} stroke={2} /> {next}
-        </span>
-      ) : null}
+      <div className="rs-bento__pet-foot">
+        {next ? (
+          <span className="rs-bento__next">
+            <Icon name="clock" size={14} stroke={2} /> {next}
+          </span>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          className={`rs-bento__desktop${pet.isOnDesktop ? " is-on" : ""}`}
+          aria-pressed={pet.isOnDesktop}
+          disabled={desktopBusy}
+          onClick={() => void onToggleDesktop(pet)}
+        >
+          <Icon name="desktop" size={14} stroke={2} />
+          {pet.isOnDesktop ? "PC에 나와 있음" : "PC로 꺼내기"}
+        </button>
+      </div>
     </article>
   );
 }
@@ -89,6 +112,7 @@ function PetTile({ pet }: { pet: PetSummary }) {
  */
 export function HomePanel({ todayCard }: { todayCard: React.ReactNode }) {
   const { pets, threads, now, loading, devClock, weather } = useSession();
+  const { toggle: toggleDesktop, busyId: desktopBusyId } = useDesktopToggle();
   const k = new Date(now.getTime() + 9 * 3600_000);
   const night = isNightAt(now, weather?.now);
   const news = sortThreads(threads).filter((t) => t.lastMessage).slice(0, 3);
@@ -125,7 +149,12 @@ export function HomePanel({ todayCard }: { todayCard: React.ReactNode }) {
       ) : pets.length ? (
         <section className="rs-bento__pets" aria-label="내 펫">
           {pets.map((p) => (
-            <PetTile key={p.id} pet={p} />
+            <PetTile
+              key={p.id}
+              pet={p}
+              onToggleDesktop={toggleDesktop}
+              desktopBusy={desktopBusyId !== null}
+            />
           ))}
         </section>
       ) : null}

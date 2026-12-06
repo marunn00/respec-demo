@@ -489,6 +489,30 @@ html[data-vt="back"]::view-transition-new(root) {
 }
 .rs-bento__talk:hover { background: var(--surface-2); color: var(--ink); }
 .rs-bento__talk:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rs-bento__desktop {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+}
+.rs-bento__desktop:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+.rs-bento__desktop.is-on {
+  border-color: color-mix(in srgb, var(--pet-color) 48%, transparent);
+  background: color-mix(in srgb, var(--pet-color) 14%, transparent);
+  color: var(--pet-color);
+}
+.rs-bento__desktop:disabled { opacity: 0.55; cursor: progress; }
+.rs-bento__desktop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .rs-bento__pet-top .rs-bento__pet-text { flex: 1 1 auto; }
 .rs-bento__pet .rs-activity__pulse { background: var(--pet-color); }
 
