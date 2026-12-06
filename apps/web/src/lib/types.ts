@@ -54,6 +54,10 @@ export interface CatalogItem {
   slot?: WearableSlot;
   emitsLight?: boolean;
   paletteHex?: string;
+  /** v4: which wallet pays (clovers = rare decor/collection only, never purchasable with money). */
+  currency?: "points" | "clovers";
+  /** v4: where it goes. */
+  zone?: "room" | "yard" | "wearable";
 }
 
 export interface StarterFurniturePlacement {
