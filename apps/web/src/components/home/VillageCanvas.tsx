@@ -13,6 +13,7 @@ import { useVillage } from "./VillageProvider";
 import { categoryColor } from "./petColors";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { consumeFirstValue } from "./firstValue";
+import { measureWorldInsets } from "./worldInsets";
 
 /** Persistent village stage. Lives in the (app) layout so tab switches never re-create the WebGL scene. */
 export function VillageCanvas() {
@@ -167,6 +168,19 @@ export function VillageCanvas() {
     api?.setVillagePets(model.villagePets);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, villageKey]);
+
+  // Refresh viewport insets once home chrome settles after initial session load
+  useEffect(() => {
+    if (!api?.setViewportInsets || pets.length === 0) return;
+    const push = () => api.setViewportInsets?.(measureWorldInsets(true));
+    push();
+    const t1 = window.setTimeout(push, 150);
+    const t2 = window.setTimeout(push, 450);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [api, pets.length]);
 
   useEffect(() => {
     if (!api) return;

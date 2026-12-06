@@ -295,7 +295,7 @@ export class EmoteBubble {
     }
     if (this.thought) {
       this.thought.visible = !this.suppressed;
-      this.thought.position.set(top.x + sidePx * this.unit, y + (this.emote ? 17 : 0) * this.unit, top.z);
+      this.thought.position.set(top.x + sidePx * this.unit, y + (this.emote ? 20 : 0) * this.unit, top.z);
     }
   }
 
@@ -307,7 +307,7 @@ export class EmoteBubble {
   }
 
   get height(): number {
-    return (this.emote ? 17 : 0) + (this.thought ? 25 : 0);
+    return (this.emote ? 20 : 0) + (this.thought ? 25 : 0);
   }
 
   dispose(): void {
@@ -685,12 +685,15 @@ export function clampBubblesToViewport(
   dpr: number,
   chimneys: readonly THREE.Vector3[]
 ): void {
-  const sprites: THREE.Sprite[] = [];
-  activeClampBubbles.forEach((b) => sprites.push(...b.getClampSprites()));
-  activeDialogueBubbles.forEach((s) => {
-    if (s.visible) sprites.push(s);
+  const groups: THREE.Sprite[][] = [];
+  activeClampBubbles.forEach((b) => {
+    const list = b.getClampSprites();
+    if (list.length) groups.push(list);
   });
-  if (!sprites.length) return;
+  activeDialogueBubbles.forEach((s) => {
+    if (s.visible) groups.push([s]);
+  });
+  if (!groups.length) return;
 
   const e = camera.matrixWorld.elements;
   camRight.set(e[0], e[1], e[2]).normalize();
@@ -704,33 +707,46 @@ export function clampBubblesToViewport(
     if (tmpProj.z <= 1) chimneyCss.push(pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr));
   }
 
-  for (const sp of sprites) {
-    tmpProj.copy(sp.position).project(camera);
-    if (tmpProj.z > 1) continue;
-    const css = pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr);
-    const wCss = sp.scale.x * cssPerWorld;
-    const hCss = sp.scale.y * cssPerWorld;
-    const box = {
-      left: css.x - sp.center.x * wCss,
-      right: css.x + (1 - sp.center.x) * wCss,
-      top: css.y - (1 - sp.center.y) * hCss,
-      bottom: css.y + sp.center.y * hCss,
-    };
+  const clampInsets = insets.right > 0 ? { ...insets, right: insets.right + 14 } : insets;
 
-    // Push gently away from chimney smoke plumes
+  for (const grp of groups) {
+    let minL = Infinity;
+    let maxR = -Infinity;
+    let minT = Infinity;
+    let maxB = -Infinity;
+    const vis: THREE.Sprite[] = [];
+    for (const sp of grp) {
+      tmpProj.copy(sp.position).project(camera);
+      if (tmpProj.z > 1) continue;
+      const css = pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr);
+      const wCss = sp.scale.x * cssPerWorld;
+      const hCss = sp.scale.y * cssPerWorld;
+      minL = Math.min(minL, css.x - sp.center.x * wCss);
+      maxR = Math.max(maxR, css.x + (1 - sp.center.x) * wCss);
+      minT = Math.min(minT, css.y - (1 - sp.center.y) * hCss);
+      maxB = Math.max(maxB, css.y + sp.center.y * hCss);
+      vis.push(sp);
+    }
+    if (!vis.length) continue;
+    const box = { left: minL, right: maxR, top: minT, bottom: maxB };
+    const cx = (box.left + box.right) / 2;
+
+    // Push gently away from chimney smoke plumes (keep grouped stack intact)
     for (const c of chimneyCss) {
       const overlapX = box.right > c.x - 20 && box.left < c.x + 28;
       const overlapY = box.bottom > c.y - 42 && box.top < c.y + 10;
       if (overlapX && overlapY) {
-        const pushDx = css.x < c.x ? c.x - 22 - box.right : c.x + 30 - box.left;
+        const pushDx = cx < c.x ? c.x - 22 - box.right : c.x + 30 - box.left;
         box.left += pushDx;
         box.right += pushDx;
-        sp.position.addScaledVector(camRight, pushDx * worldPerCss);
+        for (const sp of vis) sp.position.addScaledVector(camRight, pushDx * worldPerCss);
       }
     }
 
-    const { dx, dy } = computeBubbleClampShift(box, { width, height }, insets, 8);
-    if (dx !== 0) sp.position.addScaledVector(camRight, dx * worldPerCss);
-    if (dy !== 0) sp.position.addScaledVector(camUp, -dy * worldPerCss);
+    const { dx, dy } = computeBubbleClampShift(box, { width, height }, clampInsets, 10);
+    for (const sp of vis) {
+      if (dx !== 0) sp.position.addScaledVector(camRight, dx * worldPerCss);
+      if (dy !== 0) sp.position.addScaledVector(camUp, -dy * worldPerCss);
+    }
   }
 }
