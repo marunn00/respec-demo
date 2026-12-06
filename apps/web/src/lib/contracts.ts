@@ -504,7 +504,7 @@ export type ChatComponentDto = { id: string } & (
   | { type: "Stat"; label: string; value: string; hint?: string }
   | { type: "Meter"; label: string; value: number; tone?: "good" | "calm" | "warn" } // value 0..1
   | { type: "Timeline"; items: { time: string; label: string; icon?: string; emphasis?: boolean }[] }
-  | { type: "Chips"; options: { label: string; action: ChatActionDto }[] }
+  | { type: "Chips"; options: { label: string; action: ChatActionDto; icon?: string }[]; layout?: "row" | "tiles" } // tiles = 2×2 big picks that send at once
   | { type: "Button"; label: string; action: ChatActionDto; variant?: "primary" | "secondary" }
   | { type: "ChoicePicker"; bind: string; options: { value: string; label: string }[]; multiple?: boolean; label?: string }
   | { type: "Stepper"; bind: string; min: number; max: number; step: number; label: string; unit?: string }
@@ -515,7 +515,7 @@ export type ChatComponentDto = { id: string } & (
   | { type: "TimeField"; bind: string; label?: string; stepMinutes?: number } // HH:MM
   | { type: "SearchSelect"; bind: string; label?: string; placeholder?: string; source: "foods"; multiple?: boolean }
   | { type: "Cups"; label: string; filled: number; total: number; action?: ChatActionDto } // water glasses; tap = action
-  | { type: "Slots"; items: { label: string; state: "done" | "empty" | "now"; caption?: string; action?: ChatActionDto }[] } // meal slots, day strip
+  | { type: "Slots"; items: { label: string; state: "done" | "empty" | "now"; caption?: string; icon?: string; action?: ChatActionDto }[]; layout?: "strip" | "wrap" } // strip = 7 equal columns, never wraps // meal slots, day strip
 );
 
 /** One renderable surface attached to a pet message. Components are a flat list (adjacency by id). */
