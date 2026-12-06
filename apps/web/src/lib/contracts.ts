@@ -431,3 +431,21 @@ export interface WorldCollectibleDto {
   tileX: number;
   tileZ: number;
 }
+
+/** 별숲 한판 (daily star-gathering card round). GET /api/clash/today?nickname= → { ok, ...ClashTodayDto, today: ClashTodayDto }
+ *  POST /api/clash/play { nickname, draftCardId, benchKeys } → { ok, ...(see lib/cards/service.ts playClash) }
+ *  House/yard decor: GET/PATCH /api/pets/[id]/house-decor → HouseDecorDto. Source of truth: lib/cards/types.ts (BE-2). */
+export type {
+  ClashElement,
+  ClashCardSource,
+  ClashCardDto,
+  ClashEventDto,
+  ClashRoundDto,
+  ClashResultDto,
+  ClashTodayDto,
+} from "./cards/types";
+
+export interface HouseDecorDto {
+  skinId: string;
+  yard: { id?: number; itemId: string; x: number; z: number; rotation: 0 | 90 | 180 | 270 }[];
+}
