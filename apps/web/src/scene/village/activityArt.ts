@@ -115,117 +115,193 @@ export function paintEmoteBubble(id: EmoteId): HTMLCanvasElement {
   return p.toCanvas();
 }
 
-/** Props are painted on 12×12 (or rod 16×16) grids; bottom-centre is the anchor. */
+/** Props are painted on 16×16 (or rod 24×24) grids with crisp dark outlines; bottom-centre is the anchor. */
 export function paintProp(id: PropId): HTMLCanvasElement {
-  const p = new Painter(id === "rod" ? 22 : 12, id === "rod" ? 22 : 12);
+  const p = new Painter(id === "rod" ? 24 : 16, id === "rod" ? 24 : 16);
   switch (id) {
     case "bowl":
-      p.rect(3, 4, 6, 2, "#fbf6ec");
-      p.px(4, 3, "#fbf6ec");
-      p.px(7, 3, "#fbf6ec");
-      p.px(6, 3, "#e8a040");
-      p.rect(2, 6, 8, 1, INK);
-      p.rect(2, 7, 8, 2, "#e2674f");
-      p.rect(3, 9, 6, 1, "#b9473a");
-      p.rect(4, 10, 4, 1, INK);
+      p.rect(4, 6, 8, 2, "#fbf6ec");
+      p.px(5, 5, "#fffaf0");
+      p.px(9, 5, "#e8a040");
+      p.px(7, 5, "#7fbf5a");
+      p.rect(3, 8, 10, 1, INK);
+      p.rect(3, 9, 10, 3, "#e2674f");
+      p.rect(4, 12, 8, 1, "#b9473a");
+      p.rect(5, 13, 6, 1, INK);
+      p.rect(2, 9, 1, 2, INK);
+      p.rect(13, 9, 1, 2, INK);
       break;
     case "pan":
-      p.rect(1, 7, 7, 1, INK);
-      p.rect(1, 8, 7, 2, "#3a3a44");
-      p.rect(2, 10, 5, 1, INK);
-      p.rect(8, 8, 4, 1, "#7a5236");
-      p.rect(2, 6, 2, 1, "#f2c94c");
-      p.rect(5, 6, 2, 1, "#7fbf5a");
+      p.rect(2, 9, 8, 1, INK);
+      p.rect(2, 10, 8, 3, "#3a3a44");
+      p.rect(3, 13, 6, 1, INK);
+      p.rect(10, 10, 5, 2, "#7a5236");
+      p.rect(10, 10, 5, 1, "#a87e58");
+      p.rect(3, 8, 3, 1, "#f2c94c");
+      p.rect(6, 8, 3, 1, "#7fbf5a");
+      p.px(4, 7, "#fff3b0");
       break;
     case "can":
-      p.rect(2, 5, 6, 6, "#5fa8c8");
-      p.rect(2, 5, 6, 1, "#8fd0e8");
-      p.rect(8, 6, 3, 1, "#5fa8c8");
-      p.px(10, 5, "#5fa8c8");
-      p.rect(3, 3, 4, 1, INK);
-      p.px(3, 4, INK);
-      p.px(6, 4, INK);
-      p.rect(2, 11, 6, 1, INK);
+      p.rect(3, 6, 8, 8, "#5fa8c8");
+      p.rect(3, 6, 8, 2, "#8fd0e8");
+      p.rect(3, 12, 8, 2, "#3d86c6");
+      p.rect(11, 7, 4, 2, "#5fa8c8");
+      p.px(14, 6, "#8fd0e8");
+      p.rect(4, 3, 6, 1, INK);
+      p.rect(4, 4, 1, 2, INK);
+      p.rect(9, 4, 1, 2, INK);
+      p.rect(2, 7, 1, 5, INK);
+      p.rect(3, 14, 8, 1, INK);
       break;
     case "rod":
-      // long bamboo rod with a darker grip and a line dropping from the tip
-      for (let i = 0; i < 18; i++) {
-        p.px(2 + i, 20 - i, i < 4 ? "#7a5236" : i % 5 === 0 ? "#8a6a3a" : "#c89a62");
-        if (i < 4) p.px(3 + i, 20 - i, "#5a3a24");
+      for (let i = 0; i < 20; i++) {
+        p.px(2 + i, 21 - i, i < 5 ? "#7a5236" : i % 5 === 0 ? "#8a6a3a" : "#c89a62");
+        if (i < 5) p.px(3 + i, 21 - i, "#5a3a24");
       }
-      for (let y = 3; y < 12; y++) p.px(20, y, "#e8eef5");
+      for (let y = 3; y < 14; y++) p.px(22, y, "#e8eef5");
       break;
     case "bobber":
-      p.rect(5, 6, 2, 2, "#e1483a");
-      p.rect(5, 8, 2, 1, "#fbf6ec");
-      p.px(5, 5, INK);
+      p.rect(6, 6, 4, 3, "#e1483a");
+      p.rect(6, 9, 4, 2, "#fbf6ec");
+      p.px(7, 6, "#ff9a8a");
+      p.rect(7, 4, 2, 2, INK);
+      p.rect(6, 11, 4, 1, INK);
       break;
     case "book":
-      p.rect(2, 4, 8, 6, INK);
-      p.rect(3, 5, 3, 4, "#fbf6ec");
-      p.rect(6, 5, 3, 4, "#efe3c6");
-      p.rect(6, 4, 1, 6, "#7a5236");
-      p.rect(3, 6, 2, 1, "#8c8c96");
-      p.rect(7, 6, 2, 1, "#8c8c96");
+      p.rect(2, 4, 12, 9, INK);
+      p.rect(3, 5, 4, 7, "#fbf6ec");
+      p.rect(9, 5, 4, 7, "#efe3c6");
+      p.rect(7, 4, 2, 9, "#7a5236");
+      p.rect(4, 7, 2, 1, "#8c8c96");
+      p.rect(10, 7, 2, 1, "#8c8c96");
+      p.rect(4, 9, 2, 1, "#8c8c96");
       break;
     case "broom":
-      for (let i = 0; i < 7; i++) p.px(8 - Math.floor(i / 2), 1 + i, "#a07a52");
-      p.rect(2, 8, 5, 3, "#e8c46a");
-      p.rect(2, 10, 5, 1, "#c89a3a");
+      for (let i = 0; i < 9; i++) {
+        p.px(10 - Math.floor(i / 2), 1 + i, "#a07a52");
+        p.px(11 - Math.floor(i / 2), 1 + i, "#7a5236");
+      }
+      p.rect(3, 10, 7, 4, "#e8c46a");
+      p.rect(3, 13, 7, 2, "#c89a3a");
+      p.rect(2, 11, 1, 3, INK);
+      p.rect(10, 11, 1, 3, INK);
+      p.rect(3, 15, 7, 1, INK);
       break;
     case "fishCatch":
-      p.rect(3, 4, 6, 4, "#7fb6e0");
-      p.rect(4, 3, 4, 1, "#7fb6e0");
-      p.rect(4, 8, 4, 1, "#7fb6e0");
-      p.rect(9, 3, 2, 1, "#5d8fc0");
-      p.rect(9, 7, 2, 1, "#5d8fc0");
-      p.rect(9, 4, 1, 3, "#5d8fc0");
-      p.px(4, 5, INK);
-      p.px(6, 6, "#e9f6ff");
+      p.rect(4, 5, 8, 5, "#7fb6e0");
+      p.rect(5, 4, 6, 1, "#cfe8ff");
+      p.rect(5, 10, 6, 1, "#5d8fc0");
+      p.rect(12, 4, 2, 2, "#5d8fc0");
+      p.rect(12, 9, 2, 2, "#5d8fc0");
+      p.rect(11, 6, 1, 3, "#5d8fc0");
+      p.px(5, 6, INK);
+      p.px(8, 8, "#e9f6ff");
+      p.outline(INK);
       break;
     case "drop":
-      p.px(6, 4, "#9fd6ff");
-      p.rect(5, 5, 3, 2, "#6cb4ee");
+      p.rect(7, 3, 2, 2, "#9fd6ff");
+      p.rect(6, 5, 4, 3, "#6cb4ee");
+      p.rect(5, 8, 6, 3, "#3d86c6");
+      p.px(7, 6, "#e9f6ff");
+      p.outline("#244a7a");
       break;
     case "star":
-      p.px(6, 3, "#fff6d0");
-      p.rect(5, 4, 3, 1, "#ffe08a");
-      p.px(6, 5, "#fff6d0");
+      p.rect(7, 3, 2, 9, "#ffe08a");
+      p.rect(4, 6, 8, 3, "#ffe08a");
+      p.rect(7, 5, 2, 4, "#fff6d0");
+      p.outline("#9a6a1c");
       break;
     case "dumbbell":
-      p.rect(1, 6, 2, 4, INK);
-      p.rect(9, 6, 2, 4, INK);
-      p.rect(3, 7, 6, 2, "#8c8c96");
+      p.rect(1, 7, 3, 6, INK);
+      p.rect(2, 8, 1, 4, "#5d5f6b");
+      p.rect(12, 7, 3, 6, INK);
+      p.rect(13, 8, 1, 4, "#5d5f6b");
+      p.rect(4, 9, 8, 2, "#aab0ba");
+      p.rect(4, 9, 8, 1, "#dce3ec");
       break;
     case "cup":
-      p.rect(3, 5, 5, 5, "#fbf6ec");
-      p.rect(8, 6, 2, 2, "#fbf6ec");
-      p.rect(4, 5, 3, 1, "#a8723f");
-      p.rect(3, 10, 5, 1, INK);
+      p.rect(4, 6, 7, 7, "#fbf6ec");
+      p.rect(11, 7, 2, 4, "#fbf6ec");
+      p.px(11, 8, INK);
+      p.rect(5, 6, 5, 2, "#a8723f");
+      p.rect(4, 13, 7, 1, INK);
+      p.outline(INK);
       break;
   }
   return p.toCanvas();
 }
 
-/** Tiny pixel umbrella (18×14) held over a pet in the rain; colour varies per pet. */
+/** Pixel umbrella (26×20) held over a pet in the rain; colour varies per pet. */
 export function paintUmbrella(hue: "red" | "yellow" | "teal"): HTMLCanvasElement {
   const pal = { red: ["#e2674f", "#b9473a", "#f59a7f"], yellow: ["#f2c94c", "#c99a2a", "#ffe08a"], teal: ["#4fa8a8", "#2f7f80", "#86d0c8"] }[hue];
-  const p = new Painter(18, 14);
-  // canopy: a scalloped dome
-  for (let y = 0; y < 6; y++) {
-    const half = Math.round(Math.sqrt(Math.max(0, 36 - (6 - y) * (6 - y))) * 1.4);
-    p.rect(9 - half, 1 + y, half * 2, 1, y < 2 ? pal[2] : pal[0]);
+  const p = new Painter(26, 20);
+  // Canopy: wider scalloped dome so it stands cleanly above pet ears
+  for (let y = 0; y < 9; y++) {
+    const half = Math.round(Math.sqrt(Math.max(0, 81 - (9 - y) * (9 - y))) * 1.32);
+    p.rect(13 - half, 2 + y, half * 2, 1, y < 3 ? pal[2] : pal[0]);
   }
-  for (let x = 1; x < 17; x += 4) p.rect(x, 7, 3, 1, pal[1]);
-  // panel seams
-  p.rect(5, 2, 1, 5, pal[1]);
-  p.rect(12, 2, 1, 5, pal[1]);
-  p.px(9, 0, INK);
-  // handle
-  p.rect(9, 8, 1, 5, "#5a3a24");
-  p.px(8, 13, "#5a3a24");
+  for (let x = 2; x < 24; x += 5) p.rect(x, 11, 4, 1, pal[1]);
+  // Panel seams
+  p.rect(7, 4, 1, 7, pal[1]);
+  p.rect(13, 2, 1, 9, pal[1]);
+  p.rect(18, 4, 1, 7, pal[1]);
+  p.rect(12, 1, 2, 1, INK);
+  // Handle
+  p.rect(13, 12, 1, 6, "#5a3a24");
+  p.rect(11, 18, 2, 1, "#5a3a24");
   p.outline(INK);
   return p.toCanvas();
+}
+
+/** Crisp cream speech bubble for pet-to-pet dialogueLine ping-pong. */
+export function paintDialogueBubble(text: string): HTMLCanvasElement {
+  const cv = document.createElement("canvas");
+  const ctx = cv.getContext("2d")!;
+  const font = "bold 11px 'Galmuri11', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+  ctx.font = font;
+  const tw = Math.min(168, Math.max(24, Math.ceil(ctx.measureText(text).width)));
+  const w = tw + 16;
+  const h = 25;
+  cv.width = w;
+  cv.height = h;
+  ctx.imageSmoothingEnabled = false;
+  // Crisp pixel border + cream body
+  ctx.fillStyle = INK;
+  ctx.fillRect(2, 0, w - 4, 19);
+  ctx.fillRect(0, 2, w, 15);
+  ctx.fillStyle = "#fffaf0";
+  ctx.fillRect(2, 1, w - 4, 17);
+  ctx.fillRect(1, 2, w - 2, 15);
+  // Subtle warm bottom lip inside bubble
+  ctx.fillStyle = "#f2e7d2";
+  ctx.fillRect(2, 16, w - 4, 2);
+  // Bottom-center tail
+  const mx = Math.floor(w / 2);
+  ctx.fillStyle = INK;
+  ctx.fillRect(mx - 3, 19, 6, 2);
+  ctx.fillRect(mx - 2, 21, 4, 2);
+  ctx.fillRect(mx - 1, 23, 2, 2);
+  ctx.fillStyle = "#fffaf0";
+  ctx.fillRect(mx - 2, 18, 4, 2);
+  ctx.fillRect(mx - 1, 20, 2, 2);
+  ctx.font = font;
+  ctx.fillStyle = "#2a2230";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, w / 2, 9.5, tw);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    if (d[i] < 0xe0 && d[i] > 0x2a) {
+      const ink = d[i] < 0x98;
+      d[i] = ink ? 0x2a : 0xff;
+      d[i + 1] = ink ? 0x22 : 0xfa;
+      d[i + 2] = ink ? 0x30 : 0xf0;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
 }
 
 /** Cloud-shaped thought bubble with a one-line Korean thought (crisp, binarised text). */

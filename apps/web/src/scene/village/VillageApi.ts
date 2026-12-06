@@ -18,6 +18,7 @@ import { VillagePets } from "./villagePets";
 import { RoomWorld, type DecorDraft, type DecorGhost } from "./rooms";
 import { Bursts, type BurstKind } from "./effects";
 import { WorldPickups } from "./collectibles";
+import { clampBubblesToViewport, DialogueCoordinator, safeRoofAnchor, setActivityLayout } from "./activities";
 import { insetShift, panTargetFor, PixelPipeline, quantizeZoom } from "./pixelPipeline";
 import { setVillageTexScale } from "./pixelArt";
 import { ROOM_DENSITY, VILLAGE_DENSITY } from "./density";
@@ -83,6 +84,8 @@ export function burstFor(kind: "happy" | "eat" | "drink" | "levelup"): BurstKind
   return kind === "levelup" ? "star" : kind === "happy" ? "heart" : kind === "drink" ? "drop" : "food";
 }
 
+export { safeRoofAnchor };
+
 export function createVillageEngine(canvas: HTMLCanvasElement, opts: VillageEngineOptions): VillageEngineApi {
   return new VillageEngine(canvas, opts);
 }
@@ -106,6 +109,7 @@ class VillageEngine implements VillageEngineApi {
   private villageBursts: Bursts;
   private roomBursts: Bursts | null = null;
   private pickups = new WorldPickups();
+  private dialogue: DialogueCoordinator;
 
   private override: TimePeriod | null = null;
   private lighting: LightingState;
@@ -190,7 +194,7 @@ class VillageEngine implements VillageEngineApi {
       roofOf: (petId) => {
         const lot = this.layout?.lots.find((l) => l.petId === petId);
         const h = lot ? this.world.props?.houses.get(lot.lotId) : null;
-        return h ? new THREE.Vector3(h.center.x, h.center.y + 3.0, h.center.z) : null;
+        return h ? safeRoofAnchor(h.center, h.kind) : null;
       },
       frontOf: (petId) => {
         const lot = this.layout?.lots.find((l) => l.petId === petId);
@@ -203,6 +207,7 @@ class VillageEngine implements VillageEngineApi {
     this.world.scene.add(this.pets.group, this.villageVfx.root, this.pickups.group);
     this.villageBursts = new Bursts(this.world.scene);
     this.pets.setBursts(this.villageBursts);
+    this.dialogue = new DialogueCoordinator(this.pets.group, 1 / this.densityVillage);
 
     this.lighting = resolveLightingState(new Date(), "realtime");
     this.world.setLighting(this.lighting, true);
@@ -265,6 +270,7 @@ class VillageEngine implements VillageEngineApi {
     if (sig !== this.lotsSig) {
       this.lotsSig = sig;
       this.layout = layout;
+      setActivityLayout(layout);
       this.world.build(layout);
       this.pets.setLayout(layout);
       this.pets.relayout();
@@ -275,6 +281,7 @@ class VillageEngine implements VillageEngineApi {
       this.pickups.setLayout(layout, doors);
     }
     this.pets.setPets(this.petInputs, !first);
+    this.dialogue.setPets(this.petInputs);
     this.updateHomeFocus();
     if (this.room) {
       const me = this.petInputs.find((p) => p.id === this.room!.petId);
@@ -636,6 +643,8 @@ class VillageEngine implements VillageEngineApi {
     this.ro?.disconnect();
     this.disposeRoom();
     this.pets.dispose();
+    this.dialogue.dispose();
+    setActivityLayout(null);
     this.pickups.dispose();
     this.villageVfx.dispose();
     this.villageBursts.dispose();
@@ -1109,6 +1118,7 @@ class VillageEngine implements VillageEngineApi {
       this.room.update(dt, this.cam.yaw, this.lighting);
       this.roomVfx?.update(dt);
       this.roomBursts?.update(dt);
+      clampBubblesToViewport(this.camera, this.pipe, this.width, this.height, this.insets, this.dpr, []);
       scene = this.room.scene;
     } else {
       const px = 1 / this.densityVillage;
@@ -1133,6 +1143,21 @@ class VillageEngine implements VillageEngineApi {
       this.world.props?.setWind(wx.wind);
       this.pets.facings8 = !!this.opts.facings8;
       this.pets.update(dt, this.cam.yaw, this.lighting.period, rm);
+      this.dialogue.update(
+        dt,
+        (id) => this.pets.get(id),
+        (id) => this.pets.isInside(id),
+        rm
+      );
+      clampBubblesToViewport(
+        this.camera,
+        this.pipe,
+        this.width,
+        this.height,
+        this.insets,
+        this.dpr,
+        this.world.props?.chimneys ?? []
+      );
       this.pickups.update(rm ? 0 : this.elapsed, rm, px);
       this.villageVfx.update(dt);
       this.villageBursts.update(dt);
