@@ -51,9 +51,13 @@ export function RitualCard({ compact = false }: { compact?: boolean }) {
             온기 {ritual.warmth}일
           </span>
           {ritual.shields > 0 ? (
-            <span className={s.shieldCount} title="쉬는 날에도 온기를 지켜 주는 보호막">
+            <span
+              className={s.shieldCount}
+              title="쉬는 날에도 온기를 지켜 주는 쉬어가기 이불"
+              aria-label={`쉬어가기 이불 ${ritual.shields}개`}
+            >
               <Icon name="shield" size={13} stroke={2} />
-              {ritual.shields}
+              이불 {ritual.shields}
             </span>
           ) : null}
         </div>
@@ -112,7 +116,7 @@ export function RitualCard({ compact = false }: { compact?: boolean }) {
             <span
               key={day.date}
               className={`${s.weekDot} ${day.lit > 0 ? s.isLit : day.shielded ? s.isShielded : ""}`}
-              title={`${day.date} · ${day.lit > 0 ? `등불 ${day.lit}개` : day.shielded ? "보호됨" : "쉬어감"}`}
+              title={`${day.date} · ${day.lit > 0 ? `등불 ${day.lit}개` : day.shielded ? "이불로 쉬었어요" : "쉬어감"}`}
             >
               {DAY_LABELS[idx] ?? ""}
             </span>
