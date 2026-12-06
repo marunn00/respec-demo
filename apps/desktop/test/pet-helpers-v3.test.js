@@ -36,3 +36,27 @@ test("chatRoleClass maps server roles to bubble sides", async () => {
   assert.equal(chatRoleClass({ role: "assistant" }), "pet");
   assert.equal(chatRoleClass({ role: "assistant", isProactive: true }), "pet proactive");
 });
+
+test("extractAgentReason reads proactive reason and desktop renderer has Sea-Glass 44px controls", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { extractAgentReason, isNightHourKst, QUICK_CHIPS } = await import("../renderer/pet-helpers.mjs");
+
+  assert.equal(
+    extractAgentReason({ role: "assistant", isProactive: true, agentReason: "점심 기록이 아직 없어요" }),
+    "점심 기록이 아직 없어요"
+  );
+  assert.equal(extractAgentReason({ role: "assistant", isProactive: false, agentReason: "x" }), null);
+  assert.equal(extractAgentReason({ role: "user", isProactive: true, agentReason: "x" }), null);
+
+  assert.ok(Array.isArray(QUICK_CHIPS) && QUICK_CHIPS.some((c) => c.label === "물 한 잔"));
+  assert.ok(QUICK_CHIPS.some((c) => c.label === "오늘 기운"));
+
+  assert.equal(isNightHourKst(new Date("2026-12-06T13:00:00.000Z")), true);
+  assert.equal(isNightHourKst(new Date("2026-12-06T02:00:00.000Z")), false);
+
+  const chatCss = fs.readFileSync(path.join(__dirname, "../renderer/chat.css"), "utf8");
+  assert.match(chatCss, /data-time="night"/);
+  assert.match(chatCss, /min-width:\s*44px/);
+  assert.match(chatCss, /min-height:\s*44px/);
+});

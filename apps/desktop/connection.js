@@ -155,7 +155,7 @@ function createSseClient(opts = {}) {
     activeController = controller;
     const streamUrl = `${serverUrl}/api/events/stream?nickname=${encodeURIComponent(
       nickname
-    )}`;
+    )}&client=desktop`;
 
     try {
       const response = await fetchImpl(streamUrl, {

@@ -38,8 +38,8 @@ if (process.env.RESPEC_USER_DATA_DIR) {
 
 const PET_WIN_WIDTH = 220;
 const PET_WIN_HEIGHT = 250;
-const CHAT_WIN_WIDTH = 300;
-const CHAT_WIN_HEIGHT = 420;
+const CHAT_WIN_WIDTH = 320;
+const CHAT_WIN_HEIGHT = 448;
 const CHAT_HISTORY_LIMIT = 5;
 const FSM_TICK_MS = 100;
 const PETS_MENU_REFRESH_MS = 60000;
@@ -634,6 +634,7 @@ async function pushChatContext({ reloadHistory }) {
     petId: chatPetId,
     pet: entry ? entry.pet : null,
     tasks: entry ? entry.tasks : [],
+    isNight: entry ? entryDrowsy(entry) : false,
   };
   if (reloadHistory) {
     const history = await fetchChatHistory({

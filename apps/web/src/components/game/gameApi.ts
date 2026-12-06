@@ -226,3 +226,78 @@ export async function collectWorldCollectibleApi(
   }
   return null;
 }
+
+export async function fetchClashToday(nickname?: string | null): Promise<import("@/lib/contracts").ClashTodayDto> {
+  if (nickname) {
+    try {
+      const q = new URLSearchParams({ nickname });
+      const res = await fetch(`/api/clash/today?${q.toString()}`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          today?: import("@/lib/contracts").ClashTodayDto;
+        } & Partial<import("@/lib/contracts").ClashTodayDto>;
+        if (json.today) return json.today;
+        if (Array.isArray(json.hand)) return json as import("@/lib/contracts").ClashTodayDto;
+      }
+    } catch {
+      /* fallback below */
+    }
+  }
+  const { createMockClashToday } = await import("./clashModel");
+  return createMockClashToday();
+}
+
+export async function playClash(
+  nickname: string | null | undefined,
+  input: { draftCardId: string; benchKeys: string[] }
+): Promise<{
+  alreadyPlayed: boolean;
+  result: import("@/lib/contracts").ClashResultDto;
+  reward: RewardDto;
+}> {
+  if (nickname) {
+    try {
+      const res = await fetch("/api/clash/play", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          nickname,
+          draftCardId: input.draftCardId,
+          benchKeys: input.benchKeys,
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          alreadyPlayed?: boolean;
+          result?: import("@/lib/contracts").ClashResultDto;
+          match?: import("@/lib/contracts").ClashResultDto;
+          reward?: RewardDto;
+        };
+        const result = json.result ?? json.match;
+        if (result) {
+          return {
+            alreadyPlayed: Boolean(json.alreadyPlayed),
+            result,
+            reward: json.reward ?? result.reward,
+          };
+        }
+      } else if (res.status !== 404) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error ?? `http_${res.status}`);
+      }
+    } catch (e) {
+      if (
+        e instanceof Error &&
+        e.message &&
+        !e.message.startsWith("http_") &&
+        e.message !== "Failed to fetch" &&
+        e.message !== "fetch failed"
+      ) {
+        throw e;
+      }
+      /* offline/network fallback below */
+    }
+  }
+  const { createMockClashToday, simulateMockClashResult } = await import("./clashModel");
+  return simulateMockClashResult(createMockClashToday(), input.draftCardId, input.benchKeys);
+}

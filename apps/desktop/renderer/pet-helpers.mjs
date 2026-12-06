@@ -253,3 +253,22 @@ export function shouldResetBubbleOnDataUpdate(
   }
   return false;
 }
+
+export const QUICK_CHIPS = [
+  { id: "water", label: "물 한 잔", message: "물 한 잔 마셨어" },
+  { id: "saju", label: "오늘 기운", message: "오늘 기운 어때?" },
+];
+
+export function isNightHourKst(now = new Date()) {
+  const kstH = (now.getUTCHours() + 9) % 24;
+  return kstH >= 19 || kstH < 6;
+}
+
+/** One-line agent reason on proactive messages for the desktop popover. */
+export function extractAgentReason(message) {
+  if (!message || message.role === "user" || !message.isProactive) return null;
+  if (typeof message.agentReason === "string" && message.agentReason.trim()) {
+    return message.agentReason.trim();
+  }
+  return null;
+}

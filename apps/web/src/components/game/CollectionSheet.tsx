@@ -22,9 +22,9 @@ const KIND_ICONS: Record<CollectionKind, string> = {
   creature: "sparkle",
   constellation: "moon",
   seasonal: "sun",
-  food: "meal",
+  food: "leaf",
   keepsake: "gift",
-  saju_card: "saju",
+  saju_card: "star",
 };
 
 /** 「별숲 도감」 BottomSheet showing collected entries with memos and undiscovered hint cards. */

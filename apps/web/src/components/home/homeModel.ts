@@ -204,6 +204,36 @@ export interface HomeModel {
   unreadTotal: number;
 }
 
+export function serializeGenomeForVillage(
+  pet: Pick<PetSummary, "genome" | "rarity">
+): VillagePetInput["genome"] {
+  const g = pet.genome as unknown as {
+    paletteId?: string;
+    rarity?: string;
+    traits?: string[] | Record<string, string | undefined> | null;
+  } | null;
+  if (!g || typeof g !== "object") {
+    return { paletteId: "default", rarity: pet.rarity || "common", traits: [] };
+  }
+  const traits: string[] = [];
+  if (Array.isArray(g.traits)) {
+    for (const item of g.traits) {
+      if (typeof item === "string" && item) traits.push(item);
+    }
+  } else if (g.traits && typeof g.traits === "object") {
+    for (const [slot, val] of Object.entries(g.traits)) {
+      if (typeof val === "string" && val) {
+        traits.push(`${slot}:${val}`);
+      }
+    }
+  }
+  return {
+    paletteId: typeof g.paletteId === "string" && g.paletteId ? g.paletteId : "default",
+    rarity: typeof g.rarity === "string" && g.rarity ? g.rarity : pet.rarity || "common",
+    traits,
+  };
+}
+
 export function buildHomeModel(input: {
   pets: PetSummary[];
   lifeStates: Record<number, AgentLifeState | null | undefined>;
@@ -228,6 +258,15 @@ export function buildHomeModel(input: {
       location: state.location,
       routineSlot: state.routineSlot,
       hasUnread: unread > 0,
+      genome: serializeGenomeForVillage(pet),
+      wearables: pet.wearables
+        ? {
+            head: pet.wearables.head ?? null,
+            face: pet.wearables.face ?? null,
+            back: pet.wearables.back ?? null,
+          }
+        : null,
+      bondLevel: pet.bondLevel,
       activity: activityForEngine(state.activity, now),
     });
     const last = thread?.lastMessage ?? null;
@@ -235,8 +274,9 @@ export function buildHomeModel(input: {
       petId: pet.id,
       name: pet.name,
       category: pet.category,
-      headline: last?.content?.trim() || `${pet.name}에게 먼저 말을 걸어 보세요`,      isProactive: Boolean(last?.isProactive),
-      status: statusLine(pet.name, state),
+      headline: last?.content?.trim() || `${pet.name}에게 먼저 말을 걸어 보세요`,
+      isProactive: Boolean(last?.isProactive),
+      status: statusLine(pet.name, state, now),
       nextPlan: nextPlanLine(state, now),
       unread,
       mood: state.mood,

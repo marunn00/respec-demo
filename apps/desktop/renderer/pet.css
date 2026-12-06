@@ -1,11 +1,35 @@
 :root {
-  --ink: #2a1f1a;
-  --paper: #fffaf0;
-  --cream: #f7eedc;
-  --accent: #e07a3d;
-  --sage: #3f7d58;
-  --muted: #6f5d52;
-  --night: #465881;
+  --bg: #eef3f1;
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-2: #edf2ef;
+  --glass: rgba(250, 253, 252, 0.84);
+  --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.65), 0 0 0 1px rgba(21, 32, 27, 0.08);
+  --ink: #15201b;
+  --ink-2: #3b4a43;
+  --muted: #607069;
+  --brand: #327a5b;
+  --lantern: #d9822b;
+  --lantern-soft: rgba(253, 240, 219, 0.92);
+  --water: #2d8ccb;
+  --focus: #2e7a57;
+  --shadow-2: 0 12px 28px -8px rgba(15, 28, 22, 0.18);
+}
+
+:root[data-time="night"] {
+  --bg: #0b1626;
+  --surface: rgba(16, 29, 49, 0.92);
+  --surface-2: #142742;
+  --glass: rgba(16, 29, 49, 0.84);
+  --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 0 0 1px rgba(0, 0, 0, 0.35);
+  --ink: #f1f6f4;
+  --ink-2: #c8d6d1;
+  --muted: #8ca1ad;
+  --brand: #6ccb9c;
+  --lantern: #f6b962;
+  --lantern-soft: rgba(34, 48, 72, 0.92);
+  --water: #7ab8ec;
+  --focus: #9be0bd;
+  --shadow-2: 0 14px 32px -8px rgba(0, 0, 0, 0.55);
 }
 
 * {
@@ -22,7 +46,8 @@ body {
   background: transparent;
   user-select: none;
   -webkit-user-select: none;
-  font-family: "Apple SD Gothic Neo", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  color: var(--ink);
 }
 
 .stage {
@@ -36,49 +61,50 @@ body {
   padding: 4px 6px 2px;
 }
 
-/* Speech bubble (proactive messages, event reactions) */
+/* Sea-Glass v4 Speech bubble */
 .speech {
   position: relative;
   max-width: 206px;
-  min-width: 72px;
-  margin-bottom: 10px;
-  padding: 7px 10px 8px;
-  background: var(--paper);
-  border: 2px solid var(--ink);
-  border-radius: 10px;
-  box-shadow: 3px 3px 0 var(--ink);
+  min-width: 84px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  border: 0;
+  border-radius: 16px;
+  box-shadow: var(--glass-edge), var(--shadow-2);
   color: var(--ink);
   cursor: pointer;
-  animation: bubble-pop 0.18s ease-out;
+  animation: bubble-pop 0.18s cubic-bezier(0.22, 1.15, 0.36, 1);
 }
 
 .speech::after {
   content: "";
   position: absolute;
-  bottom: -9px;
+  bottom: -5px;
   left: 50%;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
-  background: var(--paper);
-  border-right: 2px solid var(--ink);
-  border-bottom: 2px solid var(--ink);
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background: var(--glass);
+  border-radius: 2px;
   transform: rotate(45deg);
 }
 
 .speech.proactive {
-  background: #fff4d6;
+  background: var(--lantern-soft);
 }
 
 .speech.proactive::after {
-  background: #fff4d6;
+  background: var(--lantern-soft);
 }
 
 .speech-name {
   display: block;
-  font-size: 10px;
-  font-weight: 800;
-  color: var(--accent);
+  font-size: 11px;
+  font-weight: 750;
+  color: var(--lantern);
   margin-bottom: 2px;
 }
 
@@ -90,6 +116,7 @@ body {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
+  color: var(--ink);
   word-break: keep-all;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -127,7 +154,7 @@ body {
   height: 10px;
   margin-left: -32px;
   border-radius: 50%;
-  background: rgba(42, 31, 26, 0.18);
+  background: rgba(15, 28, 22, 0.22);
 }
 
 .pet-hitbox.celebrating #pet-canvas {
@@ -135,7 +162,7 @@ body {
 }
 
 .pet-hitbox.drowsy #pet-canvas {
-  filter: saturate(0.85) brightness(0.92);
+  filter: saturate(0.86) brightness(0.92);
 }
 
 .celebrate-fx {
@@ -146,8 +173,8 @@ body {
   transform: translateX(-50%);
   font-size: 13px;
   font-weight: 800;
-  color: #e04f5f;
-  text-shadow: 1px 1px 0 #ffffff;
+  color: var(--lantern);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
   pointer-events: none;
   animation: float-up 0.9s ease-in-out infinite;
 }
@@ -159,22 +186,10 @@ body {
   right: 8px;
   font-size: 12px;
   font-weight: 800;
-  color: var(--night);
-  text-shadow: 1px 1px 0 #ffffff;
+  color: var(--water);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
   pointer-events: none;
   animation: drift 1.6s ease-in-out infinite;
-}
-
-@keyframes drift {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: translate(0, 2px);
-  }
-  50% {
-    opacity: 1;
-    transform: translate(3px, -5px);
-  }
 }
 
 .sleep-fx span:first-child {
@@ -187,6 +202,18 @@ body {
 
 .hidden {
   display: none !important;
+}
+
+@keyframes drift {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: translate(0, 2px);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(3px, -5px);
+  }
 }
 
 @keyframes bubble-pop {
@@ -224,5 +251,14 @@ body {
   100% {
     opacity: 0.5;
     transform: translate(-50%, 2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speech,
+  .celebrate-fx,
+  .sleep-fx,
+  .pet-hitbox.celebrating #pet-canvas {
+    animation: none !important;
   }
 }

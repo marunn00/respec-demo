@@ -16,12 +16,13 @@ const SHORT_LAMP_LABEL: Record<string, string> = {
 
 /** Ultra-compact 3-lamp bar mounted directly above TodayCard on mobile (stays within 25% HUD height budget). */
 export function RitualBar({ className }: { className?: string }) {
-  const { ritual, unclaimedGifts, openCollection, openGift } = useGame();
+  const { ritual, unclaimedGifts, clash, openCollection, openGift, openClash } = useGame();
   const sheets = useSheets();
   if (!ritual) return null;
 
   const summary = ritualSummary(ritual);
   const gift = unclaimedGifts[0] ?? null;
+  const showClashChip = Boolean(!gift && clash && !clash.alreadyPlayed);
 
   return (
     <div className={`${s.ritualBar} ${className ?? ""}`} data-interactive>
@@ -39,10 +40,20 @@ export function RitualBar({ className }: { className?: string }) {
             </span>
           ))}
         </span>
-        {ritual.warmth > 0 ? <span className={s.ritualWarmth}>온기 {ritual.warmth}일</span> : null}
+        {ritual.warmth > 0 ? <span className={s.ritualWarmth}>{ritual.warmth}일</span> : null}
       </button>
 
       <div className={s.ritualBarActions}>
+        {showClashChip ? (
+          <button
+            type="button"
+            className={s.miniPillBtn}
+            onClick={() => openClash()}
+            aria-label="오늘의 한판 시작하기"
+          >
+            <span>한판</span>
+          </button>
+        ) : null}
         <SeasonBadge compact />
         {gift ? (
           <button
