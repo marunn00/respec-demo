@@ -25,6 +25,8 @@ import { isMealCategory, isSajuCategory } from "@/components/home/homeModel";
 import { DateStrip, type DayCell } from "@/components/records/DateStrip";
 import { MealRing } from "@/components/records/MealRing";
 import { MealCards } from "@/components/records/MealCards";
+import { buildDateStripDays, kstDateString } from "@/components/records/recordsModel";
+import { WeatherPetCard } from "@/components/weather/WeatherPetCard";
 import { WeatherRow } from "@/components/weather/WeatherRow";
 import { SajuTimeline } from "@/components/records/SajuTimeline";
 import { SajuTodaySummary } from "@/components/saju/SajuTodaySummary";
@@ -39,12 +41,13 @@ const STATUS_TEXT: Record<string, string> = {
 };
 
 export default function RecordsPage() {
-  const { nickname, pets, loading: sessionLoading, refresh } = useSession();
+  const { nickname, pets, loading: sessionLoading, refresh, now } = useSession();
   const sheets = useSheets();
   const toast = useToast();
   const village = useVillage();
   const mealPets = pets.filter((p) => isMealCategory(p.category));
   const sajuPets = pets.filter((p) => isSajuCategory(p.category));
+  const weatherPets = pets.filter((p) => p.category === "weather");
   const [mealPetId, setMealPetId] = useState<number | null>(null);
   const [today, setToday] = useState<MealTodayDto | null>(null);
   const [readings, setReadings] = useState<LifeReadingSummary[] | null>(null);
@@ -59,6 +62,7 @@ export default function RecordsPage() {
 
   const mealPet = mealPets.find((p) => p.id === mealPetId) ?? null;
   const sajuPet = sajuPets[0] ?? null;
+  const weatherPet = weatherPets[0] ?? null;
 
   const loadMeal = useCallback(async () => {
     if (!nickname || !mealPet) return;
@@ -93,12 +97,11 @@ export default function RecordsPage() {
   }, [loadSaju]);
 
   const ready = today && !today.needsSetup ? (today as MealReady) : null;
-  const days: DayCell[] = useMemo(() => {
-    if (ready) return ready.week.map((w) => ({ date: w.date, status: w.status, waterDone: w.waterDone }));
-    const base = today?.date ?? new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
-    return [{ date: base }];
-  }, [ready, today]);
-  const todayDate = today?.date ?? days[days.length - 1]?.date ?? "";
+  const days: DayCell[] = useMemo(
+    () => buildDateStripDays(now, ready?.week ?? null),
+    [now, ready]
+  );
+  const todayDate = today?.date ?? days[days.length - 1]?.date ?? kstDateString(now);
   const isToday = !selected || selected === todayDate;
   const selectedDay = days.find((d) => d.date === selected);
 
@@ -141,7 +144,7 @@ export default function RecordsPage() {
   };
 
   const loading = sessionLoading || (mealPet && !today) || readings === null;
-  const kstToday = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  const kstToday = kstDateString(now);
   const sajuToday = readings?.find((r) => r.kind === "saju" && r.sajuData.dailyFortune?.date === kstToday);
 
   return (
@@ -159,13 +162,17 @@ export default function RecordsPage() {
         ) : null}
       </header>
 
-      <WeatherRow />
-      {mealPet ? <DateStrip days={days} selected={selected || todayDate} today={todayDate} onSelect={(d) => {
-            setSelected(d);
-            const url = new URL(window.location.href);
-            url.searchParams.set("date", d);
-            window.history.replaceState(window.history.state, "", url.pathname + url.search);
-          }} /> : null}
+      <DateStrip
+        days={days}
+        selected={selected || todayDate}
+        today={todayDate}
+        onSelect={(d) => {
+          setSelected(d);
+          const url = new URL(window.location.href);
+          url.searchParams.set("date", d);
+          window.history.replaceState(window.history.state, "", url.pathname + url.search);
+        }}
+      />
 
       {loading ? (
         <div className="rs-stack">
@@ -234,7 +241,7 @@ export default function RecordsPage() {
                 <MealCards
                   logs={ready.logs}
                   showKcal={ready.profile.showKcal}
-                  onAdd={() => sheets.openChat(mealPet.id, { action: "camera" })}
+                  onAdd={() => sheets.openPanel("meal", mealPet.id)}
                   onOpen={() => sheets.openPanel("meal", mealPet.id)}
                 />
               </section>
@@ -251,6 +258,33 @@ export default function RecordsPage() {
               </button>
             </section>
           )}
+
+          {/* Weather */}
+          <section className="rs-section">
+            <div className="rs-section__head">
+              <h2>{weatherPet ? `${josa(weatherPet.name, "와/과")} 날씨` : "날씨"}</h2>
+              <button type="button" className="rs-text-btn" onClick={() => sheets.openWeather()}>
+                예보 자세히 <Icon name="chevron" size={14} />
+              </button>
+            </div>
+            {weatherPet ? (
+              <WeatherPetCard pet={weatherPet} />
+            ) : (
+              <>
+                <WeatherRow />
+                <div className="rs-card rs-empty-card">
+                  <PetAvatar species="penguin" category="weather" size={56} animate />
+                  <div>
+                    <h3>날씨 펫이 아직 없어요</h3>
+                    <p>날씨 펫을 데려오면 오늘 하늘 한마디와 외출 팁을 챙겨 줘요.</p>
+                  </div>
+                  <Link href="/adopt" className="rs-btn rs-btn--soft rs-btn--sm">
+                    데려오기
+                  </Link>
+                </div>
+              </>
+            )}
+          </section>
 
           {/* Saju */}
           <section className="rs-section">
@@ -291,7 +325,7 @@ export default function RecordsPage() {
                 {readings && readings.length ? (
                   <SajuTimeline readings={readings} />
                 ) : (
-                  <p className="rs-help">아직 리딩 기록이 없어요.</p>
+                  <p className="rs-help">아직 오늘의 기운 기록이 없어요.</p>
                 )}
               </>
             )}

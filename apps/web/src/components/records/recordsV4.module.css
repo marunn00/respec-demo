@@ -1,0 +1,77 @@
+.weatherCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  border: 1px solid var(--line);
+}
+
+.weatherTop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.weatherMeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.weatherMeta strong {
+  font-size: var(--fs-15);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  background: var(--weather-soft, var(--water-soft));
+  color: var(--weather, var(--water));
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.speechBubble {
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.tipBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--weather-soft, var(--water-soft));
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.weatherBtn {
+  min-height: 44px;
+  flex: 1 1 120px;
+}

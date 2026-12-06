@@ -18,7 +18,7 @@ export function SajuTimeline({ readings }: { readings: LifeReadingSummary[] }) {
   return (
     <div className="rs-saju-timeline">
       <SajuCard
-        headline={latest.sajuData.report?.headline ?? KIND_LABEL[latest.kind] ?? "리딩"}
+        headline={latest.sajuData.report?.headline ?? KIND_LABEL[latest.kind] ?? "오늘의 기운"}
         summary={latest.summaryText}
         fortune={latest.kind === "saju" ? latest.sajuData.dailyFortune ?? null : null}
       />
