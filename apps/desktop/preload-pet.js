@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld("respecPet", {
   refresh: () => ipcRenderer.invoke("pet:refresh"),
   completeTask: (taskId) => ipcRenderer.invoke("pet:complete-task", { taskId }),
   sendChat: (message) => ipcRenderer.invoke("pet:send-chat", { message }),
+  sendChatAction: (payload) => ipcRenderer.invoke("pet:send-chat-action", payload),
+  openSheet: (context) => ipcRenderer.invoke("pet:open-sheet", { context }),
   openChat: () => ipcRenderer.invoke("pet:open-chat"),
   closeChat: () => ipcRenderer.invoke("pet:close-chat"),
   openMain: () => ipcRenderer.invoke("pet:open-main"),

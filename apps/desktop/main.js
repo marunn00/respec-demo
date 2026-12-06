@@ -20,6 +20,8 @@ const {
   resolveStartupTarget,
   createSseClient,
   sendPetChatRequest,
+  sendPetChatActionRequest,
+  buildSheetQueryUrl,
   fetchChatHistory,
   extractRoutineSlot,
 } = require("./connection.js");
@@ -38,8 +40,8 @@ if (process.env.RESPEC_USER_DATA_DIR) {
 
 const PET_WIN_WIDTH = 220;
 const PET_WIN_HEIGHT = 250;
-const CHAT_WIN_WIDTH = 320;
-const CHAT_WIN_HEIGHT = 448;
+const CHAT_WIN_WIDTH = 348;
+const CHAT_WIN_HEIGHT = 504;
 const CHAT_HISTORY_LIMIT = 5;
 const FSM_TICK_MS = 100;
 const PETS_MENU_REFRESH_MS = 60000;
@@ -696,6 +698,7 @@ async function pushChatContext({ reloadHistory }) {
       limit: CHAT_HISTORY_LIMIT,
     });
     payload.messages = history.messages;
+    if (Array.isArray(history.suggestions)) payload.suggestions = history.suggestions;
     payload.historyOk = history.ok;
   }
   if (isLiveWindow(chatWindow)) chatWindow.webContents.send("chat:context", payload);
@@ -1003,6 +1006,50 @@ function registerIpcHandlers() {
       sendToPet(entry, "pet:data-update", { pet: entry.pet, nickname: config.activeNickname });
     }
     return result;
+  });
+
+  ipcMain.handle("pet:send-chat-action", async (event, payload = {}) => {
+    const petId = isChatSender(event.sender)
+      ? chatPetId
+      : (entryForSender(event.sender) || {}).petId;
+    const messageId = Number(payload.messageId) || 0;
+    const surfaceId =
+      typeof payload.surfaceId === "string" && payload.surfaceId.trim()
+        ? payload.surfaceId.trim()
+        : undefined;
+    if ((!surfaceId && messageId <= 0) || !payload.action || !config.activeNickname || !petId) {
+      return { ok: false, error: "invalid_action" };
+    }
+    const result = await sendPetChatActionRequest({
+      serverUrl: serverBase(),
+      petId,
+      nickname: config.activeNickname,
+      messageId,
+      surfaceId,
+      action: payload.action,
+      data: payload.data,
+      fetchImpl: fetch,
+      timeoutMs: CHAT_TIMEOUT_MS,
+    });
+    const entry = petEntries.get(petId);
+    if (entry && result && result.pet) {
+      entry.pet = result.pet;
+      sendToPet(entry, "pet:data-update", { pet: entry.pet, nickname: config.activeNickname });
+    }
+    return result;
+  });
+
+  ipcMain.handle("pet:open-sheet", (event, payload = {}) => {
+    const petId = isChatSender(event.sender)
+      ? chatPetId
+      : (entryForSender(event.sender) || {}).petId;
+    const url = buildSheetQueryUrl(serverBase(), payload.context, petId);
+    if (!isLiveWindow(mainWindow)) createMainWindow();
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    mainWindow.loadURL(url).catch(() => {});
+    return { ok: true, url };
   });
 
   ipcMain.handle("pet:close-chat", () => {

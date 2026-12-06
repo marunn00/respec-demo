@@ -260,28 +260,16 @@ function shouldRestorePetOnConnect(cfg, target) {
   );
 }
 
-/**
- * Sends a quick chat message to `/api/pets/${petId}/chat` with a timeout budget
- * aligned to the web client, distinguishing AbortError timeouts from failures.
- */
-async function sendPetChatRequest({
-  serverUrl,
-  petId,
-  nickname,
-  message,
-  fetchImpl = globalThis.fetch,
-  timeoutMs = CHAT_TIMEOUT_MS,
-}) {
-  const base = normalizeServerUrl(serverUrl);
+async function postChatJson({ url, body, fetchImpl, timeoutMs }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const res = await fetchImpl(`${base}/api/pets/${petId}/chat`, {
+    const res = await fetchImpl(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
-      body: JSON.stringify({ nickname, message }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
     let data = null;
@@ -329,6 +317,108 @@ async function sendPetChatRequest({
 }
 
 /**
+ * Sends a quick chat message to `/api/pets/${petId}/chat` with a timeout budget
+ * aligned to the web client, distinguishing AbortError timeouts from failures.
+ */
+async function sendPetChatRequest({
+  serverUrl,
+  petId,
+  nickname,
+  message,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = CHAT_TIMEOUT_MS,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  return postChatJson({
+    url: `${base}/api/pets/${petId}/chat`,
+    body: { nickname, message },
+    fetchImpl,
+    timeoutMs,
+  });
+}
+
+/**
+ * Sends an A2UI card or plain-reply chip action to `/api/pets/${petId}/chat/action`.
+ * Card actions include `surfaceId`; plain-reply suggestion chips omit `surfaceId` and send `messageId`.
+ */
+async function sendPetChatActionRequest({
+  serverUrl,
+  petId,
+  nickname,
+  messageId = 0,
+  surfaceId,
+  action,
+  data,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = CHAT_TIMEOUT_MS,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const sid = typeof surfaceId === "string" ? surfaceId.trim() : "";
+  const body = { nickname, messageId, action };
+  if (sid) {
+    body.surfaceId = sid;
+  }
+  if (data && typeof data === "object") {
+    body.data = data;
+  }
+  return postChatJson({
+    url: `${base}/api/pets/${petId}/chat/action`,
+    body,
+    fetchImpl,
+    timeoutMs,
+  });
+}
+
+const VALID_SAJU_TABS = new Set(["today", "chart", "daewoon", "period", "compat"]);
+
+/** Builds the target web URL for `open_sheet` actions triggered from the Mac chat popover. */
+function buildSheetQueryUrl(serverUrl, context, defaultPetId) {
+  const base = normalizeServerUrl(serverUrl);
+  const ctx = context && typeof context === "object" ? context : {};
+  const sheet = typeof ctx.sheet === "string" ? ctx.sheet.trim().toLowerCase() : "";
+  const rawPetId = Number(ctx.petId);
+  const petId =
+    Number.isInteger(rawPetId) && rawPetId > 0
+      ? rawPetId
+      : Number.isInteger(Number(defaultPetId)) && Number(defaultPetId) > 0
+        ? Number(defaultPetId)
+        : null;
+
+  switch (sheet) {
+    case "saju":
+    case "life": {
+      const tab = VALID_SAJU_TABS.has(String(ctx.tab || "today")) ? String(ctx.tab) : "today";
+      return `${base}/home?saju=${encodeURIComponent(tab)}${petId ? `&pet=${petId}` : ""}`;
+    }
+    case "weather":
+      return `${base}/home?weather=1`;
+    case "meal":
+    case "goal":
+    case "evolution":
+    case "shop":
+      return `${base}/home?panel=${encodeURIComponent(sheet)}${petId ? `&pet=${petId}` : ""}`;
+    case "growth":
+      return `${base}/home?panel=evolution${petId ? `&pet=${petId}` : ""}`;
+    case "today":
+      return `${base}/home?today=1`;
+    case "pet":
+      return petId ? `${base}/home?pet=${petId}` : `${base}/home`;
+    case "chat":
+      return petId ? `${base}/home?chat=${petId}` : `${base}/home`;
+    case "collection":
+      return `${base}/home?collection=1`;
+    case "gift": {
+      const giftId = Number(ctx.giftId);
+      return `${base}/home?gift=${Number.isInteger(giftId) && giftId > 0 ? giftId : 1}`;
+    }
+    case "records":
+      return `${base}/records${petId ? `?pet=${petId}` : ""}`;
+    default:
+      return `${base}/home`;
+  }
+}
+
+/**
  * Startup server URL: RESPEC_SERVER_URL (dev/testing, not persisted) wins over
  * the URL saved from the connect screen, which wins over the demo default.
  */
@@ -362,7 +452,11 @@ async function fetchChatHistory({
       return { ok: false, messages: [], error: (data && data.error) || `http_${res ? res.status : 0}` };
     }
     const n = Math.max(1, Number(limit) || 5);
-    return { ok: true, messages: data.messages.slice(-n) };
+    return {
+      ok: true,
+      messages: data.messages.slice(-n),
+      ...(Array.isArray(data.suggestions) ? { suggestions: data.suggestions } : {}),
+    };
   } catch (err) {
     return { ok: false, messages: [], error: err && err.message ? err.message : "network_error" };
   } finally {
@@ -399,4 +493,6 @@ module.exports = {
   createSseClient,
   shouldRestorePetOnConnect,
   sendPetChatRequest,
+  sendPetChatActionRequest,
+  buildSheetQueryUrl,
 };

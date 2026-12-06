@@ -6,6 +6,8 @@ import { PetAvatar } from "@/components/shell/PetAvatar";
 import { formatKstTime } from "@/components/home/homeModel";
 import { categoryColor } from "@/components/home/petColors";
 import type { ChatItem } from "./chatModel";
+import { hasVisibleSurfaceContent } from "./surface/surfaceModel";
+import surfaceStyles from "./surface/surface.module.css";
 
 export function MessageBubble({
   item,
@@ -43,12 +45,13 @@ export function MessageBubble({
       </div>
     );
   }
+  const showWideSurface = hasVisibleSurfaceContent(item.surface);
   return (
     <div className={`rs-msg rs-msg--pet ${groupEnd ? "is-end" : ""}`}>
       <div className="rs-msg__avatar">
         {groupEnd && pet ? <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={32} /> : null}
       </div>
-      <div className="rs-msg__col">
+      <div className={`rs-msg__col ${showWideSurface ? surfaceStyles.msgColWide : ""}`}>
         {item.text ? (
           <div className={`rs-bubble rs-bubble--pet ${item.isProactive ? "is-proactive" : ""}`}>
             <span className="rs-pixel">{item.text}</span>

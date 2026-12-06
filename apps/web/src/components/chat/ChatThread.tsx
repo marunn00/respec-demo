@@ -17,7 +17,7 @@ import {
   type MealDraftDto,
   type MealProfileDto,
 } from "@/lib/apiClient";
-import type { CommitmentDto } from "@/lib/contracts";
+import type { ChatActionDto, ChatSuggestionDto, CommitmentDto } from "@/lib/contracts";
 import type { ChatMessageSummary } from "@/lib/llm/agent";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets, type ChatAutoAction } from "@/components/shell/sheetsContext";
@@ -33,12 +33,16 @@ import { useLifeState } from "@/hooks/useLifeState";
 import {
   annotateReason,
   appendDialogueResult,
+  applySourceResolved,
+  applySourceSurface,
+  findLastPetSuggestions,
   isGroupEnd,
   itemsFromHistory,
   mergeLocalItems,
   needsTimeSeparator,
   userItem,
   type ChatItem,
+  type HistoryMessageInput,
 } from "./chatModel";
 import { CommitmentCard } from "./CommitmentCard";
 import { MessageBubble, TimeSeparator, TypingBubble } from "./MessageBubble";
@@ -50,6 +54,21 @@ import { ReasonSheet } from "./ReasonSheet";
 import { actOnCommitment, fetchPetCommitments } from "./v4AgentApi";
 import styles from "./agentUi.module.css";
 import { WeatherCard } from "@/components/weather/WeatherCard";
+import { SurfaceRenderer } from "./surface/SurfaceRenderer";
+import { SuggestionBar } from "./surface/SuggestionBar";
+import surfaceStyles from "./surface/surface.module.css";
+import { sendChatAction } from "./surface/surfaceApi";
+import { buildPreviewThreadItems } from "./surface/surfaceFixtures";
+import {
+  defaultResolvedLabel,
+  deriveActionUserEcho,
+  hasVisibleSurfaceContent,
+  isResolvingAction,
+  openSheetFromContext,
+  suggestionsFromServer,
+  surfaceFromServer,
+  type SurfaceDataMap,
+} from "./surface/surfaceModel";
 
 const SLOT_NAMES: Record<string, string> = { breakfast: "아침", lunch: "점심", dinner: "저녁", snack: "간식" };
 
@@ -104,6 +123,11 @@ export function ChatThread({
   const [reasonItem, setReasonItem] = useState<ChatItem | null>(null);
   const [commitments, setCommitments] = useState<CommitmentDto[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
+  const [pendingSurfaces, setPendingSurfaces] = useState<Record<string, boolean>>({});
+  const [liveSuggestions, setLiveSuggestions] = useState<ChatSuggestionDto[]>([]);
+  const [previewMode] = useState(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("a2uiPreview") === "1"
+  );
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const photos = useRef<Record<string, File>>({});
@@ -130,19 +154,37 @@ export function ChatThread({
   }, []);
 
   const load = useCallback(async () => {
+    if (previewMode) {
+      const preview = buildPreviewThreadItems(now);
+      setItems(preview.items);
+      setLiveSuggestions(preview.suggestions);
+      setLoaded(true);
+      return;
+    }
     if (!nickname) return;
     try {
-      const res = await getPetChat(nickname, petId);
+      const res = (await getPetChat(nickname, petId)) as {
+        ok: true;
+        messages: HistoryMessageInput[];
+        suggestions?: unknown;
+      };
+      const serverItems = itemsFromHistory(res.messages);
+      const topSuggestions = suggestionsFromServer(res.suggestions);
       setItems((prev) => {
-        const local = prev.filter((it) => it.attachment || !it.id);
-        return mergeLocalItems(itemsFromHistory(res.messages), local);
+        const local = prev.filter((it) => it.attachment || it.surface || !it.id);
+        return mergeLocalItems(serverItems, local);
       });
+      if (topSuggestions.length > 0) {
+        setLiveSuggestions(topSuggestions);
+      } else {
+        setLiveSuggestions(findLastPetSuggestions(serverItems));
+      }
     } catch (err) {
       toast.show(formatApiError(err), "error");
     } finally {
       setLoaded(true);
     }
-  }, [nickname, petId, toast]);
+  }, [nickname, petId, previewMode, toast]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void load();
@@ -263,9 +305,10 @@ export function ChatThread({
 
   const send = async (raw: string, retryKey?: string) => {
     const text = raw.trim();
-    if (!text || !nickname || sending) return;
+    if (!text || (!nickname && !previewMode) || sending) return;
     stickToBottom.current = true;
     if (!retryKey) setInput("");
+    setLiveSuggestions([]);
     haptic("tap");
     setItems((prev) =>
       retryKey
@@ -275,8 +318,24 @@ export function ChatThread({
     setSending(true);
     const slowTimer = window.setTimeout(() => setSlow(true), 8000);
     try {
+      if (previewMode || !nickname) {
+        await new Promise((r) => setTimeout(r, 180));
+        const res = {
+          reply: `"${text}" 이야기 고마워! 아래 카드로도 바로 고를 수 있어.`,
+          replyParts: [`"${text}" 이야기 고마워! 아래 카드로도 바로 고를 수 있어.`],
+          suggestions: [
+            { label: "오늘 날씨", action: { name: "open_sheet", context: { sheet: "weather" } } },
+            { label: "물 +1잔", action: { name: "log_water", context: {} } },
+          ],
+        };
+        setItems((prev) => appendDialogueResult(prev, res));
+        setLiveSuggestions(suggestionsFromServer(res.suggestions));
+        return;
+      }
       const res = await sendPetChat(nickname, petId, text);
       setItems((prev) => appendDialogueResult(prev, res));
+      const nextSuggestions = suggestionsFromServer((res as { suggestions?: unknown }).suggestions);
+      setLiveSuggestions(nextSuggestions);
       void session.refreshInbox();
       void loadCommitments();
     } catch (err) {
@@ -303,6 +362,129 @@ export function ChatThread({
       window.clearTimeout(slowTimer);
       setSlow(false);
       setSending(false);
+    }
+  };
+
+  const executeClientAction = (clientAction: ChatActionDto | null | undefined) => {
+    if (!clientAction) return;
+    if (clientAction.name === "open_sheet") {
+      openSheetFromContext(sheets, (href) => router.push(href), petId, clientAction.context);
+    } else if (clientAction.name === "send_message") {
+      const text = typeof clientAction.context?.text === "string" ? clientAction.context.text.trim() : "";
+      if (text) void send(text);
+    }
+  };
+
+  const handleSurfaceAction = async (
+    item: ChatItem,
+    action: ChatActionDto,
+    payload: { surfaceId?: string; label?: string; data?: SurfaceDataMap } = {}
+  ) => {
+    if (action.name === "open_sheet") {
+      haptic("tap");
+      openSheetFromContext(sheets, (href) => router.push(href), petId, action.context);
+      return;
+    }
+    if (action.name === "send_message") {
+      const text = typeof action.context?.text === "string" ? action.context.text.trim() : payload.label ?? "";
+      if (text) void send(text);
+      return;
+    }
+    const cardSurfaceId = payload.surfaceId?.trim() || "";
+    const messageId = item.id ?? 0;
+    if ((!nickname && !previewMode) || sending) return;
+    if (!cardSurfaceId && messageId <= 0 && !previewMode) return;
+    if (cardSurfaceId && pendingSurfaces[cardSurfaceId]) return;
+
+    stickToBottom.current = true;
+    haptic("tap");
+    const echo = deriveActionUserEcho(action, payload.label, payload.data);
+    if (echo) {
+      setLiveSuggestions([]);
+      setItems((prev) => [...prev, userItem(echo)]);
+    }
+    if (cardSurfaceId) {
+      setPendingSurfaces((prev) => ({ ...prev, [cardSurfaceId]: true }));
+    }
+    setSending(true);
+    const slowTimer = window.setTimeout(() => setSlow(true), 8000);
+    try {
+      const res = await sendChatAction(
+        petId,
+        {
+          nickname: nickname || "preview",
+          messageId,
+          ...(cardSurfaceId ? { surfaceId: cardSurfaceId } : {}),
+          action,
+          data: payload.data,
+        },
+        { previewMode, sourceSurface: cardSurfaceId ? item.surface : null }
+      );
+      const nextSuggestions = suggestionsFromServer(res.suggestions);
+      setItems((prev) => {
+        let updated = prev;
+        if (res.sourceSurface) {
+          updated = applySourceSurface(updated, res.sourceSurface, item.id);
+        } else if (res.sourceResolved) {
+          updated = applySourceResolved(updated, res.sourceResolved, item.id, item.key);
+        } else if (cardSurfaceId && isResolvingAction(action)) {
+          updated = prev.map((it) =>
+            it.surface?.surfaceId === cardSurfaceId
+              ? {
+                  ...it,
+                  surface: {
+                    ...it.surface,
+                    resolved: {
+                      label: defaultResolvedLabel(action, payload.label),
+                      at: new Date().toISOString(),
+                    },
+                  },
+                }
+              : it
+          );
+        } else if (!cardSurfaceId && isResolvingAction(action)) {
+          updated = applySourceResolved(
+            updated,
+            { label: defaultResolvedLabel(action, payload.label), at: new Date().toISOString() },
+            item.id,
+            item.key
+          );
+        }
+        const hasReplyOrSurface = Boolean(
+          (res.reply && res.reply.trim()) ||
+            (res.replyParts && res.replyParts.some((p) => p && p.trim())) ||
+            res.surface
+        );
+        if (hasReplyOrSurface) {
+          return appendDialogueResult(updated, res);
+        }
+        return updated.map((it) => ({ ...it, pending: false }));
+      });
+      setLiveSuggestions(nextSuggestions);
+      executeClientAction(res.clientAction);
+      haptic("success");
+      if (!previewMode) {
+        void session.refreshInbox();
+        void loadCommitments();
+        if (action.name === "submit" || action.name === "log_water" || action.name === "set_outing_time") {
+          void refresh();
+          void session.refreshLife(petId);
+        }
+      }
+    } catch (err) {
+      setItems((prev) => prev.map((it) => ({ ...it, pending: false })));
+      toast.show(formatApiError(err), "error");
+    } finally {
+      window.clearTimeout(slowTimer);
+      setSlow(false);
+      setSending(false);
+      if (cardSurfaceId) {
+        setPendingSurfaces((prev) => {
+          const next = { ...prev };
+          delete next[cardSurfaceId];
+          return next;
+        });
+      }
     }
   };
 
@@ -381,25 +563,45 @@ export function ChatThread({
         pushPet(res.message ?? "지금은 기록보다 네 마음이 먼저야.");
         return;
       }
+      const ext = res as typeof res & {
+        messageId?: number;
+        surface?: unknown;
+        suggestions?: unknown;
+      };
+      const recognizedSurface = surfaceFromServer(ext.surface);
+      const recognizedSuggestions = suggestionsFromServer(ext.suggestions);
       const draft = res.draft;
-      if (!draft || draft.items.length === 0) {
+      if (!recognizedSurface && (!draft || draft.items.length === 0)) {
         pushPet("사진이 잘 안 보여. 뭐 먹었는지 적어 줄래?");
         document.querySelector<HTMLInputElement>(".rs-composer__input")?.focus();
         return;
       }
       const key = `p${Date.now()}`;
       photos.current[key] = file;
+      const fallbackText =
+        draft && draft.items.length > 0
+          ? `${draft.items.map((i) => i.name).join(", ")} 맞아?`
+          : "사진 확인했어. 아래 카드에서 맞는지 봐 줘!";
       setItems((prev) => [
         ...prev,
         {
           key,
+          ...(typeof ext.messageId === "number" && ext.messageId > 0 ? { id: ext.messageId } : {}),
           role: "pet",
-          text: `${draft.items.map((i) => i.name).join(", ")} 맞아?`,
+          text: fallbackText,
           createdAt: new Date().toISOString(),
           isProactive: false,
-          attachment: { kind: "meal_draft", draft },
+          ...(recognizedSurface
+            ? { surface: recognizedSurface }
+            : draft
+              ? { attachment: { kind: "meal_draft", draft } }
+              : {}),
+          ...(recognizedSuggestions.length ? { suggestions: recognizedSuggestions } : {}),
         },
       ]);
+      if (recognizedSuggestions.length > 0) {
+        setLiveSuggestions(recognizedSuggestions);
+      }
     } catch {
       pushPet("사진이 잘 안 보여. 뭐 먹었는지 적어 줄래?");
     } finally {
@@ -513,6 +715,13 @@ export function ChatThread({
 
   const defaultSlot = guessSlot(kstHour(now));
   const greeting = pet ? `${josa(pet.name, "와/과")} 이야기해 보세요` : "이야기해 보세요";
+  const lastIdx = shown.length - 1;
+  const lastItemIsPet = lastIdx >= 0 && shown[lastIdx]?.role === "pet";
+  const activeSuggestions = lastItemIsPet
+    ? liveSuggestions.length > 0
+      ? liveSuggestions
+      : findLastPetSuggestions(shown)
+    : [];
 
   return (
     <div className="rs-thread">
@@ -531,69 +740,94 @@ export function ChatThread({
             <p className="rs-thread__empty-sub">아직 나눈 이야기가 없어요. 아래 버튼이나 입력창으로 시작해 보세요.</p>
           </div>
         ) : (
-          shown.map((item, i) => (
-            <React.Fragment key={item.key}>
-              {needsTimeSeparator(shown, i) ? <TimeSeparator iso={item.createdAt} now={now} /> : null}
-              <MessageBubble
-                item={item}
-                pet={pet}
-                groupEnd={isGroupEnd(shown, i) || Boolean(item.attachment)}
-                onRetry={() => void send(item.text, item.key)}
-                onReason={setReasonItem}
-              >
-                {item.attachment?.kind === "meal_draft" ? (
-                  <MealDraftCard
-                    draft={item.attachment.draft}
-                    defaultSlot={defaultSlot}
-                    showKcal={mealPrefs?.showKcal ?? false}
-                    hasPhoto={Boolean(photos.current[item.key])}
-                    saved={savedKeys[item.key]}
-                    onSave={(submit) => saveDraft(item.key, submit)}
-                    onEdit={() =>
-                      sheets.openPanel("meal", petId, {
-                        draft: item.attachment?.kind === "meal_draft" ? (item.attachment.draft as MealDraftDto) : null,
-                      })
-                    }
-                    onViewRecords={() => router.push(`/records?pet=${petId}`)}
-                  />
-                ) : null}
-                {item.attachment?.kind === "saju" ? (
-                  <SajuCard
-                    headline={item.attachment.headline}
-                    summary={item.attachment.summary}
-                    fortune={item.attachment.fortune}
-                    onDetail={() => sheets.openSaju(petId, "today")}
-                  />
-                ) : null}
-                {item.attachment?.kind === "meal_profile" ? (
-                  <MealProfileCard minor={mealPrefs?.minor ?? true} onSave={saveProfile} />
-                ) : null}
-                {item.attachment?.kind === "birthday" && user ? (
-                  <BirthdayCard birthYear={user.birthYear} onSave={saveBirthday} />
-                ) : null}
-                {item.attachment?.kind === "weather" ? (
-                  <WeatherCard data={item.attachment.data} onMore={() => sheets.openWeather()} />
-                ) : null}
-                {item.attachment?.kind === "commitment" ? (
-                  <CommitmentCard commitment={item.attachment.commitment} onAction={handleCommitmentAction} />
-                ) : null}
-                {item.attachment?.kind === "meal_saved" ? (
-                  <div className="rs-draft is-saved">
-                    <span className="rs-draft__saved-icon" aria-hidden>
-                      <Icon name="check" size={16} stroke={2.4} />
-                    </span>
-                    <div>
-                      <strong>{item.attachment.slot ? `${SLOT_NAMES[item.attachment.slot] ?? "끼니"} 기록 완료` : "기록 완료"}</strong>
-                      <span>{item.attachment.names.join(", ")}</span>
+          shown.map((item, i) => {
+            const hasSurface = hasVisibleSurfaceContent(item.surface);
+            const showSuggestionsHere =
+              !sending && i === lastIdx && item.role === "pet" && activeSuggestions.length > 0;
+            return (
+              <React.Fragment key={item.key}>
+                {needsTimeSeparator(shown, i) ? <TimeSeparator iso={item.createdAt} now={now} /> : null}
+                <MessageBubble
+                  item={item}
+                  pet={pet}
+                  groupEnd={isGroupEnd(shown, i) || Boolean(item.attachment) || hasSurface}
+                  onRetry={() => void send(item.text, item.key)}
+                  onReason={setReasonItem}
+                >
+                  {hasSurface && item.surface ? (
+                    <SurfaceRenderer
+                      surface={item.surface}
+                      pending={Boolean(pendingSurfaces[item.surface.surfaceId])}
+                      onAction={(action, payload) => void handleSurfaceAction(item, action, payload)}
+                    />
+                  ) : null}
+                  {!hasSurface && item.attachment?.kind === "meal_draft" ? (
+                    <MealDraftCard
+                      draft={item.attachment.draft}
+                      defaultSlot={defaultSlot}
+                      showKcal={mealPrefs?.showKcal ?? false}
+                      hasPhoto={Boolean(photos.current[item.key])}
+                      saved={savedKeys[item.key]}
+                      onSave={(submit) => saveDraft(item.key, submit)}
+                      onEdit={() =>
+                        sheets.openPanel("meal", petId, {
+                          draft: item.attachment?.kind === "meal_draft" ? (item.attachment.draft as MealDraftDto) : null,
+                        })
+                      }
+                      onViewRecords={() => router.push(`/records?pet=${petId}`)}
+                    />
+                  ) : null}
+                  {!hasSurface && item.attachment?.kind === "saju" ? (
+                    <SajuCard
+                      headline={item.attachment.headline}
+                      summary={item.attachment.summary}
+                      fortune={item.attachment.fortune}
+                      onDetail={() => sheets.openSaju(petId, "today")}
+                    />
+                  ) : null}
+                  {!hasSurface && item.attachment?.kind === "meal_profile" ? (
+                    <MealProfileCard minor={mealPrefs?.minor ?? true} onSave={saveProfile} />
+                  ) : null}
+                  {!hasSurface && item.attachment?.kind === "birthday" && user ? (
+                    <BirthdayCard birthYear={user.birthYear} onSave={saveBirthday} />
+                  ) : null}
+                  {!hasSurface && item.attachment?.kind === "weather" ? (
+                    <WeatherCard data={item.attachment.data} onMore={() => sheets.openWeather()} />
+                  ) : null}
+                  {!hasSurface && item.attachment?.kind === "commitment" ? (
+                    <CommitmentCard commitment={item.attachment.commitment} onAction={handleCommitmentAction} />
+                  ) : null}
+                  {!hasSurface && item.resolved?.label ? (
+                    <div className={surfaceStyles.resolvedFooter} role="status">
+                      <Icon name="check" size={14} stroke={2.4} />
+                      <span>{item.resolved.label}</span>
                     </div>
-                    <button type="button" className="rs-text-btn" onClick={() => router.push(`/records?pet=${petId}`)}>
-                      기록에서 보기 <Icon name="chevron" size={14} />
-                    </button>
-                  </div>
+                  ) : null}
+                  {!hasSurface && item.attachment?.kind === "meal_saved" ? (
+                    <div className="rs-draft is-saved">
+                      <span className="rs-draft__saved-icon" aria-hidden>
+                        <Icon name="check" size={16} stroke={2.4} />
+                      </span>
+                      <div>
+                        <strong>{item.attachment.slot ? `${SLOT_NAMES[item.attachment.slot] ?? "끼니"} 기록 완료` : "기록 완료"}</strong>
+                        <span>{item.attachment.names.join(", ")}</span>
+                      </div>
+                      <button type="button" className="rs-text-btn" onClick={() => router.push(`/records?pet=${petId}`)}>
+                        기록에서 보기 <Icon name="chevron" size={14} />
+                      </button>
+                    </div>
+                  ) : null}
+                </MessageBubble>
+                {showSuggestionsHere ? (
+                  <SuggestionBar
+                    suggestions={activeSuggestions}
+                    disabled={sending}
+                    onSelect={(s) => void handleSurfaceAction(item, s.action, { label: s.label })}
+                  />
                 ) : null}
-              </MessageBubble>
-            </React.Fragment>
-          ))
+              </React.Fragment>
+            );
+          })
         )}
         {sending ? <TypingBubble pet={pet} slow={slow} /> : null}
         {busyLabel ? (

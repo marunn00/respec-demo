@@ -1,10 +1,16 @@
 import type { MealDraftDto } from "@/lib/apiClient";
-import type { AgentReasonFields, CommitmentDto } from "@/lib/contracts";
+import type {
+  AgentReasonFields,
+  ChatSuggestionDto,
+  ChatSurfaceDto,
+  CommitmentDto,
+} from "@/lib/contracts";
 import type { ChatMessageSummary, PetDialogueResult } from "@/lib/llm/agent";
 import type { DailyFortuneSummary } from "@/lib/sajuMeta";
 import type { LastAction } from "@/components/home/homeModel";
 import { splitReplyParts } from "@/lib/llm/templates";
 import { parseWeatherCard, type WeatherCardData } from "@/components/weather/weatherModel";
+import { normalizeResolved, suggestionsFromServer, surfaceFromServer } from "./surface/surfaceModel";
 
 export type ChatAttachment =
   | { kind: "meal_draft"; draft: MealDraftDto; saved?: boolean }
@@ -37,6 +43,12 @@ export interface ChatItem {
   /** Local object URL for a photo the user just sent. */
   photoUrl?: string;
   attachment?: ChatAttachment;
+  /** Declarative A2UI-lite surface rendered in place of legacy InlineCards when present. */
+  surface?: ChatSurfaceDto | null;
+  /** Resolution receipt for plain-reply chip actions (`surface: null` + `sourceResolved`). */
+  resolved?: { label: string; at: string } | null;
+  /** Follow-up quick-action chips attached to the pet's reply. */
+  suggestions?: ChatSuggestionDto[];
   pending?: boolean;
   failed?: boolean;
 }
@@ -82,13 +94,25 @@ export function cardFromServer(raw: unknown): ChatAttachment | undefined {
   return undefined;
 }
 
-export function itemsFromHistory(messages: (ChatMessageSummary & AgentReasonFields & { card?: unknown })[]): ChatItem[] {
+export type HistoryMessageInput = ChatMessageSummary &
+  AgentReasonFields & {
+    card?: unknown;
+    surface?: unknown;
+    resolved?: unknown;
+    suggestions?: unknown;
+  };
+
+export function itemsFromHistory(messages: HistoryMessageInput[]): ChatItem[] {
   return messages.flatMap((m) => {
     const base = {
       role: (m.role === "user" ? "user" : "pet") as ChatItem["role"],
       createdAt: m.createdAt,
       isProactive: m.isProactive,
     };
+    const parsedSurface = base.role === "pet" ? surfaceFromServer(m.surface, m.resolved) : null;
+    const parsedResolved = base.role === "pet" ? normalizeResolved(m.resolved) ?? parsedSurface?.resolved ?? null : null;
+    const parsedSuggestions =
+      base.role === "pet" && !parsedResolved ? suggestionsFromServer(m.suggestions) : [];
     // The server stores a pet reply as one message but returns it to the live chat split into bubbles
     // (splitReplyParts). Split history the same way so a reload matches what was shown and never duplicates.
     const parts = base.role === "pet" ? splitReplyParts(m.content) : [m.content];
@@ -97,7 +121,7 @@ export function itemsFromHistory(messages: (ChatMessageSummary & AgentReasonFiel
     return texts.map((text, i) => ({
       ...base,
       key: i === last ? `m${m.id}` : `m${m.id}-${i}`,
-      // id rides on the last bubble only: cards re-attach by id onto the last part
+      // id rides on the last bubble only: cards & surfaces re-attach by id onto the last part
       ...(i === last ? { id: m.id } : {}),
       text,
       factBadge: i === last ? m.factBadge : null,
@@ -105,31 +129,53 @@ export function itemsFromHistory(messages: (ChatMessageSummary & AgentReasonFiel
       reasonSource: i === last && m.isProactive ? (m.agentSource ?? null) : null,
       intent: i === last && m.isProactive ? (m.agentIntent ?? null) : null,
       ...(i === last && cardFromServer(m.card) ? { attachment: cardFromServer(m.card) } : {}),
+      ...(i === last && parsedSurface ? { surface: parsedSurface } : {}),
+      ...(i === last && !parsedSurface && parsedResolved ? { resolved: parsedResolved } : {}),
+      ...(i === last && parsedSuggestions.length ? { suggestions: parsedSuggestions } : {}),
     }));
   });
 }
 
 /**
- * Reload merge: server history wins. A local card (meal draft, saju…) whose bubble text the server also
- * stored is re-attached to that server message; purely local bubbles (e.g. "물 한 잔 기록했어") are kept
- * in time order. Local text-only bubbles the server already has are dropped (no duplicates).
+ * Reload merge: server history wins. A local card/surface whose bubble text or id the server also
+ * stored is re-attached unless the server already provided an authoritative surface (preserving resolved state).
  */
 export function mergeLocalItems(server: ChatItem[], local: ChatItem[]): ChatItem[] {
   const merged = server.map((s) => ({ ...s }));
   const used = new Set<number>();
   for (const l of local) {
     if (l.id) {
-      // a card already re-attached on an earlier reload keeps riding on its server message
-      const byId = l.attachment ? merged.findIndex((m) => m.id === l.id) : -1;
-      if (byId >= 0 && !merged[byId].attachment) merged[byId] = { ...merged[byId], attachment: l.attachment };
+      // a card/surface already re-attached on an earlier reload keeps riding on its server message
+      const byId = l.attachment || l.surface ? merged.findIndex((m) => m.id === l.id) : -1;
+      if (byId >= 0) {
+        merged[byId] = {
+          ...merged[byId],
+          ...(l.attachment && !merged[byId].attachment ? { attachment: l.attachment } : {}),
+          ...(l.surface && !merged[byId].surface ? { surface: l.surface } : {}),
+          ...(l.suggestions?.length && !merged[byId].suggestions?.length
+            ? { suggestions: l.suggestions }
+            : {}),
+        };
+      }
       continue;
     }
-    const matchIdx = l.role === "pet" && l.text
-      ? merged.findIndex((m, i) => !used.has(i) && m.role === "pet" && m.text.trim() === l.text.trim())
-      : -1;
+    const matchIdx =
+      l.role === "pet" && l.text
+        ? merged.findIndex((m, i) => !used.has(i) && m.role === "pet" && m.text.trim() === l.text.trim())
+        : -1;
     if (matchIdx >= 0) {
       used.add(matchIdx);
-      if (l.attachment && !merged[matchIdx].attachment) merged[matchIdx] = { ...merged[matchIdx], attachment: l.attachment, factBadge: merged[matchIdx].factBadge ?? l.factBadge };
+      if (l.attachment || l.surface || l.suggestions?.length) {
+        merged[matchIdx] = {
+          ...merged[matchIdx],
+          ...(l.attachment && !merged[matchIdx].attachment ? { attachment: l.attachment } : {}),
+          ...(l.surface && !merged[matchIdx].surface ? { surface: l.surface } : {}),
+          ...(l.suggestions?.length && !merged[matchIdx].suggestions?.length
+            ? { suggestions: l.suggestions }
+            : {}),
+          factBadge: merged[matchIdx].factBadge ?? l.factBadge,
+        };
+      }
       continue;
     }
     if (l.role === "user" && !l.photoUrl) continue; // the server stored the user's text
@@ -140,29 +186,60 @@ export function mergeLocalItems(server: ChatItem[], local: ChatItem[]): ChatItem
   return merged;
 }
 
-/** Appends the pet's reply (split into bubbles). A recognised meal draft is attached to the last bubble. */
+export type DialogueResultLike = Partial<
+  Pick<PetDialogueResult, "reply" | "replyParts" | "factBadge">
+> & {
+  mealDraft?: MealDraftDto | PetDialogueResult["mealDraft"] | null;
+  messageId?: number | null;
+  surface?: unknown;
+  suggestions?: unknown;
+};
+
+/** Appends the pet's reply (split into bubbles). A surface or meal draft attaches to the last bubble. */
 export function appendDialogueResult(
   items: ChatItem[],
-  result: Pick<PetDialogueResult, "reply" | "replyParts" | "factBadge" | "mealDraft">,
+  result: DialogueResultLike,
   now = new Date()
 ): ChatItem[] {
-  const parts = (result.replyParts?.length ? result.replyParts : [result.reply]).filter((p) => p && p.trim());
+  const rawReply = typeof result.reply === "string" ? result.reply : "";
+  const parts = (result.replyParts?.length ? result.replyParts : [rawReply]).filter((p) => p && p.trim());
   const stamp = now.toISOString();
   const base = now.getTime();
+  const parsedSurface = surfaceFromServer(result.surface);
+  const parsedSuggestions = suggestionsFromServer(result.suggestions);
+  const msgId = typeof result.messageId === "number" && result.messageId > 0 ? result.messageId : undefined;
   const draft = result.mealDraft as MealDraftDto | null | undefined;
-  const hasDraft = Boolean(draft && draft.items && draft.items.length > 0);
-  const replies: ChatItem[] = parts.map((text, i) => ({
-    key: `r${base}-${i}`,
-    role: "pet",
-    text,
-    createdAt: stamp,
-    isProactive: false,
-    factBadge: i === parts.length - 1 ? result.factBadge : null,
-    attachment: hasDraft && i === parts.length - 1 ? { kind: "meal_draft", draft: draft as MealDraftDto } : undefined,
-  }));
-  if (replies.length === 0 && hasDraft) {
+  const hasDraft = !parsedSurface && Boolean(draft && draft.items && draft.items.length > 0);
+  const replies: ChatItem[] = parts.map((text, i) => {
+    const isLast = i === parts.length - 1;
+    return {
+      key: `r${base}-${i}`,
+      ...(isLast && msgId ? { id: msgId } : {}),
+      role: "pet",
+      text,
+      createdAt: stamp,
+      isProactive: false,
+      factBadge: isLast ? result.factBadge ?? null : null,
+      attachment: hasDraft && isLast ? { kind: "meal_draft", draft: draft as MealDraftDto } : undefined,
+      ...(isLast && parsedSurface ? { surface: parsedSurface } : {}),
+      ...(isLast && parsedSuggestions.length ? { suggestions: parsedSuggestions } : {}),
+    };
+  });
+  if (replies.length === 0 && parsedSurface) {
+    replies.push({
+      key: `r${base}-s`,
+      ...(msgId ? { id: msgId } : {}),
+      role: "pet",
+      text: "",
+      createdAt: stamp,
+      isProactive: false,
+      surface: parsedSurface,
+      ...(parsedSuggestions.length ? { suggestions: parsedSuggestions } : {}),
+    });
+  } else if (replies.length === 0 && hasDraft) {
     replies.push({
       key: `r${base}-d`,
+      ...(msgId ? { id: msgId } : {}),
       role: "pet",
       text: "이렇게 먹은 거 맞아?",
       createdAt: stamp,
@@ -171,6 +248,48 @@ export function appendDialogueResult(
     });
   }
   return [...items.filter((it) => !it.pending || it.role === "user").map((it) => ({ ...it, pending: false })), ...replies];
+}
+
+/** Updates a source surface in place when the server returns `sourceSurface` after an action. */
+export function applySourceSurface(
+  items: ChatItem[],
+  sourceSurface: ChatSurfaceDto,
+  messageId?: number | null
+): ChatItem[] {
+  return items.map((it) => {
+    const matchesSurfaceId = it.surface?.surfaceId === sourceSurface.surfaceId;
+    const matchesMessageId = typeof messageId === "number" && messageId > 0 && it.id === messageId;
+    if (!matchesSurfaceId && !matchesMessageId) return it;
+    return { ...it, surface: sourceSurface, suggestions: undefined };
+  });
+}
+
+/** Closes a plain-reply message's suggestion chips when server returns `sourceSurface: null` with `sourceResolved`. */
+export function applySourceResolved(
+  items: ChatItem[],
+  sourceResolved: { label: string; at: string },
+  messageId?: number | null,
+  fallbackKey?: string
+): ChatItem[] {
+  return items.map((it) => {
+    const matchesId = typeof messageId === "number" && messageId > 0 && it.id === messageId;
+    const matchesKey = Boolean(fallbackKey && it.key === fallbackKey);
+    if (!matchesId && !matchesKey) return it;
+    return {
+      ...it,
+      resolved: sourceResolved,
+      suggestions: undefined,
+    };
+  });
+}
+
+/** Returns contextual suggestions only when the latest unresolved item is a pet message carrying suggestions. */
+export function findLastPetSuggestions(items: ChatItem[]): ChatSuggestionDto[] {
+  const last = items[items.length - 1];
+  if (!last || last.role !== "pet" || last.resolved || last.surface?.resolved || !last.suggestions?.length) {
+    return [];
+  }
+  return last.suggestions;
 }
 
 export function userItem(text: string, now = new Date()): ChatItem {
