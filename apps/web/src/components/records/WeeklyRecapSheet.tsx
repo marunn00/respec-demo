@@ -16,6 +16,8 @@ import {
   fetchWeeklyRecap,
   formatMealsSummary,
   formatMonthDayTimeKo,
+  formatRecapSheetTitle,
+  formatRecapWeekTag,
   formatWeekRangeKo,
   isSundayEveningKst,
   kstMondayOf,
@@ -122,14 +124,16 @@ export function WeeklyRecapSheet({
   const mealCopy = recap ? formatMealsSummary(recap.meals, recap.isMinor) : null;
   const commitCopy = recap ? describeCommitments(recap.commitments) : null;
   const actionMeta = recap ? resolveSuggestionAction(recap.suggestionKey) : null;
+  const sheetTitle = formatRecapSheetTitle(selectedWeek, currentWeekStart);
+  const weekTag = formatRecapWeekTag(selectedWeek, currentWeekStart, sundayNow);
 
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
       snaps={[0.92]}
-      title="이번 주 펫들과의 기록"
-      ariaLabel="이번 주 펫들과의 기록"
+      title={sheetTitle}
+      ariaLabel={sheetTitle}
     >
       <div className={styles.sheet}>
         <div className={styles.postcardHero}>
@@ -152,13 +156,7 @@ export function WeeklyRecapSheet({
                   recap?.weekEnd ?? shiftDateKey(selectedWeek, 6)
                 )}
               </strong>
-              <span className={styles.weekTag}>
-                {sundayNow
-                  ? "일요일 저녁 엽서"
-                  : selectedWeek === currentWeekStart
-                    ? "이번 주 기록"
-                    : "지난 주 보관 엽서"}
-              </span>
+              <span className={styles.weekTag}>{weekTag}</span>
             </div>
 
             <button

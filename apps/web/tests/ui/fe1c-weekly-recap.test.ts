@@ -6,6 +6,8 @@ import {
   describeCommitments,
   fetchWeeklyRecap,
   formatMealsSummary,
+  formatRecapSheetTitle,
+  formatRecapWeekTag,
   formatWeekRangeKo,
   isSundayEveningKst,
   kstMondayOf,
@@ -153,6 +155,25 @@ describe("fe1c Weekly Recap postcard model & styling", () => {
     expect(sheetSrc).toContain("이불");
     expect(sheetSrc).not.toContain("방패");
     expect(cardSrc).not.toContain("방패");
+  });
+
+  it("updates WeeklyRecapSheet header title and tag when navigating to previous weeks", () => {
+    expect(formatRecapSheetTitle("2026-12-07", "2026-12-07")).toBe("이번 주 펫들과의 기록");
+    expect(formatRecapSheetTitle("2026-11-30", "2026-12-07")).toBe("지난 주 펫들과의 기록");
+    expect(formatRecapSheetTitle("2026-11-23", "2026-12-07")).toBe("그 주의 펫들과의 기록");
+
+    expect(formatRecapWeekTag("2026-12-07", "2026-12-07", true)).toBe("일요일 저녁 엽서");
+    expect(formatRecapWeekTag("2026-12-07", "2026-12-07", false)).toBe("이번 주 기록");
+    expect(formatRecapWeekTag("2026-11-30", "2026-12-07", false)).toBe("지난 주 보관 엽서");
+    expect(formatRecapWeekTag("2026-11-23", "2026-12-07", false)).toBe("보관된 주간 엽서");
+
+    const sheetSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/records/WeeklyRecapSheet.tsx"),
+      "utf-8"
+    );
+    expect(sheetSrc).toContain("formatRecapSheetTitle(");
+    expect(sheetSrc).toContain("title={sheetTitle}");
+    expect(sheetSrc).not.toContain('title="이번 주 펫들과의 기록"');
   });
 
   it("maps every WeeklyRecapDto suggestionKey to an actionable lamp CTA", () => {

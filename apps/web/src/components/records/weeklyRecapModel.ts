@@ -76,6 +76,26 @@ export function isSundayEveningKst(at: Date): boolean {
   return dow === 0 && hour >= 18;
 }
 
+export function formatRecapSheetTitle(selectedWeek: string, currentWeekStart: string): string {
+  if (selectedWeek === currentWeekStart) return "이번 주 펫들과의 기록";
+  if (selectedWeek === shiftDateKey(currentWeekStart, -7)) return "지난 주 펫들과의 기록";
+  return "그 주의 펫들과의 기록";
+}
+
+export function formatRecapWeekTag(
+  selectedWeek: string,
+  currentWeekStart: string,
+  sundayEvening: boolean
+): string {
+  if (selectedWeek === currentWeekStart) {
+    return sundayEvening ? "일요일 저녁 엽서" : "이번 주 기록";
+  }
+  if (selectedWeek === shiftDateKey(currentWeekStart, -7)) {
+    return "지난 주 보관 엽서";
+  }
+  return "보관된 주간 엽서";
+}
+
 /**
  * Formats weekly meal/water summary without exposing or inventing calorie/fluid amounts
  * for under-19 users.
