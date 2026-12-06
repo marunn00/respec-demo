@@ -203,10 +203,16 @@ describe("v4 progression & rituals", () => {
     const demo = await prisma.user.findUniqueOrThrow({ where: { nickname: "demo" }, include: { pets: true } });
     const byeol = demo.pets.find((p) => p.name === "별이")!;
     const kong = demo.pets.find((p) => p.name === "콩이")!;
+    const gureum = demo.pets.find((p) => p.name === "구름이")!;
     expect(byeol.xp).toBe(220);
     expect(byeol.level).toBe(5);
-    expect(kong.xp).toBe(60);
-    expect(kong.level).toBe(2);
+    expect(byeol.bondLevel).toBe(4);
+    expect(kong.xp).toBe(110);
+    expect(kong.level).toBe(3);
+    expect(kong.bondLevel).toBe(3);
+    expect(gureum.xp).toBe(55);
+    expect(gureum.level).toBe(2);
+    expect(gureum.bondLevel).toBe(2);
     expect(await prisma.evolutionLog.count({ where: { petId: byeol.id } })).toBe(1);
 
     const baseW = computeBehaviorWeights({ nightCompletions: 0, streakDays: 0, proofCount: 0 });

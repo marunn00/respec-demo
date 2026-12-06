@@ -558,7 +558,7 @@ export async function saveMeal(
     nickname: pet.user.nickname,
     petId,
     payload: { logId: log.id, slot: input.slot, foods: nutrition.map((n) => n.code) },
-    ts: new Date().toISOString(),
+    ts: clockNow().toISOString(),
   });
 
   return { log: serializeLog(log), reward, waterAddedMl, waterReward };
@@ -620,7 +620,7 @@ export async function addWater(userId: number, petId: number, rawMl: unknown, so
     nickname: pet.user.nickname,
     petId,
     payload: { ml, totalMl: total.ml },
-    ts: new Date().toISOString(),
+    ts: clockNow().toISOString(),
   });
   return { logId: row.id, totalMl: total.ml, reward };
 }
