@@ -449,3 +449,6 @@ export interface HouseDecorDto {
   skinId: string;
   yard: { id?: number; itemId: string; x: number; z: number; rotation: 0 | 90 | 180 | 270 }[];
 }
+
+/** Weekly recap. GET /api/recap/weekly?nickname=&week=YYYY-MM-DD (KST Monday) → { ok, recap: WeeklyRecapDto }. Source: lib/recap.ts (BE-2). */
+export type { WeeklyRecapDto } from "./recap";
