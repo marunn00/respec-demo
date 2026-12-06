@@ -71,14 +71,8 @@ export function VillageCanvas() {
         void enterRoom(petId, categoryColor(pet?.category ?? "custom"));
       }),
       engine.onEmptyLotTap(() => router.push("/adopt")),
-      engine.onBoardTap?.(() => {
-        haptic("tap");
-        // V4-WIRE: Wave 2 별숲 한판 / 게시판 전용 시트 연결 시 respec:board-tap preventDefault() 처리
-        const ev = new CustomEvent("respec:board-tap", { cancelable: true });
-        if (window.dispatchEvent(ev)) {
-          sheetsRef.current.openToday();
-        }
-      }) ?? (() => {}),
+      // The plaza board opens 별숲 한판 (GameProvider subscribes to onBoardTap); here only the haptic.
+      engine.onBoardTap?.(() => haptic("tap")) ?? (() => {}),
     ];
     const t = window.setTimeout(() => setShown(true), 250);
     return () => {
