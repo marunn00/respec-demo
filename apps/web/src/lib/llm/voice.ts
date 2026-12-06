@@ -76,3 +76,28 @@ export function toBanmal(text: string): string {
 export function stillFormal(text: string): boolean {
   return FORMAL_LEFT_RE.test(text);
 }
+
+/**
+ * Shared style rule appended to every prompt where a pet speaks (unslop audit 2026-12-06).
+ * Kept to one line so the small local model's prompt stays short.
+ */
+export const PET_VOICE_RULE =
+  "말투: 친구처럼 짧고 구체적으로. 사용자가 실제로 한 일이나 말한 것만 짚어. '항상 네 편', '정말 든든해', '멋지게', '다정한', '포근한', '리듬', '흐름', '한 걸음씩', '화이팅' 같은 상투어와 꾸밈말은 쓰지 마. 느낌표는 많아야 한 번, 질문도 한 번만.";
+
+/** Stock sentences small models add that carry no information; dropped when other text remains. */
+const STOCK_SENTENCE_RE =
+  /^(?:\S+(?:는|은|이는) )?(?:항상|언제나) 네 편이야[.!~]*$|^(?:오늘도 )?화이팅[.!~]*$|^넌 (?:정말 )?최고야[.!~]*$|^(?:정말|너무) (?:든든해|대단해|멋져)[.!~]*$/;
+
+/** Removes stock filler sentences and keeps at most one exclamation mark. */
+export function tamePetText(text: string): string {
+  const parts = text.match(/[^.!?~…]+[.!?~…]*/g) ?? [text];
+  const kept = parts.filter((p) => !STOCK_SENTENCE_RE.test(p.trim()));
+  let out = (kept.length > 0 ? kept : parts).join("").replace(/!{2,}/g, "!").trim();
+  let seen = false;
+  out = out.replace(/!/g, () => {
+    if (seen) return ".";
+    seen = true;
+    return "!";
+  });
+  return out.replace(/\s{2,}/g, " ").trim();
+}

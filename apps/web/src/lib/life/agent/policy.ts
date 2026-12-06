@@ -4,7 +4,7 @@
  * same-trigger dedupe per KST date, max 2 open follow-ups.
  */
 import { checkRisk, sanitizeReply } from "../../safety";
-import { stillFormal, toBanmal } from "../../llm/voice";
+import { stillFormal, tamePetText, toBanmal } from "../../llm/voice";
 import { numbersFromWeather } from "../../weather/petCopy";
 import { kstDateKey, kstInstant, shiftKstDate } from "../clock";
 import { GUILT_WORDS_RE, isMuted, ruleTemplateText, SAFETY_CHECKIN_COPY, warmReason, type Trigger } from "../rules";
@@ -23,7 +23,7 @@ const MINOR_DIET_RE = /(감량|살\s*(을\s*)?빼|살\s*빠|다이어트|굶|단
 
 export function cleanPetText(raw: string): string {
   return sanitizeReply(
-    toBanmal(raw.replace(/[\p{Extended_Pictographic}​-‍︎️﻿]/gu, "").replace(/\s+/g, " ").trim())
+    tamePetText(toBanmal(raw.replace(/[\p{Extended_Pictographic}​-‍︎️﻿]/gu, "").replace(/\s+/g, " ").trim()))
   );
 }
 

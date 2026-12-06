@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { prisma } from "../db";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "../llm/client";
+import { PET_VOICE_RULE } from "../llm/voice";
 import { checkRisk } from "../safety";
 import { ApiError } from "../users";
 import { eunNeun } from "../weather/petCopy";
@@ -59,13 +60,13 @@ function contextFromText(text: string): SuggestContext {
 }
 
 function cravingOpener(tastes: Taste[]): string {
-  if (tastes.includes("sweet")) return "달달한 게 당기는 날이 있지!";
-  if (tastes.includes("spicy")) return "매콤한 거 좋지, 스트레스 확 풀리게!";
+  if (tastes.includes("sweet")) return "달달한 게 당기는 날이 있지.";
+  if (tastes.includes("spicy")) return "매콤한 거 좋지.";
   if (tastes.includes("warm") || tastes.includes("soup")) return "뜨끈한 거 먹고 싶을 때가 있지.";
-  if (tastes.includes("cold")) return "시원한 거 좋다!";
-  if (tastes.includes("hearty")) return "배고프구나! 든든하게 가 보자.";
+  if (tastes.includes("cold")) return "시원한 거 좋지.";
+  if (tastes.includes("hearty")) return "배고프구나. 든든한 걸로 보자.";
   if (tastes.includes("light")) return "가볍게 먹고 싶구나.";
-  if (tastes.length) return `${TASTE_LABEL[tastes[0]]} 거 좋지!`;
+  if (tastes.length) return `${TASTE_LABEL[tastes[0]]} 거 좋지.`;
   return "음, 뭐가 좋을까?";
 }
 
@@ -81,7 +82,7 @@ function answerFoodQuestion(message: string, showKcal: boolean, mine: readonly F
     const kcal = showKcal ? ` 약 ${n.kcal}kcal,` : "";
     return `${f.name} 1인분(${n.grams}g)은${kcal} 탄수화물 ${n.carbG}g · 단백질 ${n.proteinG}g · 지방 ${n.fatG}g · 당류 ${n.sugarG}g · 나트륨 ${n.sodiumMg}mg 정도야`;
   });
-  return `${parts.join(". ")}. 숫자는 대략이라 참고만 해 줘!`;
+  return `${parts.join(". ")}. 숫자는 대략이라 참고만 해 줘.`;
 }
 
 const ChatOut = z
@@ -140,7 +141,7 @@ export async function runMealDialogueTurn(params: {
   if (!pet.mealProfile) {
     return {
       intent: "meal_setup",
-      reply: "먼저 식단 패널에서 키랑 활동량을 알려 줘! 그래야 기록을 같이 볼 수 있어.",
+      reply: "먼저 식단 패널에서 키랑 활동량을 알려 줘. 그래야 기록을 같이 볼 수 있어.",
       factBadge: null,
       source: "template",
     };
@@ -153,7 +154,7 @@ export async function runMealDialogueTurn(params: {
     const r = await addWater(userId, petId, waterMl, "text");
     return {
       intent: "meal_water",
-      reply: r.reward ? "오늘 마실 만큼 다 마셨어! 이제는 목마를 때만 마셔도 충분해." : "꿀꺽! 물 기록했어.",
+      reply: r.reward ? "오늘 마실 만큼 다 마셨어. 이제는 목마를 때만 마셔도 돼." : "꿀꺽, 물 기록했어.",
       factBadge: r.reward ? `물 ${waterMl}mL · +${r.reward.rewardPoints}P` : `물 ${waterMl}mL`,
       source: "template",
     };
@@ -232,7 +233,7 @@ async function cravingTurn(userId: number, petId: number, message: string, confi
   const r = await suggestForPet(userId, petId, { context: contextFromText(message), tastes, userText: message, config });
   const opener = cravingOpener(tastes);
   if (r.picks.length === 0) {
-    return { intent: "meal_suggest", reply: `${opener} 먹고 싶은 걸 먹어도 괜찮아. 먹고 나서 알려 줘!`, factBadge: null, source: r.source };
+    return { intent: "meal_suggest", reply: `${opener} 먹고 싶은 걸 먹어도 괜찮아. 먹고 나서 알려 줘.`, factBadge: null, source: r.source };
   }
   const lines = r.picks.map((p, i) => `${i + 1}) ${p.names.join(" + ")} — ${p.reason}`);
   return {
@@ -255,7 +256,7 @@ async function draftTurn(message: string, config: LlmCallConfig | undefined, min
     // 먹었다고 했는데 목록에 없는 음식 → 직접 등록하도록 패널을 연다
     return {
       intent: "meal_draft",
-      reply: `${eunNeun(draft.unmatched.join(", "))} 아직 내 음식 목록에 없어. 칼로리랑 영양성분을 알려 주면 기억해 둘게!`,
+      reply: `${eunNeun(draft.unmatched.join(", "))} 아직 내 음식 목록에 없어. 칼로리랑 영양성분을 알려 주면 기억해 둘게.`,
       factBadge: "직접 등록",
       source: draft.source === "none" ? "template" : draft.source,
       draft,
@@ -293,7 +294,7 @@ async function mealChat(params: {
   const todayMeals =
     logs.map((l) => `${MEAL_SLOT_LABEL[l.slot as keyof typeof MEAL_SLOT_LABEL] ?? l.slot}: ${l.items.map((i) => i.name).join(", ")}`).join(" / ") ||
     "아직 기록 없음";
-  const system = `너는 사용자와 함께 사는 식단 관리 펫 "${pet.name}"이야. 친구처럼 다정한 한국어 반말로 1~2문장 답해. 이모지 금지.
+  const system = `너는 사용자와 함께 사는 식단 관리 펫 "${pet.name}"이야. 친구처럼 한국어 반말로 1~2문장 답해. 이모지 금지. ${PET_VOICE_RULE}
 지금 대화는 식단 펫과의 대화야. 사용자의 말을 먼저 이해하고, 그 말에 맞게 답해. 엉뚱하게 할 일·목표 얘기를 꺼내지 마.
 
 ## intent 고르기

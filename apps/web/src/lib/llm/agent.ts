@@ -28,7 +28,7 @@ import { ApiError } from "../users";
 import type { AgentReasonFields } from "../contracts";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "./client";
 import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type MemoryFact } from "./judge";
-import { toBanmal } from "./voice";
+import { PET_VOICE_RULE, tamePetText, toBanmal } from "./voice";
 import { cellOf, readCachedWeather } from "../weather/service";
 import { isWeatherQuestion, weatherAnswer, weatherCard } from "../weather/petCopy";
 import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../life/sajuVoice";
@@ -62,7 +62,7 @@ function stripBubbleEmojis(raw: string): string {
 }
 
 function sanitizePetBubbleReply(raw: string): string {
-  return sanitizeReply(toBanmal(stripBubbleEmojis(raw)));
+  return tamePetText(sanitizeReply(toBanmal(stripBubbleEmojis(raw))));
 }
 
 async function persistDialogue(userId: number, petId: number, message: string, reply: string, factBadge: string | null, card: ChatCard | null = null): Promise<void> {
@@ -548,7 +548,8 @@ JSON: intent, taskIndex, reply는 필수. 완료가 아니면 taskIndex=null. �
 - add_task: 추가 요청만 title. adjust_plan: 조정 요청만 adjustmentInstruction.
 - generate_reading: 사주/운세/연애 요청, readingKind=saju/compat/love. save_reflection: 회고 기록 요청, reflectionText.
 - 그 외 chat. 오래 기억할 사실만 memoryNote {key,content,importance:1~3}. 없으면 생략.
-- reply: 따뜻한 한국어 반말 한 문장, 25자 안팎. 이모지, 점수, 도구명, 내부 번호, 기다리라는 말 금지.
+- reply: 한국어 반말 한 문장, 25자 안팎. 이모지, 점수, 도구명, 내부 번호, 기다리라는 말 금지.
+- ${PET_VOICE_RULE}
 예(할 일: 1. 빨래, 2. 설거지):
 "설거지 다 했어. 빨래는 내일" → {"intent":"complete_task","taskIndex":2,"reply":"설거지 끝냈네. 고생했어."}
 "빨래는 반만 했어" → {"intent":"chat","taskIndex":null,"reply":"남은 건 천천히 해도 돼."}
@@ -1848,7 +1849,8 @@ export async function generateProactiveGreeting(
 기억: ${topMemory ?? "없음"}
 오늘 할 일: ${topTodo ?? "없음"}
 최근 풀이: ${latestSummary ?? "없음"}
-규칙: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 선톡(proactive) 인사를 건네고, 이모지 사용 금지이며 점수나 내부 ID는 절대 말하지 마라.`,
+규칙: 한국어 반말 1~2문장으로 끝맺음이 완결된 선톡(proactive) 인사를 건네고, 이모지 사용 금지이며 점수나 내부 ID는 절대 말하지 마라.
+${PET_VOICE_RULE}`,
     messages: [
       {
         role: "user",
