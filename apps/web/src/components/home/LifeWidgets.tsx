@@ -3,6 +3,7 @@
 import React from "react";
 import type { PetActivityDto, PetNeedsDto } from "@/lib/contracts";
 import { Skeleton } from "@/components/shell/Skeleton";
+import { PixelIcon } from "@/components/shell/PixelIcon";
 import { josa } from "@/components/shell/josa";
 import { useDiary } from "@/hooks/useDiary";
 import { activityLine, diaryTime, needBars, todaysDiary } from "./lifeModel";
@@ -24,21 +25,34 @@ export function ActivityNow({ activity, now }: { activity: PetActivityDto | null
   );
 }
 
-/** Compact needs: 배부름 · 기운 · 재미 · 어울림. Low values are shown softly, never as alarms. */
+const NEED_ICON: Record<string, string> = { hunger: "bowl", energy: "zap", fun: "star", social: "heart" };
+
+/**
+ * The one status gauge used everywhere (home card, pet sheet, room): pixel icon + label over
+ * five blocks, a fixed colour per need. Low values (<30) dim instead of alarming.
+ */
 export function NeedsBars({ needs }: { needs: PetNeedsDto | null | undefined }) {
   const bars = needBars(needs);
   if (!bars) return null;
   return (
-    <div className="rs-needs" role="list" aria-label="펫의 상태">
-      {bars.map((b) => (
-        <div key={b.key} className={`rs-need ${b.soft ? "is-soft" : ""}`} role="listitem" aria-label={`${b.label} ${b.value}`}>
-          <span className="rs-need__label">{b.label}</span>
-          <span className="rs-need__track">
-            <span className={`rs-need__fill rs-need__fill--${b.key}`} style={{ width: `${b.value}%` }} />
-          </span>
-        </div>
-      ))}
-    </div>
+    <ul className="rs-needs" aria-label="펫의 상태">
+      {bars.map((b) => {
+        const filled = b.value === 0 ? 0 : Math.max(1, Math.ceil(b.value / 20));
+        return (
+          <li key={b.key} className={`rs-need rs-need--${b.key} ${b.soft ? "is-soft" : ""}`} aria-label={`${b.label} ${b.value}`}>
+            <span className="rs-need__label">
+              <PixelIcon name={NEED_ICON[b.key]} size={16} />
+              {b.label}
+            </span>
+            <span className="rs-need__pips" aria-hidden>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <i key={i} className={i < filled ? "is-on" : ""} />
+              ))}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

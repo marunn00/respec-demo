@@ -11,13 +11,13 @@ import { SeasonBadge } from "@/components/game/SeasonBadge";
 import { RitualCard } from "@/components/game/RitualCard";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { Skeleton } from "@/components/shell/Skeleton";
-import { PixelIcon } from "@/components/shell/PixelIcon";
 import { relativeTimeKo, sortThreads } from "@/components/inbox/inboxModel";
 import { useLifeState } from "@/hooks/useLifeState";
 import type { PetSummary } from "@/lib/pets";
 import { formatKstClock } from "./HomeHeader";
 import { nextPlanLine, statusLine } from "./homeModel";
 import { activityLine } from "./lifeModel";
+import { NeedsBars } from "./LifeWidgets";
 import { categoryColor, categoryLabel } from "./petColors";
 
 const DOW = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
@@ -34,35 +34,6 @@ function moodWord(needs: { hunger: number; energy: number; fun: number; social: 
     ] as const
   ).reduce((a, b) => (b[1] < a[1] ? b : a));
   return low[1] < 35 ? low[2] : "기분 좋아요";
-}
-
-const NEED_GAUGES = [
-  { key: "hunger", label: "배부름", icon: "bowl" },
-  { key: "energy", label: "기운", icon: "zap" },
-  { key: "fun", label: "재미", icon: "star" },
-  { key: "social", label: "어울림", icon: "heart" },
-] as const;
-
-/** Four needs as 5-pip pixel gauges on one line (game status bar, not four long meters). */
-function NeedPips({ needs }: { needs: { hunger: number; energy: number; fun: number; social: number } }) {
-  return (
-    <ul className="rs-pips" aria-label="펫의 상태">
-      {NEED_GAUGES.map((g) => {
-        const v = Math.max(0, Math.min(100, Math.round(Number(needs[g.key]) || 0)));
-        const filled = v === 0 ? 0 : Math.max(1, Math.ceil(v / 20));
-        return (
-          <li key={g.key} className={`rs-pips__item ${v < 30 ? "is-low" : ""}`} aria-label={`${g.label} ${v}`} title={`${g.label} ${v}`}>
-            <PixelIcon name={g.icon} size={16} />
-            <span className="rs-pips__bar" aria-hidden>
-              {[0, 1, 2, 3, 4].map((i) => (
-                <i key={i} className={i < filled ? "is-on" : ""} />
-              ))}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
 }
 
 function PetTile({ pet }: { pet: PetSummary }) {
@@ -102,7 +73,7 @@ function PetTile({ pet }: { pet: PetSummary }) {
           대화
         </button>
       </div>
-      {life?.needs ? <NeedPips needs={life.needs} /> : null}
+      {life?.needs ? <div className="rs-bento__needs"><NeedsBars needs={life.needs} /></div> : null}
       {next ? (
         <span className="rs-bento__next">
           <Icon name="clock" size={14} stroke={2} /> {next}

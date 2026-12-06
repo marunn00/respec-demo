@@ -60,47 +60,37 @@
 
 .rs-needs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .rs-need {
+  --need: var(--brand);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+  min-width: 0;
 }
+.rs-need--hunger { --need: var(--meal); }
+.rs-need--energy { --need: var(--accent); }
+.rs-need--fun { --need: var(--saju); }
+.rs-need--social { --need: var(--water); }
 .rs-need__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--fs-12);
   font-weight: 600;
   color: var(--muted);
+  white-space: nowrap;
 }
-.rs-need__track {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--bg-2);
-  overflow: hidden;
-}
-.rs-need__fill {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--brand);
-  transition: width 700ms var(--ease-out);
-}
-.rs-need__fill--hunger {
-  background: var(--meal);
-}
-.rs-need__fill--energy {
-  background: var(--accent);
-}
-.rs-need__fill--fun {
-  background: var(--saju);
-}
-.rs-need__fill--social {
-  background: var(--water);
-}
-.rs-need.is-soft .rs-need__fill {
-  opacity: 0.55;
-}
+.rs-need__label svg { color: var(--need); flex: none; }
+.rs-need__pips { display: flex; gap: 3px; }
+.rs-need__pips i { flex: 1 1 0; height: 8px; background: var(--line-2); }
+.rs-need__pips i.is-on { background: var(--need); }
+.rs-need.is-soft .rs-need__pips i.is-on { opacity: 0.55; }
 
 .rs-diary {
   display: flex;

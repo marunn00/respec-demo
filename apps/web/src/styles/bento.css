@@ -465,21 +465,7 @@ html[data-vt="back"]::view-transition-new(root) {
 .rs-bento__pet-name .rs-bento__mood { margin-left: auto; color: var(--pet-color); }
 .rs-bento__pet-doing { display: inline-flex; align-items: center; gap: 6px; }
 .rs-bento__thought { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rs-pips {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-.rs-pips__item { display: flex; align-items: center; gap: 4px; color: var(--ink-2); min-width: 0; }
-.rs-pips__bar { display: flex; gap: 2px; flex: 1 1 auto; }
-.rs-pips__bar i { flex: 1 1 0; height: 8px; max-width: 8px; background: var(--line-2); }
-.rs-pips__bar i.is-on { background: var(--pet-color); }
-.rs-pips__item.is-low { color: var(--accent-ink, var(--muted)); }
-.rs-pips__item.is-low .rs-pips__bar i.is-on { background: var(--accent); }
+.rs-bento__needs { padding-top: 12px; border-top: 1px solid var(--line); }
 .rs-bento__pet-main { flex: 1 1 auto; align-items: flex-start; }
 .rs-bento__pet-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rs-bento__pet-name { display: flex; align-items: baseline; gap: 8px; }
