@@ -6,7 +6,9 @@
  * 포인트·XP·스트릭·진화·SSE가 다른 펫과 똑같이 처리된다.
  */
 import { z } from "zod";
-import { prisma } from "../db";
+import { prisma, runSqliteTx } from "../db";
+import { emitPetProgressed, recordMealLoggedProgressTx } from "../progression";
+import { emitRitualUpdated } from "../rituals";
 import { now as clockNow } from "../life/clock";
 import { publishUserEvent } from "../events";
 import { completeTaskWithProof } from "../tasks";
@@ -462,6 +464,19 @@ export interface SaveMealResult {
   waterReward: { rewardPoints: number; rewardXp: number } | null;
 }
 
+/** v4: meal/water logs that didn't settle a reward task still light the 끼니 lamp and give a little growth. */
+async function recordExtraMealProgress(userId: number, petId: number, kind: "meal" | "water", logId: number) {
+  try {
+    const out = await runSqliteTx((tx) => recordMealLoggedProgressTx(tx, userId, petId, kind, logId));
+    if (out.progress) emitPetProgressed(out.progress, kind);
+    if (out.ritual && (out.ritual.litTransition || out.ritual.welcomeBackGranted)) {
+      emitRitualUpdated(out.ritual.nickname, out.ritual.dto);
+    }
+  } catch (err) {
+    console.warn("[meal] extra progress failed", err);
+  }
+}
+
 export async function saveMeal(
   userId: number,
   petId: number,
@@ -536,6 +551,7 @@ export async function saveMeal(
     }
   }
   const waterReward = waterAddedMl > 0 ? await settleWaterTask(userId, petId, date) : null;
+  if (date === today && !reward) await recordExtraMealProgress(userId, petId, "meal", log.id);
 
   publishUserEvent({
     type: "meal_logged",
@@ -597,6 +613,7 @@ export async function addWater(userId: number, petId: number, rawMl: unknown, so
   const date = kstDateKey();
   const row = await prisma.waterLog.create({ data: { petId, date, ml, source } });
   const reward = await settleWaterTask(userId, petId, date);
+  if (!reward) await recordExtraMealProgress(userId, petId, "water", row.id);
   const total = await waterTotal(petId, date);
   publishUserEvent({
     type: "water_logged",
