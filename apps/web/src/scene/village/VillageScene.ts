@@ -9,9 +9,11 @@ import { buildTerrain, type TerrainBuild } from "./terrain";
 import { buildNature, type NatureBuild } from "./nature";
 import { buildProps, type PropsBuild } from "./houses";
 import { createWorldUniforms, type WorldUniforms } from "./worldShader";
+import type { Season } from "../../lib/contracts";
 import type { SunState } from "./sunModel";
 import type { WeatherMix } from "./weatherState";
 import { PrecipLayer } from "./weatherFx";
+import { AmbientLife } from "./ambientLife";
 
 export interface Palette {
   skyTop: THREE.Color;
@@ -221,6 +223,12 @@ export class VillageWorld {
   terrain: TerrainBuild | null = null;
   nature: NatureBuild | null = null;
   props: PropsBuild | null = null;
+  ambient: AmbientLife | null = null;
+
+  private season: Season = "spring";
+  private windKmh = 8;
+  private snowCover = 0;
+  private thunder = 0;
 
   private sky: THREE.Mesh;
   private skyUniforms: { uTop: { value: THREE.Color }; uHorizon: { value: THREE.Color }; uStars: { value: number }; uTime: { value: number } };
@@ -302,8 +310,9 @@ export class VillageWorld {
     this.terrain = buildTerrain(layout, this.uniforms, empty);
     this.props = buildProps(layout, this.uniforms);
     this.nature = buildNature(layout, this.uniforms, { veggies: this.props.veggies });
+    this.ambient = new AmbientLife(layout);
     this.splash.setHeightMap(this.terrain.heightMap, layout.size);
-    this.content.add(this.terrain.group, this.props.group, this.nature.group);
+    this.content.add(this.terrain.group, this.props.group, this.nature.group, this.ambient.group);
     if (this.current) this.applyPalette(this.current);
   }
 
@@ -312,8 +321,9 @@ export class VillageWorld {
     this.terrain?.dispose();
     this.props?.dispose();
     this.nature?.dispose();
+    this.ambient?.dispose();
     this.content.clear();
-    this.terrain = this.props = this.nature = null;
+    this.terrain = this.props = this.nature = this.ambient = null;
   }
 
   /** weather particle layers (added to the scene, updated from the engine) */
@@ -329,6 +339,9 @@ export class VillageWorld {
     this.target = pal;
     this.targetSunDir.set(sun.dir[0], sun.dir[1], sun.dir[2]).normalize();
     this.fogAmount = weather.fog;
+    this.windKmh = weather.wind;
+    this.snowCover = weather.snowCover;
+    this.thunder = weather.thunder;
     if (!this.current || instant) {
       this.current = paletteForSun(sun, weather);
       this.sunDir.copy(this.targetSunDir);
@@ -370,6 +383,15 @@ export class VillageWorld {
     if (p) {
       this.props?.update(dt, t, p.glow, p.night, reducedMotion, px);
       this.nature?.update(dt, t, p.night, reducedMotion, px);
+      this.ambient?.update(dt, {
+        time: t,
+        night: p.night,
+        windKmh: this.windKmh,
+        snowCover: this.snowCover,
+        thunder: this.thunder,
+        season: this.season,
+        reducedMotion,
+      });
     }
     return p;
   }
