@@ -57,7 +57,7 @@ describe("weather pet rules", () => {
     const [m] = await proactive(pet.id);
     expect(m.content).toBe("좋은 아침이야. 오늘 서울은 구름 조금, 최고 11도, 미세먼지 나쁨이라 마스크 챙겨.");
     const card = JSON.parse(m.cardJson!);
-    expect(card).toMatchObject({ kind: "weather", locationName: "서울", minC: 2, maxC: 11, popMax: 20, airGrade: "나쁨" });
+    expect(card).toMatchObject({ kind: "weather", locationName: "서울", minC: 2, maxC: 11, popMax: 10, airGrade: "나쁨" });
     expect(card.outfit).toContain("코트");
     expect(await evaluatePet(pet.id, at("08:30"), RULES).then(() => proactive(pet.id))).toHaveLength(1);
   });
