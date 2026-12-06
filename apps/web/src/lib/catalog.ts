@@ -1,5 +1,6 @@
 import type { CatalogItem, PetCategory, SpeciesId, StarterRoomConfig } from "./types";
 import { RECOMMENDED_SPECIES } from "./contracts";
+import { kstDateKey, now as clockNow } from "./life/clock";
 
 export const CATALOG_ITEMS: readonly CatalogItem[] = [
   // Room Themes (6)
@@ -56,6 +57,24 @@ export const CATALOG_ITEMS: readonly CatalogItem[] = [
     category: "custom",
     description: "어떤 목표든 포근하게 어울리는 테라리움 다락방",
     paletteHex: "#8d7b68",
+  },
+  {
+    id: "theme_kitchen",
+    name: "따스한 텃밭 부엌",
+    type: "room_theme",
+    price: 140,
+    category: "meal",
+    description: "허브 화분과 작은 식탁이 놓인 포근한 부엌 테마",
+    paletteHex: "#d9925f",
+  },
+  {
+    id: "theme_greenhouse",
+    name: "유리 온실 관측실",
+    type: "room_theme",
+    price: 160,
+    category: "weather",
+    description: "비와 햇살이 유리창 너머로 스며드는 온실 방 테마",
+    paletteHex: "#76b09c",
   },
 
   // Furniture (20 >= 18)
@@ -243,6 +262,89 @@ export const CATALOG_ITEMS: readonly CatalogItem[] = [
     description: "펫이 기대어 쉬기 좋은 포근한 자수 쿠션",
     paletteHex: "#d47d8c",
   },
+  {
+    id: "herb_rack",
+    name: "허브 화분 선반",
+    type: "furniture",
+    price: 75,
+    category: "meal",
+    description: "바질과 로즈마리가 싱그럽게 자라는 원목 선반",
+    paletteHex: "#5d9e64",
+  },
+  {
+    id: "dining_table_wood",
+    name: "온기 가득 식탁",
+    type: "furniture",
+    price: 95,
+    category: "meal",
+    description: "정성스러운 한 끼를 함께 나누는 따뜻한 식탁",
+    paletteHex: "#b87b4c",
+  },
+  {
+    id: "weather_vane",
+    name: "별숲 풍향계",
+    type: "furniture",
+    price: 85,
+    category: "weather",
+    description: "바람의 방향을 알려 주는 작은 황동 풍향계 소품",
+    paletteHex: "#6f98b8",
+  },
+  {
+    id: "rain_gauge",
+    name: "빗방울 유리병",
+    type: "furniture",
+    price: 60,
+    category: "weather",
+    description: "창가에 두고 오늘 내린 빗물을 모으는 유리병",
+    paletteHex: "#7abfe0",
+  },
+  {
+    id: "shelf_keepsake",
+    name: "추억 진열 선반",
+    type: "furniture",
+    price: 110,
+    category: "all",
+    description: "별숲에서 모은 작은 기념품과 도감을 올리는 선반",
+    paletteHex: "#9e7c5b",
+  },
+  {
+    id: "yard_bench",
+    name: "마당 나무 벤치",
+    type: "furniture",
+    price: 90,
+    category: "all",
+    description: "집 앞 마당에 놓아 펫이 햇볕을 쬐는 벤치",
+    paletteHex: "#a8764c",
+  },
+  {
+    id: "yard_lantern",
+    name: "마당 돌등",
+    type: "furniture",
+    price: 80,
+    category: "saju",
+    description: "밤이 되면 집 앞 마당을 은은하게 비추는 돌등",
+    emitsLight: true,
+    paletteHex: "#e6be6a",
+  },
+  {
+    id: "yard_flower_arch",
+    name: "들꽃 아치",
+    type: "furniture",
+    price: 120,
+    category: "weather",
+    description: "계절 꽃이 피어나는 아담한 마당 아치",
+    paletteHex: "#e0849c",
+  },
+  {
+    id: "clover_star_globe",
+    name: "오행 별자리 구체",
+    type: "furniture",
+    price: 4,
+    category: "saju",
+    description: "네잎토큰으로만 교환할 수 있는 빛나는 별자리 구체",
+    emitsLight: true,
+    paletteHex: "#738ce8",
+  },
 
   // Wearables (13 >= 12, across head, face, back)
   {
@@ -375,6 +477,26 @@ export const CATALOG_ITEMS: readonly CatalogItem[] = [
     description: "좋은 기운과 인연을 불러오는 전통 매듭 노리개",
     paletteHex: "#c95b49",
   },
+  {
+    id: "clover_rain_cape",
+    name: "무지개 비옷 망토",
+    type: "wearable",
+    slot: "back",
+    price: 5,
+    category: "weather",
+    description: "네잎토큰으로만 만날 수 있는 보송한 비옷 망토",
+    paletteHex: "#72b7d9",
+  },
+  {
+    id: "clover_crown_leaf",
+    name: "네잎 화관",
+    type: "wearable",
+    slot: "head",
+    price: 4,
+    category: "all",
+    description: "네잎토큰으로 교환하는 행운의 클로버 화관",
+    paletteHex: "#5fb573",
+  },
 ];
 
 export const STARTER_ROOM_BY_CATEGORY: Record<PetCategory, StarterRoomConfig> = {
@@ -400,7 +522,7 @@ export const STARTER_ROOM_BY_CATEGORY: Record<PetCategory, StarterRoomConfig> = 
     ],
   },
   meal: {
-    themeId: "theme_cozy_loft",
+    themeId: "theme_kitchen",
     furniture: [
       { itemId: "tea_table", x: 3, y: 3, rotation: 0 },
       { itemId: "water_station", x: 6, y: 1, rotation: 0 },
@@ -434,9 +556,9 @@ export const STARTER_ROOM_BY_CATEGORY: Record<PetCategory, StarterRoomConfig> = 
       { itemId: "lantern_paper", x: 1, y: 1, rotation: 0 },
     ],
   },
-  // Weather pet: a sky-watching rooftop nook — window seat, globe, plants and a cosy rug.
+  // Weather pet: a sky-watching greenhouse nook — window seat, globe, plants and a cosy rug.
   weather: {
-    themeId: "theme_rooftop",
+    themeId: "theme_greenhouse",
     furniture: [
       { itemId: "camp_chair", x: 3, y: 1, rotation: 0 },
       { itemId: "globe_antique", x: 1, y: 1, rotation: 0 },
@@ -473,6 +595,75 @@ const CATALOG_MAP = new Map<string, CatalogItem>(
 
 export function getCatalogItem(itemId: string): CatalogItem | undefined {
   return CATALOG_MAP.get(itemId);
+}
+
+export interface CatalogItemMeta {
+  currency: "points" | "clovers";
+  zone: "room" | "yard" | "wearable";
+}
+
+const CLOVER_ITEM_IDS = new Set([
+  "clover_star_globe",
+  "clover_rain_cape",
+  "clover_crown_leaf",
+]);
+
+const YARD_ITEM_IDS = new Set([
+  "yard_bench",
+  "yard_lantern",
+  "yard_flower_arch",
+]);
+
+export function getCatalogItemMeta(itemId: string): CatalogItemMeta {
+  const item = getCatalogItem(itemId);
+  const currency = CLOVER_ITEM_IDS.has(itemId) ? "clovers" : "points";
+  const zone =
+    item?.type === "wearable"
+      ? "wearable"
+      : YARD_ITEM_IDS.has(itemId)
+        ? "yard"
+        : "room";
+  return { currency, zone };
+}
+
+export interface DailyDealItem {
+  itemId: string;
+  currency: "points" | "clovers";
+  originalPrice: number;
+  salePrice: number;
+  discountPct: number;
+}
+
+/** Deterministic KST daily shop deals (3 points items at 20% off). */
+export function getDailyDeals(at: Date = clockNow()): DailyDealItem[] {
+  const dateKey = kstDateKey(at);
+  const pool = CATALOG_ITEMS.filter(
+    (item) => !CLOVER_ITEM_IDS.has(item.id) && item.price >= 50
+  );
+  if (pool.length === 0) return [];
+  let h = 2166136261;
+  for (let i = 0; i < dateKey.length; i++) {
+    h ^= dateKey.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const picked: DailyDealItem[] = [];
+  const used = new Set<number>();
+  for (let step = 0; step < 3 && used.size < pool.length; step++) {
+    h = Math.imul(h ^ (step + 17), 16777619) >>> 0;
+    let idx = h % pool.length;
+    while (used.has(idx)) idx = (idx + 1) % pool.length;
+    used.add(idx);
+    const item = pool[idx];
+    const salePrice = Math.max(10, Math.round((item.price * 0.8) / 5) * 5);
+    picked.push({
+      itemId: item.id,
+      currency: "points",
+      originalPrice: item.price,
+      salePrice,
+      discountPct: 20,
+    });
+  }
+  return picked;
 }
 
 // ---------------------------------------------------------------------------

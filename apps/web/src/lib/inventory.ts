@@ -1,7 +1,8 @@
 import type { Prisma } from "@prisma/client";
-import { getCatalogItem } from "./catalog";
+import { getCatalogItem, getCatalogItemMeta, getDailyDeals } from "./catalog";
 import { prisma, runSqliteTx } from "./db";
 import { publishUserEvent } from "./events";
+import { kstDateKey, now as clockNow } from "./life/clock";
 import {
   PET_WITH_ROOM_INCLUDE,
   parseWearablesJson,
@@ -56,6 +57,9 @@ export interface BuyCatalogResult {
     quantity: number;
   };
   points: number;
+  clovers: number;
+  currency: "points" | "clovers";
+  paidPrice: number;
 }
 
 export type RoomMutationAction =
@@ -137,7 +141,8 @@ function countWearableUsageAcrossPets(
 /** Purchases a catalog item using 2-A hybrid ownership (single-unlock theme vs quantity-based props). */
 export async function buyCatalogItem(
   userId: number,
-  rawItemId: unknown
+  rawItemId: unknown,
+  opts?: { useDailyDeal?: boolean; at?: Date }
 ): Promise<BuyCatalogResult> {
   if (typeof rawItemId !== "string" || rawItemId.trim().length === 0) {
     throw new ApiError(400, "invalid_item_id");
@@ -147,14 +152,40 @@ export async function buyCatalogItem(
     throw new ApiError(404, "item_not_found");
   }
 
+  const meta = getCatalogItemMeta(item.id);
+  const currency = meta.currency;
+  const at = opts?.at ?? clockNow();
+  const todayKey = kstDateKey(at);
+  let effectivePrice = item.price;
+  let dealKey: string | undefined;
+
+  if (opts?.useDailyDeal) {
+    const deal = getDailyDeals(at).find((d) => d.itemId === item.id);
+    if (!deal) {
+      throw new ApiError(400, "deal_not_available");
+    }
+    effectivePrice = deal.salePrice;
+    dealKey = `daily_deal:${userId}:${todayKey}:${item.id}`;
+  }
+
   return runSqliteTx(
     async (tx) => {
       const user = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true, points: true },
+        select: { id: true, points: true, clovers: true },
       });
       if (!user) {
         throw new ApiError(404, "user_not_found");
+      }
+
+      if (dealKey) {
+        const alreadyBoughtDeal = await tx.pointLog.findUnique({
+          where: { idempotencyKey: dealKey },
+          select: { id: true },
+        });
+        if (alreadyBoughtDeal) {
+          throw new ApiError(409, "deal_already_claimed");
+        }
       }
 
       if (item.type === "room_theme") {
@@ -167,12 +198,18 @@ export async function buyCatalogItem(
         }
       }
 
-      const deducted = await tx.user.updateMany({
-        where: { id: userId, points: { gte: item.price } },
-        data: { points: { decrement: item.price } },
-      });
+      const deducted =
+        currency === "clovers"
+          ? await tx.user.updateMany({
+              where: { id: userId, clovers: { gte: effectivePrice } },
+              data: { clovers: { decrement: effectivePrice } },
+            })
+          : await tx.user.updateMany({
+              where: { id: userId, points: { gte: effectivePrice } },
+              data: { points: { decrement: effectivePrice } },
+            });
       if (deducted.count === 0) {
-        throw new ApiError(400, "insufficient_points");
+        throw new ApiError(400, currency === "clovers" ? "insufficient_clovers" : "insufficient_points");
       }
 
       const inv =
@@ -183,6 +220,8 @@ export async function buyCatalogItem(
                 itemId: item.id,
                 type: item.type,
                 quantity: 1,
+                starterQty: 0,
+                purchasedQty: 1,
               },
             })
           : await tx.inventoryItem.upsert({
@@ -192,23 +231,30 @@ export async function buyCatalogItem(
                 itemId: item.id,
                 type: item.type,
                 quantity: 1,
+                starterQty: 0,
+                purchasedQty: 1,
               },
               update: {
                 quantity: { increment: 1 },
+                purchasedQty: { increment: 1 },
               },
             });
 
       await tx.pointLog.create({
         data: {
           userId,
-          delta: -item.price,
+          currency,
+          source: "shop",
+          delta: -effectivePrice,
           reason: `shop_buy:${item.id}`,
+          ...(dealKey ? { idempotencyKey: dealKey } : {}),
+          createdAt: at,
         },
       });
 
       const updatedUser = await tx.user.findUnique({
         where: { id: userId },
-        select: { points: true },
+        select: { points: true, clovers: true },
       });
 
       return {
@@ -219,6 +265,9 @@ export async function buyCatalogItem(
           quantity: inv.quantity,
         },
         points: updatedUser?.points ?? 0,
+        clovers: updatedUser?.clovers ?? 0,
+        currency,
+        paidPrice: effectivePrice,
       };
     },
     { retryOnUnique: true }
