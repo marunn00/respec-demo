@@ -6,7 +6,6 @@ import { useSession } from "@/components/shell/AppSession";
 import { haptic } from "@/components/shell/haptics";
 import { classifyTimePeriod } from "@/scene/clock";
 import { getMealToday } from "@/lib/apiClient";
-import { computeFourPillars } from "@/lib/saju";
 import { computeLocalSeason } from "@/scene/village/sunModel";
 import { buildHomeModel, kstHour } from "./homeModel";
 import { getVillageEngine } from "./getVillageEngine";
@@ -155,25 +154,38 @@ export function VillageCanvas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, seasonDayKey]);
 
-  // Forward owner dominant 오행 to saju rooms (crystal & dome tint).
+  // Forward owner dominant 오행 to saju rooms (crystal & dome tint) via read-only chart view.
+  const sajuPetId = pets.find((p) => p.category === "saju")?.id ?? null;
   useEffect(() => {
     const ext = api as RoomContextEngine | null;
     if (!ext?.setSajuElement) return;
-    if (!user?.birthDate) {
+    if (!nickname || !user?.birthDate || sajuPetId === null) {
       ext.setSajuElement(null);
       return;
     }
-    try {
-      const pillars = computeFourPillars(user.birthDate, user.birthHour, {
-        birthMinute: user.birthMinute,
-        calendarType: user.birthCalendar,
-        isLeapMonth: user.birthIsLeapMonth,
-      });
-      ext.setSajuElement(pillars.dominant);
-    } catch {
-      ext.setSajuElement(null);
-    }
-  }, [api, user?.birthDate, user?.birthHour, user?.birthMinute, user?.birthCalendar, user?.birthIsLeapMonth]);
+    const ctrl = new AbortController();
+    fetch(`/api/pets/${sajuPetId}/life/reading?nickname=${encodeURIComponent(nickname)}&kind=chart`, {
+      signal: ctrl.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; view?: { chart?: { elements?: Record<string, number> } } } | null) => {
+        if (ctrl.signal.aborted) return;
+        const els = data?.view?.chart?.elements;
+        if (!els) return;
+        let dom: string | null = null;
+        let best = -Infinity;
+        for (const [k, v] of Object.entries(els)) {
+          if (typeof v === "number" && v > best) {
+            best = v;
+            dom = k;
+          }
+        }
+        ext.setSajuElement?.(sajuPetId, dom);
+        ext.setSajuElement?.(dom);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [api, nickname, sajuPetId, user?.birthDate, user?.birthHour, user?.birthMinute, user?.birthCalendar, user?.birthIsLeapMonth]);
 
   // Forward real logged foods & today's water gauge into meal rooms.
   const mealEvent = lastEvent?.type === "meal_logged" || lastEvent?.type === "water_logged" ? lastEvent : null;
