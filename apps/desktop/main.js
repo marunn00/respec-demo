@@ -280,8 +280,24 @@ async function refreshMyPets() {
   );
   if (res && res.ok && res.data && Array.isArray(res.data.pets)) {
     myPets = res.data.pets;
+    reconcileDesktopPets(myPets);
   }
   updateTrayMenu();
+}
+
+/**
+ * The server's isOnDesktop flag is the source of truth. SSE events can be missed while the
+ * web server restarts, so on every (re)connect we align open pet windows with the server.
+ */
+function reconcileDesktopPets(pets) {
+  const known = new Set(pets.map((p) => p.id));
+  const wanted = pets.filter((p) => p.isOnDesktop).map((p) => p.id);
+  for (const id of [...summonState.pets]) {
+    if (!known.has(id) || !wanted.includes(id)) applyDesktopEvent({ petId: id, isOnDesktop: false }, { syncEvicted: false });
+  }
+  for (const id of wanted) {
+    if (!summonState.pets.includes(id)) applyDesktopEvent({ petId: id, isOnDesktop: true }, { syncEvicted: false });
+  }
 }
 
 // ---------------------------------------------------------------- FSM loop
@@ -507,7 +523,10 @@ function ensureSseRunning() {
           console.error("[desktop] event handling failed:", err)
         );
       },
-      onStatus: () => {},
+      onStatus: (status) => {
+        // Re-sync after every (re)connect: events sent while we were disconnected are lost.
+        if (status && status.connected) refreshMyPets().catch(() => {});
+      },
     });
     sseClient.start();
   } else {
