@@ -19,6 +19,7 @@ import { RoomWorld, type DecorDraft, type DecorGhost } from "./rooms";
 import { Bursts, type BurstKind } from "./effects";
 import { WorldPickups } from "./collectibles";
 import { clampBubblesToViewport, DialogueCoordinator, safeRoofAnchor, setActivityLayout } from "./activities";
+import { CozyAudio } from "../audio/CozyAudio";
 import { insetShift, panTargetFor, PixelPipeline, quantizeZoom } from "./pixelPipeline";
 import { setVillageTexScale } from "./pixelArt";
 import { ROOM_DENSITY, VILLAGE_DENSITY } from "./density";
@@ -110,6 +111,7 @@ class VillageEngine implements VillageEngineApi {
   private roomBursts: Bursts | null = null;
   private pickups = new WorldPickups();
   private dialogue: DialogueCoordinator;
+  private audio = new CozyAudio();
 
   private override: TimePeriod | null = null;
   private lighting: LightingState;
@@ -207,7 +209,9 @@ class VillageEngine implements VillageEngineApi {
     this.world.scene.add(this.pets.group, this.villageVfx.root, this.pickups.group);
     this.villageBursts = new Bursts(this.world.scene);
     this.pets.setBursts(this.villageBursts);
-    this.dialogue = new DialogueCoordinator(this.pets.group, 1 / this.densityVillage);
+    this.dialogue = new DialogueCoordinator(this.pets.group, 1 / this.densityVillage, (_petId, species) => {
+      this.audio.playPetVoice(species);
+    });
 
     this.lighting = resolveLightingState(new Date(), "realtime");
     this.world.setLighting(this.lighting, true);
@@ -483,13 +487,25 @@ class VillageEngine implements VillageEngineApi {
   }
 
   setDecorPreview(draft: DecorDraft): void {
+    const prev = this.draft?.value.items ?? [];
     const value: DecorDraft = { themeId: draft.themeId, items: draft.items.map((i) => ({ ...i })) };
     this.draft = { owner: this.room ? this.room.petId : "next", value };
     this.room?.setDraft(value);
+    if (this.room && this.decorMode) {
+      const changed = value.items.find((it) => {
+        const old = prev.find((p) => p.key === it.key);
+        return !old || old.x !== it.x || old.y !== it.y || old.rotation !== it.rotation;
+      });
+      if (changed) {
+        this.audio.playPop(value.items.length);
+        this.audio.playFoley(changed.itemId);
+      }
+    }
   }
 
   selectDecorItem(key: string | null): void {
     this.room?.select(key);
+    if (key) this.audio.playPop(0);
   }
 
   onDecorTileTap(cb: (x: number, y: number) => void): () => void {
@@ -547,6 +563,10 @@ class VillageEngine implements VillageEngineApi {
   onBoardTap(cb: () => void): () => void {
     this.boardTapCbs.add(cb);
     return () => this.boardTapCbs.delete(cb);
+  }
+
+  setAudioEnabled(on: boolean): void {
+    if (!this.disposed) this.audio.setEnabled(on);
   }
 
   /* ───────── real time · real sun · real weather ───────── */
@@ -610,6 +630,11 @@ class VillageEngine implements VillageEngineApi {
     const burst = burstFor(kind);
     const route = routeReaction(this.mode, this.room?.petId ?? null, petId, this.petInputs.map((p) => p.id));
     if (route === "noop") return;
+    const sp = this.petInputs.find((p) => p.id === petId)?.species ?? "panda";
+    if (kind === "levelup") this.audio.playCelebrate();
+    else if (kind === "drink") this.audio.playFoley("water");
+    else if (kind === "eat") this.audio.playPop(2);
+    else this.audio.playPetVoice(sp);
     if (route === "room" && this.room) {
       if (!this.room.playReaction(kind)) return;
       const top = this.room.getActorTop();
@@ -646,6 +671,7 @@ class VillageEngine implements VillageEngineApi {
     this.dialogue.dispose();
     setActivityLayout(null);
     this.pickups.dispose();
+    this.audio.dispose();
     this.villageVfx.dispose();
     this.villageBursts.dispose();
     this.world.dispose();
@@ -828,6 +854,7 @@ class VillageEngine implements VillageEngineApi {
 
   private onDown = (e: PointerEvent) => {
     if (this.wipeAnim) return;
+    this.audio.unlock();
     this.canvas.setPointerCapture?.(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, shift: e.shiftKey });
     if (this.pointers.size === 1) this.moved = false;
@@ -932,12 +959,17 @@ class VillageEngine implements VillageEngineApi {
         const body = a.getBodyWorld();
         if (this.segmentDistCss(cssX, cssY, body.bottom, body.top) <= PET_TAP_RADIUS_PX) {
           a.triggerHappy(1.2);
+          const sp = this.petInputs.find((p) => p.id === a.id)?.species ?? "panda";
+          this.audio.playPetVoice(sp);
           this.petTapCbs.forEach((cb) => cb(a.id));
           return;
         }
       }
       const hit = room.pick(this.raycaster);
-      if (hit && "key" in hit) room.useFurniture(hit.key);
+      if (hit && "key" in hit) {
+        this.audio.playPop(1);
+        room.useFurniture(hit.key);
+      }
       return;
     }
     if (this.props()?.building) {
@@ -948,10 +980,12 @@ class VillageEngine implements VillageEngineApi {
     const petHit = this.pickPetHit(cssX, cssY);
     if (pickupHit && (!petHit || pickupHit.dist - 4 <= petHit.dist)) {
       if (pickupHit.kind === "gift") {
+        this.audio.playCelebrate();
         this.villageBursts.spawn(pickupHit.world.clone().add(new THREE.Vector3(0, 0.25, 0)), "heart", this.opts.reducedMotion);
         this.villageBursts.spawn(pickupHit.world.clone().add(new THREE.Vector3(0, 0.35, 0)), "star", this.opts.reducedMotion);
         this.giftTapCbs.forEach((cb) => cb(pickupHit.id));
       } else {
+        this.audio.playCollect();
         this.villageBursts.spawn(pickupHit.world.clone().add(new THREE.Vector3(0, 0.25, 0)), "star", this.opts.reducedMotion);
         this.collectibleTapCbs.forEach((cb) => cb(pickupHit.id));
       }
@@ -959,6 +993,8 @@ class VillageEngine implements VillageEngineApi {
     }
     // Pets win over houses: generous screen-space target around the whole sprite.
     if (petHit !== null) {
+      const sp = this.petInputs.find((p) => p.id === petHit.id)?.species ?? "panda";
+      this.audio.playPetVoice(sp);
       this.pets.get(petHit.id)?.triggerHappy(1.0);
       this.pets.showTag(petHit.id);
       this.petTapCbs.forEach((cb) => cb(petHit.id));
@@ -966,11 +1002,13 @@ class VillageEngine implements VillageEngineApi {
     }
     const board = this.world.props?.boardTarget;
     if (board && this.raycaster.intersectObject(board, false).length > 0) {
+      this.audio.playPop(3);
       this.boardTapCbs.forEach((cb) => cb());
       return;
     }
     const houseHit = this.raycaster.intersectObjects(this.world.props?.hitTargets ?? [], false)[0];
     if (houseHit) {
+      this.audio.playFoley("wood");
       const { petId } = houseHit.object.userData as { petId: number | null };
       if (petId == null) this.emptyTapCbs.forEach((cb) => cb());
       else this.houseTapCbs.forEach((cb) => cb(petId));
@@ -1104,6 +1142,7 @@ class VillageEngine implements VillageEngineApi {
 
     const rm = this.opts.reducedMotion;
     const wx = this.weather.mix;
+    this.audio.setAmbience({ rain: wx.rain, wind: wx.wind, inRoom: this.mode === "room" });
     this.world.uniforms.uWind.value = windStrength(wx.wind, rm);
     let scene: THREE.Scene;
     if (this.mode === "room" && this.room) {
