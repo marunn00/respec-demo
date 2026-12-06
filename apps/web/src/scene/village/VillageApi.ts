@@ -16,6 +16,8 @@ import { buildVillageLayout, type VillageLayout } from "./layout";
 import { VillageWorld } from "./VillageScene";
 import { VillagePets } from "./villagePets";
 import { RoomWorld, type DecorDraft, type DecorGhost } from "./rooms";
+import { renderItemThumbnail as renderCatalogThumbnail } from "./itemThumbnailer";
+import type { WaterGaugeInfo } from "../mealScene";
 import { Bursts, type BurstKind } from "./effects";
 import { WorldPickups } from "./collectibles";
 import { clampBubblesToViewport, DialogueCoordinator, safeRoofAnchor, setActivityLayout } from "./activities";
@@ -240,6 +242,11 @@ class VillageEngine implements VillageEngineApi {
   private userMovedCamera = false;
   private hoverPetId: number | null = null;
   private seasonInfo: { season: Season; solarTermKey: string; festivalId: string | null };
+  private defaultMealCtx: { foods?: string[]; water?: WaterGaugeInfo | null } | null = null;
+  private roomMealCtx = new Map<number, { foods?: string[]; water?: WaterGaugeInfo | null }>();
+  private defaultSajuEl: string | null | undefined = undefined;
+  private roomSajuEl = new Map<number, string | null>();
+  private lastRoomSunKey = "";
 
   private pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number; shift: boolean }>();
   private gesture: { dist: number; angle: number; zoomed: boolean } | null = null;
@@ -382,6 +389,7 @@ class VillageEngine implements VillageEngineApi {
     if (this.room) {
       const me = this.petInputs.find((p) => p.id === this.room!.petId);
       if (me) {
+        this.room.setPetAppearance(me);
         this.room.setRoutine(me.routineSlot, true);
         this.room.setActivity(me.activity ?? null);
       }
@@ -433,7 +441,15 @@ class VillageEngine implements VillageEngineApi {
     }
     if (token !== this.transitionToken || this.disposed) return;
     this.disposeRoom();
+    this.lastRoomSunKey = "";
     this.room = new RoomWorld(input, { textures: this.textures, reducedMotion: this.opts.reducedMotion }, CATEGORY_COLOR[input.category] ?? "#4f8a6b");
+    if (this.world.skyColor) {
+      this.room.setSun({ sky: this.world.skyColor }, this.weather.mix);
+    }
+    const cachedMeal = this.roomMealCtx.get(petId) ?? this.defaultMealCtx;
+    if (cachedMeal) this.room.setMealContext(cachedMeal);
+    const cachedSaju = this.roomSajuEl.has(petId) ? this.roomSajuEl.get(petId)! : this.defaultSajuEl;
+    if (cachedSaju !== undefined) this.room.setSajuElement(cachedSaju);
     if (this.draft && (this.draft.owner === "next" || this.draft.owner === petId)) {
       this.draft.owner = petId;
       this.room.setDraft(this.draft.value);
@@ -661,6 +677,38 @@ class VillageEngine implements VillageEngineApi {
     if (!this.disposed) this.audio.setEnabled(on);
   }
 
+  renderItemThumbnail(itemId: string, size = 64): Promise<string | null> {
+    if (this.disposed) return Promise.resolve(null);
+    return renderCatalogThumbnail(itemId, size, { renderer: this.renderer, textures: this.textures });
+  }
+
+  setMealContext(
+    petIdOrCtx: number | { foods?: string[]; water?: WaterGaugeInfo | null },
+    maybeCtx?: { foods?: string[]; water?: WaterGaugeInfo | null }
+  ): void {
+    if (this.disposed) return;
+    if (typeof petIdOrCtx === "number") {
+      if (!maybeCtx) return;
+      this.roomMealCtx.set(petIdOrCtx, maybeCtx);
+      if (this.room?.petId === petIdOrCtx) this.room.setMealContext(maybeCtx);
+    } else {
+      this.defaultMealCtx = petIdOrCtx;
+      this.room?.setMealContext(petIdOrCtx);
+    }
+  }
+
+  setSajuElement(petIdOrEl: number | string | null, maybeEl?: string | null): void {
+    if (this.disposed) return;
+    if (typeof petIdOrEl === "number") {
+      const el = maybeEl ?? null;
+      this.roomSajuEl.set(petIdOrEl, el);
+      if (this.room?.petId === petIdOrEl) this.room.setSajuElement(el);
+    } else {
+      this.defaultSajuEl = petIdOrEl;
+      this.room?.setSajuElement(petIdOrEl);
+    }
+  }
+
   async capturePostcard(): Promise<string | null> {
     if (this.disposed || typeof document === "undefined") return null;
     const activeScene = this.mode === "room" && this.room ? this.room.scene : this.world.scene;
@@ -799,6 +847,12 @@ class VillageEngine implements VillageEngineApi {
     const mix = this.weather.update(dt, this.weatherInstant);
     this.weatherInstant = false;
     this.world.setSun(sun, mix, instant);
+    const sky = this.world.skyColor;
+    const roomSunKey = sky ? `${sky.getHexString()}|${mix.cloud.toFixed(2)}|${mix.rain.toFixed(2)}|${mix.snow.toFixed(2)}` : "";
+    if (this.room && sky && (instant || roomSunKey !== this.lastRoomSunKey)) {
+      this.lastRoomSunKey = roomSunKey;
+      this.room.setSun({ sky }, mix);
+    }
     this.room?.setWeather(mix, sun.night);
   }
 
@@ -1168,16 +1222,13 @@ class VillageEngine implements VillageEngineApi {
         else if (hit) this.decorTileCbs.forEach((cb) => cb(hit.tile[0], hit.tile[1]));
         return;
       }
-      const a = room.actor;
-      if (a) {
-        const body = a.getBodyWorld();
-        if (this.segmentDistCss(cssX, cssY, body.bottom, body.top) <= PET_TAP_RADIUS_PX) {
-          a.triggerHappy(1.2);
-          const sp = this.petInputs.find((p) => p.id === a.id)?.species ?? "panda";
-          this.audio.playPetVoice(sp);
-          this.petTapCbs.forEach((cb) => cb(a.id));
-          return;
-        }
+      const pickedRoomPet = room.pickPetScreen(cssX, cssY, this.camera, this.pipe, this.dpr);
+      if (pickedRoomPet !== null) {
+        room.actor?.triggerHappy(1.2);
+        const sp = this.petInputs.find((p) => p.id === pickedRoomPet)?.species ?? "panda";
+        this.audio.playPetVoice(sp);
+        this.petTapCbs.forEach((cb) => cb(pickedRoomPet));
+        return;
       }
       const hit = room.pick(this.raycaster);
       if (hit && "key" in hit) {

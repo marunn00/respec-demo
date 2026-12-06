@@ -288,7 +288,7 @@ export class VillageWorld {
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight("#fff5e2", 2.6);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(1024, 1024);
     const sc = this.sun.shadow.camera;
     sc.left = -16;
     sc.right = 16;
@@ -407,6 +407,10 @@ export class VillageWorld {
       });
     }
     return p;
+  }
+
+  get skyColor(): THREE.Color | null {
+    return this.current?.skyHorizon ?? this.target?.skyHorizon ?? null;
   }
 
   private applyPalette(p: Palette): void {

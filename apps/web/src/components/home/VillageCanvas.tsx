@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/components/shell/AppSession";
 import { haptic } from "@/components/shell/haptics";
 import { classifyTimePeriod } from "@/scene/clock";
-import type { PetGiftDto, SeasonDto, WorldCollectibleDto } from "@/lib/contracts";
+import { getMealToday } from "@/lib/apiClient";
+import { computeFourPillars } from "@/lib/saju";
 import { computeLocalSeason } from "@/scene/village/sunModel";
 import { buildHomeModel, kstHour } from "./homeModel";
 import { getVillageEngine } from "./getVillageEngine";
@@ -15,16 +16,22 @@ import { useSheets } from "@/components/shell/sheetsContext";
 import { consumeFirstValue } from "./firstValue";
 import { measureWorldInsets } from "./worldInsets";
 
+type RoomContextEngine = {
+  setMealContext?: (
+    petIdOrCtx: number | { foods?: string[]; water?: { ml: number; goalMl: number; cupMl: number } | null },
+    ctx?: { foods?: string[]; water?: { ml: number; goalMl: number; cupMl: number } | null }
+  ) => void;
+  setSajuElement?: (petIdOrEl: number | string | null, el?: string | null) => void;
+};
+
 /** Persistent village stage. Lives in the (app) layout so tab switches never re-create the WebGL scene. */
 export function VillageCanvas() {
   const router = useRouter();
-  const { nickname, pets, lifeStates, threads, now, devClock, weather, lastEvent, refresh } = useSession();
-  const { setApi, api, selectPet, enterRoom } = useVillage();
+  const { nickname, user, pets, lifeStates, threads, now, devClock, weather, lastEvent } = useSession();
+  const { setApi, api, selectPet, enterRoom, roomPetId } = useVillage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(false);
-  const [gifts, setGifts] = useState<PetGiftDto[]>([]);
-  const [collectibles, setCollectibles] = useState<WorldCollectibleDto[]>([]);
   const sheets = useSheets();
   const petsRef = useRef(pets);
   petsRef.current = pets;
@@ -32,16 +39,6 @@ export function VillageCanvas() {
   threadsRef.current = threads;
   const sheetsRef = useRef(sheets);
   sheetsRef.current = sheets;
-  const nicknameRef = useRef(nickname);
-  nicknameRef.current = nickname;
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
-  const giftsRef = useRef(gifts);
-  giftsRef.current = gifts;
-  const collectiblesRef = useRef(collectibles);
-  collectiblesRef.current = collectibles;
-  const claimingGiftsRef = useRef(new Set<number>());
-  const collectingIdsRef = useRef(new Set<number>());
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -75,73 +72,6 @@ export function VillageCanvas() {
         void enterRoom(petId, categoryColor(pet?.category ?? "custom"));
       }),
       engine.onEmptyLotTap(() => router.push("/adopt")),
-      engine.onGiftTap?.((giftId) => {
-        if (claimingGiftsRef.current.has(giftId)) return;
-        const gift = giftsRef.current.find((g) => g.id === giftId) ?? null;
-        haptic("tap");
-        if (gift) engine?.playReaction(gift.petId, "happy");
-        const nick = nicknameRef.current;
-        if (!nick) return;
-        claimingGiftsRef.current.add(giftId);
-        setGifts((prev) => prev.filter((g) => g.id !== giftId));
-        void (async () => {
-          try {
-            const res = await fetch(`/api/gifts/${giftId}/claim`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ nickname: nick }),
-            });
-            const data = (await res.json().catch(() => null)) as { ok?: boolean; entry?: unknown; reward?: unknown } | null;
-            if (!res.ok || !data?.ok) {
-              if (gift) setGifts((prev) => (prev.some((g) => g.id === giftId) ? prev : [...prev, gift]));
-              return;
-            }
-            window.dispatchEvent(
-              new CustomEvent("respec:gift-claimed", {
-                detail: { giftId, gift, entry: data.entry ?? null, reward: data.reward ?? null },
-              })
-            );
-            void refreshRef.current();
-          } catch {
-            if (gift) setGifts((prev) => (prev.some((g) => g.id === giftId) ? prev : [...prev, gift]));
-          } finally {
-            claimingGiftsRef.current.delete(giftId);
-          }
-        })();
-      }) ?? (() => {}),
-      engine.onCollectibleTap?.((collectibleId) => {
-        if (collectingIdsRef.current.has(collectibleId)) return;
-        const item = collectiblesRef.current.find((c) => c.id === collectibleId) ?? null;
-        haptic("tap");
-        const nick = nicknameRef.current;
-        if (!nick) return;
-        collectingIdsRef.current.add(collectibleId);
-        setCollectibles((prev) => prev.filter((c) => c.id !== collectibleId));
-        void (async () => {
-          try {
-            const res = await fetch("/api/village/collectibles/collect", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ nickname: nick, collectibleId }),
-            });
-            const data = (await res.json().catch(() => null)) as { ok?: boolean; entry?: unknown; reward?: unknown } | null;
-            if (!res.ok || !data?.ok) {
-              if (item) setCollectibles((prev) => (prev.some((c) => c.id === collectibleId) ? prev : [...prev, item]));
-              return;
-            }
-            window.dispatchEvent(
-              new CustomEvent("respec:collectible-collected", {
-                detail: { collectibleId, item, entry: data.entry ?? null, reward: data.reward ?? null },
-              })
-            );
-            void refreshRef.current();
-          } catch {
-            if (item) setCollectibles((prev) => (prev.some((c) => c.id === collectibleId) ? prev : [...prev, item]));
-          } finally {
-            collectingIdsRef.current.delete(collectibleId);
-          }
-        })();
-      }) ?? (() => {}),
       engine.onBoardTap?.(() => {
         haptic("tap");
         // V4-WIRE: Wave 2 별숲 한판 / 게시판 전용 시트 연결 시 respec:board-tap preventDefault() 처리
@@ -212,80 +142,66 @@ export function VillageCanvas() {
     api.setSunTimes(wNow.sunrise, wNow.sunset);
   }, [api, wNow?.sunrise, wNow?.sunset]);
 
+  // Immediate local KST seasonal palette on first mount; GameProvider keeps it synced with /api/season/now.
   const seasonDayKey = useMemo(() => {
     const k = new Date(now.getTime() + 9 * 3_600_000);
-    const day = `${k.getUTCFullYear()}-${String(k.getUTCMonth() + 1).padStart(2, "0")}-${String(k.getUTCDate()).padStart(2, "0")}`;
-    return devClock.overridden ? `${day}T${String(k.getUTCHours()).padStart(2, "0")}` : day;
-  }, [now, devClock.overridden]);
+    return `${k.getUTCFullYear()}-${String(k.getUTCMonth() + 1).padStart(2, "0")}-${String(k.getUTCDate()).padStart(2, "0")}`;
+  }, [now]);
 
-  // Real 24 solar terms & Korean festival palette (instant KST local fallback + BE-2 sync).
   useEffect(() => {
     if (!api?.setSeason) return;
     const local = computeLocalSeason(now);
     api.setSeason({ season: local.season, solarTermKey: local.solarTerm.key, festivalId: local.festivalId });
-
-    const ctrl = new AbortController();
-    const qs = devClock.overridden ? `?at=${encodeURIComponent(now.toISOString())}` : "";
-    fetch(`/api/season/now${qs}`, { signal: ctrl.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { ok?: boolean; season?: SeasonDto } | null) => {
-        if (!ctrl.signal.aborted && data?.ok && data.season) {
-          api.setSeason?.({
-            season: data.season.season,
-            solarTermKey: data.season.solarTerm.key,
-            festivalId: data.season.festivalId,
-          });
-        }
-      })
-      .catch(() => {
-        // Keep local KST fallback when offline or aborted
-      });
-    return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, seasonDayKey, devClock.overridden]);
+  }, [api, seasonDayKey]);
 
-  const pickupEvent = lastEvent?.type === "gift_found" || lastEvent?.type === "collection_unlocked" ? lastEvent : null;
-
+  // Forward owner dominant 오행 to saju rooms (crystal & dome tint).
   useEffect(() => {
-    if (!nickname) {
-      setGifts([]);
-      setCollectibles([]);
+    const ext = api as RoomContextEngine | null;
+    if (!ext?.setSajuElement) return;
+    if (!user?.birthDate) {
+      ext.setSajuElement(null);
       return;
     }
-    const ctrl = new AbortController();
-    const q = encodeURIComponent(nickname);
-    void Promise.all([
-      fetch(`/api/gifts?nickname=${q}`, { signal: ctrl.signal })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { ok?: boolean; gifts?: PetGiftDto[] } | null) => {
-          if (!ctrl.signal.aborted && data?.ok && Array.isArray(data.gifts)) {
-            setGifts(data.gifts.filter((g) => !g.claimed));
-          }
-        })
-        .catch(() => {}),
-      fetch(`/api/village/collectibles?nickname=${q}`, { signal: ctrl.signal })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { ok?: boolean; collectibles?: WorldCollectibleDto[] } | null) => {
-          if (!ctrl.signal.aborted && data?.ok && Array.isArray(data.collectibles)) {
-            setCollectibles(data.collectibles);
-          }
-        })
-        .catch(() => {}),
-    ]);
-    return () => ctrl.abort();
-  }, [nickname, seasonDayKey, pickupEvent]);
+    try {
+      const pillars = computeFourPillars(user.birthDate, user.birthHour, {
+        birthMinute: user.birthMinute,
+        calendarType: user.birthCalendar,
+        isLeapMonth: user.birthIsLeapMonth,
+      });
+      ext.setSajuElement(pillars.dominant);
+    } catch {
+      ext.setSajuElement(null);
+    }
+  }, [api, user?.birthDate, user?.birthHour, user?.birthMinute, user?.birthCalendar, user?.birthIsLeapMonth]);
 
-  const giftsSyncKey = JSON.stringify(gifts.map((g) => [g.id, g.petId, g.itemKey, g.claimed]));
+  // Forward real logged foods & today's water gauge into meal rooms.
+  const mealEvent = lastEvent?.type === "meal_logged" || lastEvent?.type === "water_logged" ? lastEvent : null;
   useEffect(() => {
-    api?.setGifts?.(gifts.filter((g) => !g.claimed).map((g) => ({ id: g.id, petId: g.petId, itemKey: g.itemKey })));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, giftsSyncKey]);
-
-  const collectiblesSyncKey = JSON.stringify(collectibles.map((c) => [c.id, c.itemKey, c.tileX, c.tileZ]));
-  useEffect(() => {
-    api?.setCollectibles?.(collectibles.map((c) => ({ id: c.id, itemKey: c.itemKey, tileX: c.tileX, tileZ: c.tileZ })));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, collectiblesSyncKey]);
+    const ext = api as RoomContextEngine | null;
+    if (!ext?.setMealContext || !nickname || roomPetId === null) return;
+    const active = pets.find((p) => p.id === roomPetId);
+    if (!active || active.category !== "meal") return;
+    let alive = true;
+    getMealToday(nickname, roomPetId)
+      .then((res) => {
+        if (!alive || res.today.needsSetup) return;
+        const foods = res.today.logs
+          .flatMap((l) => l.items.map((it) => it.name))
+          .filter(Boolean)
+          .slice(-6);
+        const water = {
+          ml: res.today.water.ml,
+          goalMl: res.today.water.goalMl,
+          cupMl: res.today.profile.cupMl,
+        };
+        ext.setMealContext?.(roomPetId, { foods, water });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [api, nickname, roomPetId, pets, mealEvent]);
 
   useEffect(() => {
     if (!api?.setAudioEnabled) return;
