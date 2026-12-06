@@ -848,6 +848,8 @@ export function renderSurfaceElement(
       }
 
       case "Chips": {
+        // Same rule as the web: a reply card carries no chip row; the suggestions under the message do.
+        if (variant === "message" && depth > 0) return null;
         const wrap = doc.createElement("div");
         wrap.className = `a2ui-chips${depth > 0 ? " in-card" : ""}`;
         wrap.setAttribute("role", "group");
