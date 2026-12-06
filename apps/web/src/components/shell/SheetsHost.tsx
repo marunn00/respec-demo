@@ -368,6 +368,8 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         open={active === "chat" && Boolean(chatPet)}
         onClose={close}
         snaps={[0.6, 0.92]}
+        /* A pet chat is a room with its own board and tools: open tall so the thread stays visible. */
+        initialSnap={0.92}
         requestSnap={chatSnap}
         className="rs-sheet--chat"
         showClose={false}

@@ -620,17 +620,17 @@ export function SlotsControl({
 
         if (item.action && onAction) {
           return (
-            <button
-              key={`${item.label}-${idx}`}
-              type="button"
-              role="listitem"
-              disabled={locked}
-              aria-current={item.state === "now" ? "true" : undefined}
-              className={`${styles.slotItem} ${styles.slotBtn} ${stateCls}`}
-              onClick={() => onAction(item.action!, item.label)}
-            >
-              {inner}
-            </button>
+            <div key={`${item.label}-${idx}`} role="listitem" className={styles.slotCell}>
+              <button
+                type="button"
+                disabled={locked}
+                aria-current={item.state === "now" ? "true" : undefined}
+                className={`${styles.slotItem} ${styles.slotBtn} ${stateCls}`}
+                onClick={() => onAction(item.action!, item.label)}
+              >
+                {inner}
+              </button>
+            </div>
           );
         }
 

@@ -1068,7 +1068,11 @@ export function ChatThread({
           </div>
         ) : (
           shown.map((item, i) => {
-            const hasSurface = hasVisibleSurfaceContent(item.surface);
+            // While the quick-log draft is open in the tool area, don't show the same card twice in the thread.
+            const shownInTool = Boolean(
+              stageSurfaceOverride && item.surface && item.surface.surfaceId === stageSurfaceOverride.surfaceId
+            );
+            const hasSurface = !shownInTool && hasVisibleSurfaceContent(item.surface);
             const showSuggestionsHere =
               !sending && i === lastIdx && item.role === "pet" && activeSuggestions.length > 0;
             return (
