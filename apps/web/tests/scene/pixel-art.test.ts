@@ -142,14 +142,14 @@ describe("pixel-engine 3/4 views (prototype)", () => {
     return out;
   };
 
-  it("only panda and spirit have diagonal art", () => {
-    expect(supportsDiagonalFacings("panda")).toBe(true);
-    expect(supportsDiagonalFacings("spirit")).toBe(true);
-    expect(supportsDiagonalFacings("koala")).toBe(false);
+  it("all 14 species support hand-tuned diagonal facings", () => {
+    for (const sp of ["panda", "deer", "penguin", "koala", "axolotl", "fox", "cat", "redpanda", "tiger", "puppy", "spirit", "owl", "dragon", "shiba"]) {
+      expect(supportsDiagonalFacings(sp)).toBe(true);
+    }
   });
 
-  it("panda/spirit diagonals are distinct 3/4 frames and mirror left↔right", () => {
-    for (const sp of ["panda", "spirit"]) {
+  it("all 14 species diagonals are distinct 3/4 frames and mirror left↔right", () => {
+    for (const sp of ["panda", "deer", "penguin", "koala", "axolotl", "fox", "cat", "redpanda", "tiger", "puppy", "spirit", "owl", "dragon", "shiba"]) {
       for (const st of [1, 2, 3] as const) {
         const g = genome(sp, st);
         const front = composePetFrame(g, w, "idle", 0, "front");
@@ -158,18 +158,12 @@ describe("pixel-engine 3/4 views (prototype)", () => {
         const fl = composePetFrame(g, w, "idle", 0, "front_left");
         const br = composePetFrame(g, w, "idle", 0, "back_right");
         const bl = composePetFrame(g, w, "idle", 0, "back_left");
-        expect(same(fr, front)).toBe(false);
-        expect(same(fr, side)).toBe(false);
-        expect(same(fl, mirror(fr))).toBe(true);
-        expect(same(bl, mirror(br))).toBe(true);
+        expect(same(fr, front), `${sp}:${st}`).toBe(false);
+        expect(same(fr, side), `${sp}:${st}`).toBe(false);
+        expect(same(fl, mirror(fr)), `${sp}:${st}`).toBe(true);
+        expect(same(bl, mirror(br)), `${sp}:${st}`).toBe(true);
       }
     }
-  });
-
-  it("other species fall back to the side view for diagonals, and 4-dir frames are unchanged", () => {
-    const g = genome("koala");
-    expect(same(composePetFrame(g, w, "idle", 0, "front_right"), composePetFrame(g, w, "idle", 0, "right"))).toBe(true);
-    expect(same(composePetFrame(g, w, "idle", 0, "back_left"), composePetFrame(g, w, "idle", 0, "left"))).toBe(true);
   });
 
   it("blink closes the eyes without changing the silhouette", () => {

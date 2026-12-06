@@ -98,6 +98,8 @@ export function collectPalette(sprites: readonly ArrayLike<number>[]): Uint32Arr
   return Uint32Array.from([...set].sort((a, b) => a - b));
 }
 
+const rampEntryCache = new Map<number, readonly RGB[]>();
+
 export function buildShadeRamps(colors: readonly number[] | Uint32Array): ShadeRamps {
   const palette = Uint32Array.from(colors);
   if (palette.length > NO_INDEX) throw new Error(`palette too large (${palette.length} > ${NO_INDEX})`);
@@ -107,13 +109,20 @@ export function buildShadeRamps(colors: readonly number[] | Uint32Array): ShadeR
   const index = new Map<number, number>();
   palette.forEach((c, row) => {
     index.set(c, row);
-    rampFor(unpack(c)).forEach((rc, step) => {
+    let steps = rampEntryCache.get(c);
+    if (!steps) {
+      steps = rampFor(unpack(c));
+      if (rampEntryCache.size > 4096) rampEntryCache.clear();
+      rampEntryCache.set(c, steps);
+    }
+    for (let step = 0; step < 4; step++) {
+      const rc = steps[step];
       const o = (row * width + step) * 4;
       texture[o] = rc[0];
       texture[o + 1] = rc[1];
       texture[o + 2] = rc[2];
       texture[o + 3] = 255;
-    });
+    }
   });
   return {
     palette,

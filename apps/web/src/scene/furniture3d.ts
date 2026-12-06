@@ -12,6 +12,138 @@ export interface LampHandle {
   colorHex?: string;
 }
 
+export type ContextPropKind = "desk_mug_notes" | "bedside_book";
+
+export interface ContextPropPlacement {
+  targetKey: string;
+  kind: ContextPropKind;
+  surfaceY: number;
+}
+
+export type SeatKind = "chair" | "bed" | "rug";
+
+export interface SeatSpec {
+  kind: SeatKind;
+  seatY: number;
+  pose: "idle" | "rest";
+}
+
+const LAMP_ITEMS = new Set(["lamp_desk", "lantern_paper", "yard_lantern"]);
+const TABLE_SURFACE_Y: Record<string, number> = {
+  tea_table: 0.28,
+  dining_table_wood: 0.515,
+  desk_oak: 0.58,
+};
+
+const SEAT_SPECS: Record<string, SeatSpec> = {
+  chair_wood: { kind: "chair", seatY: 0.3, pose: "idle" },
+  camp_chair: { kind: "chair", seatY: 0.28, pose: "idle" },
+  yard_bench: { kind: "chair", seatY: 0.28, pose: "idle" },
+  cushion_cat: { kind: "chair", seatY: 0.14, pose: "rest" },
+  bed_cozy: { kind: "bed", seatY: 0.24, pose: "rest" },
+  rug_woven: { kind: "rug", seatY: 0.02, pose: "idle" },
+  yoga_mat: { kind: "rug", seatY: 0.02, pose: "rest" },
+};
+
+/** Returns seat metadata when pets can sit/rest on this furniture item while walking past. */
+export function seatSpecForItem(itemId: string): SeatSpec | null {
+  return SEAT_SPECS[itemId] ?? null;
+}
+
+/** Tactile 260 ms landing squash/rebound curve for newly placed room furniture. */
+export function furnitureLandingScaleAt(t: number): {
+  sx: number;
+  sy: number;
+  sz: number;
+  yOffset: number;
+  done: boolean;
+} {
+  if (t < 0) return { sx: 1, sy: 1, sz: 1, yOffset: 0, done: false };
+  if (t < 0.07) {
+    const k = t / 0.07;
+    const xz = 0.94 + 0.06 * k;
+    return { sx: xz, sy: 1.12 - 0.12 * k, sz: xz, yOffset: 0.18 * (1 - k), done: false };
+  }
+  if (t < 0.14) {
+    const k = (t - 0.07) / 0.07;
+    const xz = 1.0 + 0.16 * k;
+    return { sx: xz, sy: 1.0 - 0.22 * k, sz: xz, yOffset: 0, done: false };
+  }
+  if (t < 0.21) {
+    const k = (t - 0.14) / 0.07;
+    const xz = 1.16 - 0.19 * k;
+    return { sx: xz, sy: 0.78 + 0.28 * k, sz: xz, yOffset: 0, done: false };
+  }
+  if (t < 0.26) {
+    const k = (t - 0.21) / 0.05;
+    const xz = 0.97 + 0.03 * k;
+    return { sx: xz, sy: 1.06 - 0.06 * k, sz: xz, yOffset: 0, done: false };
+  }
+  return { sx: 1, sy: 1, sz: 1, yOffset: 0, done: true };
+}
+
+/**
+ * Townscaper-style adjacency context props:
+ *  - desk_oak adjacent to any lamp gains a ceramic mug + stacked notes
+ *  - tables adjacent to bed_cozy gain a bedside book
+ */
+export function resolveContextProps(
+  items: readonly { key: string; itemId: string; gx: number; gz: number }[]
+): ContextPropPlacement[] {
+  const out: ContextPropPlacement[] = [];
+  const adjacent = (a: { gx: number; gz: number }, b: { gx: number; gz: number }) =>
+    Math.abs(a.gx - b.gx) + Math.abs(a.gz - b.gz) === 1;
+
+  for (const it of items) {
+    if (it.itemId === "desk_oak" && items.some((other) => other.key !== it.key && LAMP_ITEMS.has(other.itemId) && adjacent(it, other))) {
+      out.push({ targetKey: it.key, kind: "desk_mug_notes", surfaceY: 0.58 });
+    }
+    const surf = TABLE_SURFACE_Y[it.itemId];
+    if (surf !== undefined && items.some((other) => other.key !== it.key && other.itemId === "bed_cozy" && adjacent(it, other))) {
+      out.push({ targetKey: it.key, kind: "bedside_book", surfaceY: surf });
+    }
+  }
+  return out;
+}
+
+/** Builds a toon-shaded context prop mesh anchored in local space on top of a piece of furniture. */
+export function buildContextPropMesh(
+  kind: ContextPropKind,
+  surfaceY: number,
+  textures: TextureRegistry,
+  uniforms?: WorldUniforms
+): THREE.Group {
+  const group = new THREE.Group();
+  group.userData.contextProp = kind;
+
+  if (kind === "desk_mug_notes") {
+    const mugMat = makeMat(textures, "fabric_cream", "#f4efe4", { uniforms });
+    const coffeeMat = makeMat(textures, null, "#543828", { uniforms });
+    const noteMat = makeMat(textures, null, "#f6d978", { uniforms });
+    const sageNoteMat = makeMat(textures, null, "#b8dcc4", { uniforms });
+
+    // Ceramic mug with dark coffee & handle on the front-right corner of the desk
+    addCylinder(group, 0.05, 0.045, 0.095, 8, 0.24, surfaceY + 0.048, 0.1, mugMat);
+    addCylinder(group, 0.042, 0.042, 0.01, 8, 0.24, surfaceY + 0.092, 0.1, coffeeMat, false);
+    addBox(group, 0.035, 0.055, 0.022, 0.295, surfaceY + 0.05, 0.1, mugMat, false);
+
+    // Sticky notes pad + angled top slip on back-left corner
+    addBox(group, 0.12, 0.024, 0.12, -0.27, surfaceY + 0.012, -0.14, noteMat, false);
+    const slip = addBox(group, 0.1, 0.01, 0.1, -0.25, surfaceY + 0.028, -0.12, sageNoteMat, false);
+    slip.rotation.y = 0.24;
+  } else {
+    const coverMat = makeMat(textures, null, "#4b7b8f", { uniforms });
+    const pagesMat = makeMat(textures, "fabric_cream", "#f5efe2", { uniforms });
+    const ribbonMat = makeMat(textures, null, "#d96b52", { uniforms });
+
+    // Bedside hardcover book with pages and ribbon bookmark
+    addBox(group, 0.19, 0.042, 0.15, -0.18, surfaceY + 0.021, 0.14, coverMat);
+    addBox(group, 0.165, 0.026, 0.135, -0.175, surfaceY + 0.022, 0.145, pagesMat, false);
+    addBox(group, 0.025, 0.008, 0.06, -0.14, surfaceY + 0.014, 0.225, ribbonMat, false);
+  }
+  return group;
+}
+
 export interface BuiltFurniture {
   group: THREE.Group;
   isWalkableSurface: boolean;
