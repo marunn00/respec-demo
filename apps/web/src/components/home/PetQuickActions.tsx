@@ -15,6 +15,7 @@ import { CommitmentCard } from "@/components/chat/CommitmentCard";
 import { actOnCommitment, fetchPetCommitments } from "@/components/chat/v4AgentApi";
 import styles from "@/components/chat/agentUi.module.css";
 import { useLifeState } from "@/hooks/useLifeState";
+import { openYard } from "@/components/yard";
 import { AgendaList, Meter } from "./AgendaList";
 import { ActivityNow, DiaryFeed, NeedsBars } from "./LifeWidgets";
 import { categoryColor, categoryLabel } from "./petColors";
@@ -176,6 +177,16 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
           <Icon name="door" size={18} /> 방 가기
         </button>
         )}
+        <button
+          type="button"
+          className="rs-btn rs-btn--outline"
+          onClick={() => {
+            onDone();
+            openYard(pet.id);
+          }}
+        >
+          <Icon name="village" size={18} /> 마당 꾸미기
+        </button>
         <button
           type="button"
           className={`rs-btn rs-btn--outline ${pet.isOnDesktop ? "is-on" : ""}`}

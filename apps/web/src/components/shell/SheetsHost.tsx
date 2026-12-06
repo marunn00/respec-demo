@@ -15,6 +15,7 @@ import { MealSheet } from "@/components/meal/MealSheet";
 import { ShopSheet } from "@/components/room/ShopSheet";
 import { useGame } from "@/components/game/GameProvider";
 import { ClashSheet } from "@/components/game/ClashSheet";
+import { YardEditor } from "@/components/yard";
 import { CollectionSheet } from "@/components/game/CollectionSheet";
 import { GiftClaimSheet } from "@/components/game/GiftClaimSheet";
 import { useVillage } from "@/components/home/VillageProvider";
@@ -436,6 +437,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
       <GiftClaimSheet />
       <CollectionSheet />
       <ClashSheet />
+      <YardEditor />
 
       <ConfirmDialog
         opts={confirmOpts}
