@@ -53,7 +53,7 @@ export function PushPromptCard() {
       <span className="rs-prompt-card__icon">
         <Icon name={mode === "install" ? "download" : "bell"} size={22} />
       </span>
-      <div className="rs-prompt-card__text">
+      <div className="rs-prompt-card__text" style={{ wordBreak: "keep-all" }}>
         <strong>{mode === "install" ? "홈 화면에 추가하면 소식을 알림으로 받아요" : "펫 소식을 알림으로 받을까요?"}</strong>
         <span>밤 11시부터 아침 7시까지는 조용히 있을게요</span>
       </div>

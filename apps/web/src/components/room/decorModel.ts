@@ -170,3 +170,17 @@ export function decorReaction(itemId: string | null): string {
   if (/water|fridge|table|kitchen/.test(itemId)) return "여기서 밥 먹으면 맛있겠다";
   return "새 가구 고마워. 여기 마음에 들어";
 }
+
+export type DecorItemTapOutcome = "ghost_preview" | "cancel_move" | "blocked_overlap" | "select";
+
+/** Decides what tapping a placed 3D item means; prevents switching selection mid-move. */
+export function resolveDecorItemTap(
+  state: { ghost: boolean; selected: string | null; moving: boolean },
+  tappedKey: string
+): DecorItemTapOutcome {
+  if (state.ghost) return "ghost_preview";
+  if (state.selected && state.moving) {
+    return tappedKey === state.selected ? "cancel_move" : "blocked_overlap";
+  }
+  return "select";
+}

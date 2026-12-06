@@ -1,65 +1,194 @@
 "use client";
 
-import React, { useState } from "react";
-import { formatApiError, quietPetIntent } from "@/lib/apiClient";
+import React, { useEffect, useState } from "react";
+import type { DecisionReceiptDto } from "@/lib/contracts";
 import type { PetSummary } from "@/lib/pets";
 import { BottomSheet } from "@/components/shell/BottomSheet";
 import { useSession } from "@/components/shell/AppSession";
+import { Icon } from "@/components/shell/Icon";
+import { Skeleton } from "@/components/shell/Skeleton";
 import { useToast } from "@/components/shell/Toast";
 import { josa } from "@/components/shell/josa";
+import { formatKstTime } from "@/components/home/homeModel";
 import { useLifeState } from "@/hooks/useLifeState";
 import type { ChatItem } from "./chatModel";
+import { RESULT_STATUS_LABEL } from "./commitmentModel";
+import { fetchDecisionReceipt, intentLabel, mutePetIntent } from "./v4AgentApi";
+import styles from "./agentUi.module.css";
 
-const DAILY_LIMIT = 4;
+const REDUCE_DURATIONS: { days: 1 | 3 | 7; label: string }[] = [
+  { days: 1, label: "오늘만" },
+  { days: 3, label: "3일" },
+  { days: 7, label: "일주일" },
+];
 
 /**
- * H5 이유 시트 (UX §4.3): why the pet reached out, today's contact count, and "이런 연락 줄이기"
- * (mutes that intent for 3 days through POST /api/pets/[id]/quiet). Stacks on top of the chat sheet.
+ * ReasonSheet v2 (Agent Transparency Layer 2):
+ * renders DecisionReceiptDto (evidence chips, policy badges, result, and 1/3/7 day quiet control).
  */
-export function ReasonSheet({ pet, item, onClose }: { pet: PetSummary; item: ChatItem | null; onClose: () => void }) {
+export function ReasonSheet({
+  pet,
+  item,
+  onClose,
+}: {
+  pet: PetSummary;
+  item: ChatItem | null;
+  onClose: () => void;
+}) {
   const { nickname } = useSession();
   const life = useLifeState(pet.id);
   const toast = useToast();
+  const [receipt, setReceipt] = useState<DecisionReceiptDto | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [days, setDays] = useState<1 | 3 | 7>(3);
   const [busy, setBusy] = useState(false);
-  const canQuiet = Boolean(item?.intent);
+
+  useEffect(() => {
+    if (!item || !nickname) {
+      setReceipt(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setDays(3);
+    void fetchDecisionReceipt(nickname, pet, item, life)
+      .then((r) => {
+        if (!cancelled) setReceipt(r);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item, nickname, pet, life]);
+
+  const handleReduce = async () => {
+    if (!nickname || !receipt?.intent) return;
+    setBusy(true);
+    try {
+      const res = await mutePetIntent(nickname, pet.id, receipt.intent, days);
+      const dayLabel = days === 1 ? "오늘 하루" : days === 3 ? "3일" : "일주일";
+      toast.show(
+        res.ok
+          ? `${dayLabel} 동안 '${intentLabel(receipt.intent)}' 연락을 줄일게요`
+          : "지금은 줄이기 설정을 바꾸지 못했어요",
+        res.ok ? "success" : "error"
+      );
+      if (res.ok) onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <BottomSheet open={Boolean(item)} onClose={onClose} snaps={[0.45]} ariaLabel="연락한 이유" className="rs-sheet--reason">
+    <BottomSheet
+      open={Boolean(item)}
+      onClose={onClose}
+      snaps={[0.66, 0.92]}
+      title={item ? `${josa(pet.name, "이/가")} 연락한 이유` : "연락한 이유"}
+      ariaLabel="연락한 이유"
+      className="rs-sheet--reason"
+    >
       {item ? (
-        <div className="rs-reason">
-          <h3>{josa(pet.name, "이/가")} 연락한 이유</h3>
-          <p className="rs-reason__body">{item.reason}</p>
-          <p className="rs-reason__meta">
-            {item.reasonSource === "agent" ? "스스로 세운 계획이에요" : "정해 둔 약속에 따라 연락했어요"}
-            {life ? ` · 오늘 연락 ${Math.min(life.contactsToday, DAILY_LIMIT)}/${DAILY_LIMIT}번` : ""}
-          </p>
-          <div className="rs-reason__actions">
-            {canQuiet ? (
-              <button
-                type="button"
-                className="rs-btn rs-btn--soft rs-btn--block"
-                disabled={busy}
-                onClick={async () => {
-                  if (!nickname || !item.intent) return;
-                  setBusy(true);
-                  try {
-                    const ok = await quietPetIntent(nickname, pet.id, item.intent, 3);
-                    toast.show(ok ? "3일 동안 이런 연락을 줄일게요" : "지금은 줄일 수 없어요. 잠시 뒤 다시 시도해 주세요", ok ? "success" : "error");
-                    if (ok) onClose();
-                  } catch (err) {
-                    toast.show(formatApiError(err), "error");
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {busy ? "줄이는 중…" : "이런 연락 줄이기"}
-              </button>
-            ) : null}
-            <button type="button" className="rs-btn rs-btn--primary rs-btn--block" onClick={onClose}>
-              괜찮아
-            </button>
+        <div className={styles.reasonWrap}>
+          <div className={styles.reasonMetaRow}>
+            <span className={`${styles.statusBadge} ${receipt?.source === "agent" ? styles.tone_brand : styles.tone_neutral}`}>
+              {(receipt?.source ?? item.reasonSource) === "agent" ? "스스로 세운 계획" : "정해 둔 루틴"}
+            </span>
           </div>
+
+          {loading && !receipt ? (
+            <div className={styles.reasonWrap}>
+              <Skeleton height={48} radius={14} />
+              <Skeleton height={80} radius={18} />
+            </div>
+          ) : (
+            <>
+              <p className={styles.reasonBody}>{receipt?.reason ?? item.reason}</p>
+
+              {receipt?.evidence?.length ? (
+                <section className={styles.block} aria-label="판단 근거">
+                  <span className={styles.blockLabel}>살펴본 기록 · 상황</span>
+                  <div className={styles.chipList}>
+                    {receipt.evidence.map((ev, i) => {
+                      const timeLabel = ev.observedAt ? formatKstTime(ev.observedAt) : "";
+                      const showTime = timeLabel && !ev.label.includes(timeLabel);
+                      return (
+                        <span key={`${ev.kind}-${i}`} className={styles.evidenceChip}>
+                          {ev.label}
+                          {showTime ? ` · ${timeLabel}` : ""}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
+
+              {receipt?.policyChecks?.length ? (
+                <section className={styles.block} aria-label="안전과 약속 기준">
+                  <span className={styles.blockLabel}>지킨 기준</span>
+                  <div className={styles.chipList}>
+                    {receipt.policyChecks.map((chk, i) => (
+                      <span key={i} className={styles.policyBadge}>
+                        <Icon name="check" size={12} stroke={2.5} />
+                        {chk}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {receipt ? (
+                <div className={styles.block}>
+                  <div className={styles.resultRow}>
+                    <span>전달 방식</span>
+                    <strong>{RESULT_STATUS_LABEL[receipt.result]}</strong>
+                  </div>
+                  {receipt.nextCheckAt ? (
+                    <div className={styles.resultRow}>
+                      <span>다음 확인 시각</span>
+                      <strong>{formatKstTime(receipt.nextCheckAt)}</strong>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {(receipt?.canReduce ?? Boolean(item.intent)) ? (
+                <section className={styles.block} aria-label="비슷한 연락 줄이기">
+                  <span className={styles.blockLabel}>비슷한 연락 줄이기 ({intentLabel(receipt?.intent ?? item.intent ?? "")})</span>
+                  <div className={styles.durationSeg} role="radiogroup" aria-label="줄일 기간">
+                    {REDUCE_DURATIONS.map((d) => (
+                      <button
+                        key={d.days}
+                        type="button"
+                        role="radio"
+                        aria-checked={days === d.days}
+                        className={`${styles.durationBtn} ${days === d.days ? styles.durationBtnActive : ""}`}
+                        onClick={() => setDays(d.days)}
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="rs-btn rs-btn--soft rs-btn--block"
+                    disabled={busy}
+                    onClick={() => void handleReduce()}
+                  >
+                    {busy ? "적용하는 중…" : `${REDUCE_DURATIONS.find((d) => d.days === days)?.label} 동안 연락 줄이기`}
+                  </button>
+                </section>
+              ) : null}
+
+              <div className={styles.actions}>
+                <button type="button" className="rs-btn rs-btn--primary rs-btn--block" onClick={onClose}>
+                  확인
+                </button>
+              </div>
+            </>
+          )}
         </div>
       ) : null}
     </BottomSheet>
