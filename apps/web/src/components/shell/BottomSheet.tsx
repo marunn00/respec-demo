@@ -186,7 +186,7 @@ export function BottomSheet({
       if (!sheet) return;
       if (sheet.contains(document.activeElement)) return;
       const auto = sheet.querySelector<HTMLElement>("[data-autofocus]");
-      const first = auto ?? getFocusables()[0] ?? sheet;
+      const first = auto ?? sheet;
       first.focus({ preventScroll: true });
     });
 

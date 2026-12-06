@@ -8,6 +8,7 @@ import {
   createMockGifts,
   createMockRitualToday,
   isHudWithinBudget,
+  mergeCollectionCatalog,
   nextUnclaimedGift,
   ritualSummary,
 } from "@/components/game/gameModel";
@@ -54,6 +55,47 @@ describe("v4 game model (rituals, gifts, collection)", () => {
 
     const updated = claimGiftInMock(gifts, next!.id);
     expect(updated.find((g) => g.id === next!.id)?.claimed).toBe(true);
+  });
+
+  it("merges disjoint BE entries and catalog without duplicating overlapping keys", () => {
+    const disjoint = {
+      entries: [
+        {
+          kind: "keepsake" as const,
+          itemKey: "starwood_pinecone",
+          name: "별숲 황금 솔방울",
+          rarity: 3 as const,
+          count: 1,
+          discoveredAt: "2026-12-06T04:30:00.000Z",
+          note: "산책 선물",
+          petId: 9,
+        },
+        {
+          kind: "constellation" as const,
+          itemKey: "star_dipper",
+          name: "북두칠성",
+          rarity: 2 as const,
+          count: 1,
+          discoveredAt: "2026-12-05T12:00:00.000Z",
+          note: "밤하늘 관측",
+          petId: 7,
+        },
+      ],
+      catalog: [
+        { kind: "keepsake" as const, itemKey: "starwood_pinecone", name: "별숲 황금 솔방울", rarity: 3 as const, hint: "", seasonal: null },
+        { kind: "creature" as const, itemKey: "crucian_carp", name: "은빛 붕어", rarity: 1 as const, hint: "부두 낚시", seasonal: null },
+      ],
+    };
+
+    const merged = mergeCollectionCatalog(disjoint);
+    expect(merged.map((c) => c.itemKey)).toEqual(["starwood_pinecone", "crucian_carp", "star_dipper"]);
+
+    const stats = collectionStats(disjoint);
+    expect(stats.collectedCount).toBe(2);
+    expect(stats.totalCount).toBe(3);
+    expect(stats.byKind.keepsake).toEqual({ collected: 1, total: 1 });
+    expect(stats.byKind.constellation).toEqual({ collected: 1, total: 1 });
+    expect(stats.byKind.creature).toEqual({ collected: 0, total: 1 });
   });
 
   it("enforces compact mobile village HUD height budget (<= 25%)", () => {
