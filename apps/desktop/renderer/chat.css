@@ -1711,3 +1711,8 @@ html, body { overflow-x: clip; }
 .a2ui-date-input::-webkit-calendar-picker-indicator { display: none; }
 .a2ui-date-row { display: flex; gap: 8px; align-items: stretch; }
 .a2ui-date-row .a2ui-date-input { flex: 1 1 auto; min-width: 0; }
+
+/* No coloured edge stripes anywhere */
+.a2ui-card::before,
+.msg-row.pet .a2ui-card:not(.is-tool):not(.is-board)::before { display: none; }
+.msg-row.pet .a2ui-card:not(.is-tool):not(.is-board) { padding-left: 8px; }

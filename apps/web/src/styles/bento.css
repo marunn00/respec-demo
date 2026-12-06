@@ -175,14 +175,6 @@
   position: relative;
   overflow: hidden;
 }
-.rs-bento__pet::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--pet-color);
-  opacity: 0.85;
-}
 .rs-bento__pet-main {
   display: flex;
   align-items: center;

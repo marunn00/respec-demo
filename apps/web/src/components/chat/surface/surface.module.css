@@ -1347,3 +1347,7 @@
 .cardTool .btn { width: 100%; }
 .cardTool .column { gap: 14px; }
 .dateNative::-webkit-calendar-picker-indicator { display: none; }
+
+/* No coloured edge stripes: the pet is already named by its avatar and colour of the caption */
+.card::before { display: none; }
+.card { padding-left: 16px; }
