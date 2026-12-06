@@ -91,6 +91,7 @@ export function checkAction(action: AgentAction, obs: Observation): PolicyResult
   }
 
   if (CONTACT_TOOLS.has(action.tool)) {
+    if (obs.preferences?.autonomyLevel === "quiet" && trigger?.rule !== "safety_checkin" && !trigger?.commitmentId) return { ok: false, reason: "autonomy_quiet" };
     if (obs.meal?.riskAlert && trigger?.rule !== "safety_checkin") {
       return { ok: false, reason: "risk_requires_safety_copy" };
     }

@@ -40,7 +40,7 @@ export async function reflectDay(petId: number, date: string, config?: LlmCallCo
     prisma.pet.findUnique({ where: { id: petId }, select: { name: true, category: true } }),
     prisma.chatMessage.findMany({
       where: { petId, createdAt: { gte: start, lt: end } },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       take: 40,
     }),
     prisma.mealLog.count({ where: { petId, date } }),
@@ -92,11 +92,12 @@ export async function reflectDay(petId: number, date: string, config?: LlmCallCo
 
   for (const [i, content] of notes.entries()) {
     const key = `reflect_${date}_${i + 1}`;
-    await prisma.petMemory.upsert({
+    const memory = await prisma.petMemory.upsert({
       where: { petId_key: { petId, key } },
       create: { petId, key, content, importance: 1 },
       update: { content },
     });
+    await prisma.petMemoryDetail.upsert({ where: { memoryId: memory.id }, create: { memoryId: memory.id, petId, kind: "reflection", source: "pet" }, update: { kind: "reflection" } });
   }
   return { notes, source };
 }

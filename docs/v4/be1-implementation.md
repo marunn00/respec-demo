@@ -19,4 +19,6 @@ Task 2: commitment persistence/API, deterministic intake (follow-up/task/memory)
 
 Task 3: complete, receipt/outbox regressions RED→GREEN; 23/23 combined receipt/commitment/engine tests. Message, reading/task/memory effects, counters, receipt and outbox are transactional. Stale concurrent observations produce one message; conflicting outbox insert rolls all effects back. Delivery runs after commit. No external transaction API needed.
 
+Task 4: complete, memory/policy regressions RED→GREEN; 27/27 targeted tests pass. Reflection retrieval is separate; keyword/kind/recency/importance recall, owner CRUD and preferences APIs are real, not mocked. Existing quiet-intent state is merged with preferences. Lead approved adapting existing Spark-specific tests to local-only while retaining non-Spark assertions.
+
 Original measured baseline: judgment 24/34 raw, 33/34 pipeline; tools 18/20 raw, 19/20 pipeline; latencies p50/p95 1562/1997 ms and 1640.5/2173 ms respectively.

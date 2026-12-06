@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma, runSqliteTx } from "../db";
 import { now as clockNow } from "../life/clock";
 import { extractCommitment } from "../life/commitments";
+import { recallMemories } from "../life/memory";
 import { publishUserEvent } from "../events";
 import { createLifeReading, type LifeReadingOutcome } from "../life";
 import { getUserPet, serializePet, type PetSummary } from "../pets";
@@ -1020,9 +1021,10 @@ export async function runPetDialogue(
   const activePlan =
     pet.goalPlans.find((p) => p.status === "active") ?? pet.goalPlans[0] ?? null;
 
+  const recalled = await recallMemories(petId, message, clockNow(), 15);
   const systemPrompt = buildDialogueSystemPrompt({
     pet,
-    memories: pet.memories,
+    memories: recalled,
     todoTasks: pet.tasks,
     activePlanTitle: activePlan?.goalTitle ?? null,
     latestReadingSummary: formatLatestReadingForPrompt(pet.lifeReadings[0]),
@@ -1049,7 +1051,7 @@ export async function runPetDialogue(
         category: pet.category,
         message,
         todoTasks: pet.tasks,
-        memoryHints: pet.memories.map((m) => m.content),
+        memoryHints: recalled.map((m) => m.content),
       }),
     config: opts?.llmConfig,
   });
