@@ -1,3 +1,4 @@
+/* chat room — lead design pass (Hallmark floor, app scope; unslop copy) */
 /* v4.3 Pet-specific 3-part chat room themes, pinned board, and tool tray */
 
 .roomShell {
@@ -31,43 +32,15 @@
   border-bottom: 1px solid var(--line);
 }
 
-.headerThemed[data-room-theme="saju"] {
-  background:
-    radial-gradient(circle at 86% 24%, rgba(142, 162, 242, 0.22), transparent 52%),
-    linear-gradient(125deg, rgba(63, 87, 184, 0.08), transparent 60%);
-}
-
-:global(.rs-root[data-time="night"]) .headerThemed[data-room-theme="saju"] {
-  background:
-    radial-gradient(circle at 86% 24%, rgba(142, 162, 242, 0.28), transparent 55%),
-    linear-gradient(125deg, #132145 0%, rgba(19, 34, 58, 0.85) 70%);
-}
-
-.headerThemed[data-room-theme="weather"][data-weather-sky="clear-day"] {
-  background: linear-gradient(125deg, rgba(92, 200, 232, 0.2), rgba(255, 223, 138, 0.14) 55%, transparent);
-}
-
-.headerThemed[data-room-theme="weather"][data-weather-sky="cloudy"] {
-  background: linear-gradient(125deg, rgba(130, 164, 184, 0.22), rgba(92, 200, 232, 0.12) 60%, transparent);
-}
-
-.headerThemed[data-room-theme="weather"][data-weather-sky="rain"] {
-  background: linear-gradient(125deg, rgba(45, 140, 203, 0.22), rgba(30, 124, 150, 0.12) 60%, transparent);
-}
-
-.headerThemed[data-room-theme="weather"][data-weather-sky="snow"] {
-  background: linear-gradient(125deg, rgba(190, 224, 248, 0.28), rgba(255, 255, 255, 0.18) 65%, transparent);
-}
-
-.headerThemed[data-room-theme="weather"][data-weather-sky="clear-night"] {
-  background: linear-gradient(125deg, rgba(24, 48, 92, 0.45), rgba(92, 200, 232, 0.14) 70%, transparent);
-}
-
-.headerThemed[data-room-theme="meal"] {
-  background:
-    radial-gradient(circle at 88% 22%, rgba(232, 96, 58, 0.16), transparent 55%),
-    linear-gradient(125deg, rgba(240, 178, 62, 0.12), transparent 62%);
-}
+/* Room headers: one flat tint of the pet's own hue (no gradients); the pixel motif carries the mood. */
+.headerThemed[data-room-theme="saju"] { background: color-mix(in srgb, var(--saju) 9%, var(--surface)); }
+.headerThemed[data-room-theme="meal"] { background: color-mix(in srgb, var(--meal) 8%, var(--surface)); }
+.headerThemed[data-room-theme="weather"] { background: color-mix(in srgb, var(--weather) 9%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="clear-day"] { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="cloudy"] { background: color-mix(in srgb, var(--muted) 12%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="rain"] { background: color-mix(in srgb, var(--water) 13%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="snow"] { background: color-mix(in srgb, var(--weather-soft) 60%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="clear-night"] { background: color-mix(in srgb, var(--saju) 12%, var(--surface)); }
 
 .motifLayer {
   position: absolute;
@@ -104,7 +77,7 @@
 /* Part 1: Pinned collapsible "오늘" dashboard tile */
 .boardDock {
   flex: none;
-  padding: 6px 12px 6px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 82%, transparent);
 }
@@ -136,7 +109,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: var(--r-full);
   background: var(--room-accent-soft, var(--brand-soft));
   color: var(--room-accent-ink, var(--brand-ink));
@@ -216,7 +189,7 @@
 /* Part 3: Pet tool tray + inline/sheet tool card above composer */
 .toolTray {
   display: flex;
-  gap: 7px;
+  gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
   padding: 2px 12px 8px;
@@ -234,7 +207,7 @@
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  padding: 0 13px;
+  padding: 0 12px;
   border-radius: var(--r-full);
   border: 1px solid var(--line-2);
   background: var(--surface-2);
@@ -415,3 +388,6 @@
     animation: none !important;
   }
 }
+
+.toolBtn svg { color: var(--room-accent, var(--brand)); flex: none; }
+.toolBtn:focus-visible, .boardHeader:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

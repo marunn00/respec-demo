@@ -13,6 +13,7 @@
   --brand-soft: #dff1e8;
   --lantern: #d9822b;
   --lantern-soft: #fdf0db;
+  --on-brand: #fbfdfb;
   --saju: #3f57b8;
   --saju-soft: rgba(63, 87, 184, 0.11);
   --weather: #1e7c96;
@@ -43,6 +44,7 @@
   --brand-soft: rgba(108, 203, 156, 0.18);
   --lantern: #f6b962;
   --lantern-soft: rgba(246, 185, 98, 0.16);
+  --on-brand: #0b2418;
   --saju: #8ea2f2;
   --saju-soft: rgba(142, 162, 242, 0.16);
   --weather: #5cc8e8;
@@ -388,12 +390,15 @@ input:focus-visible {
   border: 0;
   border-radius: 8px;
   background: var(--brand);
-  color: #ffffff;
+  color: var(--on-brand);
 }
 
 .task button:disabled {
   opacity: 0.5;
   cursor: wait;
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .quick-chips {
@@ -441,6 +446,9 @@ input:focus-visible {
 .quick-chip:disabled {
   opacity: 0.5;
   cursor: default;
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 /* ---------- A2UI-lite native DOM surfaces (Sea-Glass day/night, 44px touch targets) ---------- */
@@ -623,7 +631,7 @@ input:focus-visible {
   height: 100%;
   border-radius: 999px;
   background: var(--brand);
-  transition: width 220ms ease;
+  transition: transform 220ms ease;
 }
 
 .a2ui-meter.tone-calm .a2ui-meter-fill {
@@ -748,7 +756,7 @@ input:focus-visible {
 .a2ui-btn.primary {
   border-color: transparent;
   background: var(--brand);
-  color: #ffffff;
+  color: var(--on-brand);
 }
 
 :root[data-time="night"] .a2ui-btn.primary {
@@ -768,6 +776,9 @@ input:focus-visible {
 .a2ui-step-btn:disabled {
   opacity: 0.5;
   cursor: default;
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .a2ui-picker,
@@ -1053,7 +1064,7 @@ input:focus-visible {
   font-weight: 700;
   white-space: nowrap;
   pointer-events: none;
-  opacity: 0;
+  opacity: 1;
   transition: opacity 140ms ease, transform 140ms ease;
   box-shadow: var(--shadow-1);
 }
@@ -1169,7 +1180,7 @@ input:focus-visible {
 
 .a2ui-pixel-cal-day.is-sel {
   background: var(--saju);
-  color: #fff;
+  color: var(--on-brand);
 }
 
 .a2ui-time-row {
@@ -1486,7 +1497,7 @@ input:focus-visible {
   border: 0;
   border-radius: 12px;
   background: var(--brand);
-  color: #ffffff;
+  color: var(--on-brand);
   transition: transform 140ms ease, opacity 140ms ease;
 }
 
@@ -1497,6 +1508,9 @@ input:focus-visible {
 .send:disabled {
   opacity: 0.55;
   cursor: wait;
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 :root[data-time="night"] .send,
@@ -1550,9 +1564,9 @@ input:focus-visible {
   background: var(--tone);
   opacity: 0.85;
 }
-.a2ui-card[data-tone="saju"] { --tone: #5468c8; background: var(--surface); }
-.a2ui-card[data-tone="weather"] { --tone: #2a8aa6; background: var(--surface); }
-.a2ui-card[data-tone="meal"] { --tone: #e2674f; background: var(--surface); }
+.a2ui-card[data-tone="saju"] { --tone: var(--saju); background: var(--surface); }
+.a2ui-card[data-tone="weather"] { --tone: var(--weather); background: var(--surface); }
+.a2ui-card[data-tone="meal"] { --tone: var(--meal); background: var(--surface); }
 .a2ui-card.is-board { border: 0; box-shadow: none; padding: 2px; background: transparent; }
 .a2ui-card.is-board::before { display: none; }
 .a2ui-card .a2ui-text.style-caption {
@@ -1600,3 +1614,33 @@ input:focus-visible {
 .a2ui-chips.in-card .a2ui-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 10%, transparent); }
 .a2ui-card[data-resolved="true"] .a2ui-btn,
 .a2ui-card[data-resolved="true"] .a2ui-chips.in-card { display: none; }
+.a2ui-card .a2ui-text.style-caption { display: inline-flex; align-items: center; gap: 5px; }
+.a2ui-timeline svg, .tool-btn svg, .a2ui-text svg { flex: none; }
+
+/* Hallmark floor fixes (lead pass) */
+html, body { overflow-x: clip; }
+.task button, .a2ui-btn.primary, .a2ui-pixel-cal-day.is-sel, .send { color: var(--on-brand); }
+.a2ui-meter-fill { width: 100%; transform-origin: left center; transition: transform 260ms ease; }
+.task button:disabled, .quick-chip:disabled, .a2ui-btn:disabled, .a2ui-chip:disabled,
+.a2ui-choice:disabled, .a2ui-input:disabled, .send:disabled {
+  opacity: 1;
+  background: var(--surface-2);
+  color: var(--faint, var(--muted));
+  border-color: var(--line);
+  cursor: not-allowed;
+}
+/* Tools show their names: icon + short label, no hover-only tooltips */
+.tool-btn { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 56px; padding: 6px 4px; }
+.tool-btn .tool-label {
+  position: static;
+  transform: none;
+  opacity: 1;
+  padding: 0;
+  background: transparent;
+  color: var(--ink-2);
+  box-shadow: none;
+  font-size: 10.5px;
+  font-weight: 650;
+}
+.tool-btn:first-child .tool-label { transform: none; }
+.tool-btn svg { color: var(--room-accent, var(--brand)); }

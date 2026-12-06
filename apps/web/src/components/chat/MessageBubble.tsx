@@ -72,7 +72,7 @@ export function MessageBubble({
               style={{ background: item.reasonSource === "agent" && pet ? categoryColor(pet.category) : undefined }}
               aria-hidden
             />
-            왜? · {item.reason}
+            <b className="rs-msg__why-q">왜?</b> {item.reason}
             <span aria-hidden className="rs-msg__why-chev">›</span>
           </button>
         ) : null}

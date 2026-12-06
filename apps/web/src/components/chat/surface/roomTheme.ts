@@ -221,7 +221,7 @@ export function extractBoardSummary(board: ChatSurfaceDto | null | undefined): s
     }
   }
 
-  return parts.slice(0, 2).join(" · ");
+  return parts.slice(0, 2).join(", ");
 }
 
 const INTERACTIVE_FORM_TYPES = new Set<ChatComponentDto["type"]>([

@@ -983,3 +983,4 @@ select.rs-input {
   font-size: var(--fs-13);
   font-weight: 650;
 }
+.rs-msg__why-q { font-weight: 700; color: var(--brand-ink); margin-right: 2px; }

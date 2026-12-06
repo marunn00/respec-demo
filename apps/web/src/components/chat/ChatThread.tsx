@@ -1252,6 +1252,11 @@ export function ChatThread({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onFocus={onInputFocus}
+            onKeyDown={(e) => {
+              // Korean IME: Enter that confirms a syllable must not submit (it would send a half word
+              // or leave the last syllable behind in Safari).
+              if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
+            }}
             placeholder={!online ? "연결되면 대화할 수 있어요" : pet ? `${pet.name}에게 말하기…` : "메시지 보내기…"}
             name="message"
             autoComplete="off"
