@@ -68,14 +68,14 @@ export function buildWeatherPetCopy(
 
   const tips: string[] = [];
   if (rainy) tips.push(`비 확률 ${rainPct}% · 접이식 우산을 챙기세요.`);
-  else if (snowy) tips.push("눈 예보 · 미끄럼 주의하고 방한에 신경 쓰세요.");
+  else if (snowy) tips.push("눈 예보가 있어요. 미끄럼 주의하고 방한에 신경 쓰세요.");
 
   if (temp <= 5) tips.push(`현재 ${temp}° · 도톰한 겉옷과 목도리를 권해요.`);
   else if (temp <= 15) tips.push(`현재 ${temp}° · 가벼운 니트나 겉옷이 알맞아요.`);
   else if (temp >= 27) tips.push(`현재 ${temp}° · 시원한 옷차림과 수분 보충이 좋아요.`);
   else tips.push(`현재 ${temp}° · 활동하기 편한 기온이에요.`);
 
-  if (badAir) tips.push(`미세먼지 ${w.airGrade} · 외출 시 마스크를 챙기세요.`);
+  if (badAir) tips.push(`미세먼지 ${w.airGrade}, 외출 시 마스크를 챙기세요.`);
   if (weather?.location?.outingTime) tips.push(`외출 예정 ${weather.location.outingTime} 전에 다시 확인해요.`);
 
   const badges: string[] = [`${w.locationName} ${tempLabel(w.temperatureC)}`, CONDITION_LABEL[w.condition]];

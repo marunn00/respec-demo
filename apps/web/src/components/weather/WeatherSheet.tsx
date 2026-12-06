@@ -96,7 +96,7 @@ export function WeatherBody() {
             <strong>{tempLabel(w.temperatureC)}</strong>
             <span>
               {CONDITION_LABEL[w.condition]}
-              {w.feelsLikeC !== null && w.feelsLikeC !== undefined ? ` · 체감 ${tempLabel(w.feelsLikeC)}` : ""}
+              {w.feelsLikeC !== null && w.feelsLikeC !== undefined ? `, 체감 ${tempLabel(w.feelsLikeC)}` : ""}
             </span>
           </div>
           {w.airGrade ? (

@@ -59,7 +59,7 @@ export function SajuTodaySummary({
           </div>
           <div style={{ display: "grid", gap: 2, minWidth: 0, flex: 1 }}>
             <p className={s.eyebrow}>
-              오늘의 운세 · {t.day.pillar}({t.day.hanja}) 일진
+              오늘의 운세 {t.day.pillar}({t.day.hanja}) 일진
             </p>
             <p className={s.muted} style={{ color: "var(--sj-ink)" }}>
               {t.advice}

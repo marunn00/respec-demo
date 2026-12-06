@@ -44,7 +44,7 @@ export function TodaySheetBody({ onPick }: { onPick: (petId: number) => void }) 
             ) : (
               <p className="rs-agenda__empty">
                 {state.nextEvent
-                  ? `다음 일과 · ${formatKstTime(state.nextEvent.at)} ${SLOT_LABEL[state.nextEvent.slot]}`
+                  ? `다음 일과 ${formatKstTime(state.nextEvent.at)} ${SLOT_LABEL[state.nextEvent.slot]}`
                   : `${josa(pet.name, "이/가")} 아침 7시에 오늘 계획을 세울 거예요`}
               </p>
             )}

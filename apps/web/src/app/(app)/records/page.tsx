@@ -135,7 +135,7 @@ export default function RecordsPage() {
       const out = await createLifeReading(nickname, sajuPet.id, { kind: "saju" });
       haptic("success");
       village.playReaction(sajuPet.id, "happy");
-      if (out.rewarded && out.rewardPoints) toast.show(`오늘의 기운 · +${out.rewardPoints} 포인트`, "success");
+      if (out.rewarded && out.rewardPoints) toast.show(`오늘의 기운 +${out.rewardPoints} 포인트`, "success");
       await loadSaju();
       void refresh();
     } catch (err) {
@@ -299,7 +299,7 @@ export default function RecordsPage() {
               <h2>{sajuPet ? `${josa(sajuPet.name, "와/과")} 사주` : "사주"}</h2>
               {sajuPet ? (
                 <button type="button" className="rs-text-btn" onClick={() => sheets.openSaju(sajuPet.id, "chart")}>
-                  원국 · 궁합 <Icon name="chevron" size={14} />
+                  원국과 궁합 <Icon name="chevron" size={14} />
                 </button>
               ) : null}
             </div>

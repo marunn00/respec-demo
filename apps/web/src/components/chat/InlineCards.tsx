@@ -45,7 +45,7 @@ export function MealProfileCard({
   return (
     <div className="rs-inline-card">
       <div className="rs-inline-card__row">
-        <span className="rs-field__label">성별 · 키</span>
+        <span className="rs-field__label">성별과 키</span>
         <div className="rs-seg">
           {(["F", "M"] as const).map((s) => (
             <button key={s} type="button" className={sex === s ? "is-on" : ""} onClick={() => setSex(s)}>

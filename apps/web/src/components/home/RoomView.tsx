@@ -121,12 +121,12 @@ export function RoomView({ pet }: { pet: PetSummary }) {
               <span className="rs-room__plan-line">
                 <i className="rs-activity__pulse" aria-hidden />
                 {nowDoing.label}
-                {nowDoing.left ? <em> · {nowDoing.left}</em> : null}
+                {nowDoing.left ? <em> {nowDoing.left}</em> : null}
               </span>
             ) : (
               <span className="rs-room__plan-line">
                 <Icon name="clock" size={15} stroke={2} />
-                {next ? `다음 · ${next}` : `오늘 ${pet.name}의 계획`}
+                {next ? `다음은 ${next}` : `오늘 ${pet.name}의 계획`}
               </span>
             )}
             <Icon name="chevron" size={14} className={`rs-room__plan-chev ${planOpen ? "is-open" : ""}`} />

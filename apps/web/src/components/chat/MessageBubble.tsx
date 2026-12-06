@@ -36,7 +36,7 @@ export function MessageBubble({
           {item.text ? <div className="rs-bubble rs-bubble--me">{item.text}</div> : null}
           {item.failed ? (
             <button type="button" className="rs-msg__failed" onClick={onRetry}>
-              ! 보내지 못했어요 · 다시 보내기
+              ! 보내지 못했어요. 다시 보내기
             </button>
           ) : groupEnd ? (
             <span className="rs-msg__time">{formatKstTime(item.createdAt)}</span>

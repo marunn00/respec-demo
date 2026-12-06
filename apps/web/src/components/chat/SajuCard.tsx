@@ -33,7 +33,7 @@ export function SajuCard({
       <header className="rs-saju-card__head">
         <span className="rs-saju-card__kicker">
           <Icon name="sparkle" size={14} stroke={2} /> 오늘의 기운
-          {date ? ` · ${date.getMonth() + 1}월 ${date.getDate()}일` : ""}
+          {date ? ` ${date.getMonth() + 1}월 ${date.getDate()}일` : ""}
         </span>
         {fortune ? (
           <span className="rs-saju-card__pillar" title={fortune.dayPillarHanja}>

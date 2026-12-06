@@ -29,7 +29,7 @@ export function formatBirthSummary(input: BirthSummaryInput): string {
   } else if (input.birthTime) {
     timeLabel = input.birthTime;
   }
-  return `${input.birthDate} · ${cal} · ${timeLabel}`;
+  return `${input.birthDate} ${cal} ${timeLabel}`;
 }
 
 export function Profile() {
@@ -45,7 +45,7 @@ export function Profile() {
       <div className="rs-profile__text">
         <h2>{user.nickname}</h2>
         <button type="button" className="rs-profile__birth" onClick={() => setEditing(true)}>
-          {`${user.birthYear}년생 · ${formatBirthSummary(user)}`}
+          {formatBirthSummary(user)}
           <Icon name="chevron" size={14} />
         </button>
       </div>
@@ -87,11 +87,11 @@ function BirthEditSheet({ open, onClose }: { open: boolean; onClose: () => void 
   ).sort((a, b) => a - b);
 
   return (
-    <BottomSheet open={open} onClose={onClose} snaps={[0.6, 0.92]} title="생일 · 태어난 시간">
+    <BottomSheet open={open} onClose={onClose} snaps={[0.6, 0.92]} title="생일과 태어난 시간">
       <div className="rs-stack">
         <p className="rs-help">사주 펫이 오늘의 기운과 궁합을 계산할 때 써요. 태어난 해({user.birthYear})는 바꿀 수 없어요.</p>
         <div className="rs-field">
-          <span className="rs-field__label">양력 · 음력</span>
+          <span className="rs-field__label">양력/음력</span>
           <div className="rs-seg rs-seg--block" role="radiogroup" aria-label="양력 음력">
             {(["solar", "lunar"] as const).map((c) => (
               <button

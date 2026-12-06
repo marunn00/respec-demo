@@ -116,7 +116,7 @@ export function ReasonSheet({
 
               {receipt?.evidence?.length ? (
                 <section className={styles.block} aria-label="판단 근거">
-                  <span className={styles.blockLabel}>살펴본 기록 · 상황</span>
+                  <span className={styles.blockLabel}>살펴본 기록과 상황</span>
                   <div className={styles.chipList}>
                     {receipt.evidence.map((ev, i) => {
                       const timeLabel = ev.observedAt ? formatKstTime(ev.observedAt) : "";
@@ -124,7 +124,7 @@ export function ReasonSheet({
                       return (
                         <span key={`${ev.kind}-${i}`} className={styles.evidenceChip}>
                           {ev.label}
-                          {showTime ? ` · ${timeLabel}` : ""}
+                          {showTime ? ` ${timeLabel}` : ""}
                         </span>
                       );
                     })}

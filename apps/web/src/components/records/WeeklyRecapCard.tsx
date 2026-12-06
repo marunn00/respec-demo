@@ -65,8 +65,8 @@ export function WeeklyRecapCard({
           <h2 className={`${styles.entryTitle} rs-pixel`}>이번 주 펫들과의 기록</h2>
           <p className={styles.entrySub}>
             {sundayEvening
-              ? `${weekLabel} · 한 주 동안 함께 모은 이야기를 펼쳐 보세요`
-              : `${weekLabel} · 등불 ${activeDays}일 · 지난 주 기록도 볼 수 있어요`}
+              ? `${weekLabel}, 한 주 동안 함께 모은 이야기를 펼쳐 보세요`
+              : `${weekLabel} 등불 ${activeDays}일. 지난 주 기록도 볼 수 있어요`}
           </p>
         </div>
 

@@ -55,9 +55,9 @@ export function StrengthGauge({ score, band }: { score: number; band: string }) 
   return (
     <div style={{ display: "grid", gap: 6 }}>
       <div className={s.cardHead}>
-        <span className={s.eyebrow}>신강 · 신약</span>
+        <span className={s.eyebrow}>신강과 신약</span>
         <strong style={{ fontSize: 14 }}>
-          {band} · {score}
+          {band} {score}
         </strong>
       </div>
       <div
@@ -199,7 +199,7 @@ export function SajuChartCard({ chart }: { chart: SajuChartV2 }) {
         <span className={s.chip}>희신 {EL_NAME[y.heesin]}</span>
         <span className={s.chip}>기신 {EL_NAME[y.gisin]}</span>
         <span className={s.chip}>
-          {y.method} · 신뢰도 {y.confidenceLabel}
+          {y.method}, 신뢰도 {y.confidenceLabel}
         </span>
       </div>
       <details>
@@ -214,7 +214,7 @@ export function SajuChartCard({ chart }: { chart: SajuChartV2 }) {
 
       {chart.shinsal.length > 0 || chart.relations.length > 0 ? (
         <div style={{ display: "grid", gap: 8 }}>
-          <p className={s.eyebrow}>신살 · 합충</p>
+          <p className={s.eyebrow}>신살과 합충</p>
           <div className={s.chips}>
             {chart.shinsal.map((h) => (
               <span

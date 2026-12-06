@@ -83,7 +83,7 @@ export function NotificationSettings() {
           ? "앱 안에서 새 소식을 바로 알려 드려요"
           : effectiveOn
             ? "아침 기운, 점심 안부 같은 소식이 와요"
-            : "알림이 꺼져 있어요 · 켜면 먼저 소식을 전해요";
+            : "알림이 꺼져 있어요. 켜면 먼저 소식을 전해요";
 
   const togglePush = async () => {
     if (!nickname || busy) return;

@@ -17,7 +17,7 @@ export function ActivityNow({ activity, now }: { activity: PetActivityDto | null
       <span className="rs-activity__label">
         <i className="rs-activity__pulse" aria-hidden />
         {line.label}
-        {line.left ? <em> · {line.left}</em> : null}
+        {line.left ? <em> {line.left}</em> : null}
       </span>
       {activity?.thought ? <span className="rs-activity__thought rs-pixel">“{activity.thought}”</span> : null}
     </div>

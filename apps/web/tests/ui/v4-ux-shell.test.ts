@@ -109,7 +109,7 @@ describe("v4 saju compat date & profile birth summary", () => {
         birthCalendar: "solar",
         birthIsLeapMonth: false,
       })
-    ).toBe("1995-03-14 · 양력 · 09:05");
+    ).toBe("1995-03-14 양력 09:05");
 
     expect(
       formatBirthSummary({
@@ -120,7 +120,7 @@ describe("v4 saju compat date & profile birth summary", () => {
         birthCalendar: "lunar",
         birthIsLeapMonth: true,
       })
-    ).toBe("1995-03-14 · 음력(윤달) · 시각 미상");
+    ).toBe("1995-03-14 음력(윤달) 시각 미상");
   });
 });
 

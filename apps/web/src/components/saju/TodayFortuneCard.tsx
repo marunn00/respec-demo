@@ -44,10 +44,10 @@ export function TodayFortuneCard({
         </div>
         <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
           <p className={s.eyebrow}>
-            {today.date} · {today.day.pillar}({today.day.hanja}) 일진
+            {today.date} {today.day.pillar}({today.day.hanja}) 일진
           </p>
           <h3 id="saju-today-title" className={s.title}>
-            오늘의 총운 · {grade(today.overall)}
+            오늘의 총운 {grade(today.overall)}
           </h3>
           <p className={s.muted}>
             천간 {today.day.stemTenGod} · 지지 {today.day.branchTenGod} · 12운성 {today.day.twelveStage}
@@ -108,7 +108,7 @@ export function TodayFortuneCard({
               {f.label} {f.delta > 0 ? `+${f.delta}` : f.delta}
             </li>
           ))}
-          <li>용신 {today.yongsin.method} 기준 · 재미와 자기이해용이에요.</li>
+          <li>용신 {today.yongsin.method} 기준이에요. 재미와 자기이해용이에요.</li>
         </ul>
       </details>
     </section>

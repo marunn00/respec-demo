@@ -35,7 +35,7 @@ export function WeatherSettings() {
         </span>
         <span className="rs-row__value">{loc?.outingTime ?? "정하지 않음"}</span>
       </button>
-      <BottomSheet open={open} onClose={() => setOpen(false)} snaps={[0.92]} title="위치 · 외출 시각">
+      <BottomSheet open={open} onClose={() => setOpen(false)} snaps={[0.92]} title="위치와 외출 시각">
         <LocationEditor onDone={() => setOpen(false)} />
       </BottomSheet>
     </div>

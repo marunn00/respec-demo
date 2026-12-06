@@ -358,7 +358,7 @@ export function WeeklyRecapSheet({
                         <div className={styles.petBody}>
                           <div className={styles.petTitleRow}>
                             <strong className="rs-pixel">{s.name}</strong>
-                            <span>Lv.{s.level} · 유대 {s.bondLevel}</span>
+                            <span>Lv.{s.level}, 유대 {s.bondLevel}</span>
                           </div>
                           <p className={styles.petLine}>{s.line}</p>
                         </div>
@@ -383,7 +383,7 @@ export function WeeklyRecapSheet({
                       <div className={styles.momentBody}>
                         <p>{m.text}</p>
                         <span className={styles.momentMeta}>
-                          {m.petName} · {formatMonthDayTimeKo(m.at)}
+                          {m.petName}, {formatMonthDayTimeKo(m.at)}
                         </span>
                       </div>
                     </article>
@@ -407,7 +407,7 @@ export function WeeklyRecapSheet({
                 </div>
 
                 <div className={styles.statTile}>
-                  <span className={styles.statLabel}>도감 · 반짝이 조각</span>
+                  <span className={styles.statLabel}>도감과 반짝이 조각</span>
                   <strong className={styles.statVal}>{recap.collectiblesFound}개 주움</strong>
                   <span className={styles.statSub}>새 도감 {recap.collectionsUnlocked}개 열림</span>
                 </div>
@@ -423,12 +423,12 @@ export function WeeklyRecapSheet({
                 </div>
 
                 <div className={styles.statTile}>
-                  <span className={styles.statLabel}>식사 · 물 기록</span>
+                  <span className={styles.statLabel}>식사와 물 기록</span>
                   <strong className={styles.statVal}>{mealCopy?.primary}</strong>
                   <span className={styles.statSub}>
                     {recap.isMinor
                       ? "양은 따로 세지 않아요"
-                      : mealCopy?.secondary ?? `기운 ${recap.sajuReadings}번 · 날씨 ${recap.weatherCheckins}번`}
+                      : mealCopy?.secondary ?? `기운 ${recap.sajuReadings}번, 날씨 ${recap.weatherCheckins}번`}
                   </span>
                 </div>
               </div>

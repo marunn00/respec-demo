@@ -137,7 +137,7 @@ export function LocationPicker({
           disabled={!choice || busy || !validOutingTime(outing)}
           onClick={() => choice && onSubmit(choice, outing)}
         >
-          {busy ? "저장 중…" : choice ? `${choice.label} · ${submitLabel}` : "위치를 골라 주세요"}
+          {busy ? "저장 중…" : choice ? `${choice.label}, ${submitLabel}` : "위치를 골라 주세요"}
         </button>
         {onSkipOuting ? (
           <button

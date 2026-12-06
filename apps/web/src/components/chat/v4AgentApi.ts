@@ -21,7 +21,7 @@ export const INTENT_LABELS: Record<string, string> = {
   dinner_checkin: "저녁 식사 안부",
   saju_morning: "아침 오늘 기운",
   weather_morning: "아침 날씨 안내",
-  umbrella_alert: "우산 · 비 소식",
+  umbrella_alert: "우산과 비 소식",
   rain_soon: "비 소식 알림",
   evening_review: "저녁 하루 돌아보기",
 };

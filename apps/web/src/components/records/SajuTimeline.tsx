@@ -29,7 +29,7 @@ export function SajuTimeline({ readings }: { readings: LifeReadingSummary[] }) {
               <span className="rs-timeline__dot" aria-hidden />
               <div>
                 <span className="rs-timeline__meta">
-                  {kstDate(r.createdAt)} {formatKstTime(r.createdAt)} · {KIND_LABEL[r.kind] ?? r.kind}
+                  {kstDate(r.createdAt)} {formatKstTime(r.createdAt)} {KIND_LABEL[r.kind] ?? r.kind}
                   {r.targetName ? ` · ${r.targetName}` : ""}
                 </span>
                 <p>{r.sajuData.dailyFortune?.theme ?? r.sajuData.report?.headline ?? r.summaryText}</p>

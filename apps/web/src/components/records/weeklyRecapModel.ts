@@ -68,7 +68,7 @@ export function formatMonthDayTimeKo(iso: string): string {
   const minute = new Date(d.getTime() + 9 * 3600_000).getUTCMinutes();
   const period = hour < 12 ? "오전" : "오후";
   const h12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${month}월 ${day}일 · ${period} ${h12}:${String(minute).padStart(2, "0")}`;
+  return `${month}월 ${day}일 ${period} ${h12}:${String(minute).padStart(2, "0")}`;
 }
 
 export function isSundayEveningKst(at: Date): boolean {
@@ -104,7 +104,7 @@ export function formatMealsSummary(
   meals: WeeklyRecapDto["meals"],
   isMinor: boolean
 ): { primary: string; secondary: string | null } {
-  const primary = `식사 ${meals.mealCount}끼 · 물 ${meals.waterCount}잔`;
+  const primary = `식사 ${meals.mealCount}끼, 물 ${meals.waterCount}잔`;
   if (isMinor) {
     return { primary, secondary: null };
   }
@@ -164,7 +164,7 @@ export function resolveSuggestionAction(key: WeeklyRecapDto["suggestionKey"]): {
     case "energy":
       return { lampLabel: "기운 등불", ctaLabel: "오늘 기운 살펴보기", icon: "sparkle" };
     case "meal":
-      return { lampLabel: "끼니 등불", ctaLabel: "식단 · 물 남기러 가기", icon: "camera" };
+      return { lampLabel: "끼니 등불", ctaLabel: "식단 남기러 가기", icon: "camera" };
     case "talk":
       return { lampLabel: "대화 등불", ctaLabel: "펫에게 먼저 말 걸기", icon: "chat" };
     case "commitment":
@@ -172,7 +172,7 @@ export function resolveSuggestionAction(key: WeeklyRecapDto["suggestionKey"]): {
     case "clash":
       return { lampLabel: "별숲 한판", ctaLabel: "오늘의 한판 펼쳐 보기", icon: "star" };
     case "collectible":
-      return { lampLabel: "섬 산책 · 도감", ctaLabel: "별숲 도감 구경하기", icon: "leaf" };
+      return { lampLabel: "섬 산책", ctaLabel: "별숲 도감 구경하기", icon: "leaf" };
     default:
       return { lampLabel: "이번 주", ctaLabel: "펫에게 안부 묻기", icon: "heart" };
   }

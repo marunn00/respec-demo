@@ -890,7 +890,7 @@ export function ChatThread({
       haptic("success");
       village.playReaction(petId, "eat");
       const reward = res.result.reward;
-      toast.show(reward?.rewardPoints ? `저장했어요 · +${reward.rewardPoints}P` : "저장했어요", "success");
+      toast.show(reward?.rewardPoints ? `저장했어요 +${reward.rewardPoints}P` : "저장했어요", "success");
       if (res.chatMessage) {
         // the server's "meal saved" card replaces the draft card (no second "기록 완료")
         setItems((prev) => prev.map((it) => (it.key === key ? { ...it, attachment: undefined } : it)));
@@ -1193,7 +1193,7 @@ export function ChatThread({
             aria-expanded={trayOpen}
             onClick={() => setTrayOpen((v) => !v)}
           >
-            <span>함께 지키는 약속 · {commitments.length}건</span>
+            <span>함께 지키는 약속 {commitments.length}건</span>
             <Icon name="chevron" size={16} />
           </button>
           {trayOpen ? (

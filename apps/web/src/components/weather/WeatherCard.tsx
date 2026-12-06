@@ -20,7 +20,7 @@ export function WeatherCard({ data, onMore }: { data: WeatherCardData; onMore?: 
           <strong>{CONDITION_LABEL[data.condition]}</strong>
           <span>
             {data.minC !== null ? tempLabel(data.minC) : "–"} / {data.maxC !== null ? tempLabel(data.maxC) : "–"}
-            {data.rainProbability !== null ? ` · 비 ${Math.round(data.rainProbability)}%` : ""}
+            {data.rainProbability !== null ? `, 비 ${Math.round(data.rainProbability)}%` : ""}
           </span>
         </div>
       </div>

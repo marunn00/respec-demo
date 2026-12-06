@@ -32,7 +32,7 @@ describe("fe1c Weekly Recap postcard model & styling", () => {
       { mealCount: 4, waterCount: 6, totalWaterMl: null, avgDailyKcal: null },
       true
     );
-    expect(minorNull.primary).toBe("식사 4끼 · 물 6잔");
+    expect(minorNull.primary).toBe("식사 4끼, 물 6잔");
     expect(minorNull.secondary).toBeNull();
 
     // Defensive check: even if non-null numbers ever slipped in, under-19 hides them

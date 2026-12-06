@@ -45,7 +45,7 @@ export function WeatherPetCard({ pet }: { pet: PetSummary }) {
       setCheckedIn(true);
       village.playReaction(pet.id, "happy");
       if (data.rewarded && data.reward?.points) {
-        toast.show(`오늘 날씨 확인! · +${data.reward.points}P · XP +${data.reward.xp ?? 0}`, "success");
+        toast.show(`오늘 날씨 확인 +${data.reward.points}P`, "success");
       } else {
         toast.show("오늘 날씨 확인은 이미 마쳤어요");
       }

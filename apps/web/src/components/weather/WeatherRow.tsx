@@ -18,12 +18,12 @@ export function WeatherRow() {
       <Icon name={conditionIcon(w.condition, w.isDay)} size={28} stroke={1.7} />
       <span className="rs-wx-row__text">
         <strong>
-          오늘 날씨 · {w.locationName} {tempLabel(w.temperatureC)}
+          {w.locationName} {tempLabel(w.temperatureC)}
         </strong>
         <small>
           {CONDITION_LABEL[w.condition]}
-          {today ? ` · ${today.min} / ${today.max} · 비 ${today.rain}%` : ""}
-          {w.airGrade ? ` · 미세먼지 ${w.airGrade}` : ""}
+          {today ? `, ${today.min}/${today.max}, 비 ${today.rain}%` : ""}
+          {w.airGrade ? `, 미세먼지 ${w.airGrade}` : ""}
         </small>
       </span>
       <Icon name="chevron" size={16} className="rs-row__chev" />

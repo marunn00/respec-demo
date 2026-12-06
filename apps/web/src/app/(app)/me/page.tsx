@@ -81,7 +81,7 @@ export default function MePage() {
               <Icon name="list" size={20} />
             </span>
             <span className="rs-row__text">
-              <strong>할 일 · 인증</strong>
+              <strong>할 일과 인증</strong>
             </span>
             <Icon name="chevron" size={16} className="rs-row__chev" />
           </button>
@@ -107,7 +107,7 @@ export default function MePage() {
           </span>
         </button>
       </div>
-      <p className="rs-foot">re:spec · 만 14세 이상 · 힘들 땐 109(자살예방상담) · 1388(청소년상담)</p>
+      <p className="rs-foot">re:spec은 만 14세 이상이 써요. 힘들 땐 109(자살예방상담), 1388(청소년상담)</p>
     </div>
   );
 }

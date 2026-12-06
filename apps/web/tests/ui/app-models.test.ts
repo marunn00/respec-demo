@@ -236,7 +236,7 @@ describe("today card priority", () => {
   it("unread proactive beats install and plan", () => {
     const c = buildTodayCard({ ...base, showInstall: true, pets: [pet(2, "meal")], threads: [thread(2, 1, "2026-12-05T04:00:00.000Z")] });
     expect(c.kind).toBe("unread");
-    expect(c.text).toBe("펫2 · 안녕");
+    expect(c.text).toBe("펫2: 안녕");
   });
   it("install beats the next plan", () => {
     expect(buildTodayCard({ ...base, showInstall: true, pets: [pet(1, "saju")], threads: [] }).kind).toBe("install");
@@ -260,7 +260,7 @@ describe("today card priority", () => {
       },
       threads: [],
     });
-    expect(c).toEqual({ kind: "next", petId: 2, text: "다음 · 13:40 콩이 · 점심 챙기기" });
+    expect(c).toEqual({ kind: "next", petId: 2, text: "13:40 콩이, 점심 챙기기" });
   });
 });
 

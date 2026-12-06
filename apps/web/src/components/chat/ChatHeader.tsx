@@ -137,7 +137,7 @@ export function ChatHeader({
           title="눌러서 다시 연락 받기"
         >
           <Icon name="moon" size={13} />
-          <span>연락 끔 · 켜기</span>
+          <span>연락 끔</span>
         </button>
       ) : mutedCount > 0 ? (
         <span className={styles.mutePill} title="일부 연락 줄임 설정 중">
