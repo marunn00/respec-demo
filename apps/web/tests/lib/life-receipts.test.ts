@@ -54,3 +54,11 @@ it("keeps a transient push failure pending for a later retry", async () => {
   await flushOutbox(p.id);
   expect(await prisma.agentOutbox.findUnique({ where: { key: `retry:${p.id}` } })).toMatchObject({ attempts: 2, lastError: null });
 });
+
+it("explains a cap-suppressed contact as dropped, not a voluntary wait", async () => {
+  const p = await pet();
+  await prisma.petLifeState.create({ data: { petId: p.id, contactsDate: "2026-12-06", contactsToday: 4 } });
+  await evaluatePet(p.id, at, { useLlm: false });
+  expect(await prisma.agentEvent.findFirst({ where: { petId: p.id } })).toMatchObject({ result: "dropped" });
+  expect(await prisma.chatMessage.count({ where: { petId: p.id } })).toBe(0);
+});

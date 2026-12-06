@@ -15,6 +15,7 @@ import { consideredKey, intentOf, type Trigger } from "../rules";
 import { parseAgendaItems, type Observation } from "./observe";
 import { CONTACT_TOOLS, type ActionSource, type AgentAction } from "./tools";
 import { chooseInitiative } from "../initiative";
+import { extractMemoryFact } from "../../llm/judge";
 
 export interface ActResult {
   tool: AgentAction["tool"];
@@ -87,7 +88,11 @@ export async function act(
       await tx.task.create({ data: { petId: obs.petId, title: action.title, difficulty: 1, createdAt: at } });
       fired.push(`create_task:${action.title}:${obs.date}`);
     } else if (action.tool === "save_memory" && action.key && action.content) {
-      await tx.petMemory.upsert({ where: { petId_key: { petId: obs.petId, key: action.key } }, create: { petId: obs.petId, key: action.key, content: action.content, importance: 2, createdAt: at }, update: { content: action.content } });
+      const memory = await tx.petMemory.upsert({ where: { petId_key: { petId: obs.petId, key: action.key } }, create: { petId: obs.petId, key: action.key, content: action.content, importance: 2, createdAt: at }, update: { content: action.content } });
+      const fact = obs.newUserMessage ? extractMemoryFact(obs.newUserMessage.content, at) : null;
+      const verified = fact?.key === action.key && fact?.content === action.content;
+      const meta = { petId: obs.petId, kind: verified ? "fact" : "hypothesis", source: verified ? "owner" : "pet" };
+      await tx.petMemoryDetail.upsert({ where: { memoryId: memory.id }, create: { memoryId: memory.id, ...meta }, update: meta });
     } else if (action.tool === "move_to" && action.location) {
       await tx.petLifeState.update({ where: { petId: obs.petId }, data: { locationOverride: action.location, locationOverrideUntil: new Date(at.getTime() + 3600_000) } });
       await queueDelivery(tx, { userId: obs.userId, petId: obs.petId, key: `${key}:move`, kind: "sse", payload: { type: "life_state_changed", nickname: obs.nickname, petId: obs.petId, payload: { location: action.location, routineSlot: obs.slot }, ts: at.toISOString() }, at });
@@ -98,7 +103,7 @@ export async function act(
       reason: `${action.reason.replace(/[.!]$/, "")} 챙겼어요`, source,
       evidenceJson: JSON.stringify([{ kind: trigger?.kind ?? "observation", label: trigger?.label ?? "지금은 기다려요", observedAt: obs.at }]),
       policyChecksJson: JSON.stringify([`하루 연락 ${petCount + (contact ? 1 : 0)}/${obs.caps.pet}`, `주인 연락 ${userCount + (contact ? 1 : 0)}/${obs.caps.user}`, obs.quiet ? "조용한 시간: 앱 안에서만 알려요" : "조용한 시간이 아니에요"]),
-      result: contact ? initiative.result === "push" ? "sent" : "inbox_only" : "waited", commitmentId: trigger?.commitmentId, nextCheckAt: opts.followupAt,
+      result: contact ? initiative.result === "push" ? "sent" : "inbox_only" : initiative.result === "drop" ? "dropped" : "waited", commitmentId: trigger?.commitmentId, nextCheckAt: opts.followupAt,
     } });
   });
   result.pushed = (await flushOutbox(obs.petId)) > 0;

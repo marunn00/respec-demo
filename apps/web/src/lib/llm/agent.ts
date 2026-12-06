@@ -1071,7 +1071,7 @@ export async function runPetDialogue(
     ai.memoryNote.content.length > 0 &&
     !checkRisk(ai.memoryNote.content).risk
   ) {
-    await prisma.petMemory.upsert({
+    const memory = await prisma.petMemory.upsert({
       where: { petId_key: { petId, key: ai.memoryNote.key } },
       create: {
         petId,
@@ -1084,6 +1084,10 @@ export async function runPetDialogue(
         importance: ai.memoryNote.importance,
       },
     });
+    const fact = extractMemoryFact(message, clockNow());
+    const verified = fact?.key === ai.memoryNote.key && fact?.content === ai.memoryNote.content;
+    const meta = { petId, kind: verified ? "fact" : "hypothesis", source: verified ? "owner" : "pet" };
+    await prisma.petMemoryDetail.upsert({ where: { memoryId: memory.id }, create: { memoryId: memory.id, ...meta }, update: meta });
   }
 
   let cleanReply = skipSanitize

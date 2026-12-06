@@ -58,5 +58,5 @@ export async function recallMemories(petId: number, query: string, at: Date, lim
     const relevant = words.filter(w => m.content.includes(w) || m.content.includes(w.slice(0, 2))).length;
     return relevant * 12 + m.importance * 2 + (meta.get(m.id) === "preference" ? 4 : 0) + 3 / (1 + ageDays / 7) + (/알레르기|못 먹/.test(m.content) ? 100 : 0);
   };
-  return rows.sort((a, b) => score(b) - score(a) || b.id - a.id).slice(0, limit);
+  return rows.sort((a, b) => score(b) - score(a) || b.id - a.id).slice(0, limit).map(m => meta.get(m.id) === "hypothesis" ? { ...m, content: `추정(확인 필요): ${m.content}` } : m);
 }

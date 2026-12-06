@@ -3,6 +3,7 @@ import { prisma, resetDb } from "../helpers/db";
 import { observe } from "@/lib/life/agent/observe";
 import { checkAction } from "@/lib/life/agent/policy";
 import { fallbackAction } from "@/lib/life/rules";
+import { evaluatePet } from "@/lib/life/engine";
 const at = new Date("2026-12-07T15:00:00+09:00");
 let seq = 0;
 beforeEach(resetDb);
@@ -33,4 +34,12 @@ it("honours autonomy, custom quiet hours and muted intents", async () => {
   await prefs.updatePreferences(p.userId, p.id, { autonomyLevel: "balanced", mutedIntents: [{ intent: "water_nudge", label: "물", until: "2026-12-08T00:00:00Z" }] });
   obs = (await observe(p.id, at))!;
   expect(obs.triggers.some(t => t.rule === "water_nudge")).toBe(false);
+});
+
+it("attributes a deterministically extracted owner fact to the owner", async () => {
+  const p = await pet();
+  await prisma.chatMessage.create({ data: { petId: p.id, role: "user", content: "나 땅콩 알레르기 있어", createdAt: at } });
+  await evaluatePet(p.id, at, { useLlm: false });
+  const memory = await prisma.petMemory.findUniqueOrThrow({ where: { petId_key: { petId: p.id, key: "food_note" } } });
+  expect(await prisma.petMemoryDetail.findUnique({ where: { memoryId: memory.id } })).toMatchObject({ source: "owner", kind: "fact" });
 });
