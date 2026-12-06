@@ -74,6 +74,52 @@ export function breathOffset(t: number, period = 2.4): 0 | 1 {
   return m < period / 2 ? 0 : 1;
 }
 
+/** Whole-pixel torso squash/stretch cycle for idle breathing (0 at t=0 for crisp rest alignment). */
+export function idleBreathSquash(t: number, period = 2.4): -1 | 0 | 1 {
+  const m = ((t % period) + period) % period;
+  if (m >= 0.2 && m < 0.65) return -1;
+  if (m >= 1.2 && m < 1.75) return 1;
+  return 0;
+}
+
+/** Slow chest rise during sleep: 0..1.6 s flat, 1.6..2.7 s chest inhale (+1), 2.7..3.1 s head settle (+1). */
+export function sleepChestRise(t: number, period = 3.6): { squash: 0 | 1; wobY: 0 | 1 } {
+  const m = ((t % period) + period) % period;
+  if (m < 1.6) return { squash: 0, wobY: 0 };
+  if (m < 2.7) return { squash: 1, wobY: 0 };
+  if (m < 3.1) return { squash: 0, wobY: 1 };
+  return { squash: 0, wobY: 0 };
+}
+
+/** 280 ms whole-pixel rebound after walking down stairs or hopping off furniture. */
+export function landingBounceAt(elapsed: number): {
+  liftPx: number;
+  squash: -1 | 0 | 1;
+  wobY: -1 | 0 | 1;
+  done: boolean;
+} {
+  if (elapsed < 0) return { liftPx: 0, squash: 0, wobY: 0, done: false };
+  if (elapsed < 0.09) return { liftPx: 0, squash: -1, wobY: -1, done: false };
+  if (elapsed < 0.15) return { liftPx: 2, squash: 1, wobY: 0, done: false };
+  if (elapsed < 0.21) return { liftPx: 1, squash: 0, wobY: 1, done: false };
+  if (elapsed < 0.28) return { liftPx: 0, squash: -1, wobY: 0, done: false };
+  return { liftPx: 0, squash: 0, wobY: 0, done: true };
+}
+
+/** Subtle rim aura intensity for high-bond pets (bond 7–10), static under reduced motion. */
+export function computeBondGlow(
+  bondLevel: number,
+  t: number,
+  happy: boolean,
+  reducedMotion: boolean
+): number {
+  if (bondLevel < 7) return 0;
+  const tier = Math.min(1, (bondLevel - 6) / 4);
+  const base = 0.1 + 0.1 * tier;
+  if (reducedMotion) return base;
+  return Math.max(0.06, Math.min(0.38, base + 0.04 * Math.sin(t * 1.8) + (happy ? 0.14 : 0)));
+}
+
 /* ───────────────────────── motion volume (pixel deformations) ───────────────────────── */
 
 /**
@@ -106,6 +152,13 @@ export interface MotionDeformInput {
   nod?: number;
   /** external squash override (-1..1), e.g. gentle bounce compression */
   squash?: -1 | 0 | 1;
+  /** tap reaction curious head tilt direction (-1 | 0 | 1) */
+  tilt?: -1 | 0 | 1;
+  /** stair/furniture landing bounce squash & lag */
+  landSquash?: -1 | 0 | 1;
+  landWobY?: -1 | 0 | 1;
+  /** true when perched on a chair/bed/rug */
+  seated?: boolean;
 }
 
 /** Mutates `out` with whole-pixel sprite deformations without allocating. */
@@ -134,9 +187,19 @@ export function writeMotionDeform(o: MotionDeformInput, out: MotionDeform): Moti
     out.squash = squash;
     out.wobY = h > 0.3 && h < 0.75 ? (rising ? -1 : 1) : 0;
   } else if (o.state === "idle") {
-    // breathing moves the body on the beat; the top follows half a beat (0.6 s) later
-    const lag = breathOffset(o.t) - breathOffset(o.t - 0.6);
-    out.wobY = -lag;
+    if (o.seated) {
+      out.squash = (((o.t % 2.4) + 2.4) % 2.4) > 1.2 ? 0 : -1;
+      out.wobY = 0;
+    } else {
+      // breathing compresses/expands torso subtly while crown follows half a beat (0.6 s) later
+      out.squash = idleBreathSquash(o.t);
+      const lag = breathOffset(o.t) - breathOffset(o.t - 0.6);
+      out.wobY = -lag;
+    }
+  } else if (o.state === "rest") {
+    const chest = sleepChestRise(o.t);
+    out.squash = chest.squash;
+    out.wobY = chest.wobY;
   }
 
   if (o.nod && o.nod > 0.25) {
@@ -147,6 +210,15 @@ export function writeMotionDeform(o: MotionDeformInput, out: MotionDeform): Moti
   } else if (o.squash !== undefined && o.state !== "happy" && o.state !== "walk") {
     out.squash = o.squash;
   }
+
+  if (o.tilt) {
+    out.shear = o.tilt;
+    out.wobX = o.tilt;
+    out.wobY = Math.max(-2, out.wobY - 1);
+  }
+  if (o.landSquash) out.squash = o.landSquash;
+  if (o.landWobY) out.wobY = o.landWobY;
+
   return out;
 }
 

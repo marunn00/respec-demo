@@ -237,9 +237,9 @@ function drawPointEars(
   o: { spread: number; height: number; width: number; ramp: ShadeRamp; inner?: Rgba; tipR?: number; tipColor?: Rgba }
 ): void {
   const c = fr.crown;
-  const ear = (layer: PixelGrid, x: number, dir: -1 | 1, ramp: ShadeRamp, inner?: Rgba) => {
+  const ear = (layer: PixelGrid, x: number, dir: -1 | 1, ramp: ShadeRamp, inner?: Rgba, widthScale = 1) => {
     const tipX = x + dir * fr.headRx * 0.08;
-    const half = fr.headRx * o.width * 0.5;
+    const half = fr.headRx * o.width * 0.5 * widthScale;
     earShape(layer, [x - half, c + 4], [x + half, c + 4], [tipX, c - o.height], ramp, inner, o.tipR);
     if (o.tipColor) layer.fillDisc(tipX, c - o.height + 1.2, (o.tipR ?? 1.4) + 0.2, o.tipColor);
   };
@@ -249,6 +249,11 @@ function drawPointEars(
     return;
   }
   const inner = fr.isBack ? undefined : o.inner;
+  if (fr.q) {
+    ear(ctx.head, fr.hx - fr.headRx * o.spread * 0.72, -1, o.ramp, inner);
+    ear(ctx.behindBody, fr.hx + fr.headRx * o.spread * 0.92, 1, fr.isBack ? o.ramp : farRamp(o.ramp), undefined, 0.84);
+    return;
+  }
   ear(ctx.head, fr.hx - fr.headRx * o.spread, -1, o.ramp, inner);
   ear(ctx.head, fr.hx + fr.headRx * o.spread, 1, o.ramp, inner);
 }
@@ -282,7 +287,7 @@ function drawRoundEars(
   }
 }
 
-/** Tail: right side in front view, out the back in side view, over the body in back view. */
+/** Tail: right side in front view, out the back in side/3/4 view, over the body in back view. */
 function drawTail(
   ctx: DrawCtx,
   fr: Frame,
@@ -293,12 +298,13 @@ function drawTail(
   const curl = o.curl ?? 0;
   const tipOpts = o.tip ? { tipColor: o.tip.main, tipLight: o.tip.light, tipFrom: o.tipFrom ?? 0.62 } : undefined;
   if (fr.isBack) {
-    const sx = fr.bx + fan * 3;
+    const sx = fr.q ? fr.bx - fr.bodyRx * 0.25 + fan * 2.5 : fr.bx + fan * 3;
+    const rx = fr.q ? -o.reach * 0.55 : o.reach;
     ctx.frontOver.drawThickCurve(
       [
         [sx, fr.bodyCy + 3],
-        [sx + fan * o.reach * 0.8 + m.tailDx + 2, fr.bodyCy + 1 - o.lift * 0.3],
-        [sx + fan * o.reach + m.tailDx + 3 - curl * 0.4, fr.bodyCy - o.lift * 0.55 + m.tailDy],
+        [sx + fan * o.reach * 0.7 + m.tailDx + (fr.q ? rx * 0.6 : 2), fr.bodyCy + 1 - o.lift * 0.3],
+        [sx + fan * o.reach + m.tailDx + (fr.q ? rx : 3 - curl * 0.4), fr.bodyCy - o.lift * 0.55 + m.tailDy],
       ],
       o.r0,
       o.r1,
@@ -307,14 +313,15 @@ function drawTail(
     );
     return;
   }
-  const dir = fr.side ? -1 : 1;
-  const sx = fr.bx + dir * fr.bodyRx * 0.55;
+  const dir = fr.side || fr.q ? -1 : 1;
+  const sx = fr.bx + dir * fr.bodyRx * (fr.q ? 0.52 : 0.55);
+  const reach = fr.q ? o.reach * 0.85 : o.reach;
   const sy = fr.bodyCy + 3;
   ctx.behindBody.drawThickCurve(
     [
       [sx, sy],
-      [sx + dir * (o.reach + fan * 2) + m.tailDx * dir, sy - o.lift * 0.35 + fan * 3],
-      [sx + dir * (o.reach - curl + fan * 3) + m.tailDx * dir, sy - o.lift + fan * 5 + m.tailDy],
+      [sx + dir * (reach + fan * 2) + m.tailDx * dir, sy - o.lift * 0.35 + fan * 3],
+      [sx + dir * (reach - curl + fan * 3) + m.tailDx * dir, sy - o.lift + fan * 5 + m.tailDy],
     ],
     o.r0,
     o.r1,
@@ -402,6 +409,10 @@ function drawFace(ctx: DrawCtx, fr: Frame, spec: FaceSpec, pal: Palette): Direct
   const mouthY = eyeTop + (spec.mouthDy ?? h + 2);
   const sideEyeX = Math.round(fr.hx + fr.headRx * 0.42) - Math.floor(w / 2);
 
+  let outLeftEyeX = leftX;
+  let outRightEyeX = cx + spec.spread;
+  let outMouthX = cx;
+
   if (fr.side) {
     const rows = flipRows(eyeRows);
     paint(ctx.head, sideEyeX, eyeTop, rows, pal);
@@ -416,18 +427,23 @@ function drawFace(ctx: DrawCtx, fr: Frame, spec: FaceSpec, pal: Palette): Direct
       paint(ctx.head, Math.round(fr.hx + fr.headRx * 0.78), mouthY, m.mouthMode === "open" ? ["KR", ".R"] : sm, pal);
     }
   } else if (!fr.isBack && fr.q) {
-    // 3/4: features slide ~3 px toward the turn side; the far (right) eye loses its outer column
+    // 3/4: features slide ~2 px toward the turn side; far eye foreshortens 1 col (keep happy arc 3px intact)
     const qx = cx + 2;
     const qLeftX = qx - spec.spread - w + 1;
-    paint(ctx.head, happy ? qLeftX + Math.floor((w - 3) / 2) : qLeftX, eyeTop, eyeRows, pal);
-    const farRows = flipRows(eyeRows).map((r) => r.slice(0, Math.max(1, r.length - 1)));
-    paint(ctx.head, qx + spec.spread - 1 + (happy ? Math.floor((w - 3) / 2) : 0), eyeTop, farRows, pal);
+    const happyShift = happy ? Math.floor((w - 3) / 2) : 0;
+    paint(ctx.head, qLeftX + happyShift, eyeTop, eyeRows, pal);
+    const farRows = happy ? eyeRows : flipRows(eyeRows).map((r) => r.slice(0, Math.max(1, r.length - 1)));
+    const qRightX = qx + spec.spread - 1 + happyShift;
+    paint(ctx.head, qRightX, eyeTop, farRows, pal);
     if (spec.cheek) {
       const cw = spec.cheek[0].length;
       paint(ctx.head, qLeftX - cw + 1 + (spec.cheekDx ?? 0), eyeTop + (spec.cheekDy ?? h + 1), spec.cheek, pal);
     }
     paint(ctx.head, qx + 1 - Math.floor(mouthRows[0].length / 2), mouthY, mouthRows, pal);
     spec.extras?.(qx, eyeTop, qLeftX);
+    outLeftEyeX = qLeftX;
+    outRightEyeX = qx + spec.spread - 1;
+    outMouthX = qx + 1;
   } else if (!fr.isBack) {
     paint(ctx.head, happy ? leftX + Math.floor((w - 3) / 2) : leftX, eyeTop, eyeRows, pal, cx);
     if (spec.cheek) {
@@ -442,17 +458,25 @@ function drawFace(ctx: DrawCtx, fr: Frame, spec: FaceSpec, pal: Palette): Direct
     headX: fr.hx,
     headTopY: fr.crown,
     eyeY: eyeTop,
-    leftEyeX: leftX,
-    rightEyeX: cx + spec.spread,
+    leftEyeX: outLeftEyeX,
+    rightEyeX: outRightEyeX,
     sideEyeX,
     sideEyeY: eyeTop,
-    mouthX: cx,
+    mouthX: outMouthX,
     mouthY,
     cheekY: eyeTop + h + 1,
     shoulderY: fr.bodyCy - fr.bodyRy + 2,
     backX: fr.bx,
     backY: fr.bodyCy,
-    tailX: fr.bx + (fr.side ? -fr.bodyRx * 0.7 : fr.isBack ? 0 : fr.bodyRx * 0.7),
+    tailX:
+      fr.bx +
+      (fr.side
+        ? -fr.bodyRx * 0.7
+        : fr.q
+          ? -fr.bodyRx * (fr.isBack ? 0.25 : 0.65)
+          : fr.isBack
+            ? 0
+            : fr.bodyRx * 0.7),
     tailY: fr.bodyCy + 2,
     customFace: true,
   };
@@ -517,10 +541,14 @@ function drawDeer(ctx: DrawCtx): DirectionalAnchors {
   const cream = accentRamp(p);
   const antler = trimRamp(p);
   const ah = 3 + fr.s * 2;
-  const antlers = fr.side ? [[fr.hx - 2, ctx.head], [fr.hx + 2, ctx.behindBody]] as const : [[fr.hx - 5, ctx.head], [fr.hx + 5, ctx.head]] as const;
+  const antlers = fr.side
+    ? ([[fr.hx - 2, ctx.head], [fr.hx + 2, ctx.behindBody]] as const)
+    : fr.q
+      ? ([[fr.hx - 4.5, ctx.head], [fr.hx + 5.5, ctx.behindBody]] as const)
+      : ([[fr.hx - 5, ctx.head], [fr.hx + 5, ctx.head]] as const);
   for (const [ax, layer] of antlers) {
     const dir = ax < fr.hx || fr.side ? -1 : 1;
-    const r = layer === ctx.behindBody ? farRamp(antler) : antler;
+    const r = layer === ctx.behindBody && !fr.isBack ? farRamp(antler) : antler;
     layer.drawThickCurve([[ax, fr.crown + 3], [ax, fr.crown - ah * 0.6], [ax + dir, fr.crown - ah]], 1.4, 1.1, r);
     if (fr.s >= 1) layer.drawThickCurve([[ax, fr.crown - ah * 0.4], [ax + dir * 3, fr.crown - ah * 0.55]], 1.1, 0.9, r);
     if (fr.s === 2) layer.drawThickCurve([[ax, fr.crown - ah * 0.8], [ax - dir * 2.5, fr.crown - ah - 0.5]], 1, 0.9, r);
@@ -529,6 +557,10 @@ function drawDeer(ctx: DrawCtx): DirectionalAnchors {
   if (fr.side) {
     ctx.head.fillSoftEllipse(fr.hx - 6, ey, 4.4, 2.1, coat);
     ctx.head.fillSoftEllipse(fr.hx - 7, ey, 2.4, 1, flatRamp(p.nose));
+  } else if (fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx - fr.headRx * 0.85, ey, 3.8, 2.1, coat);
+    if (!fr.isBack) ctx.head.fillSoftEllipse(fr.hx - fr.headRx * 0.88, ey, 2, 1, flatRamp(p.nose));
+    ctx.behindBody.fillSoftEllipse(fr.hx + fr.headRx * 0.92, ey + 0.3, 3.2, 1.9, fr.isBack ? coat : farRamp(coat));
   } else {
     for (const d of [-1, 1] as const) {
       ctx.head.fillSoftEllipse(fr.hx + d * (fr.headRx + 0.5), ey, 4.4, 2.2, coat);
@@ -536,14 +568,22 @@ function drawDeer(ctx: DrawCtx): DirectionalAnchors {
     }
   }
   drawHead(ctx, fr, coat, cream);
-  const headSpots: Array<[number, number]> = fr.isBack ? [[-5, -6], [3, -7], [6, -2], [-2, -1]] : fr.side ? [[-6, -3], [-3, -7]] : [[-9, -5], [8, -6]];
+  const headSpots: Array<[number, number]> = fr.isBack
+    ? fr.q
+      ? [[-7, -5], [1, -7], [5, -2], [-3, -1]]
+      : [[-5, -6], [3, -7], [6, -2], [-2, -1]]
+    : fr.side
+      ? [[-6, -3], [-3, -7]]
+      : fr.q
+        ? [[-9, -4], [7, -6]]
+        : [[-9, -5], [8, -6]];
   for (const [dx, dy] of headSpots) ctx.head.fillRect(Math.round(fr.hx + dx), Math.round(fr.headCy + dy), 2, 2, p.accentLight);
   drawBody(ctx, fr, coat, cream);
-  if (!fr.side) for (const dx of [-6, 5]) ctx.torso.fillRect(Math.round(fr.bx + dx), Math.round(fr.bodyCy - 3), 2, 2, p.accentLight);
+  if (!fr.side) for (const dx of fr.q ? [-7, 4] : [-6, 5]) ctx.torso.fillRect(Math.round(fr.bx + dx), Math.round(fr.bodyCy - 3), 2, 2, p.accentLight);
   if (fr.side) ctx.torso.fillRect(Math.round(fr.bx - 4), Math.round(fr.bodyCy - 3), 2, 2, p.accentLight);
   drawLegs(ctx, fr, flatRamp(p.bodyDeep, p.bodyDeep));
   drawArms(ctx, fr, coat);
-  if (fr.isBack) ctx.frontOver.fillSoftEllipse(fr.bx, fr.bodyCy + 2, 2.4, 2, cream);
+  if (fr.isBack) ctx.frontOver.fillSoftEllipse(fr.bx - (fr.q ? 2.5 : 0), fr.bodyCy + 2, 2.4, 2, cream);
   return drawFace(ctx, fr, {
     eye: ["K...", ".EE.", "EGEE", "EEEE", ".EE."],
     spread: 3,
@@ -565,13 +605,20 @@ function drawPenguin(ctx: DrawCtx): DirectionalAnchors {
   const white = accentRamp(p);
   const beak = trimRamp(p);
   if (fr.s >= 1) {
-    ctx.head.fillSoftEllipse(fr.hx - (fr.side ? 2 : 0), fr.crown + 0.5, 1.4, 2 + fr.s * 0.5, coat);
-    if (fr.s === 2) ctx.head.fillSoftEllipse(fr.hx + (fr.side ? -4.5 : 2.5), fr.crown + 1.5, 1.2, 1.8, coat);
+    ctx.head.fillSoftEllipse(fr.hx - (fr.side ? 2 : fr.q ? -1 : 0), fr.crown + 0.5, 1.4, 2 + fr.s * 0.5, coat);
+    if (fr.s === 2) ctx.head.fillSoftEllipse(fr.hx + (fr.side ? -4.5 : fr.q ? 1.5 : 2.5), fr.crown + 1.5, 1.2, 1.8, coat);
   }
   drawHead(ctx, fr, coat);
   if (fr.side) {
     ctx.head.fillSoftEllipse(fr.hx + 5, fr.headCy + 2, 7, 7.5, white);
     ctx.head.fillShadedPolygon([[fr.hx + fr.headRx - 1, fr.headCy + 1], [fr.hx + fr.headRx + 3.5, fr.headCy + 2.5], [fr.hx + fr.headRx - 1, fr.headCy + 4]], beak, { dither: false });
+  } else if (!fr.isBack && fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx - 2.2, fr.headCy + 2, 6.2, 6.8, white);
+    ctx.head.fillSoftEllipse(fr.hx + 6.2, fr.headCy + 2, 5.4, 6.4, white);
+    if (fr.s === 2) {
+      ctx.head.drawLine(Math.round(fr.hx - 4), Math.round(fr.headCy - 3), Math.round(fr.hx - 7), Math.round(fr.headCy - 5), p.trimLight);
+      ctx.head.drawLine(Math.round(fr.hx + 8), Math.round(fr.headCy - 3), Math.round(fr.hx + 10), Math.round(fr.headCy - 5), p.trimLight);
+    }
   } else if (!fr.isBack) {
     ctx.head.fillSoftEllipse(fr.hx - 4.5, fr.headCy + 2, 6.4, 6.8, white);
     ctx.head.fillSoftEllipse(fr.hx + 4.5, fr.headCy + 2, 6.4, 6.8, white);
@@ -583,6 +630,9 @@ function drawPenguin(ctx: DrawCtx): DirectionalAnchors {
   const lift = ctx.motion.eyeMode === "happy" ? -2 : 0;
   if (fr.side) {
     ctx.frontOver.fillSoftEllipse(fr.bx - 1, fr.bodyCy, 2.2, 4.8, coat);
+  } else if (fr.q) {
+    (fr.isBack ? ctx.behindBody : ctx.frontOver).fillSoftEllipse(fr.bx - fr.bodyRx + 0.5, fr.bodyCy - 1 + lift, 2.2, 4.6, coat);
+    (fr.isBack ? ctx.frontOver : ctx.behindBody).fillSoftEllipse(fr.bx + fr.bodyRx - 0.5, fr.bodyCy - 1 + lift, 1.8, 4.4, fr.isBack ? coat : farRamp(coat));
   } else {
     const layer = fr.isBack ? ctx.behindBody : ctx.frontOver;
     layer.fillSoftEllipse(fr.bx - fr.bodyRx - 0.3, fr.bodyCy - 1 + lift, 2, 4.6, coat);
@@ -592,6 +642,9 @@ function drawPenguin(ctx: DrawCtx): DirectionalAnchors {
   if (fr.side) {
     ctx.behindBody.fillSoftEllipse(fr.bx - 1 - st, fr.footY - 1.2, 3.2, 1.5, farRamp(beak));
     ctx.frontOver.fillSoftEllipse(fr.bx + 2 + st, fr.footY - 1.2, 3.2, 1.5, beak);
+  } else if (fr.q) {
+    (fr.isBack ? ctx.behindBody : ctx.frontOver).fillSoftEllipse(fr.bx - 3.5, fr.footY - 1.2 - (st === 1 ? 1 : 0), 3.2, 1.5, beak);
+    (fr.isBack ? ctx.frontOver : ctx.behindBody).fillSoftEllipse(fr.bx + 4.5, fr.footY - 1.2 - (st === -1 ? 1 : 0) - 0.4, 2.8, 1.4, fr.isBack ? beak : farRamp(beak));
   } else {
     ctx.frontOver.fillSoftEllipse(fr.bx - 4, fr.footY - 1.2 - (st === 1 ? 1 : 0), 3.2, 1.5, beak);
     ctx.frontOver.fillSoftEllipse(fr.bx + 4, fr.footY - 1.2 - (st === -1 ? 1 : 0), 3.2, 1.5, beak);
@@ -621,6 +674,13 @@ function drawKoala(ctx: DrawCtx): DirectionalAnchors {
     ctx.behindBody.fillSoftEllipse(fr.hx + 2, earY - 1, 5, 4.6, farRamp(coat));
     ctx.head.fillSoftEllipse(fr.hx - 5, earY, 5.4, 5, coat);
     ctx.head.fillSoftEllipse(fr.hx - 5, earY + 0.5, 3, 2.8, fluff);
+  } else if (fr.q) {
+    const nearX = fr.hx - fr.headRx * 0.68;
+    const farX = fr.hx + fr.headRx * 0.92;
+    ctx.behindBody.fillSoftEllipse(farX, earY + 0.4, 4.4, 4.5, fr.isBack ? coat : farRamp(coat));
+    if (!fr.isBack) ctx.behindBody.fillSoftEllipse(farX + 0.4, earY + 0.8, 2.2, 2.4, fluff);
+    ctx.head.fillSoftEllipse(nearX, earY, 5.2, 5.0, coat);
+    if (!fr.isBack) ctx.head.fillSoftEllipse(nearX, earY + 0.5, 3.0, 2.9, fluff);
   } else {
     for (const d of [-1, 1] as const) {
       const x = fr.hx + d * fr.headRx * 0.85;
@@ -636,7 +696,7 @@ function drawKoala(ctx: DrawCtx): DirectionalAnchors {
   drawLegs(ctx, fr, coat);
   drawArms(ctx, fr, coat);
   if (fr.s >= 1 && !fr.isBack) {
-    const x = fr.side ? fr.bx + 3.5 : fr.bx - fr.bodyRx - 0.5;
+    const x = fr.side ? fr.bx + 3.5 : fr.q ? fr.bx - fr.bodyRx + 0.5 : fr.bx - fr.bodyRx - 0.5;
     ctx.frontOver.fillSoftEllipse(x, fr.bodyCy - 5, 1.4, 2.6, leaf);
     if (fr.s === 2) ctx.frontOver.fillSoftEllipse(x + (fr.side ? 2 : -1.5), fr.bodyCy - 7.5, 1.2, 2, leaf);
   }
@@ -673,12 +733,15 @@ function drawAxolotl(ctx: DrawCtx): DirectionalAnchors {
   if (fr.side) {
     gillAt(ctx.behindBody, fr.hx - fr.headRx + 5, -0.7, farRamp(gill));
     gillAt(ctx.behindBody, fr.hx - fr.headRx + 3, -1, gill);
+  } else if (fr.q) {
+    gillAt(ctx.head, fr.hx - fr.headRx + 3, -1, gill);
+    gillAt(ctx.behindBody, fr.hx + fr.headRx - 3, 0.68, fr.isBack ? gill : farRamp(gill));
   } else {
     gillAt(ctx.head, fr.hx - fr.headRx + 2, -1, gill);
     gillAt(ctx.head, fr.hx + fr.headRx - 2, 1, gill);
   }
   drawHead(ctx, fr, coat);
-  if (fr.s === 2) for (const [dx, dy] of [[-8, -6], [7, -7], [10, -2]] as const) ctx.head.fillRect(Math.round(fr.hx + dx * (fr.side ? -0.4 : 1)), Math.round(fr.headCy + dy), 2, 1, p.accentLight);
+  if (fr.s === 2) for (const [dx, dy] of [[-8, -6], [7, -7], [10, -2]] as const) ctx.head.fillRect(Math.round(fr.hx + dx * (fr.side ? -0.4 : fr.q ? 0.8 : 1)), Math.round(fr.headCy + dy), 2, 1, p.accentLight);
   drawBody(ctx, fr, coat, belly);
   drawLegs(ctx, fr, coat);
   drawArms(ctx, fr, coat);
@@ -712,6 +775,10 @@ function drawFox(ctx: DrawCtx): DirectionalAnchors {
   drawHead(ctx, fr, coat, cream);
   if (fr.side) {
     ctx.head.fillSoftEllipse(fr.hx + 6, fr.headCy + 6, 5, 3.4, cream);
+  } else if (!fr.isBack && fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx - 4.5, fr.headCy + 6.5, 6.2, 3.6, cream);
+    ctx.head.fillSoftEllipse(fr.hx + 7.5, fr.headCy + 6.5, 4.6, 3.4, cream);
+    if (fr.s === 2) ctx.head.fillDisc(fr.hx + 2, fr.headCy - 7, 1.1, p.trimMain);
   } else if (!fr.isBack) {
     ctx.head.fillSoftEllipse(fr.hx - 6.5, fr.headCy + 6.5, 6, 3.6, cream);
     ctx.head.fillSoftEllipse(fr.hx + 6.5, fr.headCy + 6.5, 6, 3.6, cream);
@@ -743,18 +810,22 @@ function drawCat(ctx: DrawCtx): DirectionalAnchors {
   drawPointEars(ctx, fr, { spread: 0.6, height: 4 + fr.s, width: 0.52, ramp: coat, inner: p.nose, tipR: 1.2 });
   drawHead(ctx, fr, coat, coat);
   if (fr.side) ctx.head.fillSoftEllipse(fr.hx - 5, fr.headCy - 5, 5, 4, patch);
+  else if (fr.q) ctx.head.fillSoftEllipse(fr.hx + (fr.isBack ? 2 : -5.5), fr.headCy - 6, 5.2, 4.3, patch);
   else ctx.head.fillSoftEllipse(fr.hx + (fr.isBack ? 1 : -1) * 7, fr.headCy - 6, 5.5, 4.5, patch);
   drawBody(ctx, fr, coat, flatRamp(p.bodyLight));
-  if (!fr.side) ctx.torso.fillSoftEllipse(fr.bx + (fr.isBack ? -4 : 5), fr.bodyCy + 1, 3, 2.6, patch);
+  if (!fr.side) ctx.torso.fillSoftEllipse(fr.bx + (fr.isBack ? (fr.q ? -5 : -4) : fr.q ? 6 : 5), fr.bodyCy + 1, 3, 2.6, patch);
   if (fr.s >= 1 && !fr.isBack) {
     const y = Math.round(fr.bodyCy - fr.bodyRy + 4.5);
     if (fr.side) ctx.frontOver.fillDisc(fr.bx + fr.bodyRx * 0.6, y + 1, 1.3, p.trimLight);
-    else {
+    else if (fr.q) {
+      ctx.torso.fillRect(Math.round(fr.bx - 4), y, 10, 1, trim.main);
+      ctx.frontOver.fillDisc(fr.bx + 2, y + 1.5, 1.3, p.trimLight);
+    } else {
       ctx.torso.fillRect(Math.round(fr.bx - 5), y, 10, 1, trim.main);
       ctx.frontOver.fillDisc(fr.bx, y + 1.5, 1.3, p.trimLight);
     }
   }
-  if (fr.s === 2 && !fr.isBack && !fr.side) sparkle(ctx.head, Math.round(fr.hx + 9), Math.round(fr.headCy - 4), p.trimLight);
+  if (fr.s === 2 && !fr.isBack && !fr.side) sparkle(ctx.head, Math.round(fr.hx + (fr.q ? 10 : 9)), Math.round(fr.headCy - 4), p.trimLight);
   drawLegs(ctx, fr, coat);
   drawArms(ctx, fr, coat);
   return drawFace(ctx, fr, {
@@ -768,7 +839,14 @@ function drawCat(ctx: DrawCtx): DirectionalAnchors {
     mouthDy: 4,
     muzzle: true,
     sideMouth: ["K"],
-    extras: (cx, eyeTop, leftX) => paint(ctx.head, leftX - 6, eyeTop + 4, ["KKK", "", "KKK"], { K: p.outline }, cx),
+    extras: (cx, eyeTop, leftX) => {
+      if (fr.q) {
+        paint(ctx.head, leftX - 6, eyeTop + 4, ["KKK", "", "KKK"], { K: p.outline });
+        paint(ctx.head, cx + 6, eyeTop + 4, ["KK", "", "KK"], { K: p.outline });
+      } else {
+        paint(ctx.head, leftX - 6, eyeTop + 4, ["KKK", "", "KKK"], { K: p.outline }, cx);
+      }
+    },
   }, facePalette(ctx));
 }
 
@@ -783,9 +861,10 @@ function drawRedPanda(ctx: DrawCtx): DirectionalAnchors {
   const lift = 11 + fr.s;
   drawTail(ctx, fr, { r0: 3.2, r1: 4, ramp: coat, tip: dark, tipFrom: 0.78, reach, lift, curl: 2 });
   if (!fr.isBack) {
-    const dir = fr.side ? -1 : 1;
-    const sx = fr.bx + dir * fr.bodyRx * 0.55;
-    for (const t of [0.42, 0.64]) ctx.behindBody.fillSoftEllipse(sx + dir * reach * t + ctx.motion.tailDx * dir, fr.bodyCy + 3 - lift * t * 0.9, 3.4, 1.1, dark);
+    const dir = fr.side || fr.q ? -1 : 1;
+    const sx = fr.bx + dir * fr.bodyRx * (fr.q ? 0.52 : 0.55);
+    const rReach = fr.q ? reach * 0.85 : reach;
+    for (const t of [0.42, 0.64]) ctx.behindBody.fillSoftEllipse(sx + dir * rReach * t + ctx.motion.tailDx * dir, fr.bodyCy + 3 - lift * t * 0.9, 3.4, 1.1, dark);
   }
   drawPointEars(ctx, fr, { spread: 0.62, height: 4 + fr.s, width: 0.62, ramp: coat, inner: p.accentMain, tipR: 1.8 });
   drawHead(ctx, fr, coat, white);
@@ -793,6 +872,15 @@ function drawRedPanda(ctx: DrawCtx): DirectionalAnchors {
   if (fr.side) {
     ctx.head.fillSoftEllipse(fr.hx + 6, ey - 3.5, 2, 1.2, white);
     ctx.head.fillSoftEllipse(fr.hx + 2, ey + 4, 3, 2.6, white);
+  } else if (!fr.isBack && fr.q) {
+    const qx = fr.hx + 2;
+    ctx.head.fillSoftEllipse(qx - 6, ey - 4, 2.4, 1.4, white);
+    ctx.head.fillSoftEllipse(qx + 5.0, ey - 4, 1.8, 1.3, white);
+    ctx.head.fillSoftEllipse(qx + 1, ey + 6, 4.6, 3.0, white);
+    ctx.head.fillSoftEllipse(fr.hx - fr.headRx + 2.6, ey + 3, 2.2, 2.4, white);
+    ctx.head.fillSoftEllipse(fr.hx + fr.headRx - 3.6, ey + 3, 1.8, 2.1, white);
+    ctx.head.drawLine(Math.round(qx - 7), ey + 3, Math.round(qx - 8), ey + 6, p.bodyDeep);
+    ctx.head.drawLine(Math.round(qx + 5.5), ey + 3, Math.round(qx + 6), ey + 6, p.bodyDeep);
   } else if (!fr.isBack) {
     ctx.head.fillSoftEllipse(fr.hx - 6, ey - 4, 2.4, 1.4, white);
     ctx.head.fillSoftEllipse(fr.hx + 6, ey - 4, 2.4, 1.4, white);
@@ -806,7 +894,7 @@ function drawRedPanda(ctx: DrawCtx): DirectionalAnchors {
   drawLegs(ctx, fr, dark);
   drawArms(ctx, fr, dark);
   if (fr.s === 2 && !fr.isBack) {
-    const fx = fr.hx + (fr.side ? -6 : fr.headRx * 0.75);
+    const fx = fr.hx + (fr.side ? -6 : fr.q ? fr.headRx * 0.48 : fr.headRx * 0.75);
     ctx.head.fillDisc(fx, fr.crown + 4, 1.6, [255, 214, 226, 255]);
     ctx.head.setPixel(Math.round(fx), Math.round(fr.crown + 4), p.trimLight);
   }
@@ -836,10 +924,22 @@ function drawTiger(ctx: DrawCtx): DirectionalAnchors {
   const cx = fr.hx;
   const top = fr.crown;
   if (fr.isBack) {
-    for (const dy of [3, 7, 11, 15]) H.fillRect(Math.round(cx - 4), Math.round(top + dy), 8, 1, stripe);
+    for (const dy of [3, 7, 11, 15]) H.fillRect(Math.round(cx - (fr.q ? 5 : 4)), Math.round(top + dy), fr.q ? 7 : 8, 1, stripe);
   } else if (fr.side) {
     for (const dy of [3, 7]) H.fillRect(Math.round(cx - 5), Math.round(top + dy), 4, 1, stripe);
     H.fillRect(Math.round(cx - fr.headRx + 1), Math.round(fr.headCy + 1), 3, 1, stripe);
+  } else if (fr.q) {
+    const qx = cx + 2;
+    const n = fr.s + 2;
+    for (let i = 0; i < n; i++) {
+      const wd = i === Math.floor(n / 2) ? 4 : 2;
+      H.fillRect(Math.round(qx - wd / 2), Math.round(top + 2 + i * 2), wd, 1, stripe);
+    }
+    H.fillRect(Math.round(cx - fr.headRx), Math.round(fr.headCy), 3, 1, stripe);
+    H.fillRect(Math.round(cx - fr.headRx + 0.5), Math.round(fr.headCy + 3), 2, 1, stripe);
+    H.fillRect(Math.round(cx + fr.headRx - 2), Math.round(fr.headCy), 2, 1, stripe);
+    H.fillRect(Math.round(cx + fr.headRx - 1.5), Math.round(fr.headCy + 3), 1, 1, stripe);
+    H.fillSoftEllipse(qx + 1, fr.headCy + 6.5, 4.8, 3.2, cream);
   } else {
     const n = fr.s + 2;
     for (let i = 0; i < n; i++) {
@@ -854,8 +954,10 @@ function drawTiger(ctx: DrawCtx): DirectionalAnchors {
   }
   drawBody(ctx, fr, coat, cream);
   for (const d of fr.side ? [-1] : [-1, 1]) {
-    ctx.torso.fillRect(Math.round(fr.bx + d * fr.bodyRx - (d === 1 ? 3 : 0)), Math.round(fr.bodyCy - 1), 3, 1, stripe);
-    ctx.torso.fillRect(Math.round(fr.bx + d * fr.bodyRx - (d === 1 ? 2 : 0)), Math.round(fr.bodyCy + 2), 2, 1, stripe);
+    const w1 = fr.q && d === 1 ? 2 : 3;
+    const w2 = fr.q && d === 1 ? 1 : 2;
+    ctx.torso.fillRect(Math.round(fr.bx + d * fr.bodyRx - (d === 1 ? w1 : 0)), Math.round(fr.bodyCy - 1), w1, 1, stripe);
+    ctx.torso.fillRect(Math.round(fr.bx + d * fr.bodyRx - (d === 1 ? w2 : 0)), Math.round(fr.bodyCy + 2), w2, 1, stripe);
   }
   drawLegs(ctx, fr, cream);
   drawArms(ctx, fr, coat);
@@ -885,6 +987,10 @@ function drawPuppy(ctx: DrawCtx): DirectionalAnchors {
   const earY = fr.crown + 7 + (ctx.motion.eyeMode === "happy" ? -1 : 0);
   if (fr.side) {
     ctx.frontOver.fillSoftEllipse(fr.hx - 4, earY, 3.2, 5.4, caramel);
+  } else if (fr.q) {
+    ctx.frontOver.fillSoftEllipse(fr.hx - fr.headRx + 3, earY, 3.3, 5.5, caramel);
+    ctx.behindBody.fillSoftEllipse(fr.hx + fr.headRx - 0.5, earY, 2.5, 5.0, fr.isBack ? caramel : farRamp(caramel));
+    if (!fr.isBack) ctx.head.fillSoftEllipse(fr.hx + 6.4, fr.headCy + 1.5, 2.6, 3.0, caramel);
   } else {
     ctx.frontOver.fillSoftEllipse(fr.hx - fr.headRx + 1, earY, 3.2, 5.4, caramel);
     ctx.frontOver.fillSoftEllipse(fr.hx + fr.headRx - 1, earY, 3.2, 5.4, caramel);
@@ -894,7 +1000,10 @@ function drawPuppy(ctx: DrawCtx): DirectionalAnchors {
   if (fr.s >= 1 && !fr.isBack) {
     const y = Math.round(fr.bodyCy - fr.bodyRy + 4);
     if (fr.side) ctx.torso.fillRect(Math.round(fr.bx), y, 6, 2, collar.main);
-    else {
+    else if (fr.q) {
+      ctx.torso.fillRect(Math.round(fr.bx - 4.5), y, 10, 2, collar.main);
+      ctx.frontOver.fillDisc(fr.bx + 2, y + 2.5, fr.s === 2 ? 1.6 : 1.2, [255, 226, 128, 255]);
+    } else {
       ctx.torso.fillRect(Math.round(fr.bx - 6), y, 12, 2, collar.main);
       ctx.frontOver.fillDisc(fr.bx, y + 2.5, fr.s === 2 ? 1.6 : 1.2, [255, 226, 128, 255]);
     }
@@ -975,6 +1084,10 @@ function drawOwl(ctx: DrawCtx): DirectionalAnchors {
   if (fr.side) {
     ctx.head.fillSoftEllipse(fr.hx + 5, fr.headCy + 1.5, 5.5, 6.5, cream);
     ctx.head.fillShadedPolygon([[fr.hx + fr.headRx - 2, fr.headCy + 2], [fr.hx + fr.headRx + 2, fr.headCy + 3.5], [fr.hx + fr.headRx - 2, fr.headCy + 5]], trimRamp(p), { dither: false });
+  } else if (!fr.isBack && fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx - 3, fr.headCy + 1.5, 5.8, 6.5, cream);
+    ctx.head.fillSoftEllipse(fr.hx + 6.2, fr.headCy + 1.5, 4.8, 6.2, cream);
+    if (fr.s === 2) ctx.head.fillDisc(fr.hx + 1.5, fr.crown + 3, 1.2, p.trimLight);
   } else if (!fr.isBack) {
     ctx.head.fillSoftEllipse(fr.hx - 5, fr.headCy + 1.5, 6, 6.5, cream);
     ctx.head.fillSoftEllipse(fr.hx + 5, fr.headCy + 1.5, 6, 6.5, cream);
@@ -983,14 +1096,17 @@ function drawOwl(ctx: DrawCtx): DirectionalAnchors {
   drawBody(ctx, fr, coat, cream);
   if (!fr.isBack && !fr.side && fr.s >= 1) {
     const y = Math.round(fr.bodyCy + 1);
-    for (const dx of fr.s === 2 ? [-3, 0, 3] : [-2, 2]) paint(ctx.torso, Math.round(fr.bx + dx) - 1, y, ["K.K", ".K."], { K: p.accentShadow });
+    const qShift = fr.q ? 1.5 : 0;
+    for (const dx of fr.s === 2 ? [-3, 0, 3] : [-2, 2]) paint(ctx.torso, Math.round(fr.bx + qShift + dx) - 1, y, ["K.K", ".K."], { K: p.accentShadow });
   }
   const lift = ctx.motion.eyeMode === "happy" ? -2 : 0;
   if (fr.side) ctx.frontOver.fillSoftEllipse(fr.bx - 1, fr.bodyCy, 3.6, 5.2, wing);
-  else {
-    const layer = fr.isBack ? ctx.frontOver : ctx.frontOver;
-    layer.fillSoftEllipse(fr.bx - fr.bodyRx, fr.bodyCy - 1 + lift, 2.6, 4.8, wing);
-    layer.fillSoftEllipse(fr.bx + fr.bodyRx, fr.bodyCy - 1 + lift, 2.6, 4.8, wing);
+  else if (fr.q) {
+    (fr.isBack ? ctx.behindBody : ctx.frontOver).fillSoftEllipse(fr.bx - fr.bodyRx + 1.2, fr.bodyCy - 1 + lift, 2.8, 4.8, wing);
+    (fr.isBack ? ctx.frontOver : ctx.behindBody).fillSoftEllipse(fr.bx + fr.bodyRx - 0.8, fr.bodyCy - 1 + lift, 2.1, 4.4, fr.isBack ? wing : farRamp(wing));
+  } else {
+    ctx.frontOver.fillSoftEllipse(fr.bx - fr.bodyRx, fr.bodyCy - 1 + lift, 2.6, 4.8, wing);
+    ctx.frontOver.fillSoftEllipse(fr.bx + fr.bodyRx, fr.bodyCy - 1 + lift, 2.6, 4.8, wing);
   }
   drawLegs(ctx, fr, flatRamp(p.trimMain, p.trimShadow));
   return drawFace(ctx, fr, {
@@ -1018,14 +1134,18 @@ function drawDragon(ctx: DrawCtx): DirectionalAnchors {
   const wingH = 6 + fr.s * 2.5;
   const wingW = 6 + fr.s * 2;
   const wy = fr.bodyCy - fr.bodyRy + 2;
-  const wing = (layer: PixelGrid, dir: -1 | 1, ramp: ShadeRamp, rootX: number) => {
-    layer.fillShadedPolygon([[rootX, wy + 4], [rootX + dir * wingW, wy - wingH], [rootX + dir * (wingW + 2), wy - wingH + 3], [rootX + dir * wingW * 0.75, wy + 3]], ramp, { dither: false });
-    layer.fillDisc(rootX + dir * wingW, wy - wingH + 1, 1.4, ramp.main);
+  const wing = (layer: PixelGrid, dir: -1 | 1, ramp: ShadeRamp, rootX: number, wScale = 1) => {
+    const ww = wingW * wScale;
+    layer.fillShadedPolygon([[rootX, wy + 4], [rootX + dir * ww, wy - wingH], [rootX + dir * (ww + 2 * wScale), wy - wingH + 3], [rootX + dir * ww * 0.75, wy + 3]], ramp, { dither: false });
+    layer.fillDisc(rootX + dir * ww, wy - wingH + 1, 1.4, ramp.main);
   };
   const wl = fr.isBack ? ctx.frontOver : ctx.behindBody;
   if (fr.side) {
     wing(ctx.behindBody, -1, farRamp(wingR), fr.bx);
     wing(ctx.frontOver, -1, wingR, fr.bx - 2);
+  } else if (fr.q) {
+    wing(wl, -1, wingR, fr.bx - fr.bodyRx * 0.45, 1);
+    wing(fr.isBack ? ctx.frontOver : ctx.behindBody, 1, fr.isBack ? wingR : farRamp(wingR), fr.bx + fr.bodyRx * 0.55, 0.58);
   } else {
     wing(wl, -1, wingR, fr.bx - fr.bodyRx * 0.5);
     wing(wl, 1, wingR, fr.bx + fr.bodyRx * 0.5);
@@ -1035,6 +1155,11 @@ function drawDragon(ctx: DrawCtx): DirectionalAnchors {
   if (fr.side) {
     earShape(ctx.behindBody, [fr.hx + 1, fr.crown + 3], [fr.hx + 5, fr.crown + 3], [fr.hx + 2.5, fr.crown - hornH], farRamp(horn), undefined, 1.5);
     earShape(ctx.head, [fr.hx - 5, fr.crown + 3], [fr.hx - 1, fr.crown + 2], [fr.hx - 4, fr.crown - hornH], horn, undefined, 1.6);
+  } else if (fr.q) {
+    const xL = fr.hx - fr.headRx * 0.34;
+    const xR = fr.hx + fr.headRx * 0.46;
+    earShape(ctx.head, [xL - 2.8, fr.crown + 3], [xL + 2.8, fr.crown + 3], [xL - 0.8, fr.crown - hornH], horn, undefined, 1.6);
+    earShape(ctx.behindBody, [xR - 2.3, fr.crown + 3], [xR + 2.3, fr.crown + 3], [xR + 0.8, fr.crown - hornH], fr.isBack ? horn : farRamp(horn), undefined, 1.4);
   } else {
     for (const d of [-1, 1] as const) {
       const x = fr.hx + d * fr.headRx * 0.4;
@@ -1042,13 +1167,13 @@ function drawDragon(ctx: DrawCtx): DirectionalAnchors {
     }
   }
   drawHead(ctx, fr, coat, coat);
-  if (fr.isBack) for (const dy of [-6, -2, 2]) ctx.head.fillDisc(fr.hx, fr.headCy + dy, 1.2, p.trimMain);
+  if (fr.isBack) for (const dy of [-6, -2, 2]) ctx.head.fillDisc(fr.hx - (fr.q ? 2 : 0), fr.headCy + dy, 1.2, p.trimMain);
   else if (!fr.side && fr.s >= 1) {
-    ctx.head.setPixel(Math.round(fr.hx - 10), Math.round(fr.headCy - 1), p.bodyShadow);
-    ctx.head.setPixel(Math.round(fr.hx + 10), Math.round(fr.headCy - 1), p.bodyShadow);
+    ctx.head.setPixel(Math.round(fr.hx - (fr.q ? 9 : 10)), Math.round(fr.headCy - 1), p.bodyShadow);
+    ctx.head.setPixel(Math.round(fr.hx + (fr.q ? 10 : 10)), Math.round(fr.headCy - 1), p.bodyShadow);
   }
   drawBody(ctx, fr, coat, belly);
-  if (!fr.isBack && !fr.side && fr.s === 2) for (const dy of [-1, 2]) ctx.torso.fillRect(Math.round(fr.bx - 3), Math.round(fr.bodyCy + dy), 6, 1, p.accentShadow);
+  if (!fr.isBack && !fr.side && fr.s === 2) for (const dy of [-1, 2]) ctx.torso.fillRect(Math.round(fr.bx - (fr.q ? 1.5 : 3)), Math.round(fr.bodyCy + dy), fr.q ? 5 : 6, 1, p.accentShadow);
   drawLegs(ctx, fr, coat);
   drawArms(ctx, fr, coat);
   return drawFace(ctx, fr, {
@@ -1079,6 +1204,10 @@ function drawShiba(ctx: DrawCtx): DirectionalAnchors {
   if (fr.side) {
     ctx.head.fillSoftEllipse(fr.hx + 4, fr.headCy + 5, 6, 3.6, cream);
     ctx.head.fillRect(Math.round(fr.hx + fr.headRx * 0.42) - 1, ey - 3, 2, 1, p.accentLight);
+  } else if (!fr.isBack && fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx + 2, fr.headCy + 5.5, fr.headRx * 0.76, 4.6, cream);
+    ctx.head.fillRect(Math.round(fr.hx) - 4, ey - 3, 2, 1, p.accentLight);
+    ctx.head.fillRect(Math.round(fr.hx) + 6, ey - 3, 1, 1, p.accentLight);
   } else if (!fr.isBack) {
     ctx.head.fillSoftEllipse(fr.hx, fr.headCy + 5.5, fr.headRx * 0.82, 4.8, cream);
     ctx.head.fillRect(Math.round(fr.hx) - 6, ey - 3, 2, 1, p.accentLight);
@@ -1088,7 +1217,10 @@ function drawShiba(ctx: DrawCtx): DirectionalAnchors {
   if (fr.s >= 1 && !fr.isBack) {
     const y = fr.bodyCy - fr.bodyRy + 4;
     if (fr.side) ctx.torso.fillSoftEllipse(fr.bx + 1, y, fr.bodyRx * 0.85, 1.6, scarf);
-    else {
+    else if (fr.q) {
+      ctx.torso.fillSoftEllipse(fr.bx + 1.5, y, fr.bodyRx * 0.86, 1.6, scarf);
+      ctx.frontOver.fillShadedPolygon([[fr.bx + 3.5, y + 1], [fr.bx + 7, y + 1], [fr.bx + 5, y + 5 + fr.s]], scarf, { dither: false });
+    } else {
       ctx.torso.fillSoftEllipse(fr.bx, y, fr.bodyRx * 0.9, 1.6, scarf);
       ctx.frontOver.fillShadedPolygon([[fr.bx + 2, y + 1], [fr.bx + 6, y + 1], [fr.bx + 4, y + 5 + fr.s]], scarf, { dither: false });
     }
@@ -1142,8 +1274,23 @@ export function drawSpeciesLayers(
   return { behindBody, torso, head, frontOver, anchors };
 }
 
-/** Species with hand-tuned 3/4 (diagonal) views — the 8-facing prototype. */
-export const DIAGONAL_SPECIES: readonly SpeciesId[] = ["panda", "spirit"];
+/** All 14 v4 species with hand-tuned 3/4 (diagonal) views. */
+export const DIAGONAL_SPECIES: readonly SpeciesId[] = [
+  "panda",
+  "deer",
+  "penguin",
+  "koala",
+  "axolotl",
+  "fox",
+  "cat",
+  "redpanda",
+  "tiger",
+  "puppy",
+  "spirit",
+  "owl",
+  "dragon",
+  "shiba",
+];
 
 export function supportsDiagonalFacings(species: string): boolean {
   return (DIAGONAL_SPECIES as readonly string[]).includes(species);

@@ -94,10 +94,26 @@ describe("GPU packing of W6 lit frames", () => {
       }
   });
 
-  it("provides maps for front/back/right/left and falls back to flat for 3/4 diagonals", () => {
-    for (const facing of ["front", "back", "right", "left"] as const) expect(prov.frame("idle", 0, facing, false), facing).not.toBeNull();
+  it("provides lit maps for all 8 facings and mirrors diagonal left facings with normal.x negated", () => {
+    for (const facing of ["front", "back", "right", "left", "front_right", "front_left", "back_right", "back_left"] as const) {
+      expect(prov.frame("idle", 0, facing, false), facing).not.toBeNull();
+    }
     expect(prov.frame("walk", 3, "left", false)).not.toBeNull();
-    expect(prov.frame("idle", 0, "front_right", false)).toBeNull();
+    const fr = prov.frame("idle", 0, "front_right", false)!;
+    const fl = prov.frame("idle", 0, "front_left", false)!;
+    let checked = 0;
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const a = (y * N + x) * 4;
+        const b = (y * N + (N - 1 - x)) * 4;
+        if (fr.a[b + 3] === KIND_SHADED && fr.b[b + 3] !== 0) {
+          expect(fl.a[a]).toBe(255 - fr.a[b]);
+          expect(fl.a[a + 1]).toBe(fr.a[b + 1]);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(200);
     expect(prov.rampRows).toBe(prov.set.ramps.height);
     expect(prov.set.missing).toBe(0);
   });

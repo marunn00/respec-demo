@@ -180,8 +180,12 @@ export function ChatThread({
 
   const loadCommitments = useCallback(async () => {
     if (!nickname) return;
-    setCommitments(await fetchPetCommitments(nickname, petId, pet?.category));
-  }, [nickname, petId, pet?.category]);
+    try {
+      setCommitments(await fetchPetCommitments(nickname, petId));
+    } catch {
+      // keep existing list on transient error
+    }
+  }, [nickname, petId]);
 
   useEffect(() => {
     void loadCommitments();
@@ -193,14 +197,25 @@ export function ChatThread({
     return () => window.removeEventListener("respec:commitments-changed", onChanged);
   }, [loadCommitments, petId]);
 
+  useEffect(() => {
+    const ev = session.lastEvent;
+    if (ev?.type === "commitment_updated" && (!ev.petId || ev.petId === petId)) {
+      void loadCommitments();
+    }
+  }, [session.lastEvent, loadCommitments, petId]);
+
   const handleCommitmentAction = async (commitmentId: number, action: "accept" | "snooze" | "cancel") => {
     if (!nickname) return;
-    await actOnCommitment(nickname, petId, commitmentId, action, pet?.category);
-    await loadCommitments();
-    toast.show(
-      action === "accept" ? "약속을 수락했어요" : action === "snooze" ? "확인 시각을 미뤘어요" : "약속을 취소했어요",
-      "success"
-    );
+    try {
+      await actOnCommitment(nickname, petId, commitmentId, action);
+      await loadCommitments();
+      toast.show(
+        action === "accept" ? "약속을 수락했어요" : action === "snooze" ? "확인 시각을 미뤘어요" : "약속을 취소했어요",
+        "success"
+      );
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
+    }
   };
 
   const shown = useMemo(() => annotateReason(items, life?.lastAction), [items, life?.lastAction]);
@@ -263,6 +278,7 @@ export function ChatThread({
       const res = await sendPetChat(nickname, petId, text);
       setItems((prev) => appendDialogueResult(prev, res));
       void session.refreshInbox();
+      void loadCommitments();
     } catch (err) {
       if (err instanceof ApiClientError && err.safetyBlocked) {
         setItems((prev) => [
