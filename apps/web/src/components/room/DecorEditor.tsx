@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { buyShopItem, formatApiError, getInventory, mutatePetRoom } from "@/lib/apiClient";
+import { buyShopItem, formatApiError, getInventory, getShop, mutatePetRoom } from "@/lib/apiClient";
 import { CATALOG_ITEMS } from "@/lib/catalog";
 import type { InventoryItemSummary, RoomMutationAction } from "@/lib/inventory";
 import type { PetSummary } from "@/lib/pets";
@@ -25,6 +25,7 @@ import {
   nearestEmptyTile,
   placeItem,
   redo,
+  resolveDecorItemTap,
   rotateItem,
   setTheme,
   storeItem,
@@ -33,6 +34,7 @@ import {
   type DecorHistory,
   type Rotation,
 } from "./decorModel";
+import styles from "./decorV4.module.css";
 
 type Tab = "furniture" | "theme" | "shop";
 
@@ -43,7 +45,9 @@ interface Ghost {
   rotation: Rotation;
 }
 
-/** Swatch color for an item card (catalog palette, else a stable hue). */
+const thumbCache = new Map<string, string | null>();
+
+/** Swatch color fallback for an item card when thumbnail rendering is unavailable. */
 function swatch(itemId: string): string {
   const hex = CATALOG_ITEMS.find((c) => c.id === itemId)?.paletteHex;
   if (hex) return hex;
@@ -52,9 +56,22 @@ function swatch(itemId: string): string {
   return `hsl(${h} 45% 62%)`;
 }
 
+function ItemVisual({ itemId, name, thumb }: { itemId: string; name: string; thumb?: string | null }) {
+  return (
+    <span className={styles.thumbBox}>
+      {thumb ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={thumb} alt={name} width={40} height={40} className={styles.thumbImg} />
+      ) : (
+        <span className={styles.swatch} style={{ background: swatch(itemId) }} aria-hidden />
+      )}
+    </span>
+  );
+}
+
 /**
- * Room decorating P0 (UX spec §8.1/§8.4): 취소·저장 bar, undo/redo, drawer (가구·벽지·바닥·상점),
- * tap-to-place with a valid/invalid preview, selection toolbar (회전·이동·보관), one batch save.
+ * Room decorating v4: 취소·저장 bar, undo/redo, real thumbnails, 3-col desktop drawer,
+ * moving-mode overlap guard, and clear '다른 방에 있어요' recall flow.
  */
 export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => void }) {
   const { nickname, user, refresh } = useSession();
@@ -65,12 +82,14 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
   const [history, setHistory] = useState<DecorHistory>(() => initHistory(original));
   const [inventory, setInventory] = useState<InventoryItemSummary[] | null>(null);
   const [points, setPoints] = useState<number>(user?.points ?? 0);
+  const [clovers, setClovers] = useState<number>(0);
   const [tab, setTab] = useState<Tab>("furniture");
   const [ghost, setGhost] = useState<Ghost | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [shake, setShake] = useState(0);
+  const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
   const seq = useRef(0);
   const draft = history.present;
   const lastPlaced = useRef<string | null>(null);
@@ -78,9 +97,11 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
   const loadInventory = useCallback(async () => {
     if (!nickname) return;
     try {
-      const res = await getInventory(nickname);
+      const [res, shopRes] = await Promise.all([getInventory(nickname), getShop(nickname).catch(() => null)]);
       setInventory(res.items);
       setPoints(res.points);
+      const rawShop = shopRes as (typeof shopRes & { clovers?: number }) | null;
+      if (rawShop && typeof rawShop.clovers === "number") setClovers(rawShop.clovers);
     } catch (err) {
       toast.show(formatApiError(err), "error");
       setInventory([]);
@@ -102,7 +123,10 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
   }, [api]);
 
   useEffect(() => {
-    api?.setDecorPreview({ themeId: draft.themeId, items: draft.items.map(({ key, itemId, x, y, rotation }) => ({ key, itemId, x, y, rotation })) });
+    api?.setDecorPreview({
+      themeId: draft.themeId,
+      items: draft.items.map(({ key, itemId, x, y, rotation }) => ({ key, itemId, x, y, rotation })),
+    });
   }, [api, draft]);
 
   const ghostProblem = ghost ? tileProblem(draft, ghost.x, ghost.y) : null;
@@ -140,17 +164,30 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
         setMoving(false);
         return;
       }
-      // tapping the tile under a placed item selects it (engines may report the floor first)
       const hit = s.draft.items.find((it) => it.x === x && it.y === y);
       setSelected(hit ? hit.key : null);
       setMoving(false);
     });
     const offItem = api.onDecorItemTap((key) => {
       const s = stateRef.current;
-      if (s.ghost) {
-        // tapping a placed item while placing moves the preview onto it → shows "여기엔 놓을 수 없어요" (QA P2-26)
+      const outcome = resolveDecorItemTap(
+        { ghost: Boolean(s.ghost), selected: s.selected, moving: s.moving },
+        key
+      );
+      if (outcome === "ghost_preview" && s.ghost) {
         const hit = s.draft.items.find((it) => it.key === key);
         if (hit) setGhost({ ...s.ghost, x: hit.x, y: hit.y });
+        return;
+      }
+      if (outcome === "cancel_move") {
+        setMoving(false);
+        haptic("tap");
+        return;
+      }
+      if (outcome === "blocked_overlap") {
+        setShake((n) => n + 1);
+        haptic("warn");
+        toast.show("여기엔 놓을 수 없어요 · 다른 가구와 겹쳐요");
         return;
       }
       setSelected(key);
@@ -199,7 +236,6 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
       haptic("success");
       await refresh();
       toast.show("방을 저장했어요", "success");
-      // UX §8.1: the pet says one line in a speech bubble (not a chat-log style toast)
       say(pet.id, decorReaction(lastPlaced.current));
       playReaction(pet.id, "happy");
       onExit();
@@ -222,25 +258,114 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
       tone: "danger",
     });
     if (a === "confirm") {
-      api?.setDecorPreview({ themeId: original.themeId, items: original.items.map(({ key, itemId, x, y, rotation }) => ({ key, itemId, x, y, rotation })) });
+      api?.setDecorPreview({
+        themeId: original.themeId,
+        items: original.items.map(({ key, itemId, x, y, rotation }) => ({ key, itemId, x, y, rotation })),
+      });
       onExit();
     }
   };
 
-  const furniture = (inventory ?? []).filter((i) => i.type === "furniture" && i.ownedQty > 0);
-  const themes = (inventory ?? []).filter((i) => i.type === "room_theme" && i.ownedQty > 0);
-  const ownedIds = new Set((inventory ?? []).filter((i) => i.ownedQty > 0).map((i) => i.itemId));
-  const shop = CATALOG_ITEMS.filter((c) => (c.type === "furniture" || c.type === "room_theme") && !ownedIds.has(c.id));
+  const furniture = useMemo(
+    () => (inventory ?? []).filter((i) => i.type === "furniture" && i.ownedQty > 0),
+    [inventory]
+  );
+  const themes = useMemo(
+    () => (inventory ?? []).filter((i) => i.type === "room_theme" && i.ownedQty > 0),
+    [inventory]
+  );
+  const ownedIds = useMemo(
+    () => new Set((inventory ?? []).filter((i) => i.ownedQty > 0).map((i) => i.itemId)),
+    [inventory]
+  );
+  const shop = useMemo(
+    () =>
+      CATALOG_ITEMS.filter(
+        (c) => (c.type === "furniture" || c.type === "room_theme") && !ownedIds.has(c.id)
+      ),
+    [ownedIds]
+  );
+
+  // Lazily render 64px pixel thumbnails via the 3D engine when available.
+  useEffect(() => {
+    const renderThumb = api?.renderItemThumbnail;
+    if (!renderThumb) return;
+    const ids =
+      tab === "furniture"
+        ? furniture.map((f) => f.itemId)
+        : tab === "theme"
+          ? themes.map((t) => t.itemId)
+          : shop.map((s) => s.id);
+    const missing = ids.filter((id) => !thumbCache.has(id));
+    if (missing.length === 0) {
+      const cached: Record<string, string | null> = {};
+      for (const id of ids) cached[id] = thumbCache.get(id) ?? null;
+      setThumbs((prev) => ({ ...prev, ...cached }));
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const next: Record<string, string | null> = {};
+      for (const id of missing) {
+        try {
+          const url = await renderThumb(id, 64);
+          thumbCache.set(id, url);
+          next[id] = url;
+        } catch {
+          thumbCache.set(id, null);
+          next[id] = null;
+        }
+      }
+      if (!cancelled) setThumbs((prev) => ({ ...prev, ...next }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, tab, furniture, themes, shop]);
+
   const selItem = draft.items.find((i) => i.key === selected) ?? null;
   const itemName = (id: string) => CATALOG_ITEMS.find((c) => c.id === id)?.name ?? id;
 
-  const buy = async (itemId: string, price: number, name: string) => {
+  const recallFromOtherRoom = async (it: InventoryItemSummary) => {
     if (!nickname) return;
-    if (points < price) {
-      toast.show(`포인트가 ${price - points}P 모자라요. 밥 기록이나 오늘 기운 보기로 모을 수 있어요`);
+    const other = it.usedIn.find((u) => u.locationType === "room" && u.petId !== pet.id && u.placementId);
+    if (!other || !other.placementId) return;
+    const a = await sheets.confirm({
+      title: `${other.petName} 방에서 가져올까요?`,
+      body: `지금 ${other.petName} 방에 놓여 있는 ${josa(it.name, "을/를")} 이 방으로 옮겨 놓을 수 있어요.`,
+      confirmLabel: "가져오기",
+      cancelLabel: "취소",
+    });
+    if (a !== "confirm") return;
+    try {
+      await mutatePetRoom(nickname, pet.id, {
+        action: "recall",
+        placementId: other.placementId,
+        itemId: it.itemId,
+        fromPetId: other.petId,
+      });
+      await Promise.all([loadInventory(), refresh()]);
+      toast.show(`${it.name}을(를) 보관함으로 가져왔어요`, "success");
+      startPlacing(it.itemId);
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
+    }
+  };
+
+  const buy = async (itemId: string, price: number, name: string, currency: "points" | "clovers" = "points") => {
+    if (!nickname) return;
+    const isClover = currency === "clovers";
+    const balance = isClover ? clovers : points;
+    if (balance < price) {
+      toast.show(
+        isClover
+          ? `네잎클로버가 ${price - balance}개 부족해요. 펫이 산책이나 텃밭 활동 뒤 찾아와 줄 거예요`
+          : `포인트가 ${price - points}P 모자라요. 밥 기록이나 오늘 기운 보기로 모을 수 있어요`
+      );
       return;
     }
-    const a = await sheets.confirm({ title: `${josa(name, "을/를")} ${price}P에 살까요?`, confirmLabel: "사기" });
+    const priceLabel = isClover ? `${price} 네잎` : `${price}P`;
+    const a = await sheets.confirm({ title: `${josa(name, "을/를")} ${priceLabel}에 살까요?`, confirmLabel: "사기" });
     if (a !== "confirm") return;
     try {
       await buyShopItem(nickname, itemId);
@@ -272,15 +397,27 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
         </button>
       </header>
       <div className="rs-decor__history" data-interactive>
-        <button type="button" className="rs-icon-btn rs-icon-btn--glass" aria-label="실행 취소" disabled={!history.past.length} onClick={() => setHistory(undo)}>
+        <button
+          type="button"
+          className="rs-icon-btn rs-icon-btn--glass"
+          aria-label="실행 취소"
+          disabled={!history.past.length}
+          onClick={() => setHistory(undo)}
+        >
           <Icon name="undo" size={20} />
         </button>
-        <button type="button" className="rs-icon-btn rs-icon-btn--glass" aria-label="다시 실행" disabled={!history.future.length} onClick={() => setHistory(redo)}>
+        <button
+          type="button"
+          className="rs-icon-btn rs-icon-btn--glass"
+          aria-label="다시 실행"
+          disabled={!history.future.length}
+          onClick={() => setHistory(redo)}
+        >
           <Icon name="redo" size={20} />
         </button>
       </div>
 
-      <div className="rs-decor__spacer" />
+      <div className={styles.spacer} />
 
       {ghost ? (
         <div className={`rs-decor__tool ${ghostProblem ? "is-invalid" : ""}`} key={`g${shake}`} data-interactive>
@@ -288,7 +425,11 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
             {ghostProblem ? `여기엔 놓을 수 없어요 · ${ghostProblem}` : `${itemName(ghost.itemId)} · 바닥을 눌러 옮겨요`}
           </span>
           <div className="rs-decor__tool-row">
-            <button type="button" className="rs-btn rs-btn--soft rs-btn--sm" onClick={() => setGhost({ ...ghost, rotation: ((ghost.rotation + 90) % 360) as Rotation })}>
+            <button
+              type="button"
+              className="rs-btn rs-btn--soft rs-btn--sm"
+              onClick={() => setGhost({ ...ghost, rotation: ((ghost.rotation + 90) % 360) as Rotation })}
+            >
               <Icon name="rotate" size={18} /> 회전
             </button>
             <button type="button" className="rs-btn rs-btn--ghost rs-btn--sm" onClick={() => setGhost(null)}>
@@ -301,7 +442,7 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
         </div>
       ) : selItem ? (
         <div className="rs-decor__tool" key={`s${shake}`} data-interactive>
-          <span className="rs-decor__tool-label">{moving ? "옮길 바닥을 눌러 주세요" : itemName(selItem.itemId)}</span>
+          <span className="rs-decor__tool-label">{moving ? "옮길 빈 바닥을 눌러 주세요" : itemName(selItem.itemId)}</span>
           <div className="rs-decor__tool-row">
             <button type="button" className="rs-btn rs-btn--soft rs-btn--sm" onClick={() => apply(rotateItem(draft, selItem.key))}>
               <Icon name="rotate" size={18} /> 회전
@@ -324,7 +465,7 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
         </div>
       ) : null}
 
-      <section className="rs-drawer" data-interactive>
+      <section className={styles.drawer} data-interactive>
         <div className="rs-drawer__tabs" role="tablist">
           {(
             [
@@ -339,26 +480,34 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
           ))}
           <span className="rs-drawer__points">{points.toLocaleString()}P</span>
         </div>
-        <div className="rs-drawer__items">
+        <div className={styles.drawerItems}>
           {inventory === null ? (
-            Array.from({ length: 4 }, (_, i) => <Skeleton key={i} width={76} height={88} radius={16} />)
+            Array.from({ length: 6 }, (_, i) => <Skeleton key={i} width={92} height={112} radius={16} />)
           ) : tab === "furniture" ? (
             furniture.length ? (
               furniture.map((it) => {
                 const left = availableInDraft(it.itemId, it.availableQty, original, draft);
-                const elsewhere = left <= 0 && it.usedIn.some((u) => u.petId !== pet.id);
+                const otherRoom = left <= 0 ? it.usedIn.find((u) => u.locationType === "room" && u.petId !== pet.id) : null;
+                const elsewhere = Boolean(otherRoom);
+                const placedHere = left <= 0 && !elsewhere;
                 return (
                   <button
                     key={it.itemId}
                     type="button"
-                    className={`rs-item ${left <= 0 ? "is-out" : ""}`}
-                    disabled={left <= 0}
-                    onClick={() => startPlacing(it.itemId)}
+                    className={`${styles.card} ${placedHere ? styles.cardOut : ""} ${elsewhere ? styles.cardElsewhere : ""}`}
+                    disabled={placedHere}
+                    onClick={() => (elsewhere ? void recallFromOtherRoom(it) : startPlacing(it.itemId))}
                   >
-                    <span className="rs-item__swatch" style={{ background: swatch(it.itemId) }} />
-                    <span className="rs-item__name">{it.name}</span>
-                    {left > 0 ? <span className="rs-item__qty">{left}</span> : null}
-                    {elsewhere ? <span className="rs-item__note">다른 방에 있어요</span> : null}
+                    <ItemVisual itemId={it.itemId} name={it.name} thumb={thumbs[it.itemId]} />
+                    <span className={styles.name}>{it.name}</span>
+                    {left > 0 ? <span className={styles.qty}>{left}</span> : null}
+                    {elsewhere ? (
+                      <span className={`${styles.pill} ${styles.pillAccent}`} title={`${otherRoom?.petName} 방에 놓여 있어요`}>
+                        다른 방에 있어요
+                      </span>
+                    ) : placedHere ? (
+                      <span className={`${styles.pill} ${styles.pillMuted}`}>배치됨</span>
+                    ) : null}
                   </button>
                 );
               })
@@ -366,26 +515,40 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
               <p className="rs-drawer__empty">가진 가구가 없어요. 상점에서 골라 보세요.</p>
             )
           ) : tab === "theme" ? (
-            themes.map((it) => (
-              <button
-                key={it.itemId}
-                type="button"
-                className={`rs-item ${draft.themeId === it.itemId ? "is-current" : ""}`}
-                onClick={() => apply(setTheme(draft, it.itemId))}
-              >
-                <span className="rs-item__swatch" style={{ background: swatch(it.itemId) }} />
-                <span className="rs-item__name">{it.name}</span>
-                {draft.themeId === it.itemId ? <span className="rs-item__note">사용 중</span> : null}
-              </button>
-            ))
+            themes.map((it) => {
+              const current = draft.themeId === it.itemId;
+              return (
+                <button
+                  key={it.itemId}
+                  type="button"
+                  className={`${styles.card} ${current ? styles.cardCurrent : ""}`}
+                  onClick={() => apply(setTheme(draft, it.itemId))}
+                >
+                  <ItemVisual itemId={it.itemId} name={it.name} thumb={thumbs[it.itemId]} />
+                  <span className={styles.name}>{it.name}</span>
+                  {current ? <span className={`${styles.pill} ${styles.pillBrand}`}>사용 중</span> : null}
+                </button>
+              );
+            })
           ) : (
-            shop.map((c) => (
-              <button key={c.id} type="button" className={`rs-item ${points < c.price ? "is-pricey" : ""}`} onClick={() => void buy(c.id, c.price, c.name)}>
-                <span className="rs-item__swatch" style={{ background: swatch(c.id) }} />
-                <span className="rs-item__name">{c.name}</span>
-                <span className="rs-item__price">{c.price}P</span>
-              </button>
-            ))
+            shop.map((c) => {
+              const isClover = c.currency === "clovers";
+              const pricey = isClover ? clovers < c.price : points < c.price;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`${styles.card} ${pricey ? styles.cardPricey : ""}`}
+                  onClick={() => void buy(c.id, c.price, c.name, c.currency)}
+                >
+                  <ItemVisual itemId={c.id} name={c.name} thumb={thumbs[c.id]} />
+                  <span className={styles.name}>{c.name}</span>
+                  <span className={`${styles.pill} ${isClover ? styles.pillBrand : styles.pillAccent}`}>
+                    {isClover ? `${c.price} 네잎` : `${c.price}P`}
+                  </span>
+                </button>
+              );
+            })
           )}
         </div>
       </section>
