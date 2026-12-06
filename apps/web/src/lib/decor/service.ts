@@ -1,3 +1,4 @@
+import { FURNITURE_BASE_FOOTPRINTS, getFurnitureFootprint as sharedFootprint, isWallSnapItem } from "./footprint";
 import {
   CATALOG_ITEMS,
   getCatalogItem,
@@ -57,14 +58,16 @@ function normRotation(r: number): DecorRotation {
   return (VALID_ROTATIONS.has(r) ? r : 0) as DecorRotation;
 }
 
-/**
- * Local fallback behind FE-2A's planned `src/lib/decor/footprint.ts` signature:
- * replace with `import { getFurnitureFootprint } from "./footprint"` once FE-2A lands.
- */
+/** Room footprints come from the shared module (same rules as the room engine); yard and other
+ *  zones keep the catalog size. */
 function getFurnitureFootprint(
   itemId: string,
   rotation: DecorRotation | number = 0
 ): { w: number; h: number; wallSnap: boolean } {
+  if (FURNITURE_BASE_FOOTPRINTS[itemId]) {
+    const fp = sharedFootprint(itemId, Number(rotation));
+    return { ...fp, wallSnap: isWallSnapItem(itemId) };
+  }
   const fp = getCatalogItemFootprint(itemId);
   const rotated = rotation === 90 || rotation === 270;
   return {

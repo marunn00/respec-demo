@@ -1320,8 +1320,17 @@ export class RoomWorld {
     }
   }
 
-  setDecorCallbacks(callbacks: RoomDecorCallbacks): void {
-    this.decorCallbacks = callbacks;
+  setDecorCallbacks(callbacks: RoomDecorCallbacks | null): void {
+    this.decorCallbacks = callbacks ?? {};
+  }
+
+  /** VillageApi may hand over a bare THREE.Ray; room picking needs a Raycaster. */
+  private readonly decorRaycaster = new THREE.Raycaster();
+  private asRaycaster(r: THREE.Raycaster | THREE.Ray | null): THREE.Raycaster | null {
+    if (!r) return null;
+    if (r instanceof THREE.Raycaster) return r;
+    this.decorRaycaster.ray.copy(r);
+    return this.decorRaycaster;
   }
 
   setDecorSelection(key: string | null): void {
@@ -1527,10 +1536,11 @@ export class RoomWorld {
 
   beginDecorDrag(
     itemId: string,
-    ray: THREE.Raycaster | null,
+    rayIn: THREE.Raycaster | THREE.Ray | null,
     pointer: { clientX: number; clientY: number },
     rotation: DecorRotation = 0
   ): void {
+    const ray = this.asRaycaster(rayIn);
     this.cancelDecorDrag();
     this.setDecorSelection(null);
     const rot = normalizeDecorRotation(rotation);
@@ -1605,9 +1615,10 @@ export class RoomWorld {
   }
 
   handleDecorPointerDown(
-    ray: THREE.Raycaster,
+    rayIn: THREE.Raycaster | THREE.Ray,
     pointer: { clientX: number; clientY: number }
   ): string | null {
+    const ray = this.asRaycaster(rayIn) as THREE.Raycaster;
     if (!this.decorMode) return null;
     if (this.dragState?.active) return this.dragState.sourceKey;
     const key = this.pickPlacedKey(ray);
@@ -1668,9 +1679,10 @@ export class RoomWorld {
   }
 
   handleDecorPointerMove(
-    ray: THREE.Raycaster,
+    rayIn: THREE.Raycaster | THREE.Ray,
     pointer: { clientX: number; clientY: number }
   ): DecorDragEvent | null {
+    const ray = this.asRaycaster(rayIn) as THREE.Raycaster;
     const d = this.dragState;
     if (!this.decorMode || !d) return null;
     d.clientX = pointer.clientX;
@@ -1733,9 +1745,10 @@ export class RoomWorld {
   }
 
   handleDecorPointerUp(
-    ray: THREE.Raycaster | null,
+    rayIn: THREE.Raycaster | THREE.Ray | null,
     pointer: { clientX: number; clientY: number }
   ): DecorDragEvent | null {
+    const ray = this.asRaycaster(rayIn);
     const d = this.dragState;
     if (!d) return null;
     d.clientX = pointer.clientX;
