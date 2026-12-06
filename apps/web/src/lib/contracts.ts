@@ -172,6 +172,28 @@ export interface VillageEngineApi {
   setPlazaClashState?(result: { ownerTotal: number; outcome: "ahead" | "tied" | "behind" } | null): void;
   playPlazaCelebration?(result: { ownerTotal: number; outcome: "ahead" | "tied" | "behind" }): Promise<void>;
   setReducedMotion?(on: boolean): void;
+  // ── 꾸미기 스튜디오 v4.1 (docs/v4/decor-plan.md): pointer drag & drop for room and yard.
+  // The app owns the draft (single source of truth); the engine renders it and reports gestures.
+  /** Enter/leave the studio for one pet's room or yard: frames the camera, shows the grid, moves the pet aside. */
+  setDecorScope?(s: { scope: DecorScope; petId: number } | null): void;
+  /** Render the pending (unsaved) layout. themeId only for room, skinId only for yard. */
+  setDecorDraft?(draft: DecorDraftDto): void;
+  /** Start dragging a drawer item under the pointer (call from the drawer item's pointerdown).
+   *  The engine follows that pointer until release and then emits onDecorDrop. */
+  beginDecorDrag?(itemId: string, pointer: { clientX: number; clientY: number; pointerId: number }, rotation?: DecorRotation): void;
+  /** Rotate the item being dragged (or the selected one) by 90°. */
+  rotateDecorDrag?(): void;
+  cancelDecorDrag?(): void;
+  /** Live ghost state while dragging; null when the pointer is outside the placeable area. */
+  onDecorDragMove?(cb: (e: DecorDragEvent | null) => void): () => void;
+  /** Released over the grid. valid=false means the app should snap the item back. */
+  onDecorDrop?(cb: (e: DecorDragEvent) => void): () => void;
+  /** User pressed on an already placed item (tap = select, drag = the engine starts moving it and later emits onDecorDrop with sourceKey). */
+  onDecorPickUp?(cb: (e: { scope: DecorScope; key: string; itemId: string; dragging: boolean }) => void): () => void;
+  /** Highlight a placed item (selection ring + action anchor for the floating toolbar). */
+  setDecorSelection?(key: string | null): void;
+  /** Screen anchor of a placed item so the app can float a small toolbar (rotate / store / move) above it. */
+  getDecorItemScreenAnchor?(key: string): { x: number; y: number; visible: boolean } | null;
 }
 
 /** Chat message items (GET /api/pets/[id]/chat) gain optional agent transparency fields (UX §12.1). */
@@ -463,3 +485,38 @@ export interface HouseDecorDto {
 
 /** Weekly recap. GET /api/recap/weekly?nickname=&week=YYYY-MM-DD (KST Monday) → { ok, recap: WeeklyRecapDto }. Source: lib/recap.ts (BE-2). */
 export type { WeeklyRecapDto } from "./recap";
+
+// ───────────────────────── 꾸미기 스튜디오 v4.1 ─────────────────────────
+export type DecorScope = "room" | "yard";
+export type DecorRotation = 0 | 90 | 180 | 270;
+
+export interface DecorDraftItem {
+  /** Stable key: placed row id as string, or "new:<n>" for items placed in this session. */
+  key: string;
+  itemId: string;
+  x: number;
+  y: number; // room: tile row, yard: tile z
+  rotation: DecorRotation;
+}
+
+export interface DecorDraftDto {
+  scope: DecorScope;
+  petId: number;
+  items: DecorDraftItem[];
+  themeId?: string | null; // room only
+  skinId?: string | null; // yard only (house skin)
+}
+
+export interface DecorDragEvent {
+  scope: DecorScope;
+  itemId: string;
+  /** null when dragged from the drawer; the draft key when moving a placed item. */
+  sourceKey: string | null;
+  x: number;
+  y: number;
+  rotation: DecorRotation;
+  valid: boolean;
+  /** Pointer position in CSS px (lets the app show "drop on the drawer to put away"). */
+  clientX: number;
+  clientY: number;
+}
