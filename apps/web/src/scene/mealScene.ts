@@ -594,7 +594,10 @@ export function farSideDir(furniture: { x: number; z: number }, camera: { x: num
 /* ───────────── 컨트롤러 ───────────── */
 
 function makeSprite(canvas: HTMLCanvasElement, w: number, h: number): THREE.Sprite {
-  const tex = configurePixelTexture(new THREE.CanvasTexture(canvas));
+  const tex =
+    typeof document !== "undefined"
+      ? configurePixelTexture(new THREE.CanvasTexture(canvas))
+      : configurePixelTexture(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1));
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.05, depthWrite: false });
   const sp = new THREE.Sprite(mat);
   sp.scale.set(w, h, 1);
@@ -633,7 +636,7 @@ export class MealSceneController {
   /** itemId 가구의 월드 위치와 타일. 없으면 null. */
   findFurniture(itemId: string): { obj: THREE.Object3D; gx: number; gz: number; rotY: number } | null {
     for (const child of this.furnitureGroup.children) {
-      if (child.userData.furnitureItemId === itemId) {
+      if (child.userData.furnitureItemId === itemId || child.userData.itemId === itemId) {
         return {
           obj: child,
           gx: worldToTile(child.position.x),
@@ -645,11 +648,23 @@ export class MealSceneController {
     return null;
   }
 
+  private findTable(): { obj: THREE.Object3D; gx: number; gz: number; rotY: number; surfaceY: number } | null {
+    const tea = this.findFurniture(TABLE_FURNITURE_ID);
+    if (tea) return { ...tea, surfaceY: 0.28 };
+    const dining = this.findFurniture("dining_table_wood");
+    if (dining) return { ...dining, surfaceY: 0.52 };
+    return null;
+  }
+
   /** 가구 정면 방향(기본 +z를 회전). */
   private frontDir(rotY: number): [number, number] {
     const dx = Math.round(Math.sin(rotY));
     const dz = Math.round(Math.cos(rotY));
     return [dx, dz];
+  }
+
+  getWaterGauge(): WaterGaugeInfo | null {
+    return this.gaugeInfo;
   }
 
   setWaterGauge(info: WaterGaugeInfo | null): void {
@@ -668,6 +683,21 @@ export class MealSceneController {
     this.syncGauge();
   }
 
+  /** Shows persistent food sprites on the room's table without starting an eat walk script. */
+  showStaticFoods(foodNames: string[]): void {
+    const table = this.findTable();
+    if (!table || foodNames.length === 0) {
+      this.clearFoods();
+      return;
+    }
+    this.serveFoods(table.obj, foodNames.slice(0, 6), table.surfaceY);
+    this.elapsed = 1; // already popped in
+    for (const f of this.foods) {
+      f.sprite.scale.set(f.base, f.base, 1);
+      f.sprite.material.opacity = 1;
+    }
+  }
+
   private syncGauge(): void {
     const st = this.findFurniture(WATER_FURNITURE_ID);
     if (!st || !this.gaugeInfo) {
@@ -681,7 +711,13 @@ export class MealSceneController {
     const sig = `${this.gaugeInfo.ml}/${this.gaugeInfo.goalMl}/${this.gaugeInfo.cupMl}`;
     if (this.gauge && sig === this.gaugeSig && this.gauge.parent) return;
     if (this.gauge) disposeSprite(this.gauge);
-    this.gauge = makeSprite(drawWaterGauge(this.gaugeInfo), 0.84, 0.42);
+    this.gauge = makeSprite(
+      typeof document !== "undefined"
+        ? drawWaterGauge(this.gaugeInfo)
+        : ({ width: 32, height: 16 } as unknown as HTMLCanvasElement),
+      0.84,
+      0.42
+    );
     this.gauge.position.set(st.obj.position.x, 1.52, st.obj.position.z);
     this.gauge.userData.mealGauge = true;
     this.scene.add(this.gauge);
@@ -713,9 +749,9 @@ export class MealSceneController {
    * cameraPos가 있으면 카메라 반대편에 앉아서 음식이 펫에 가리지 않게 한다.
    */
   playEat(actor: PetActor, foodNames: string[], onDone?: () => void, cameraPos?: { x: number; z: number }): boolean {
-    const table = this.findFurniture(TABLE_FURNITURE_ID);
+    const table = this.findTable();
     if (!table || foodNames.length === 0) return false;
-    this.serveFoods(table.obj, foodNames.slice(0, 6));
+    this.serveFoods(table.obj, foodNames.slice(0, 6), table.surfaceY);
     const prefer = cameraPos ? farSideDir(table.obj.position, cameraPos) : this.frontDir(table.rotY);
     const path = planPathToFurniture(actor.getWorldPosition(), { gx: table.gx, gz: table.gz }, this.blockedTiles, prefer);
     const perFood = 1.1;
@@ -741,14 +777,19 @@ export class MealSceneController {
     return true;
   }
 
-  private serveFoods(table: THREE.Object3D, names: string[]): void {
+  private serveFoods(table: THREE.Object3D, names: string[], surfaceY = 0.28): void {
     this.clearFoods();
     const n = names.length;
     const cols = Math.min(3, n);
     const rows = Math.ceil(n / 3);
     const size = 0.3;
     names.forEach((name, i) => {
-      const sp = makeSprite(drawFoodSprite(spriteKindForFood(name)), size, size);
+      const kind = spriteKindForFood(name);
+      const sp = makeSprite(
+        typeof document !== "undefined" ? drawFoodSprite(kind) : ({ width: 16, height: 16 } as unknown as HTMLCanvasElement),
+        size,
+        size
+      );
       const col = i % 3;
       const row = Math.floor(i / 3);
       const rowCount = row === rows - 1 ? n - row * 3 : cols;
@@ -756,7 +797,7 @@ export class MealSceneController {
       const lz = rows > 1 ? (row === 0 ? -0.1 : 0.1) : 0;
       // 밥상 회전을 따라 로컬 → 월드
       const local = new THREE.Vector3(lx, 0, lz).applyAxisAngle(new THREE.Vector3(0, 1, 0), table.rotation.y);
-      sp.position.set(table.position.x + local.x, 0.28 + size / 2 - 0.02 + row * 0.01, table.position.z + local.z);
+      sp.position.set(table.position.x + local.x, surfaceY + size / 2 - 0.02 + row * 0.01, table.position.z + local.z);
       sp.userData.mealFood = name;
       this.scene.add(sp);
       this.foods.push({ sprite: sp, base: size, eaten: 0 });
