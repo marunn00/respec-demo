@@ -1,5 +1,6 @@
 import path from "path";
 import { listDailyWorldCollectibles } from "../src/lib/collectibles";
+import { giftNoteFor } from "../src/lib/gifts";
 import { prisma } from "../src/lib/db";
 import { kstDateKey, now as clockNow, shiftKstDate } from "../src/lib/life/clock";
 import { kstWeekStart } from "../src/lib/rituals";
@@ -399,7 +400,7 @@ export async function seedLivingDemo(): Promise<void> {
         kind: "constellation",
         itemKey: "star_aurora",
         name: "별숲 오로라 리본",
-        note: "밤하늘을 바라보다가 별이가 별숲 오로라 리본을(를) 담아 왔어",
+        note: giftNoteFor("별이", "stargaze", "별숲 오로라 리본"),
         foundDate: yesterday,
         foundAt: yesterdayFoundAt,
         expiresAt: giftExpiresAt,
@@ -411,7 +412,7 @@ export async function seedLivingDemo(): Promise<void> {
         kind: "food",
         itemKey: "herb_basil",
         name: "향긋한 바질 잎",
-        note: "텃밭을 돌보다가 콩이가 향긋한 바질 잎을(를) 찾아냈어",
+        note: giftNoteFor("콩이", "garden", "향긋한 바질 잎"),
         foundDate: yesterday,
         foundAt: yesterdayFoundAt,
         expiresAt: giftExpiresAt,
@@ -423,7 +424,7 @@ export async function seedLivingDemo(): Promise<void> {
         kind: "keepsake",
         itemKey: "starwood_pinecone",
         name: "별숲 황금 솔방울",
-        note: "섬을 산책하다가 구름이가 별숲 황금 솔방울을(를) 주워 왔어",
+        note: giftNoteFor("구름이", "stroll", "별숲 황금 솔방울"),
         foundDate: yesterday,
         foundAt: yesterdayFoundAt,
         expiresAt: giftExpiresAt,

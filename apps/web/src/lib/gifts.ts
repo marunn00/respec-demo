@@ -9,6 +9,7 @@ import {
 import type { CollectionEntryDto, CollectionKind, PetGiftDto, RewardDto } from "./contracts";
 import { prisma, runSqliteTx } from "./db";
 import { publishUserEvent } from "./events";
+import { obj, subj } from "./life/activity/diary";
 import { kstDateKey, now as clockNow } from "./life/clock";
 import { emitPetProgressed, grantPetProgress } from "./progression";
 import { ApiError } from "./users";
@@ -56,17 +57,19 @@ function pickGiftItem(
   return candidates[hash % candidates.length] ?? pool[0];
 }
 
-function giftNoteFor(petName: string, activityKind: string, itemName: string): string {
+export function giftNoteFor(petName: string, activityKind: string, itemName: string): string {
+  const pet = subj(petName);
+  const item = obj(itemName);
   switch (activityKind) {
     case "fish":
-      return `부두에서 낚시하다가 ${petName}가 ${itemName}을(를) 건져 왔어`;
+      return `부두에서 낚시하다가 ${pet} ${item} 건져 왔어`;
     case "garden":
     case "water_plants":
-      return `텃밭을 돌보다가 ${petName}가 ${itemName}을(를) 찾아냈어`;
+      return `텃밭을 돌보다가 ${pet} ${item} 찾아냈어`;
     case "stargaze":
-      return `밤하늘을 바라보다가 ${petName}가 ${itemName}을(를) 담아 왔어`;
+      return `밤하늘을 바라보다가 ${pet} ${item} 담아 왔어`;
     default:
-      return `섬을 산책하다가 ${petName}가 ${itemName}을(를) 주워 왔어`;
+      return `섬을 산책하다가 ${pet} ${item} 주워 왔어`;
   }
 }
 
