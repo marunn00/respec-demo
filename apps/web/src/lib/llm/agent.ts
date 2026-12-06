@@ -2,10 +2,10 @@ import { z } from "zod";
 import { prisma, runSqliteTx } from "../db";
 import { now as clockNow, kstDateKey, shiftKstDate } from "../life/clock";
 import { computeDailyFortune } from "../saju";
-import { extractCommitment } from "../life/commitments";
+import { persistDialogue } from "../chat/messages";
+import { buildReplySurface } from "../chat/surfaces/reply";
+import { readSurface, surfaceFields } from "../chat/surfaces/store";
 import { recallMemories } from "../life/memory";
-import { emitPetProgressed, recordChatProgressTx } from "../progression";
-import { emitRitualUpdated } from "../rituals";
 import { publishUserEvent } from "../events";
 import { createLifeReading, type LifeReadingOutcome } from "../life";
 import { getUserPet, serializePet, type PetSummary } from "../pets";
@@ -26,7 +26,7 @@ import {
 } from "../tasks";
 import type { TimePeriod } from "../types";
 import { ApiError } from "../users";
-import type { AgentReasonFields } from "../contracts";
+import type { AgentReasonFields, ChatSurfaceDto, ChatSuggestionDto } from "../contracts";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "./client";
 import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type MemoryFact } from "./judge";
 import { PET_VOICE_RULE, PET_VOICE_RULE_SHORT, tamePetText, toBanmal } from "./voice";
@@ -66,18 +66,6 @@ function sanitizePetBubbleReply(raw: string): string {
   return tamePetText(sanitizeReply(toBanmal(stripBubbleEmojis(raw))));
 }
 
-async function persistDialogue(userId: number, petId: number, message: string, reply: string, factBadge: string | null, card: ChatCard | null = null): Promise<void> {
-  const at = clockNow();
-  const outcome = await runSqliteTx(async tx => {
-    const owner = await tx.chatMessage.create({ data: { petId, role: "user", content: message, isProactive: false, createdAt: at } });
-    await tx.chatMessage.create({ data: { petId, role: "assistant", content: reply, factBadge, isProactive: false, cardJson: card ? JSON.stringify(card) : null, createdAt: at } });
-    const progress = await recordChatProgressTx(tx, userId, petId, at);
-    return { owner, ...progress };
-  });
-  if (outcome.progress) emitPetProgressed(outcome.progress, "chat", at);
-  if (outcome.ritual.litTransition || outcome.ritual.welcomeBackGranted) emitRitualUpdated(outcome.ritual.nickname, outcome.ritual.dto, at);
-  await extractCommitment(userId, petId, message, outcome.owner.id, at);
-}
 
 /**
  * Pet-voice answer from a verified, server-computed reading (QA P1-4): answers the question
@@ -321,6 +309,9 @@ export interface ChatMessageSummary extends AgentReasonFields {
   agentIntent?: string | null;
   /** Persisted card (saju today / meal saved) rendered under the bubble. */
   card?: ChatCard | null;
+  surface?: ChatSurfaceDto | null;
+  resolved?: ChatSurfaceDto["resolved"];
+  suggestions?: ChatSuggestionDto[];
 }
 
 export interface GoalPlanSummary {
@@ -346,6 +337,10 @@ export interface PetDialogueResult {
   pet: PetSummary;
   /** 식단 펫: 저장 전 음식 인식 초안 (사용자가 패널에서 확인 후 저장) */
   mealDraft?: MealDraft | null;
+  messageId?: number;
+  surface?: ChatSurfaceDto | null;
+  resolved?: ChatSurfaceDto["resolved"];
+  suggestions?: ChatSuggestionDto[];
 }
 
 export function serializePetMemory(row: {
@@ -380,6 +375,7 @@ export function serializeChatMessage(row: {
   agentSource?: string | null;
   agentIntent?: string | null;
   cardJson?: string | null;
+  surfaceJson?: string | null;
 }): ChatMessageSummary {
   return {
     id: row.id,
@@ -393,6 +389,7 @@ export function serializeChatMessage(row: {
     agentSource: row.agentSource === "agent" || row.agentSource === "rules" ? row.agentSource : null,
     agentIntent: row.agentIntent ?? null,
     card: parseCard(row.cardJson),
+    ...surfaceFields(readSurface(row.surfaceJson)),
   };
 }
 
@@ -947,6 +944,8 @@ export async function runPetDialogue(
     const safetyText = fixedSafetyMessage(risk.kind);
     return {
       ok: true,
+      surface: null,
+      suggestions: [],
       safetyBlocked: true,
       safetyKind: risk.kind,
       reply: safetyText,
@@ -967,12 +966,13 @@ export async function runPetDialogue(
     const at = clockNow();
     const answer = weatherAnswer(message, facts, at);
     const card = facts ? weatherCard(facts, at) : null;
-    await persistDialogue(userId, petId, message, answer, card ? "오늘 날씨" : null, card);
+    const sent = await persistDialogue(userId, petId, message, answer, card ? "오늘 날씨" : null, card, { intent: "weather_answer" });
     return {
       ok: true,
       reply: answer,
       replyParts: splitReplyParts(answer),
       factBadge: card ? "오늘 날씨" : null,
+      ...sent,
       intent: "weather_answer",
       source: "template",
       pet: await getUserPet(userId, petId),
@@ -989,12 +989,13 @@ export async function runPetDialogue(
     });
     if (mealTurn) {
       const mealReply = sanitizePetBubbleReply(mealTurn.reply) || mealTurn.reply;
-      await persistDialogue(userId, petId, message, mealReply, mealTurn.factBadge);
+      const sent = await persistDialogue(userId, petId, message, mealReply, mealTurn.factBadge, null, { intent: mealTurn.intent, draft: mealTurn.draft });
       return {
         ok: true,
         reply: mealReply,
         replyParts: splitReplyParts(mealReply),
         factBadge: mealTurn.factBadge,
+        ...sent,
         intent: mealTurn.intent,
         source: mealTurn.source,
         pet: await getUserPet(userId, petId),
@@ -1103,7 +1104,7 @@ export async function runPetDialogue(
   }
   const replyParts = splitReplyParts(cleanReply);
 
-  await persistDialogue(userId, petId, message, cleanReply, factBadge, card);
+  const sent = await persistDialogue(userId, petId, message, cleanReply, factBadge, card, { intent: effectiveIntent });
 
   const updatedPet = await getUserPet(userId, petId);
 
@@ -1112,6 +1113,7 @@ export async function runPetDialogue(
     reply: cleanReply,
     replyParts,
     factBadge,
+    ...sent,
     intent: effectiveIntent,
     source: llmResult.source,
     pet: updatedPet,
@@ -1914,6 +1916,8 @@ ${PET_VOICE_RULE}`,
   const replyParts = splitReplyParts(cleanReply);
   const now = clockNow();
 
+  const stored = await buildReplySurface(userId, petId, { intent: "greeting", at: now });
+
   const { updatedPet, chatMessage } = await runSqliteTx(async (tx) => {
     const updated = await tx.pet.update({
       where: { id: petId },
@@ -1929,6 +1933,7 @@ ${PET_VOICE_RULE}`,
         content: cleanReply,
         factBadge: null,
         isProactive: true,
+        surfaceJson: JSON.stringify(stored),
       },
     });
     return {
@@ -1943,6 +1948,7 @@ ${PET_VOICE_RULE}`,
     petId,
     payload: {
       messageId: chatMessage.id,
+      ...surfaceFields(stored),
       period,
       content: cleanReply,
       replyParts,
@@ -1954,6 +1960,8 @@ ${PET_VOICE_RULE}`,
   return {
     ok: true as const,
     skipped: false,
+    messageId: chatMessage.id,
+    ...surfaceFields(stored),
     period,
     reply: cleanReply,
     replyParts,

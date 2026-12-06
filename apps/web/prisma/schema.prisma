@@ -269,6 +269,7 @@ model ChatMessage {
   agentIntent String?
   /// Persisted chat card (QA P1-1/P1-2): {kind:"saju",headline,summary,fortune} | {kind:"meal_saved",slot,items,kcal?}
   cardJson    String?
+  surfaceJson String?
   /// Set when the user has seen this message (inbox unread = proactive && readAt null).
   readAt      DateTime?
   createdAt   DateTime @default(now())

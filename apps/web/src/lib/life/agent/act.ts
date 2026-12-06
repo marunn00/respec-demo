@@ -16,6 +16,11 @@ import { parseAgendaItems, type Observation } from "./observe";
 import { CONTACT_TOOLS, type ActionSource, type AgentAction } from "./tools";
 import { chooseInitiative } from "../initiative";
 import { extractMemoryFact } from "../../llm/judge";
+import { randomUUID } from "node:crypto";
+import { contextSuggestions, mealEntrySurface, sajuSurface, weatherSurface } from "../../chat/surfaces";
+import { surfaceFields, type StoredSurface } from "../../chat/surfaces/store";
+import { ELEMENT_ACTION_TIPS } from "../../sajuMeta";
+import { sajuAnswer } from "../sajuVoice";
 
 export interface ActResult {
   tool: AgentAction["tool"];
@@ -63,6 +68,8 @@ export async function act(
     }
 
     let card: ChatCard | null = null;
+    const surfaceId = randomUUID();
+    const stored: StoredSurface = { surface: { version: "a2ui-lite/1", surfaceId, root: "context", components: [{ id: "context", type: "Column", children: [] }], resolved: null }, suggestions: trigger?.rule === "safety_checkin" ? [] : contextSuggestions(obs.category, trigger ? intentOf(trigger) : "chat", obs.petId) };
     if (contact && action.tool === "send_saju_card") {
       // Deterministic reading and message are committed together; no nested LLM/domain transaction.
       const user = await tx.user.findUniqueOrThrow({ where: { id: obs.userId } });
@@ -71,20 +78,23 @@ export async function act(
       const report = { headline: fortune.theme, sections: [{ title: "오늘의 기운", badge: fortune.dayPillar, body: fortune.advice }] };
       await tx.lifeReading.create({ data: { petId: obs.petId, kind: "saju", sajuJson: JSON.stringify({ saju, dailyFortune: fortune, report }), summaryText: fortune.advice, rewarded: false, createdAt: at } });
       card = sajuCard({ report, summaryText: fortune.advice, fortune });
+      stored.surface = sajuSurface({ id: surfaceId, fortune, focus: ELEMENT_ACTION_TIPS[saju.yongshin].split(",")[0].trim(), caution: sajuAnswer(saju, fortune, "조심", at).split(/(?<=[.!?])\s+/)[0], offset: 0 });
       action = { ...action, text: sajuMorningLine(fortune) };
     }
     if (contact && action.tool === "send_weather_card" && obs.weather) card = weatherCard(obs.weather, at);
+    if (contact && obs.category === "weather" && obs.weather) stored.surface = weatherSurface(surfaceId, obs.weather, at);
+    if (contact && action.tool === "request_photo") stored.surface = mealEntrySurface(surfaceId, obs.petId, action.mealSlot ?? undefined);
     const fired: string[] = [];
     const lastAction: LastAction = { tool: action.tool, reason: action.reason, at: at.toISOString(), source };
     if (contact) {
-      const msg = await tx.chatMessage.create({ data: { petId: obs.petId, role: "assistant", content: action.text!, isProactive: true, agentReason: action.reason, agentSource: source, agentIntent: intentOf(trigger!), factBadge: trigger!.rule === "safety_checkin" ? "안전 안내" : FACT_BADGE[action.tool] ?? null, cardJson: card ? JSON.stringify(card) : null, createdAt: at } });
+      const msg = await tx.chatMessage.create({ data: { petId: obs.petId, role: "assistant", content: action.text!, isProactive: true, agentReason: action.reason, agentSource: source, agentIntent: intentOf(trigger!), factBadge: trigger!.rule === "safety_checkin" ? "안전 안내" : FACT_BADGE[action.tool] ?? null, cardJson: card ? JSON.stringify(card) : null, surfaceJson: JSON.stringify(stored), createdAt: at } });
       result.messageId = msg.id;
       await tx.pet.update({ where: { id: obs.petId }, data: { lastProactiveAt: at } });
       fired.push(trigger!.dedupeKey);
       if (trigger!.followupId) await tx.petFollowup.update({ where: { id: trigger!.followupId }, data: { status: "done" } });
       if (trigger!.commitmentId) await tx.petCommitment.update({ where: { id: trigger!.commitmentId }, data: { nextCheckAt: new Date(at.getTime() + 86400_000) } });
       await markAgendaDone(obs.petId, obs.date, trigger, tx);
-      const event = { type: "proactive_message" as const, nickname: obs.nickname, petId: obs.petId, payload: { messageId: msg.id, content: msg.content, replyParts: splitReplyParts(msg.content), tool: action.tool, reason: action.reason, source, intent: intentOf(trigger!), cta: action.tool === "request_photo" ? { kind: "meal_photo", mealSlot: action.mealSlot ?? "lunch" } : action.tool === "send_saju_card" ? { kind: "saju_card", card } : null }, ts: at.toISOString() };
+      const event = { type: "proactive_message" as const, nickname: obs.nickname, petId: obs.petId, payload: { messageId: msg.id, ...surfaceFields(stored), content: msg.content, replyParts: splitReplyParts(msg.content), tool: action.tool, reason: action.reason, source, intent: intentOf(trigger!), cta: action.tool === "request_photo" ? { kind: "meal_photo", mealSlot: action.mealSlot ?? "lunch" } : action.tool === "send_saju_card" ? { kind: "saju_card", card } : null }, ts: at.toISOString() };
       await queueDelivery(tx, { userId: obs.userId, petId: obs.petId, key: `${key}:sse`, kind: "sse", payload: event, at });
       const unread = await tx.chatMessage.count({ where: { petId: obs.petId, isProactive: true, readAt: null } });
       await queueDelivery(tx, { userId: obs.userId, petId: obs.petId, key: `${key}:inbox`, kind: "sse", payload: { type: "inbox_updated", nickname: obs.nickname, petId: obs.petId, payload: { unread }, ts: at.toISOString() }, at });
