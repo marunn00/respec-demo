@@ -6,6 +6,7 @@
  */
 import { fixedSafetyMessage } from "../safety";
 import { extractMemoryFact } from "../llm/judge";
+import { kstDateKey } from "./clock";
 import type { AgentMealSlot, AgentTool } from "./agent/tools";
 import { makeAction, type AgentAction } from "./agent/tools";
 import type { AgendaItem, Observation } from "./agent/observe";
@@ -32,7 +33,9 @@ export type RuleId =
   | "umbrella_alert"
   | "rain_soon"
   | "weather_morning_brief"
-  | "weather_evening_preview";
+  | "weather_evening_preview"
+  | "seasonal_term"
+  | "ritual_gentle_nudge";
 
 /** Priority order for the fallback planner. */
 export const RULE_PRIORITY: RuleId[] = [
@@ -41,11 +44,13 @@ export const RULE_PRIORITY: RuleId[] = [
   "rain_soon",
   "weather_morning_brief",
   "memory_event_today",
+  "seasonal_term",
   "saju_morning_reading",
   "meal_lunch_nudge",
   "water_nudge",
   "saju_evening_review",
   "weather_evening_preview",
+  "ritual_gentle_nudge",
   "absence_hello",
 ];
 
@@ -204,6 +209,14 @@ export function ruleTriggers(obs: Observation): Trigger[] {
     return out;
   }
 
+  // Some terms start late at night; quiet-hours mediation keeps those greetings in-app.
+  if (obs.season && !obs.seasonalGreeted && kstDateKey(new Date(obs.season.solarTerm.startsAt)) === d) {
+    add({ id: "rule:seasonal_term", kind: "rule", rule: "seasonal_term", dedupeKey: `seasonal_term:${d}`, label: `오늘 ${obs.season.solarTerm.name} 시작`, detail: obs.season.solarTerm.name, suggested: "send_message" });
+  }
+  if (m >= 19 * 60 && m < 21 * 60 && obs.ritual?.litLamps === 0 && !obs.ritual.nudgedToday && !obs.ritual.nudgedYesterday) {
+    add({ id: "rule:ritual_gentle_nudge", kind: "rule", rule: "ritual_gentle_nudge", dedupeKey: `ritual_gentle_nudge:${d}`, label: "저녁에 가볍게 함께할 시간", suggested: "send_message" });
+  }
+
   if (m >= 8 * 60 && m < 21 * 60) {
     for (const mem of obs.todayMemories) {
       add({
@@ -352,6 +365,10 @@ export function ruleTemplateText(trigger: Trigger, obs: Observation): string {
   switch (trigger.rule) {
     case "safety_checkin":
       return SAFETY_CHECKIN_COPY;
+    case "seasonal_term":
+      return `오늘부터 ${trigger.detail}래. 계절 바뀌는 풍경을 같이 찾아보자.`;
+    case "ritual_gentle_nudge":
+      return "잠깐 같이 쉴래? 편하면 오늘 이야기 하나만 들려줘. 쉬어도 괜찮아.";
     case "memory_event_today":
       return `오늘 ${trigger.detail ?? "중요한 일정"} 날이지? 긴장되면 숨 한 번 크게 쉬고 가. 끝나면 어땠는지 들려줘.`;
     case "saju_morning_reading": {
@@ -383,6 +400,8 @@ export function ruleTemplateText(trigger: Trigger, obs: Observation): string {
 
 export const RULE_REASONS: Record<RuleId, string> = {
   safety_checkin: "네가 괜찮은지 마음이 쓰여서",
+  seasonal_term: "새 계절의 시작을 함께 느끼고 싶어서",
+  ritual_gentle_nudge: "저녁에 가볍게 함께하고 싶어서",
   memory_event_today: "오늘 중요한 날이라 응원하고 싶어서",
   saju_morning_reading: "아침에 오늘 기운을 전해 주고 싶어서",
   meal_lunch_nudge: "점심은 잘 챙겼는지 궁금해서",

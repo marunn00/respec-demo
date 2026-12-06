@@ -74,7 +74,7 @@ async function persistDialogue(userId: number, petId: number, message: string, r
     return { owner, ...progress };
   });
   if (outcome.progress) emitPetProgressed(outcome.progress, "chat", at);
-  emitRitualUpdated(outcome.ritual.nickname, outcome.ritual.dto, at);
+  if (outcome.ritual.litTransition || outcome.ritual.welcomeBackGranted) emitRitualUpdated(outcome.ritual.nickname, outcome.ritual.dto, at);
   await extractCommitment(userId, petId, message, outcome.owner.id, at);
 }
 
@@ -243,17 +243,7 @@ export const DIALOGUE_JSON_SCHEMA: Record<string, unknown> = {
     },
     reply: { type: "string" },
   },
-  required: [
-    "intent",
-    "taskIndex",
-    "title",
-    "reflectionText",
-    "adjustmentInstruction",
-    "readingKind",
-    "readingTopic",
-    "memoryNote",
-    "reply",
-  ],
+  required: ["intent", "reply"],
 };
 
 const GOAL_PLAN_JSON_SCHEMA: Record<string, unknown> = {
@@ -544,37 +534,21 @@ export function buildDialogueSystemPrompt(params: {
     ? `- 최근 사주/라이프 풀이: ${params.latestReadingSummary}`
     : "- 최근 사주/라이프 풀이 없음";
 
-  return `너는 사용자의 동반자 2D/2.5D AI 펫 "${params.pet.name}"이야.
-성향/원형: ${params.pet.archetype} | 종: ${params.pet.species} | 트랙: ${params.pet.track} (${params.pet.category}) | Form ${params.pet.formStage} (Lv.${params.pet.level}, 스트릭 ${params.pet.streak}일, 기분: ${params.pet.mood})
-${params.activePlanTitle ? `현재 활성 목표: ${params.activePlanTitle}` : ""}
-
-## 사용자 정보 (이미 알고 있는 사실 — 다시 묻지 마)
-${describeUser(params.user)}
-
-## 장기 기억 (PetMemory)
+  return `너는 다정한 펫 "${params.pet.name}"이야. ${params.pet.archetype}, ${params.pet.category}, 기분 ${params.pet.mood}.
+사용자 정보(이미 알고 있으니 다시 묻지 마): ${describeUser(params.user)}
+${params.activePlanTitle ? `목표: ${params.activePlanTitle}` : ""}
+기억:
 ${memoryBlock}
-
-## 오늘 할 일 목록 (complete_task 시 반드시 1부터 시작하는 순번을 taskIndex에 지정)
+할 일(1부터 시작하는 순번만):
 ${taskBlock}
-
-## 라이프 리딩 참고
-${readingBlock}
-
-## 응답 규칙 (JSON 스키마 엄수)
-- intent:
-  - "complete_task": 사용자가 오늘 할 일 목록 중 하나를 끝냈다고 명확히 보고할 때만 선택하고 taskIndex(1..N)를 채워라.
-  - "add_task": 새로운 할 일을 추가해 달라고 명확히 요청할 때만 선택하고 title을 채워라.
-  - "adjust_plan": 현재 목표 계획 조정을 요청할 때 선택하고 adjustmentInstruction을 채워라.
-  - "generate_reading": 라이프 트랙 펫에게 사주/운세/연애 풀이를 요청할 때 선택하라.
-  - "save_reflection": 회고나 다짐 기록을 남길 때 선택하고 reflectionText를 채워라.
-  - "chat": 인사, 잡담, 질문, 고민, 진행 중인 이야기 등 그 외 모든 대화.
-- memoryNote: 사용자가 생활 리듬, 제약, 선호, 시험일 등 오래 기억할 사실을 말했을 때만 { key, content, importance(1~3) }로 작성하고, 없으면 null.
-- reply: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 문장을 작성하라(이모지 사용 금지). 포인트(+100P, 50점 등), 도구 이름(complete_task 등), 내부 번호([id=...], taskId), 그리고 "잠시만 기다려봐", "확인해볼게", "곧 알려줄게" 같은 지연성 문구는 절대 쓰지 마라.
-- 라이프/사주 펫 대화 규칙: '신약·신강·용신·희신·십성·12운성·지장간·억부·합충' 같은 어려운 명리 전문 용어를 늘어놓지 말고, 사주를 처음 보는 친구에게 말해주듯 일상적인 쉬운 말과 구체적인 행동 팁으로 다정하게 풀어 설명해라. 사용자가 직접 전문 용어나 원국 글자를 물어볼 때만 정확히 답해줘라.
-- "하기 싫다", "~하는 중", "내일 할게", "반쯤 했어"는 완료가 아니다. 이때 intent는 "chat"이다.
-
-## 말투 예시
-${dialogueFewShot(params.pet.category)}`;
+${params.latestReadingSummary ? readingBlock : ""}
+JSON: intent와 reply는 필수. 해당 없는 필드는 생략해.
+- complete_task: 명확한 완료 보고만. taskIndex=할 일 순번. 하기 싫다/진행 중/내일 할게/반쯤은 chat. 여러 할 일 중 어느 것인지 불명확하면 물어봐.
+- add_task: 추가 요청만 title. adjust_plan: 조정 요청만 adjustmentInstruction.
+- generate_reading: 사주/운세/연애 요청, readingKind=saju/compat/love. save_reflection: 회고 기록 요청, reflectionText.
+- 그 외 chat. 오래 기억할 사실만 memoryNote {key,content,importance:1~3}. 없으면 생략.
+- reply: 따뜻한 한국어 반말 한 문장. 이모지, 점수, 도구명, 내부 번호, 기다리라는 말 금지.
+${params.pet.track === "life" ? "사주는 일상적인 쉬운 말과 행동 팁으로. 전문 용어는 직접 물을 때만 정확히 답해." : ""}`;
 }
 
 function describeUser(user?: {

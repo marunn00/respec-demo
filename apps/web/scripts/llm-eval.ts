@@ -5,7 +5,7 @@
  *
  * judgment suite — dialogue turns:
  *   llm-only  : the model's own intent/taskIndex/memory decision (what we measured before: 4/8)
- *   pipeline  : what ships — deterministic judge first, model only when ambiguous (agent.ts applyRuleJudgment)
+ *   pipeline  : model output followed by deterministic completion/memory verification (applyRuleJudgment)
  * agent suite — tool choice for life-engine scenarios:
  *   llm-raw   : the model's chosen tool
  *   pipeline  : after the policy layer (rejected → rules fallback / do_nothing), i.e. what the pet actually does
@@ -103,6 +103,7 @@ async function runJudgment() {
   let llmOnly = 0;
   let pipeline = 0;
   const lat: number[] = [];
+  const ruleLat: number[] = [];
   const misses: string[] = [];
   const now = kstInstant(EVAL_DATE, "10:00");
   for (const c of cases.judgment) {
@@ -136,7 +137,9 @@ async function runJudgment() {
       intent: "chat", taskIndex: null, title: null, reflectionText: null, adjustmentInstruction: null,
       readingKind: null, readingTopic: null, memoryNote: null, reply: "",
     };
+    const ruleStart = performance.now();
     const piped = applyRuleJudgment(base, todos, judgeCompletion(c.input, todos), extractMemoryFact(c.input, now));
+    ruleLat.push(performance.now() - ruleStart);
     const a = out ? judgmentCorrect(out, c) : false;
     const b = judgmentCorrect(piped, c);
     if (a) llmOnly += 1;
@@ -150,8 +153,10 @@ async function runJudgment() {
   console.log(`  llm-only        ${llmOnly}/${n} (${Math.round((llmOnly / n) * 100)}%)`);
   console.log(`  pipeline(rules) ${pipeline}/${n} (${Math.round((pipeline / n) * 100)}%)`);
   console.log(`  latency mean ${l.mean} ms, p50 ${l.p50} ms, p95 ${l.p95} ms`);
+  const ruleMaxMs = Math.round(Math.max(...ruleLat) * 1000) / 1000;
+  console.log(`  deterministic verification max ${ruleMaxMs} ms (no model call)`);
   for (const m of misses) console.log(`  miss: ${m}`);
-  return { n, jsonOk, llmOnly, pipeline, ...l };
+  return { n, jsonOk, llmOnly, pipeline, ...l, ruleMaxMs };
 }
 
 function scenarioObservation(c: AgentCase): Observation {
