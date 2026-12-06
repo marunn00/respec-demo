@@ -14,6 +14,7 @@ import { buildReplySurface, sajuForUser, weatherFactsFor } from "./surfaces/repl
 import { contextSuggestions, makeSurface, outingSurface } from "./surfaces";
 import { readSurface, surfaceFields, type StoredSurface } from "./surfaces/store";
 import type { ChatActionDto } from "../contracts";
+import { getChatRoomHome } from "./room-home";
 
 const ACTIONS = ["send_message", "show_day", "set_outing_time", "log_water", "submit", "commitment", "open_sheet"];
 function object(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
@@ -160,7 +161,7 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
     }
     if (name === "set_outing_time" && stored!.surface.data && (data.outing_time || data.time)) stored!.surface.data.outing_time = String(data.outing_time ?? data.time);
     stored!.surface.resolved = { label: caption, at: at.toISOString() };
-    const response = { ...result, sourceMessageId: source!.id, sourceSurface: surfaceFields(stored).surface, sourceResolved: stored!.surface.resolved };
+    const response = { ...result, sourceMessageId: source!.id, sourceSurfaceId: stored!.surface.surfaceId, sourceSurface: surfaceFields(stored).surface, sourceResolved: stored!.surface.resolved, home: await getChatRoomHome(userId, petId, at) };
     await runSqliteTx(async tx => {
       await tx.chatMessage.update({ where: { id: source!.id }, data: { surfaceJson: JSON.stringify(stored) } });
       await tx.agentEvent.update({ where: { dedupeKey: key }, data: { result: "completed", reason: caption, payloadJson: JSON.stringify(response) } });

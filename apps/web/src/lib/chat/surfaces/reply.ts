@@ -14,6 +14,7 @@ import type { WeatherFacts } from "../../weather/petCopy";
 import type { CommitmentDto } from "../../contracts";
 import { commitmentSurface, contextSuggestions, makeSurface, mealDraftSurface, mealEntrySurface, sajuSurface, weatherSurface } from ".";
 import type { StoredSurface } from "./store";
+import { airSurface, futureWeatherSurface } from "./room";
 
 export async function weatherFactsFor(user: { locationLat: number; locationLon: number; locationName: string; outingTime: string | null }): Promise<WeatherFacts | null> {
   const cache = await readCachedWeather(cellOf(user.locationLat, user.locationLon));
@@ -41,6 +42,8 @@ export async function buildReplySurface(userId: number, petId: number, input: { 
   }
   if (pet.category === "weather" && (input.intent === "weather_answer" || input.card?.kind === "weather")) {
     const facts = await weatherFactsFor(pet.user);
+    if (/내일|주말/.test(input.question ?? "")) return { surface: futureWeatherSurface(id, facts, at, /주말/.test(input.question ?? "")), suggestions };
+    if (/미세먼지|먼지|공기/.test(input.question ?? "")) return { surface: airSurface(id, facts), suggestions };
     if (facts) return { surface: weatherSurface(id, facts, at), suggestions };
   }
   if (input.card?.kind === "meal_saved") {

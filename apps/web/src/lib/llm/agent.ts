@@ -32,6 +32,7 @@ import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type Memor
 import { PET_VOICE_RULE, PET_VOICE_RULE_SHORT, tamePetText, toBanmal } from "./voice";
 import { cellOf, readCachedWeather } from "../weather/service";
 import { isWeatherQuestion, weatherAnswer, weatherCard } from "../weather/petCopy";
+import { futureWeatherSurface } from "../chat/surfaces/room";
 import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../life/sajuVoice";
 import type { MealDraft } from "../meal/ai";
 import { runMealDialogueTurn } from "../meal/dialogue";
@@ -338,6 +339,7 @@ export interface PetDialogueResult {
   /** 식단 펫: 저장 전 음식 인식 초안 (사용자가 패널에서 확인 후 저장) */
   mealDraft?: MealDraft | null;
   messageId?: number;
+  userMessageId?: number;
   surface?: ChatSurfaceDto | null;
   resolved?: ChatSurfaceDto["resolved"];
   suggestions?: ChatSuggestionDto[];
@@ -964,7 +966,9 @@ export async function runPetDialogue(
       ? { locationName: pet.user.locationName, outingTime: pet.user.outingTime, bundle: cached.bundle, stale: cached.stale }
       : null;
     const at = clockNow();
-    const answer = weatherAnswer(message, facts, at);
+    const weekend = /주말/.test(message) ? futureWeatherSurface("preview", facts, at, true) : null;
+    const dayLines = weekend?.components.flatMap(c => c.type === "Stat" ? [`${c.label}, ${c.value}.`] : []) ?? [];
+    const answer = weekend ? (dayLines.length ? `이번 주말 예보야. ${dayLines.join(" ")}` : "아직 주말 예보는 없어. 새 소식이 오면 같이 보자.") : weatherAnswer(message, facts, at);
     const card = facts ? weatherCard(facts, at) : null;
     const sent = await persistDialogue(userId, petId, message, answer, card ? "오늘 날씨" : null, card, { intent: "weather_answer" });
     return {
