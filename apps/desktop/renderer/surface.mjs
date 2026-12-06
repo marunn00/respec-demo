@@ -630,6 +630,29 @@ export function renderSurfaceElement(
 
   let textIdSeq = 0;
 
+  /** Consecutive stats become one facts list; the first is the lead (same rule as the web renderer). */
+  const groupStats = (parent) => {
+    const kids = [...parent.children];
+    let run = [];
+    const flush = () => {
+      if (run.length === 0) return;
+      const list = doc.createElement("div");
+      list.className = "a2ui-facts";
+      run[0].before(list);
+      run.forEach((el, i) => {
+        el.classList.add("a2ui-fact");
+        if (i === 0 && run.length > 1) el.classList.add("is-lead");
+        list.appendChild(el);
+      });
+      run = [];
+    };
+    for (const k of kids) {
+      if (k.classList && k.classList.contains("a2ui-stat")) run.push(k);
+      else flush();
+    }
+    flush();
+  };
+
   const buildNode = (id, visited, depth) => {
     if (depth > MAX_TREE_DEPTH || visited.has(id)) return null;
     const comp = byId.get(id);
@@ -666,6 +689,7 @@ export function renderSurfaceElement(
           el.appendChild(bar);
         }
         for (const child of renderedChildren) el.appendChild(child);
+        groupStats(el);
         if (surface.resolved) {
           const footer = doc.createElement("div");
           footer.className = "a2ui-resolved";
@@ -690,6 +714,7 @@ export function renderSurfaceElement(
         const el = doc.createElement("div");
         el.className = `a2ui-col${comp.gap === "m" ? " gap-m" : ""}`;
         for (const child of renderedChildren) el.appendChild(child);
+        groupStats(el);
         return el;
       }
 
@@ -701,6 +726,13 @@ export function renderSurfaceElement(
         }
         if (renderedChildren.length === 0) return null;
         const el = doc.createElement("div");
+        const allStats = renderedChildren.length > 1 && renderedChildren.every((c) => c.classList && c.classList.contains("a2ui-stat"));
+        if (allStats && variant !== "board") {
+          el.className = "a2ui-col";
+          for (const child of renderedChildren) el.appendChild(child);
+          groupStats(el);
+          return el;
+        }
         el.className = `a2ui-row${comp.gap === "m" ? " gap-m" : ""}`;
         for (const child of renderedChildren) el.appendChild(child);
         return el;
@@ -794,9 +826,9 @@ export function renderSurfaceElement(
 
       case "Chips": {
         const wrap = doc.createElement("div");
-        wrap.className = "a2ui-chips";
+        wrap.className = `a2ui-chips${depth > 0 ? " in-card" : ""}`;
         wrap.setAttribute("role", "group");
-        wrap.setAttribute("aria-label", "선택지");
+        wrap.setAttribute("aria-label", "이어서 보기");
         for (const opt of comp.options || []) {
           const btn = doc.createElement("button");
           btn.type = "button";

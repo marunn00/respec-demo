@@ -57,7 +57,8 @@ export function MessageBubble({
             <span className="rs-pixel">{item.text}</span>
           </div>
         ) : null}
-        {item.factBadge ? <span className="rs-msg__fact">{item.factBadge}</span> : null}
+        {/* The card already says what it is; the badge only labels plain replies. */}
+        {item.factBadge && !showWideSurface ? <span className="rs-msg__fact">{item.factBadge}</span> : null}
         {children}
         {item.reason ? (
           <button

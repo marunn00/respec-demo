@@ -1074,3 +1074,220 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ───────────────────────── Design pass (lead, v4.3) ─────────────────────────
+   Concept: a card is a slip the pet hands you. One quiet surface, a topic tab on the left edge,
+   the one thing that matters set large in the pixel face, the rest as plain rows. No boxes in boxes. */
+
+.card {
+  --tone: var(--brand);
+  --tone-soft: var(--brand-soft);
+  border-radius: 18px;
+  padding: 14px 16px 12px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 1px 0 var(--line), 0 10px 24px -18px rgba(15, 30, 45, 0.45);
+}
+.card::before {
+  /* topic tab: tells you whose card this is at a glance */
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--tone);
+  opacity: 0.85;
+}
+.card[data-tone="saju"] { --tone: var(--saju); --tone-soft: var(--saju-soft); background: var(--surface); border-color: color-mix(in srgb, var(--saju) 22%, var(--line-2)); }
+.card[data-tone="weather"] { --tone: var(--weather); --tone-soft: var(--weather-soft); background: var(--surface); border-color: color-mix(in srgb, var(--weather) 22%, var(--line-2)); }
+.card[data-tone="meal"] { --tone: var(--meal); --tone-soft: var(--meal-soft); background: var(--surface); border-color: color-mix(in srgb, var(--meal) 20%, var(--line-2)); }
+.card[data-resolved="true"] { box-shadow: none; }
+.card[data-resolved="true"]::before { opacity: 0.35; }
+
+/* Board (pinned 오늘 판) and tool cards sit in the room, not in the thread */
+.cardBoard {
+  border-radius: 16px;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--tone-soft) 38%, var(--surface));
+}
+.cardBoard::before { display: none; }
+.cardTool { box-shadow: 0 12px 28px -16px rgba(15, 30, 45, 0.5); }
+
+/* Card text: title = when/what (quiet), caption = topic tag in the tone colour */
+.card .text_title {
+  font-size: var(--fs-13);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink-2);
+}
+.card .text_caption {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  color: var(--tone);
+  font-size: var(--fs-11);
+  font-weight: 700;
+}
+.card .text_body { font-size: var(--fs-13); color: var(--ink-2); }
+
+/* Facts: consecutive Stats become one list. The first is the lead, set large in the pixel face. */
+.facts {
+  margin: 2px 0 0;
+  display: flex;
+  flex-direction: column;
+}
+.fact {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.fact:first-child { border-top: 0; padding-top: 4px; }
+.factLabel {
+  margin: 0;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--muted);
+}
+.factValue {
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 650;
+  line-height: 1.42;
+  color: var(--ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.factHint {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-12);
+  font-weight: 500;
+  color: var(--muted);
+}
+.factLead {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0 12px;
+}
+.factLead .factLabel { color: var(--tone, var(--brand)); font-weight: 700; }
+.factLead .factValue {
+  font-family: var(--font-pixel);
+  font-size: 1.3rem;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+/* Stats inside a Row stay tiles (side-by-side numbers), but flat */
+.row > .stat {
+  border: 0;
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+/* Card actions: a quiet footer of text buttons, not a second row of pills */
+.chipsInCard {
+  margin: 6px -6px 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  gap: 2px;
+}
+.chipsInCard .chip {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--tone, var(--brand-ink));
+  font-weight: 700;
+}
+.chipsInCard .chip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tone, var(--brand)) 10%, transparent);
+  color: var(--tone, var(--brand-ink));
+  border-color: transparent;
+}
+
+/* Buttons and inputs share one radius below the card's */
+.btn { border-radius: 12px; }
+.btnPrimary { background: var(--tone, var(--brand)); }
+.choiceBtn { border-radius: 12px; }
+.choiceBtnSelected {
+  border-color: var(--tone, var(--brand));
+  background: color-mix(in srgb, var(--tone, var(--brand)) 12%, var(--surface));
+  color: var(--ink);
+}
+.stepper { border: 0; background: var(--surface-2); border-radius: 12px; }
+
+/* Timeline: hours as a quiet strip; the hour that matters is tinted, not boxed */
+.timelineItem {
+  border: 0;
+  background: var(--surface-2);
+  border-radius: 12px;
+  min-width: 64px;
+}
+.timelineItemEmphasis {
+  background: color-mix(in srgb, var(--weather) 16%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--weather) 40%, transparent);
+}
+
+.resolvedFooter { color: var(--muted); }
+
+/* Board: the dock is already the container, so the board card drops its own chrome */
+.cardBoard {
+  padding: 2px 2px 4px;
+  border: 0;
+  background: transparent;
+}
+.cardBoard .text_caption { padding: 2px 8px; }
+.cardBoard .row > .stat { padding: 8px 10px; }
+.cardBoard .row > .stat .statValue { font-size: var(--fs-13); }
+.cardBoard .row > .stat .statLabel { font-size: 10.5px; }
+
+/* Slots (meal day / date strip): lighter, one line, state shown by fill not by borders everywhere */
+.slotItem {
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--surface-2);
+}
+.slotDone {
+  background: color-mix(in srgb, var(--room-accent, var(--brand)) 14%, var(--surface));
+  border-color: transparent;
+}
+.slotNow {
+  background: var(--surface);
+  border: 1.5px solid var(--room-accent, var(--brand));
+  box-shadow: none;
+}
+.slotEmpty {
+  background: transparent;
+  border: 1px dashed var(--line-2);
+}
+
+.card .text_title { font-size: var(--fs-15); color: var(--ink); }
+.divider:has(+ .chipsInCard) { display: none; }
+.card > .divider, .column > .divider { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+
+/* Once acted on, a card keeps its facts and drops its controls; the footer says what happened. */
+.card[data-resolved="true"] .btn,
+.card[data-resolved="true"] .chipsInCard,
+.card[data-resolved="true"] .stepBtn { display: none; }
+.card[data-resolved="true"] .resolvedFooter {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  background: transparent;
+}
+.slotCell { display: flex; flex: 1 0 68px; min-width: 0; }
+.slotCell > .slotItem { flex: 1 1 auto; width: 100%; }

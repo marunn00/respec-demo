@@ -328,17 +328,44 @@ export function SurfaceRenderer({
     const nextVisited = new Set(visited);
     nextVisited.add(id);
 
-    const renderChildren = (childIds: string[]) =>
-      childIds
-        .map((cid) => {
-          const rendered = renderNode(cid, nextVisited, depth + 1);
-          return rendered ? <React.Fragment key={cid}>{rendered}</React.Fragment> : null;
-        })
-        .filter((node): node is React.ReactElement => node !== null);
+    const renderChildren = (childIds: string[], opts: { groupFacts?: boolean } = {}) => {
+      const out: React.ReactElement[] = [];
+      let facts: Extract<ChatComponentDto, { type: "Stat" }>[] = [];
+      const flushFacts = () => {
+        if (facts.length === 0) return;
+        const group = facts;
+        facts = [];
+        out.push(
+          <dl key={`facts-${group[0].id}`} className={styles.facts} data-count={group.length}>
+            {group.map((f, i) => (
+              <div key={f.id} className={`${styles.fact} ${i === 0 && group.length > 1 ? styles.factLead : ""}`}>
+                <dt className={styles.factLabel}>{f.label}</dt>
+                <dd className={styles.factValue}>
+                  {f.value}
+                  {f.hint ? <span className={styles.factHint}>{f.hint}</span> : null}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        );
+      };
+      for (const cid of childIds) {
+        const c = byId.get(cid);
+        if (opts.groupFacts && c && c.type === "Stat" && !visited.has(cid)) {
+          facts.push(c);
+          continue;
+        }
+        flushFacts();
+        const rendered = renderNode(cid, nextVisited, depth + 1);
+        if (rendered) out.push(<React.Fragment key={cid}>{rendered}</React.Fragment>);
+      }
+      flushFacts();
+      return out;
+    };
 
     switch (comp.type) {
       case "Card": {
-        const children = renderChildren(comp.children);
+        const children = renderChildren(comp.children, { groupFacts: true });
         if (children.length === 0) return null;
         return (
           <section
@@ -365,7 +392,7 @@ export function SurfaceRenderer({
       }
 
       case "Column": {
-        const children = renderChildren(comp.children);
+        const children = renderChildren(comp.children, { groupFacts: true });
         if (children.length === 0) return null;
         return (
           <div className={`${styles.column} ${comp.gap === "m" ? styles.columnGapM : ""}`}>
@@ -375,6 +402,12 @@ export function SurfaceRenderer({
       }
 
       case "Row": {
+        // In a message card, a row of facts reads better as one list than as tiles; boards keep tiles.
+        const allStats = comp.children.length > 1 && comp.children.every((cid) => byId.get(cid)?.type === "Stat");
+        if (allStats && variant === "message") {
+          const facts = renderChildren(comp.children, { groupFacts: true });
+          return facts.length > 0 ? <>{facts}</> : null;
+        }
         const children = renderChildren(comp.children);
         if (children.length === 0) return null;
         return (
@@ -454,7 +487,7 @@ export function SurfaceRenderer({
 
       case "Chips":
         return (
-          <div className={styles.chips} role="group" aria-label="선택지">
+          <div className={`${styles.chips} ${depth > 0 ? styles.chipsInCard : ""}`} role="group" aria-label="이어서 보기">
             {comp.options.map((opt, idx) => (
               <button
                 key={`${opt.label}-${opt.action.name}-${idx}`}
