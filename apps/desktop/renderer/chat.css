@@ -1739,9 +1739,12 @@ html, body { overflow-x: clip; }
 .a2ui-tile:hover:not(:disabled) { background: var(--surface-2); }
 .a2ui-tile:active:not(:disabled) { transform: translateY(2px); border-bottom-width: 1px; }
 .a2ui-tile svg { color: var(--room-accent, var(--brand)); }
-.a2ui-stepper-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
-.a2ui-stepper-row > .a2ui-stepper { flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; }
+.a2ui-stepper-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.a2ui-stepper-row > .a2ui-stepper { flex-direction: column; align-items: stretch; gap: 4px; padding: 6px 4px; }
 .a2ui-stepper-row .a2ui-stepper-label { text-align: center; font-size: 11px; color: var(--muted); }
+.a2ui-stepper-row .a2ui-stepper-ctrl { flex-direction: column-reverse; align-items: stretch; gap: 4px; }
+.a2ui-stepper-row .a2ui-step-btn { width: 100%; min-height: 36px; }
+.a2ui-stepper-row .a2ui-stepper-val { min-width: 0; text-align: center; font-family: "Galmuri11", var(--font-pixel, monospace); font-size: 16px; }
 .a2ui-btn.primary { border: 0; border-bottom: 3px solid color-mix(in srgb, var(--brand) 62%, var(--ink)); }
 .a2ui-btn.primary:active:not(:disabled) { transform: translateY(2px); border-bottom-width: 1px; }
 .a2ui-btn:not(.primary) { border: 0; background: transparent; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }

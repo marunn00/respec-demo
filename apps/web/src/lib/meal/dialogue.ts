@@ -80,7 +80,7 @@ function answerFoodQuestion(message: string, showKcal: boolean, mine: readonly F
   const parts = hits.map(({ f }) => {
     const n = itemNutrition(f.code, 1, mine);
     const kcal = showKcal ? ` 약 ${n.kcal}kcal,` : "";
-    return `${f.name} 1인분(${n.grams}g)은${kcal} 탄수화물 ${n.carbG}g · 단백질 ${n.proteinG}g · 지방 ${n.fatG}g · 당류 ${n.sugarG}g · 나트륨 ${n.sodiumMg}mg 정도야`;
+    return `${f.name} 1인분(${n.grams}g)은${kcal} 탄수화물 ${n.carbG}g, 단백질 ${n.proteinG}g, 지방 ${n.fatG}g, 당류 ${n.sugarG}g, 나트륨 ${n.sodiumMg}mg 정도야`;
   });
   return `${parts.join(". ")}. 숫자는 대략이라 참고만 해 줘.`;
 }
@@ -155,7 +155,7 @@ export async function runMealDialogueTurn(params: {
     return {
       intent: "meal_water",
       reply: r.reward ? "오늘 마실 만큼 다 마셨어. 이제는 목마를 때만 마셔도 돼." : "꿀꺽, 물 기록했어.",
-      factBadge: r.reward ? `물 ${waterMl}mL · +${r.reward.rewardPoints}P` : `물 ${waterMl}mL`,
+      factBadge: r.reward ? `물 ${waterMl}mL +${r.reward.rewardPoints}P` : `물 ${waterMl}mL`,
       source: "template",
     };
   }

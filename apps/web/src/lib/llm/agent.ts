@@ -738,7 +738,7 @@ async function executeDialogueIntent(params: {
       }
       return {
         effectiveIntent: "complete_task",
-        factBadge: `+${outcome.rewardPoints}P · XP +${outcome.rewardXp}`,
+        factBadge: `+${outcome.rewardPoints}P`,
         replyOverride: null,
       };
     }
@@ -812,7 +812,7 @@ async function executeDialogueIntent(params: {
         effectiveIntent: "generate_reading",
         factBadge: (() => {
           const label = reading.reading.kind === "saju" ? "오늘의 기운" : "궁합 풀이";
-          return reading.rewarded ? `+${reading.rewardPoints}P · ${label}` : label;
+          return reading.rewarded ? `${label} +${reading.rewardPoints}P` : label;
         })(),
         replyOverride: formatDialogueLifeReadingReply(reading, message),
         skipSanitize: true,
@@ -837,7 +837,7 @@ async function executeDialogueIntent(params: {
           effectiveIntent: outcome.alreadyCompleted ? "chat" : "save_reflection",
           factBadge: outcome.alreadyCompleted
             ? null
-            : `+${outcome.rewardPoints}P · XP +${outcome.rewardXp}`,
+            : `+${outcome.rewardPoints}P`,
           replyOverride: null,
         };
       }

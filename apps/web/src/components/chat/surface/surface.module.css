@@ -1426,10 +1426,13 @@
 @media (prefers-reduced-motion: reduce) { .tile, .btnPrimary { transition: none; } }
 
 /* 년·월·일 steppers in one row; each stacks its label over − value + */
-.stepperRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
-.stepperRow > .stepper { flex-direction: column; align-items: stretch; padding: 8px; gap: 6px; }
-.stepperRow > .stepper .stepperLabel { font-size: var(--fs-12); color: var(--muted); text-align: center; }
-.stepperRow > .stepper .stepperCtrl { justify-content: space-between; }
+.stepperRow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+/* birth date: three dials, + on top, the number in the middle, - below (fits a 390px phone) */
+.stepperRow > .stepper { flex-direction: column; align-items: stretch; min-height: 0; padding: 8px 4px; gap: 4px; }
+.stepperRow > .stepper .stepperLabel { flex: none; text-align: center; font-size: var(--fs-12); font-weight: 600; color: var(--muted); }
+.stepperRow > .stepper .stepperCtrl { flex-direction: column-reverse; align-items: stretch; gap: 4px; }
+.stepperRow > .stepper .stepBtn { width: 100%; min-height: 44px; }
+.stepperRow > .stepper .stepperValue { min-width: 0; padding: 4px 0; font-family: var(--font-pixel, inherit); font-size: 18px; font-weight: 400; }
 
 /* v5: an older card folds to one quiet line under the pet's sentence */
 .fold {
