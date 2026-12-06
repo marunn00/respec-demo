@@ -8,6 +8,7 @@ import { useSheets } from "@/components/shell/sheetsContext";
 import { Icon } from "@/components/shell/Icon";
 import { fetchSajuView } from "@/components/saju/api";
 import { DecorEditor } from "@/components/room/DecorEditor";
+import { openDecorStudio } from "@/components/decor";
 import { draftFromRoom } from "@/components/room/decorModel";
 import {
   extractMealRoomContext,
@@ -145,7 +146,7 @@ export function RoomView({ pet }: { pet: PetSummary }) {
           <button type="button" className="rs-btn rs-btn--primary" style={{ background: color }} onClick={primary.run}>
             <Icon name={primary.icon} size={18} /> {primary.label}
           </button>
-          <button type="button" className="rs-btn rs-btn--soft" onClick={() => village.setDecorOn(true)}>
+          <button type="button" className="rs-btn rs-btn--soft" onClick={() => openDecorStudio({ petId: pet.id, scope: "room" })}>
             <Icon name="pencil" size={18} /> 꾸미기
           </button>
         </div>
