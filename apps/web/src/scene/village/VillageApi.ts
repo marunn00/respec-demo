@@ -22,7 +22,7 @@ import { renderItemThumbnail as renderCatalogThumbnail } from "./itemThumbnailer
 import type { WaterGaugeInfo } from "../mealScene";
 import { Bursts, type BurstKind } from "./effects";
 import { WorldPickups } from "./collectibles";
-import { clampBubblesToViewport, DialogueCoordinator, safeRoofAnchor, setActivityLayout } from "./activities";
+import { clampBubblesToViewport, DialogueCoordinator, renderBubbleOverlay, safeRoofAnchor, setActivityLayout } from "./activities";
 import { ensurePixelFontLoaded, resolvePixelFontFamily } from "./activityArt";
 import { CozyAudio } from "../audio/CozyAudio";
 import { insetShift, panTargetFor, PixelPipeline, quantizeZoom } from "./pixelPipeline";
@@ -1595,7 +1595,7 @@ class VillageEngine implements VillageEngineApi {
       this.room.update(dt, this.cam.yaw, this.lighting);
       this.roomVfx?.update(dt);
       this.roomBursts?.update(dt);
-      clampBubblesToViewport(this.camera, this.pipe, this.width, this.height, this.insets, this.dpr, []);
+      clampBubblesToViewport(this.camera, this.pipe, this.width, this.height, this.insets, this.dpr, [], this.room.scene);
       scene = this.room.scene;
     } else {
       const px = 1 / this.densityVillage;
@@ -1680,7 +1680,8 @@ class VillageEngine implements VillageEngineApi {
         this.height,
         this.insets,
         this.dpr,
-        this.world.props?.chimneys ?? []
+        this.world.props?.chimneys ?? [],
+        this.world.scene
       );
       this.pickups.update(rm ? 0 : this.elapsed, rm, px);
       this.villageVfx.update(dt);
@@ -1705,6 +1706,7 @@ class VillageEngine implements VillageEngineApi {
 
   private renderActiveFrame(scene: THREE.Scene): void {
     this.pipe.render(this.renderer, scene);
+    renderBubbleOverlay(this.renderer, this.width, this.height);
     const r = this.wipe.mat.uniforms.uR.value as number;
     if (this.wipeAnim || r < Math.hypot(this.aspect, 1) / 2) {
       this.renderer.clearDepth();

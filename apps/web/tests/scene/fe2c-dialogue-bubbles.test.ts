@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, it, expect } from "vitest";
 import type { VillagePetInput } from "@/lib/contracts";
 import {
   computeBubbleClampShift,
+  computeBubbleMaxLinePx,
+  computeBubblePixelScale,
   resolveBubbleOverlaps,
   resolveChatPairs,
   safeRoofAnchor,
@@ -380,5 +382,20 @@ describe("plaza adjacent bubble de-overlap & stacking", () => {
       insets
     );
     expect(a[0].top < a[1].top).toBe(b[0].top < b[1].top);
+  });
+
+  it("keeps bubble text at ~12 CSS px across 390 and 1440 regardless of camera zoom or integer DPR", () => {
+    for (const dpr of [1, 2, 3]) {
+      const scale = computeBubblePixelScale(dpr);
+      expect(scale).toBe(1);
+      expect(BUBBLE_FONT_PX * scale).toBe(12);
+    }
+    const fracScale = computeBubblePixelScale(1.5);
+    expect(Number.isInteger(fracScale * 1.5)).toBe(true);
+    expect(BUBBLE_FONT_PX * fracScale).toBeLessThanOrEqual(16);
+
+    expect(computeBubbleMaxLinePx(370, 1)).toBe(BUBBLE_MAX_LINE_PX);
+    expect(computeBubbleMaxLinePx(900, 1)).toBe(BUBBLE_MAX_LINE_PX);
+    expect(computeBubbleMaxLinePx(112, 1)).toBeGreaterThanOrEqual(72);
   });
 });
