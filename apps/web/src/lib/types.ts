@@ -25,7 +25,13 @@ export type UserEventType =
   | "water_logged"
   | "life_state_changed"
   | "inbox_updated"
-  | "weather_updated";
+  | "weather_updated"
+  // v4 game loop (docs/v4/plan.md)
+  | "pet_progressed"
+  | "ritual_updated"
+  | "collection_unlocked"
+  | "gift_found"
+  | "commitment_updated";
 
 export interface UserEvent {
   type: UserEventType;

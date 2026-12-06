@@ -20,7 +20,16 @@ export interface PetLifeStateDto {
   lastContactAt: string | null;
   contactsToday: number;
   /** Pet's own plan for today (agent). Optional until W4 lands. */
-  agenda?: { at: string; intent: string; why?: string; done: boolean }[];
+  agenda?: {
+    at: string;
+    intent: string;
+    why?: string;
+    /** Kept for compatibility: true only when status === "done". */
+    done: boolean;
+    /** v4: honest completion. Time passing never makes an item "done". */
+    status?: AgendaStatus;
+    commitmentId?: number | null;
+  }[];
   /** Last autonomous action and why (agent transparency). */
   lastAction?: { tool: string; reason: string; at: string; source: "agent" | "rules" };
   /** Current life-sim activity and needs (optional until the activity system lands). */
@@ -70,6 +79,11 @@ export interface VillagePetInput {
   location: VillageLocation;
   routineSlot: RoutineSlot;
   hasUnread: boolean; // shows "!" above the pet
+  /** v4: appearance parity with the 2D avatar (rare palettes, traits, worn items). */
+  genome?: { paletteId: string; rarity: string; traits: string[] } | null;
+  wearables?: { head: string | null; face: string | null; back: string | null } | null;
+  /** v4: bond level 1..10 (engine may show small flourishes at higher bond). */
+  bondLevel?: number;
   /** Current life-sim activity (from PetLifeStateDto.activity) for the engine to animate. */
   activity?: {
     kind: PetActivityKind;
@@ -77,6 +91,11 @@ export interface VillagePetInput {
     emote?: string | null;
     thought?: string | null;
     withPetId?: number | null;
+    /** v4: short spoken line for pet-to-pet ping-pong (반말, ≤20 chars, no emoji). */
+    dialogueLine?: string | null;
+    /** v4: shared plan between pets (BE-1 society). */
+    sharedPlanId?: number | null;
+    role?: string | null;
   } | null;
 }
 
@@ -126,6 +145,22 @@ export interface VillageEngineApi {
     petId: number,
     decor: { skinId: string; yard?: { itemId: string; x: number; z: number; rotation: number }[] }
   ): void;
+  // v4 (docs/v4/plan.md)
+  /** Real calendar season / 24 solar terms / festival (from GET /api/season/now). */
+  setSeason?(s: { season: Season; solarTermKey: string; festivalId: string | null }): void;
+  /** Gifts pets brought home (shown in front of the pet's house until claimed). */
+  setGifts?(gifts: { id: number; petId: number; itemKey: string }[]): void;
+  onGiftTap?(cb: (giftId: number) => void): () => void;
+  /** Today's world collectibles spawned on the island (tap to collect). */
+  setCollectibles?(items: { id: string; itemKey: string; tileX: number; tileZ: number }[]): void;
+  onCollectibleTap?(cb: (id: string) => void): () => void;
+  /** Plaza notice board (opens today's 한판 / news). */
+  onBoardTap?(cb: () => void): () => void;
+  /** 64px pixel thumbnail (data URL) of a catalog item for drawers and the collection book. */
+  renderItemThumbnail?(itemId: string, size?: number): Promise<string | null>;
+  setAudioEnabled?(on: boolean): void;
+  /** Pixel-framed PNG (data URL) of the current view. */
+  capturePostcard?(): Promise<string | null>;
 }
 
 /** Chat message items (GET /api/pets/[id]/chat) gain optional agent transparency fields (UX §12.1). */
@@ -231,4 +266,151 @@ export interface UserLocationDto {
   lon: number;
   source: "city" | "device";
   outingTime: string | null; // "HH:MM" KST, for umbrella alerts
+}
+
+// ───────────────────────── v4 contracts (docs/v4/plan.md) ─────────────────────────
+// Owners: BE-1 = agent/commitments/decisions/preferences/memories; BE-2 = progression/rituals/season/collections/gifts/wallet.
+
+export type AgendaStatus = "planned" | "waiting" | "done" | "missed" | "skipped";
+
+/** A small promise the pet made with the owner that carries across days. */
+export type CommitmentStatus =
+  | "proposed" | "accepted" | "running" | "waiting" | "succeeded" | "skipped" | "expired" | "failed" | "cancelled";
+
+/** GET /api/pets/[id]/commitments?nickname= → { ok, commitments: CommitmentDto[] }
+ *  POST /api/pets/[id]/commitments { nickname, commitmentId, action: "accept" | "snooze" | "cancel" } → { ok, commitment } */
+export interface CommitmentDto {
+  id: number;
+  petId: number;
+  title: string; // "점심 사진 남기기"
+  goal: string | null; // "이번 주 점심 기록 3번"
+  windowStart: string; // ISO
+  windowEnd: string; // ISO
+  status: CommitmentStatus;
+  progress: { done: number; target: number } | null;
+  nextCheckAt: string | null;
+  /** What proved it (e.g. "12:41 점심 기록"), only when succeeded. */
+  evidence: string | null;
+  createdAt: string;
+  acceptedAt: string | null;
+}
+
+/** Why a pet acted (or stayed quiet). GET /api/pets/[id]/decisions/[messageId]?nickname= → { ok, decision } */
+export interface DecisionReceiptDto {
+  id: number;
+  petId: number;
+  at: string;
+  intent: string; // "lunch_checkin"
+  reason: string; // one-line Korean (해요체)
+  source: "agent" | "rules";
+  evidence: { kind: string; label: string; observedAt?: string | null }[]; // label: "오늘 점심 기록 0건"
+  policyChecks: string[]; // "하루 연락 1/4", "조용한 시간 아님"
+  result: "sent" | "inbox_only" | "deferred" | "coalesced" | "dropped" | "waited";
+  nextCheckAt: string | null;
+  commitmentId: number | null;
+  canReduce: boolean;
+}
+
+export type AutonomyLevel = "quiet" | "balanced" | "proactive";
+
+/** GET/PATCH /api/pets/[id]/preferences { nickname, ...partial } → { ok, preferences } */
+export interface PetPreferencesDto {
+  autonomyLevel: AutonomyLevel;
+  quietStartHour: number; // 0..23 KST, default 23
+  quietEndHour: number; // default 7
+  mutedIntents: { intent: string; label: string; until: string }[];
+}
+
+/** GET/POST/PATCH/DELETE /api/pets/[id]/memories → { ok, memories: PetMemoryDto[] } */
+export interface PetMemoryDto {
+  id: number;
+  content: string; // "사진으로 남기는 게 편하대"
+  kind: "fact" | "preference" | "reflection" | "hypothesis";
+  source: "owner" | "pet";
+  createdAt: string;
+  editable: boolean;
+}
+
+/** GET /api/pets/[id]/progression?nickname= → { ok, progression } */
+export interface PetProgressionDto {
+  petId: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  bondLevel: number; // 1..10
+  bondXp: number;
+  bondToNext: number;
+  formStage: number;
+  nextFormHint: string | null; // "밤에 기록을 3번 더 하면 별빛 형질"
+  /** Recent sources of growth for the UI: "식사 기록 +12" */
+  recent: { label: string; xp: number; bondXp: number; at: string }[];
+}
+
+export type RitualLampId = "energy" | "meal" | "talk";
+
+/** Daily 3-lamp ritual with forgiving streak. GET /api/rituals/today?nickname= ; POST /api/rituals/weekly-claim { nickname } */
+export interface RitualTodayDto {
+  date: string; // YYYY-MM-DD KST
+  lamps: { id: RitualLampId; label: string; done: boolean; petId: number | null; hint: string }[];
+  /** Days in a row with at least one lamp lit (shields cover missed days). */
+  warmth: number;
+  shields: number; // 0..2, refills weekly
+  week: { date: string; lit: number; shielded: boolean }[]; // Mon..Sun
+  weeklyClaimable: boolean;
+  welcomeBack: boolean; // returning after a gap: warm copy, small bonus
+}
+
+export type Season = "spring" | "summer" | "autumn" | "winter";
+
+/** GET /api/season/now → { ok, season: SeasonDto } */
+export interface SeasonDto {
+  date: string;
+  season: Season;
+  solarTerm: { key: string; name: string; startsAt: string };
+  nextSolarTerm: { key: string; name: string; startsAt: string; daysLeft: number };
+  holiday: { key: string; name: string } | null;
+  festivalId: string | null; // e.g. "chuseok_lanterns", "dongji_patjuk", "first_snow"
+}
+
+export type CollectionKind = "creature" | "constellation" | "seasonal" | "food" | "keepsake" | "saju_card";
+
+export interface CollectionEntryDto {
+  kind: CollectionKind;
+  itemKey: string;
+  name: string;
+  rarity: 1 | 2 | 3;
+  count: number;
+  discoveredAt: string;
+  note: string | null; // pet's memo: "비 오는 날 강가에서 콩이가 찾았어"
+  petId: number | null;
+}
+
+/** GET /api/collections?nickname= → { ok, entries, catalog } (catalog lists undiscovered slots with hints) */
+export interface CollectionDto {
+  entries: CollectionEntryDto[];
+  catalog: { kind: CollectionKind; itemKey: string; name: string; rarity: 1 | 2 | 3; hint: string; seasonal: Season | null }[];
+}
+
+/** Gifts pets bring home after activities. GET /api/gifts?nickname= ; POST /api/gifts/[id]/claim { nickname } → { ok, entry, reward } */
+export interface PetGiftDto {
+  id: number;
+  petId: number;
+  itemKey: string;
+  name: string;
+  note: string;
+  foundAt: string;
+  claimed: boolean;
+}
+
+export interface RewardDto {
+  points: number;
+  clovers: number;
+  xp?: number;
+  bondXp?: number;
+}
+
+/** Wallet: points (별조각) and clovers (네잎, rare decor/collection only). Never purchasable. */
+export interface WalletDto {
+  points: number;
+  clovers: number;
 }
