@@ -243,6 +243,16 @@ export function buildCalendarMonthGrid(year, monthIndex) {
 export function extractBoardSummary(board) {
   if (!board || !Array.isArray(board.components)) return "";
   const parts = [];
+  // Same rule as the web: meal boards by slot + water, others by their first facts.
+  const isMealBoard = board.components.some((c) => c.type === "Cups");
+  if (!isMealBoard) {
+    const line = board.components
+      .filter((c) => c.type === "Stat" && c.value)
+      .slice(0, 2)
+      .map((c) => String(c.value).trim())
+      .filter(Boolean);
+    if (line.length > 0) return line.join(", ");
+  }
   for (const c of board.components) {
     if (c.type === "Slots" && Array.isArray(c.items) && c.items.length > 0) {
       const doneCount = c.items.filter((it) => it.state === "done").length;

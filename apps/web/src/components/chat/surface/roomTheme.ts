@@ -178,6 +178,16 @@ export function extractBoardSummary(board: ChatSurfaceDto | null | undefined): s
   if (!board || !Array.isArray(board.components)) return "";
   const parts: string[] = [];
 
+  // Meal boards summarise by slot + water; other boards (saju date strip, weather) by their facts.
+  const isMealBoard = board.components.some((c) => c.type === "Cups");
+  if (!isMealBoard) {
+    const facts = board.components.filter(
+      (c): c is Extract<typeof c, { type: "Stat" }> => c.type === "Stat" && Boolean(c.value)
+    );
+    const line = facts.slice(0, 2).map((f) => f.value.trim()).filter(Boolean);
+    if (line.length > 0) return line.join(", ");
+  }
+
   for (const c of board.components) {
     if (c.type === "Slots" && c.items.length > 0) {
       const doneCount = c.items.filter((it) => it.state === "done").length;
