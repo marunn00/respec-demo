@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { subj } from "./life/activity/diary";
 import { kstDateKey, kstInstant, now as clockNow, shiftKstDate } from "./life/clock";
 import { ageFromBirthYear, isMealMinor } from "./meal/targets";
 import { countLitLamps, kstWeekStart } from "./rituals";
@@ -167,6 +168,13 @@ function pickTopDiaryMoments(
   }));
 }
 
+function withGwa(word: string): string {
+  const ch = word.trim().slice(-1);
+  const code = ch.charCodeAt(0);
+  const hasBatchim = code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 !== 0;
+  return `${word}${hasBatchim ? "과" : "와"}`;
+}
+
 function buildPetSummaryLine(
   pet: { id: number; name: string; category: string },
   counts: {
@@ -179,44 +187,47 @@ function buildPetSummaryLine(
     chats: number;
   }
 ): string {
+  const petSubj = subj(pet.name);
+  const petWith = withGwa(pet.name);
+
   if (pet.category === "saju" || pet.category === "compat" || pet.category === "love") {
     if (counts.readings > 0) {
-      return `${pet.name}와 오늘의 기운을 ${counts.readings}번 살피며 차분한 한 주를 보냈어요.`;
+      return `${petWith} 오늘의 기운을 ${counts.readings}번 살피며 차분한 한 주를 보냈어요.`;
     }
     if (counts.chats > 0) {
-      return `${pet.name}와 ${counts.chats}번 마음을 나누며 곁을 지킨 한 주였어요.`;
+      return `${petWith} ${counts.chats}번 마음을 나누며 곁을 지킨 한 주였어요.`;
     }
-    return `${pet.name}가 관측대에서 다정한 별빛을 모아 기다리고 있어요.`;
+    return `${petSubj} 관측대에서 다정한 별빛을 모아 기다리고 있어요.`;
   }
 
   if (pet.category === "meal" || pet.category === "diet") {
     // Strictly no body weights, calories, or portion numbers in summary templates.
     if (counts.meals > 0 && counts.water > 0) {
-      return `${pet.name}와 ${counts.meals}번의 식탁과 ${counts.water}번의 물 한 잔을 다정하게 챙겼어요.`;
+      return `${petWith} ${counts.meals}번의 식탁과 ${counts.water}번의 물 한 잔을 다정하게 챙겼어요.`;
     }
     if (counts.meals > 0) {
-      return `${pet.name}와 ${counts.meals}번의 포근한 식사 기록을 함께 남겼어요.`;
+      return `${petWith} ${counts.meals}번의 포근한 식사 기록을 함께 남겼어요.`;
     }
     if (counts.diary > 0) {
-      return `${pet.name}가 부엌과 텃밭에서 부지런히 작은 추억 ${counts.diary}개를 만들었어요.`;
+      return `${petSubj} 부엌과 텃밭에서 부지런히 작은 추억 ${counts.diary}개를 만들었어요.`;
     }
-    return `${pet.name}가 따뜻한 주방에서 다음 식사 이야기를 기다리고 있어요.`;
+    return `${petSubj} 따뜻한 주방에서 다음 식사 이야기를 기다리고 있어요.`;
   }
 
   if (pet.category === "weather") {
     if (counts.weather > 0) {
-      return `${pet.name}와 ${counts.weather}번 오늘 하늘빛을 확인하며 외출 채비를 맞췄어요.`;
+      return `${petWith} ${counts.weather}번 오늘 하늘빛을 확인하며 외출 채비를 맞췄어요.`;
     }
     if (counts.gifts > 0) {
-      return `${pet.name}가 바람 따라 섬을 돌며 작은 선물 ${counts.gifts}개를 찾아왔어요.`;
+      return `${petSubj} 바람 따라 섬을 돌며 작은 선물 ${counts.gifts}개를 찾아왔어요.`;
     }
-    return `${pet.name}가 맑은 날도 흐린 날도 하늘 소식을 전해 줄 준비를 하고 있어요.`;
+    return `${petSubj} 맑은 날도 흐린 날도 하늘 소식을 전해 줄 준비를 하고 있어요.`;
   }
 
   if (counts.diary > 0) {
-    return `${pet.name}와 별숲 섬에서 ${counts.diary}개의 작은 하루 조각을 모았어요.`;
+    return `${petWith} 별숲 섬에서 ${counts.diary}개의 작은 하루 조각을 모았어요.`;
   }
-  return `${pet.name}가 이번 주도 곁에서 조용히 응원을 보내고 있어요.`;
+  return `${petSubj} 이번 주도 곁에서 조용히 응원을 보내고 있어요.`;
 }
 
 function buildNextWeekSuggestion(params: {
