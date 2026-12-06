@@ -1570,11 +1570,10 @@ input:focus-visible {
 .a2ui-card.is-board { border: 0; box-shadow: none; padding: 2px; background: transparent; }
 .a2ui-card.is-board::before { display: none; }
 .a2ui-card .a2ui-text.style-caption {
+  /* v5: a caption is a quiet label, not a pill */
   align-self: flex-start;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--tone) 13%, transparent);
-  color: var(--tone);
+  padding: 0;
+  color: var(--muted);
   font-size: 11px;
   font-weight: 700;
 }

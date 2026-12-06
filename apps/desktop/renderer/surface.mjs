@@ -785,13 +785,8 @@ export function renderSurfaceElement(
         const variant = comp.style || "body";
         const el = doc.createElement(variant === "title" ? "h4" : "p");
         el.className = `a2ui-text style-${variant}`;
-        if (variant === "caption" && cardTone && TONE_ICON[cardTone]) {
-          const ic = createSvgIcon(doc, TONE_ICON[cardTone], 12);
-          if (ic) el.appendChild(ic);
-          el.appendChild(doc.createTextNode(comp.text || ""));
-        } else {
-          el.textContent = comp.text || "";
-        }
+        // v5: captions are plain text (no icon chip)
+        el.textContent = comp.text || "";
         return el;
       }
 
@@ -1698,6 +1693,12 @@ export function renderSurfaceElement(
   const rootComp = byId.get(surface.root);
   const el = buildNode(surface.root, new Set(), 0);
   if (!el) return null;
+  // Steppers can arrive under any container (tool panels too): pair every run into one dial row.
+  const stepParents = new Set();
+  (typeof el.querySelectorAll === "function" ? el.querySelectorAll(".a2ui-stepper") : []).forEach((st) => {
+    if (st.parentElement && !st.parentElement.classList.contains("a2ui-stepper-row")) stepParents.add(st.parentElement);
+  });
+  stepParents.forEach((p) => groupStats(p));
   if (surface.resolved && rootComp && rootComp.type !== "Card") {
     const card = doc.createElement("section");
     card.className = "a2ui-card";
