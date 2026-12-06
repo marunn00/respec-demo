@@ -218,7 +218,9 @@ test("desktop surface.mjs normalizes wire data and renders all 18 catalog types,
   });
 
   const buttons = collectNodes(dom, (n) => n.tagName === "BUTTON");
-  assert.ok(buttons.length >= 8);
+  // Reply cards drop their in-card chip row (suggestions under the message carry the next step),
+  // so only the card's own controls remain: steppers, slot choices and the save/fix buttons.
+  assert.ok(buttons.length >= 4);
   const saveBtn = buttons.find((b) => b.textContent === "저장");
   assert.ok(saveBtn && !saveBtn.disabled);
   // Trigger click listener cleanly
