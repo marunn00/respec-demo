@@ -360,7 +360,7 @@ export async function playClashToday(
       });
 
       const isAheadOrTied = sim.ownerTotal >= sim.challengerTotal;
-      const reward: RewardDto = {
+      let reward: RewardDto = {
         points: isAheadOrTied ? 25 : 15,
         clovers: isAheadOrTied ? 2 : 1,
         xp: 15,
@@ -458,6 +458,12 @@ export async function playClashToday(
           at,
         });
         unlockedCard = unlockedInfo.entry;
+        if (unlockedInfo.bonusClovers > 0) {
+          reward = {
+            ...reward,
+            clovers: reward.clovers + unlockedInfo.bonusClovers,
+          };
+        }
 
         await tx.pointLog.create({
           data: {

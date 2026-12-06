@@ -627,7 +627,7 @@ async function persistLifeReadingWithCap(params: {
         rewardPoints: txResult.outcome.rewardPoints,
         rewardXp: txResult.outcome.rewardXp,
       },
-      ts: new Date().toISOString(),
+      ts: clockNow().toISOString(),
     });
     if (txResult.progressed) {
       emitPetProgressed(txResult.progressed, "saju");

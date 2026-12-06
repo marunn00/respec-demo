@@ -451,7 +451,7 @@ export async function completeTaskWithProof(
       });
 
       if (!outcome.result.alreadyCompleted) {
-        const ts = new Date().toISOString();
+        const ts = clockNow().toISOString();
         publishUserEvent({
           type: "task_completed",
           nickname: outcome.nickname,
