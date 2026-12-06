@@ -224,7 +224,7 @@ export function buildSuggestOptions(req: SuggestRequest): SuggestOption[] {
   const wanted = req.tastes ?? [];
   const eaten = req.eatenCodes ?? new Set<string>();
   const mode = req.mode ?? "balance";
-  const pool = FOOD_CATALOG.filter((f) => req.context === "any" || f.places.includes(place));
+  const pool = FOOD_CATALOG.filter((f) => !f.recognizeOnly && (req.context === "any" || f.places.includes(place)));
   const mains = pool.filter((f) => f.role === "main");
   // 메인에 곁들일 수 있는 것: 반찬류 + 무난한 음료·과일 (쉐이크·과자·아이스크림 같은 건 단품으로만)
   const PAIRABLE = new Set(["F16", "F17", "F18", "F20", "F23", "F19", "F15", "F29"]);

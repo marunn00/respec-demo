@@ -78,11 +78,11 @@ describe("josa particles in gifts and demo seed", () => {
     const resBatchim = await runMealDialogueTurn({
       userId: user.id,
       petId: pet.id,
-      message: "마라탕후루컵 먹었어",
+      message: "딸기탕후루컵 먹었어",
       config: noLlm,
     });
     expect(resBatchim?.intent).toBe("meal_draft");
-    expect(resBatchim?.reply).toContain("마라탕후루컵은 아직 내 음식 목록에 없어");
+    expect(resBatchim?.reply).toContain("딸기탕후루컵은 아직 내 음식 목록에 없어");
     expect(resBatchim?.reply).not.toMatch(PLACEHOLDER_RE);
   });
 });

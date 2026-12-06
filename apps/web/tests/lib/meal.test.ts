@@ -45,8 +45,8 @@ describe("meal targets (server-only numbers)", () => {
 });
 
 describe("food catalog & rule recognizer (template fallback)", () => {
-  it("has 45 unique items", () => {
-    expect(new Set(FOOD_CATALOG.map((f) => f.code)).size).toBe(45);
+  it("has 63 unique items (45 core + 18 recognize-only dishes)", () => {
+    expect(new Set(FOOD_CATALOG.map((f) => f.code)).size).toBe(63);
   });
 
   it("recognizes a convenience-store one-liner", () => {

@@ -7,6 +7,8 @@
 export type FoodRole = "main" | "side" | "snack" | "drink";
 
 export interface FoodItem {
+  /** Recognised in logs but not offered as a suggestion (keeps plan-tuned suggestion sets stable). */
+  recognizeOnly?: boolean;
   code: string;
   name: string;
   aliases: string[];
@@ -67,7 +69,26 @@ export const FOOD_CATALOG: readonly FoodItem[] = [
   {code: "F42", name: "감자칩", aliases: ["과자", "포테이토칩"], servingG: 60, kcal: 330, carbG: 32, proteinG: 4, fatG: 21, sugarG: 1, sodiumMg: 300, role: "snack", places: ["편의점"], sweetDrink: false},
   {code: "F43", name: "아이스크림", aliases: [], servingG: 100, kcal: 210, carbG: 24, proteinG: 4, fatG: 11, sugarG: 20, sodiumMg: 80, role: "snack", places: ["편의점"], sweetDrink: false},
   {code: "F44", name: "단백질 쉐이크", aliases: ["프로틴", "쉐이크"], servingG: 300, kcal: 160, carbG: 8, proteinG: 25, fatG: 3, sugarG: 4, sodiumMg: 200, role: "drink", places: ["편의점", "집"], sweetDrink: false},
-  {code: "F45", name: "김치", aliases: [], servingG: 50, kcal: 15, carbG: 2.5, proteinG: 1, fatG: 0.3, sugarG: 1, sodiumMg: 450, role: "side", places: ["식당", "집"], sweetDrink: false}
+  {code: "F45", name: "김치", aliases: [], servingG: 50, kcal: 15, carbG: 2.5, proteinG: 1, fatG: 0.3, sugarG: 1, sodiumMg: 450, role: "side", places: ["식당", "집"], sweetDrink: false},
+  // Common dishes (typical one-serving approximations; the pet says numbers are approximate).
+  {recognizeOnly: true, code: "F46", name: "김치볶음밥", aliases: ["김볶"], servingG: 400, kcal: 650, carbG: 90, proteinG: 15, fatG: 22, sugarG: 5, sodiumMg: 1500, role: "main", places: ["식당","집"], sweetDrink: false},
+  {recognizeOnly: true, code: "F47", name: "볶음밥", aliases: ["새우볶음밥"], servingG: 400, kcal: 680, carbG: 95, proteinG: 18, fatG: 22, sugarG: 4, sodiumMg: 1300, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F48", name: "칼국수", aliases: ["바지락칼국수"], servingG: 700, kcal: 530, carbG: 90, proteinG: 20, fatG: 8, sugarG: 4, sodiumMg: 2600, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F49", name: "물냉면", aliases: ["냉면"], servingG: 800, kcal: 550, carbG: 105, proteinG: 20, fatG: 5, sugarG: 15, sodiumMg: 2700, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F50", name: "비빔냉면", aliases: [], servingG: 550, kcal: 600, carbG: 110, proteinG: 17, fatG: 10, sugarG: 25, sodiumMg: 2300, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F51", name: "국밥", aliases: ["돼지국밥", "순대국밥", "순대국"], servingG: 750, kcal: 650, carbG: 75, proteinG: 35, fatG: 22, sugarG: 3, sodiumMg: 2500, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F52", name: "우동", aliases: [], servingG: 600, kcal: 450, carbG: 85, proteinG: 15, fatG: 5, sugarG: 5, sodiumMg: 2400, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F53", name: "초밥(10개)", aliases: ["초밥", "스시"], servingG: 300, kcal: 480, carbG: 80, proteinG: 25, fatG: 6, sugarG: 10, sodiumMg: 1100, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F54", name: "크림 파스타", aliases: ["파스타", "까르보나라"], servingG: 400, kcal: 750, carbG: 80, proteinG: 22, fatG: 38, sugarG: 6, sodiumMg: 1200, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F55", name: "토마토 파스타", aliases: [], servingG: 400, kcal: 560, carbG: 85, proteinG: 18, fatG: 15, sugarG: 12, sodiumMg: 1000, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F56", name: "오므라이스", aliases: [], servingG: 450, kcal: 700, carbG: 95, proteinG: 20, fatG: 25, sugarG: 15, sodiumMg: 1300, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F57", name: "카레라이스", aliases: ["카레"], servingG: 450, kcal: 650, carbG: 105, proteinG: 15, fatG: 18, sugarG: 8, sodiumMg: 1500, role: "main", places: ["식당","집"], sweetDrink: false},
+  {recognizeOnly: true, code: "F58", name: "쌀국수", aliases: [], servingG: 650, kcal: 450, carbG: 75, proteinG: 22, fatG: 6, sugarG: 5, sodiumMg: 2300, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F59", name: "마라탕", aliases: [], servingG: 600, kcal: 650, carbG: 40, proteinG: 30, fatG: 40, sugarG: 5, sodiumMg: 3000, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F60", name: "부대찌개", aliases: [], servingG: 500, kcal: 520, carbG: 30, proteinG: 28, fatG: 30, sugarG: 5, sodiumMg: 2500, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F61", name: "불고기 덮밥", aliases: ["불고기"], servingG: 450, kcal: 700, carbG: 100, proteinG: 28, fatG: 18, sugarG: 18, sodiumMg: 1300, role: "main", places: ["식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F62", name: "떡국", aliases: [], servingG: 600, kcal: 600, carbG: 105, proteinG: 20, fatG: 10, sugarG: 3, sodiumMg: 2000, role: "main", places: ["집","식당"], sweetDrink: false},
+  {recognizeOnly: true, code: "F63", name: "육개장", aliases: [], servingG: 600, kcal: 300, carbG: 15, proteinG: 25, fatG: 15, sugarG: 3, sodiumMg: 2500, role: "main", places: ["식당"], sweetDrink: false}
 ] as FoodItem[];
 
 export const FOOD_BY_CODE: ReadonlyMap<string, FoodItem> = new Map(
