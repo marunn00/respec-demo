@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/components/shell/AppSession";
 import { haptic } from "@/components/shell/haptics";
+import { useGame } from "@/components/game/GameProvider";
+import type { ClashResultDto, HouseDecorDto } from "@/lib/contracts";
 import { classifyTimePeriod } from "@/scene/clock";
 import { getMealToday } from "@/lib/apiClient";
 import { computeLocalSeason } from "@/scene/village/sunModel";
@@ -21,6 +23,8 @@ type RoomContextEngine = {
     ctx?: { foods?: string[]; water?: { ml: number; goalMl: number; cupMl: number } | null }
   ) => void;
   setSajuElement?: (petIdOrEl: number | string | null, el?: string | null) => void;
+  setPlazaClashState?: (result: Pick<ClashResultDto, "ownerTotal" | "outcome"> | null) => void;
+  playPlazaCelebration?: (result: Pick<ClashResultDto, "ownerTotal" | "outcome">) => Promise<void>;
 };
 
 /** Persistent village stage. Lives in the (app) layout so tab switches never re-create the WebGL scene. */
@@ -28,6 +32,7 @@ export function VillageCanvas() {
   const router = useRouter();
   const { nickname, user, pets, lifeStates, threads, now, devClock, weather, lastEvent } = useSession();
   const { setApi, api, selectPet, enterRoom, roomPetId } = useVillage();
+  const { clash, activeSheet } = useGame();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(false);
@@ -38,6 +43,9 @@ export function VillageCanvas() {
   threadsRef.current = threads;
   const sheetsRef = useRef(sheets);
   sheetsRef.current = sheets;
+  const wasClashOpenRef = useRef(false);
+  const wasPlayedOnOpenRef = useRef(false);
+  const celebratedSeedRef = useRef<string | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -208,6 +216,63 @@ export function VillageCanvas() {
       alive = false;
     };
   }, [api, nickname, roomPetId, pets, mealEvent]);
+
+  // Load each pet's house skin & 3x2 yard decor on mount and on room_updated / pet_updated events.
+  const petIdsKey = pets.map((p) => p.id).join(",");
+  const decorEvent = lastEvent?.type === "room_updated" || lastEvent?.type === "pet_updated" ? lastEvent : null;
+  useEffect(() => {
+    if (!api?.setHouseDecor || !nickname || pets.length === 0) return;
+    const targetIds =
+      decorEvent?.petId && pets.some((p) => p.id === decorEvent.petId) ? [decorEvent.petId] : pets.map((p) => p.id);
+    const ctrl = new AbortController();
+    const qNick = encodeURIComponent(nickname);
+    void Promise.all(
+      targetIds.map((pid) =>
+        fetch(`/api/pets/${pid}/house-decor?nickname=${qNick}`, { signal: ctrl.signal })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data: { ok?: boolean; houseDecor?: HouseDecorDto } | null) => {
+            if (!ctrl.signal.aborted && data?.ok && data.houseDecor) {
+              api.setHouseDecor?.(pid, data.houseDecor);
+            }
+          })
+          .catch(() => {})
+      )
+    );
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, nickname, petIdsKey, decorEvent]);
+
+  // Keep plaza star jar & pennant synced with today's 별숲 한판 state.
+  useEffect(() => {
+    const ext = api as RoomContextEngine | null;
+    if (!ext?.setPlazaClashState) return;
+    ext.setPlazaClashState(clash?.alreadyPlayed && clash.lastResult ? clash.lastResult : null);
+  }, [api, clash?.alreadyPlayed, clash?.lastResult]);
+
+  // Gather & cheer once when the user finishes 별숲 한판 and closes the clash sheet.
+  useEffect(() => {
+    const ext = api as RoomContextEngine | null;
+    const isClashOpen = activeSheet?.kind === "clash";
+    if (isClashOpen) {
+      if (!wasClashOpenRef.current) {
+        wasClashOpenRef.current = true;
+        wasPlayedOnOpenRef.current = Boolean(clash?.alreadyPlayed);
+      }
+      return;
+    }
+    if (wasClashOpenRef.current) {
+      wasClashOpenRef.current = false;
+      if (
+        !wasPlayedOnOpenRef.current &&
+        clash?.alreadyPlayed &&
+        clash.lastResult &&
+        celebratedSeedRef.current !== clash.lastResult.seed
+      ) {
+        celebratedSeedRef.current = clash.lastResult.seed;
+        void ext?.playPlazaCelebration?.(clash.lastResult);
+      }
+    }
+  }, [api, activeSheet?.kind, clash?.alreadyPlayed, clash?.lastResult]);
 
   useEffect(() => {
     if (!api?.setAudioEnabled) return;

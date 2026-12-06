@@ -5,6 +5,8 @@
 import * as THREE from "three";
 import type { TimePeriod } from "../../lib/types";
 import type { Season, VillageEngineApi, VillagePetInput } from "../../lib/contracts";
+import type { PetActor } from "../petBillboard";
+import { surfaceY } from "./terrain";
 import { resolveLightingState, type LightingState } from "../clock";
 import { computeLocalSeason, estimateSunTimes, SOLAR_TERMS, sunStateAt, timeForPeriod, type SunState } from "./sunModel";
 import { WeatherState } from "./weatherState";
@@ -177,6 +179,20 @@ export function formatPostcardCaption(date: Date, solarTermName: string): string
   return `별숲 섬 · ${y}.${m}.${d} · ${solarTermName}`;
 }
 
+/** Curved standing spots in front of the plaza notice board (clear of fountain at 0,0). */
+export function plazaBoardGatherSpots(
+  boardPos: { x: number; y: number; z: number },
+  count: number
+): { x: number; y: number; z: number }[] {
+  const spots: { x: number; y: number; z: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const offset = (i - (count - 1) / 2) * 0.72;
+    const arch = Math.abs(offset) * 0.14;
+    spots.push({ x: boardPos.x + offset, y: boardPos.y, z: boardPos.z + 1.05 + arch });
+  }
+  return spots;
+}
+
 export function createVillageEngine(canvas: HTMLCanvasElement, opts: VillageEngineOptions): VillageEngineApi {
   return new VillageEngine(canvas, opts);
 }
@@ -233,6 +249,19 @@ class VillageEngine implements VillageEngineApi {
   private boardTapCbs = new Set<() => void>();
   private decorTileCbs = new Set<(x: number, y: number) => void>();
   private decorItemCbs = new Set<(key: string) => void>();
+  private yardTileTapCbs = new Set<(x: number, z: number) => void>();
+  private yardEditPetId: number | null = null;
+  private plazaAnim: {
+    t: number;
+    walkDur: number;
+    cheerDur: number;
+    retDur: number;
+    cheered: boolean;
+    boardLook: { x: number; z: number };
+    jarPos: THREE.Vector3;
+    items: { actor: PetActor; from: THREE.Vector3; to: THREE.Vector3 }[];
+    done: () => void;
+  } | null = null;
   /** latest decor draft; owner = pet whose room it belongs to ("next" = the next room entered) */
   private draft: { owner: number | "next"; value: DecorDraft } | null = null;
   private decorMode = false;
@@ -422,6 +451,8 @@ class VillageEngine implements VillageEngineApi {
    */
   async enterRoom(petId: number): Promise<void> {
     if (this.disposed) return;
+    this.cancelPlazaCelebration();
+    if (this.yardEditPetId !== null) this.setYardEditMode(null);
     const input = this.petInputs.find((p) => p.id === petId);
     if (!input) return;
     if (this.mode === "room" && this.room?.petId === petId) return;
@@ -677,6 +708,93 @@ class VillageEngine implements VillageEngineApi {
     if (!this.disposed) this.audio.setEnabled(on);
   }
 
+  setHouseDecor(
+    petId: number,
+    decor: { skinId: string; yard?: { itemId: string; x: number; z: number; rotation: number }[] }
+  ): void {
+    if (this.disposed) return;
+    this.world.setHouseDecor(petId, decor, {
+      animate: !this.opts.reducedMotion,
+      onLand: (worldPos, itemId) => {
+        this.villageBursts.spawn(worldPos.clone().add(new THREE.Vector3(0, 0.14, 0)), "dust", this.opts.reducedMotion);
+        this.audio.playPop(2);
+        this.audio.playFoley(itemId);
+      },
+    });
+  }
+
+  setYardEditMode(petId: number | null): void {
+    if (this.disposed) return;
+    this.yardEditPetId = petId;
+    const focus = this.world.props?.setYardEditMode(petId) ?? null;
+    if (petId !== null && focus && this.mode === "village") {
+      this.zoomStop = 1;
+      void this.animateCam(this.clampCam({ x: focus.center.x, y: focus.center.y, z: focus.center.z - 0.5, dist: this.nearDist(), yaw: 0 }), 360);
+    }
+  }
+
+  setYardGhost(g: { itemId: string; x: number; z: number; rotation: 0 | 90 | 180 | 270; valid: boolean } | null): void {
+    if (!this.disposed) this.world.props?.setYardGhost(g);
+  }
+
+  onYardTileTap(cb: (x: number, z: number) => void): () => void {
+    this.yardTileTapCbs.add(cb);
+    return () => this.yardTileTapCbs.delete(cb);
+  }
+
+  setPlazaClashState(result: { ownerTotal: number; outcome: "ahead" | "tied" | "behind" } | null): void {
+    if (this.disposed) return;
+    this.world.setPlazaClash(result ? { ownerTotal: result.ownerTotal, outcome: result.outcome } : null);
+  }
+
+  private cancelPlazaCelebration(): void {
+    const a = this.plazaAnim;
+    if (!a) return;
+    this.plazaAnim = null;
+    for (const it of a.items) it.actor.setPose(null);
+    a.done();
+  }
+
+  playPlazaCelebration(result: { ownerTotal: number; outcome: "ahead" | "tied" | "behind" }): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    this.setPlazaClashState(result);
+    this.cancelPlazaCelebration();
+    const props = this.world.props;
+    if (this.mode !== "village" || !props?.boardPos) return Promise.resolve();
+    const actors: PetActor[] = [];
+    for (const p of this.petInputs) {
+      if (this.pets.isInside(p.id)) continue;
+      const a = this.pets.get(p.id);
+      if (a) actors.push(a);
+    }
+    if (actors.length === 0) return Promise.resolve();
+    const spots = plazaBoardGatherSpots(props.boardPos, actors.length);
+    const jarPos = props.boardJarPos?.clone() ?? props.boardPos.clone().add(new THREE.Vector3(0.84, 0.56, 0.24));
+    this.zoomStop = 1;
+    void this.animateCam(
+      this.clampCam({ x: props.boardPos.x + 0.3, y: props.boardPos.y, z: props.boardPos.z + 0.85, dist: this.nearDist(), yaw: 0 }),
+      480
+    );
+    const rm = this.opts.reducedMotion;
+    return new Promise((resolve) => {
+      this.plazaAnim = {
+        t: 0,
+        walkDur: rm ? 0.05 : 1.0,
+        cheerDur: rm ? 0.45 : 1.3,
+        retDur: rm ? 0.05 : 1.0,
+        cheered: false,
+        boardLook: { x: props.boardPos!.x + 0.3, z: props.boardPos!.z },
+        jarPos,
+        items: actors.map((actor, idx) => ({
+          actor,
+          from: actor.group.position.clone(),
+          to: new THREE.Vector3(spots[idx].x, spots[idx].y, spots[idx].z),
+        })),
+        done: resolve,
+      };
+    });
+  }
+
   renderItemThumbnail(itemId: string, size = 64): Promise<string | null> {
     if (this.disposed) return Promise.resolve(null);
     return renderCatalogThumbnail(itemId, size, { renderer: this.renderer, textures: this.textures });
@@ -887,6 +1005,8 @@ class VillageEngine implements VillageEngineApi {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.cancelPlazaCelebration();
+    this.yardEditPetId = null;
     this.transitionToken++;
     cancelAnimationFrame(this.raf);
     this.canvas.removeEventListener("pointerdown", this.onDown);
@@ -918,6 +1038,8 @@ class VillageEngine implements VillageEngineApi {
     this.collectibleTapCbs.clear();
     this.boardTapCbs.clear();
     this.decorTileCbs.clear();
+    this.decorItemCbs.clear();
+    this.yardTileTapCbs.clear();
     this.decorItemCbs.clear();
   }
 
@@ -1241,6 +1363,15 @@ class VillageEngine implements VillageEngineApi {
       this.props()?.skipBuild();
       return;
     }
+    if (this.yardEditPetId !== null) {
+      const yardHit = this.raycaster.intersectObjects(this.world.props?.yardHitTargets ?? [], false)[0];
+      if (yardHit) {
+        const [yx, yz] = yardHit.object.userData.yardTile as [number, number];
+        this.audio.playPop(yx + yz);
+        this.yardTileTapCbs.forEach((cb) => cb(yx, yz));
+        return;
+      }
+    }
     const pickupHit = this.pickPickup(cssX, cssY);
     const petHit = this.pickPetHit(cssX, cssY);
     if (pickupHit && (!petHit || pickupHit.dist - 4 <= petHit.dist)) {
@@ -1360,19 +1491,25 @@ class VillageEngine implements VillageEngineApi {
     const pickup = this.pickPickup(cssX, cssY);
     const id = this.pickPet(cssX, cssY);
     let onBoard = false;
+    let onYard = false;
     const board = this.world.props?.boardTarget;
-    if (!pickup && id === null && board) {
+    if (!pickup && id === null) {
       const n = this.pipe.cssToNdc(cssX, cssY, this.dpr);
       this.ndc.set(n.x, n.y);
       this.raycaster.setFromCamera(this.ndc, this.camera);
-      onBoard = this.raycaster.intersectObject(board, false).length > 0;
+      if (this.yardEditPetId !== null && (this.world.props?.yardHitTargets.length ?? 0) > 0) {
+        onYard = this.raycaster.intersectObjects(this.world.props!.yardHitTargets, false).length > 0;
+      }
+      if (!onYard && board) {
+        onBoard = this.raycaster.intersectObject(board, false).length > 0;
+      }
     }
     const hoverId = pickup ? null : id;
     if (hoverId !== this.hoverPetId) {
       this.hoverPetId = hoverId;
       this.pets.hoverTag(hoverId);
     }
-    this.canvas.style.cursor = pickup || id !== null || onBoard ? "pointer" : "";
+    this.canvas.style.cursor = pickup || id !== null || onBoard || onYard ? "pointer" : "";
   }
 
   /* ───────────────────────── frame ───────────────────────── */
@@ -1474,6 +1611,53 @@ class VillageEngine implements VillageEngineApi {
       this.world.props?.setWind(wx.wind);
       this.pets.facings8 = !!this.opts.facings8;
       this.pets.update(dt, this.cam.yaw, this.lighting.period, rm);
+      if (this.plazaAnim) {
+        const pa = this.plazaAnim;
+        pa.t += dt;
+        const { walkDur, cheerDur, retDur } = pa;
+        if (pa.t < walkDur) {
+          const k = ease(pa.t / walkDur);
+          for (const it of pa.items) {
+            it.actor.group.position.lerpVectors(it.from, it.to, k);
+            if (this.layout) it.actor.group.position.y = surfaceY(this.layout, it.actor.group.position.x, it.actor.group.position.z);
+            it.actor.faceToward(it.to.x, it.to.z);
+            it.actor.setPose("walk");
+          }
+        } else if (pa.t < walkDur + cheerDur) {
+          for (const it of pa.items) {
+            it.actor.group.position.copy(it.to);
+            if (this.layout) it.actor.group.position.y = surfaceY(this.layout, it.to.x, it.to.z);
+            it.actor.faceToward(pa.boardLook.x, pa.boardLook.z);
+            it.actor.setPose("happy");
+          }
+          if (!pa.cheered) {
+            pa.cheered = true;
+            this.audio.playCelebrate();
+            this.villageBursts.spawn(pa.jarPos.clone(), "star", rm);
+            this.villageBursts.spawn(pa.jarPos.clone().add(new THREE.Vector3(0, 0.16, 0)), "heart", rm);
+            for (const it of pa.items) {
+              it.actor.triggerHappy(cheerDur);
+              this.villageBursts.spawn(it.actor.getBodyWorld().top.clone(), "star", rm);
+            }
+          }
+        } else if (pa.t < walkDur + cheerDur + retDur) {
+          const k = ease((pa.t - walkDur - cheerDur) / retDur);
+          for (const it of pa.items) {
+            it.actor.group.position.lerpVectors(it.to, it.from, k);
+            if (this.layout) it.actor.group.position.y = surfaceY(this.layout, it.actor.group.position.x, it.actor.group.position.z);
+            it.actor.faceToward(it.from.x, it.from.z);
+            it.actor.setPose("walk");
+          }
+        } else {
+          for (const it of pa.items) {
+            it.actor.group.position.copy(it.from);
+            if (this.layout) it.actor.group.position.y = surfaceY(this.layout, it.from.x, it.from.z);
+            it.actor.setPose(null);
+          }
+          this.plazaAnim = null;
+          pa.done();
+        }
+      }
       this.dialogue.update(
         dt,
         (id) => this.pets.get(id),
