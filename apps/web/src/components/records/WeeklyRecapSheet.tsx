@@ -19,6 +19,7 @@ import {
   formatWeekRangeKo,
   isSundayEveningKst,
   kstMondayOf,
+  kstParts,
   resolveSuggestionAction,
   shiftDateKey,
   weekdayKo,
@@ -70,9 +71,14 @@ export function WeeklyRecapSheet({
     void load();
   }, [load]);
 
+  const todayKey = kstParts(now).dateKey;
   const trendChart = useMemo(
-    () => buildWarmthChartPoints(recap?.warmth.trend ?? []),
-    [recap]
+    () =>
+      buildWarmthChartPoints(recap?.warmth.trend ?? [], {
+        todayKey,
+        currentWarmth: recap?.warmth.current,
+      }),
+    [recap, todayKey]
   );
 
   const sundayNow = isSundayEveningKst(now) && selectedWeek === currentWeekStart;
@@ -202,7 +208,11 @@ export function WeeklyRecapSheet({
                       <span className={`${styles.dayNum} rs-pixel`}>{dayNum}</span>
                       <div
                         className={styles.lampPips}
-                        aria-label={`${weekdayKo(day.date)}요일 등불 ${day.lit}개`}
+                        aria-label={
+                          day.shielded
+                            ? `${weekdayKo(day.date)}요일 쉬어가기 이불 사용`
+                            : `${weekdayKo(day.date)}요일 등불 ${day.lit}개`
+                        }
                       >
                         {[0, 1, 2].map((idx) => (
                           <span
@@ -211,7 +221,11 @@ export function WeeklyRecapSheet({
                           />
                         ))}
                       </div>
-                      {day.shielded ? <span className={styles.shieldNote}>방패</span> : null}
+                      {day.shielded ? (
+                        <span className={styles.shieldNote} title="쉬어가기 이불" aria-label="쉬어가기 이불">
+                          이불
+                        </span>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -222,7 +236,7 @@ export function WeeklyRecapSheet({
                 <span className={styles.pill}>끼니 {recap.lamps.mealDays}일</span>
                 <span className={styles.pill}>대화 {recap.lamps.talkDays}일</span>
                 {recap.lamps.shieldedDays > 0 ? (
-                  <span className={styles.pill}>휴식 방패 {recap.lamps.shieldedDays}일</span>
+                  <span className={styles.pill}>쉬어가기 이불 {recap.lamps.shieldedDays}일</span>
                 ) : null}
               </div>
             </section>
@@ -257,33 +271,68 @@ export function WeeklyRecapSheet({
                       strokeLinejoin="round"
                     />
                   ) : null}
-                  {trendChart.points.map((pt, i) => (
-                    <g key={pt.date}>
-                      <circle
-                        cx={pt.x}
-                        cy={pt.y}
-                        r={pt.lit > 0 ? 4 : 3}
-                        fill={pt.lit > 0 ? "var(--accent)" : "var(--surface)"}
-                        stroke="var(--accent)"
-                        strokeWidth="2"
-                      />
-                      {i === 0 || i === trendChart.points.length - 1 || pt.warmth === trendChart.maxWarmth ? (
+                  {trendChart.pendingPath ? (
+                    <path
+                      d={trendChart.pendingPath}
+                      fill="none"
+                      stroke="var(--accent)"
+                      strokeWidth="2.2"
+                      strokeDasharray="4 4"
+                      strokeLinecap="round"
+                      opacity="0.82"
+                    />
+                  ) : null}
+                  {trendChart.points.map((pt) => {
+                    const dotFill =
+                      pt.state === "lit"
+                        ? "var(--accent)"
+                        : pt.state === "shielded"
+                          ? "var(--water-soft)"
+                          : "var(--surface)";
+                    const dotStroke =
+                      pt.state === "shielded"
+                        ? "var(--water)"
+                        : pt.state === "past_empty"
+                          ? "var(--line-2)"
+                          : "var(--accent)";
+                    return (
+                      <g key={pt.date}>
+                        {pt.state !== "future" ? (
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={pt.state === "lit" ? 4 : pt.state === "pending" || pt.state === "shielded" ? 3.5 : 3}
+                            fill={dotFill}
+                            stroke={dotStroke}
+                            strokeWidth="2"
+                          />
+                        ) : null}
+                        {pt.showLabel ? (
+                          <text
+                            x={pt.x}
+                            y={Math.max(11, pt.y - 7)}
+                            textAnchor="middle"
+                            fontSize="10"
+                            fontWeight="700"
+                            fill="var(--ink-2)"
+                          >
+                            {pt.displayWarmth}
+                          </text>
+                        ) : null}
                         <text
                           x={pt.x}
-                          y={Math.max(11, pt.y - 7)}
+                          y={88}
                           textAnchor="middle"
                           fontSize="10"
-                          fontWeight="700"
-                          fill="var(--ink-2)"
+                          fontWeight={pt.state === "pending" ? "700" : undefined}
+                          fill={pt.state === "pending" ? "var(--ink-2)" : "var(--muted)"}
+                          opacity={pt.state === "future" ? 0.55 : 1}
                         >
-                          {pt.warmth}
+                          {pt.dayLabel}
                         </text>
-                      ) : null}
-                      <text x={pt.x} y={88} textAnchor="middle" fontSize="10" fill="var(--muted)">
-                        {pt.dayLabel}
-                      </text>
-                    </g>
-                  ))}
+                      </g>
+                    );
+                  })}
                 </svg>
               </div>
             </section>
