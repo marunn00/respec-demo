@@ -17,4 +17,6 @@ Task 1: complete, three regressions RED→GREEN; life-v4 + life-engine + life-ac
 
 Task 2: commitment persistence/API, deterministic intake (follow-up/task/memory), derived agenda and real-record verification implemented; 24/24 targeted tests pass after RED. Source-message keys deduplicate proposals; existing GoalPlan/Task models are reused without schema changes. Schema additions use scalar IDs only. Three-day replay fixture verifies progress 0→1→2→3 from actual meals, never passage of time.
 
+Task 3: complete, receipt/outbox regressions RED→GREEN; 23/23 combined receipt/commitment/engine tests. Message, reading/task/memory effects, counters, receipt and outbox are transactional. Stale concurrent observations produce one message; conflicting outbox insert rolls all effects back. Delivery runs after commit. No external transaction API needed.
+
 Original measured baseline: judgment 24/34 raw, 33/34 pipeline; tools 18/20 raw, 19/20 pipeline; latencies p50/p95 1562/1997 ms and 1640.5/2173 ms respectively.
