@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { giftNoteFor } from "@/lib/gifts";
 import { COLLECTION_CATALOG } from "@/lib/collections";
+import { runMealDialogueTurn } from "@/lib/meal/dialogue";
+import { eunNeun } from "@/lib/weather/petCopy";
 import { seedDatabase } from "../../prisma/seed";
 import { prisma, resetDb } from "../helpers/db";
 
@@ -38,5 +40,49 @@ describe("josa particles in gifts and demo seed", () => {
     for (const gift of gifts) {
       expect(gift.note).not.toMatch(PLACEHOLDER_RE);
     }
+  });
+
+  it("formats unmatched meal dialogue reply with batchim-aware 은/는 particles via eunNeun", async () => {
+    expect(eunNeun("두바이초코")).toBe("두바이초코는");
+    expect(eunNeun("마라탕후루컵")).toBe("마라탕후루컵은");
+
+    await resetDb();
+    const user = await prisma.user.create({
+      data: { nickname: "meal_josa", birthYear: 1998 },
+    });
+    const pet = await prisma.pet.create({
+      data: {
+        userId: user.id,
+        track: "goal",
+        category: "meal",
+        name: "콩이",
+        species: "panda",
+        genomeJson: "{}",
+        mealProfile: {
+          create: { sex: "F", heightCm: 162, activity: 2, mode: "balance", showKcal: true },
+        },
+      },
+    });
+
+    const noLlm = { sparkApiKey: "", skipLocal: true, skipOllama: true };
+    const resNoBatchim = await runMealDialogueTurn({
+      userId: user.id,
+      petId: pet.id,
+      message: "두바이초코 먹었어",
+      config: noLlm,
+    });
+    expect(resNoBatchim?.intent).toBe("meal_draft");
+    expect(resNoBatchim?.reply).toContain("두바이초코는 아직 내 음식 목록에 없어");
+    expect(resNoBatchim?.reply).not.toMatch(PLACEHOLDER_RE);
+
+    const resBatchim = await runMealDialogueTurn({
+      userId: user.id,
+      petId: pet.id,
+      message: "마라탕후루컵 먹었어",
+      config: noLlm,
+    });
+    expect(resBatchim?.intent).toBe("meal_draft");
+    expect(resBatchim?.reply).toContain("마라탕후루컵은 아직 내 음식 목록에 없어");
+    expect(resBatchim?.reply).not.toMatch(PLACEHOLDER_RE);
   });
 });
