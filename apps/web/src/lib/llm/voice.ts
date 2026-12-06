@@ -101,3 +101,6 @@ export function tamePetText(text: string): string {
   });
   return out.replace(/\s{2,}/g, " ").trim();
 }
+
+/** Compact variant for prompts with a strict size budget (dialogue). */
+export const PET_VOICE_RULE_SHORT = "한 일·한 말만 짚고, 상투어('항상 네 편'·'화이팅')·꾸밈말 금지, 느낌표는 한 번.";

@@ -134,7 +134,9 @@ export function numbersFromWeather(text: string, f: WeatherFacts): boolean {
 }
 
 export function isWeatherQuestion(message: string): boolean {
-  return /(날씨|비\s*와|비\s*올|비가|우산|눈\s*와|눈\s*올|기온|몇\s*도|추워|더워|덥|춥|미세먼지|먼지|공기|옷|뭐\s*입|입고|맑|흐려|바람)/.test(message);
+  if (/(날씨|날시|날쌔|비\s*와|비\s*올|비가|우산|눈\s*와|눈\s*올|기온|온도|몇\s*도|추워|더워|덥|춥|쌀쌀|미세먼지|먼지|공기|옷|뭐\s*입|입고|맑|흐려|흐림|바람|하늘)/.test(message)) return true;
+  // Short time questions to a weather pet ("내일은 어때?", "주말은?") are weather follow-ups.
+  return /(오늘|내일|낼|모레|주말|이따|저녁|아침|밤)/.test(message) && /(어때|\?|은$|는$|어떨|괜찮)/.test(message.trim()) && message.trim().length <= 20;
 }
 
 /** Chat answer from cached data only (QA: no invented numbers). */

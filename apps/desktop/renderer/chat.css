@@ -2,7 +2,7 @@
   --bg: #eef3f1;
   --surface: rgba(255, 255, 255, 0.94);
   --surface-2: rgba(235, 241, 238, 0.85);
-  --glass: rgba(250, 253, 252, 0.86);
+  --glass: rgb(248, 251, 250); /* opaque: a transparent window cannot blur the desktop behind it */
   --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.68), 0 0 0 1px rgba(21, 32, 27, 0.08);
   --line: rgba(21, 32, 27, 0.08);
   --ink: #15201b;
@@ -24,7 +24,7 @@
   --bg: #0b1626;
   --surface: rgba(18, 33, 55, 0.94);
   --surface-2: rgba(24, 42, 70, 0.88);
-  --glass: rgba(16, 29, 49, 0.88);
+  --glass: rgb(16, 29, 49);
   --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 0 0 1px rgba(0, 0, 0, 0.35);
   --line: rgba(255, 255, 255, 0.09);
   --ink: #f1f6f4;
