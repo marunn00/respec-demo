@@ -1,3 +1,4 @@
+import { publicChatResponse } from "@/lib/chat/surfaces/store";
 import { listPetChatMessages, runPetDialogue } from "@/lib/llm/agent";
 import {
   handleRouteError,
@@ -19,7 +20,7 @@ export async function GET(
       url.searchParams.get("nickname") ?? ""
     );
     const messages = await listPetChatMessages(user.id, petId);
-    return jsonOk({ messages });
+    return jsonOk(publicChatResponse({ messages }, user.birthYear));
   } catch (err) {
     return handleRouteError(err);
   }
@@ -39,7 +40,7 @@ export async function POST(
       petId,
       body.message as string
     );
-    return jsonOk(result);
+    return jsonOk(publicChatResponse(result, user.birthYear));
   } catch (err) {
     return handleRouteError(err);
   }

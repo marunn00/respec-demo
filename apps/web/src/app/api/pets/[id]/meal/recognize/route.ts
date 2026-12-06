@@ -2,7 +2,9 @@ import { recognizeMealText } from "@/lib/meal/ai";
 import { recognizeMealPhoto } from "@/lib/meal/vision";
 import { listUserFoods } from "@/lib/meal/customFoods";
 import { checkRisk, fixedSafetyMessage } from "@/lib/safety";
-import { parseAndValidateProofFile } from "@/lib/uploads";
+import { parseAndValidateProofFile, saveProofImage } from "@/lib/uploads";
+import { persistDialogue } from "@/lib/chat/messages";
+import { publicChatResponse } from "@/lib/chat/surfaces/store";
 import {
   ApiError,
   handleRouteError,
@@ -68,11 +70,16 @@ export async function POST(
     if (photo) {
       const img = await parseAndValidateProofFile(photo);
       const draft = await recognizeMealPhoto({ buffer: img.buffer, mime: MIME[img.ext], hint: text || undefined }, {}, mine);
-      return jsonOk({ draft, fromPhoto: true });
+      const photoPath = await saveProofImage(photo);
+      const reply = draft.items.length ? `${draft.items.slice(0, 2).map(i => i.name).join(", ")} 맞아? 양을 골라줘.` : "먹은 음식을 직접 골라줄래?";
+      const sent = await persistDialogue(user.id, petId, text || "식사 사진", reply, null, null, { intent: "meal_draft", draft, photoPath });
+      return jsonOk(publicChatResponse({ draft, fromPhoto: true, reply, ...sent }, user.birthYear));
     }
 
     const draft = await recognizeMealText(text, undefined, mine);
-    return jsonOk({ draft });
+    const reply = draft.items.length ? `${draft.items.slice(0, 2).map(i => i.name).join(", ")} 맞아? 양을 골라줘.` : "먹은 음식을 직접 골라줄래?";
+    const sent = await persistDialogue(user.id, petId, text, reply, null, null, { intent: "meal_draft", draft });
+    return jsonOk(publicChatResponse({ draft, reply, ...sent }, user.birthYear));
   } catch (err) {
     return handleRouteError(err);
   }
