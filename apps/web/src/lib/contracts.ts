@@ -164,6 +164,14 @@ export interface VillageEngineApi {
   /** Room context (fe2a rooms + fe2c VillageApi): today's foods/water and the day's dominant saju element. */
   setMealContext?(petId: number, ctx: { foods?: string[]; water?: { ml: number; goalMl: number; cupMl: number } | null }): void;
   setSajuElement?(petId: number, element: string | null): void;
+  // Yard decorating on the house front (fe2c)
+  setYardEditMode?(petId: number | null): void;
+  setYardGhost?(g: { itemId: string; x: number; z: number; rotation: 0 | 90 | 180 | 270; valid: boolean } | null): void;
+  onYardTileTap?(cb: (x: number, z: number) => void): () => void;
+  // 별숲 한판 plaza moment
+  setPlazaClashState?(result: { ownerTotal: number; outcome: "ahead" | "tied" | "behind" } | null): void;
+  playPlazaCelebration?(result: { ownerTotal: number; outcome: "ahead" | "tied" | "behind" }): Promise<void>;
+  setReducedMotion?(on: boolean): void;
 }
 
 /** Chat message items (GET /api/pets/[id]/chat) gain optional agent transparency fields (UX §12.1). */
