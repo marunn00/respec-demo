@@ -1,4 +1,5 @@
 import type { FoodNutritionDto, MealDraftDto, MealSlotKey, VisionErrorKey } from "@/lib/apiClient";
+import { josa } from "@/components/shell/josa";
 
 export type MealTab = "today" | "week" | "water" | "weight";
 
@@ -89,7 +90,10 @@ export function sanitizeVisionMessage(e?: VisionErrorKey | null): string {
 }
 
 export function unmatchedFoodNote(names: string[]): string {
-  return `"${names.join(", ")}"은(는) 아직 목록에 없어요. 직접 입력으로 알려 주시면 다음부터 알아볼게요.`;
+  const joined = names.join(", ");
+  const last = names[names.length - 1]?.trim() ?? "";
+  const particle = last ? josa(last, "은/는").slice(last.length) : "은";
+  return `"${joined}"${particle} 아직 목록에 없어요. 직접 입력으로 알려 주시면 다음부터 알아볼게요.`;
 }
 
 /** Convert/downscale image to JPEG (max 1280px) before upload. Returns null when browser cannot decode. */

@@ -30,6 +30,7 @@ import type { SafetyModalState } from "@/hooks/useGameState";
 import { BottomSheet } from "@/components/shell/BottomSheet";
 import { useSession } from "@/components/shell/AppSession";
 import { Icon } from "@/components/shell/Icon";
+import { josa } from "@/components/shell/josa";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { useToast } from "@/components/shell/Toast";
 import { useVillage } from "@/components/home/VillageProvider";
@@ -271,7 +272,7 @@ export function MealSheet({
       setRegistering(null);
       setFoodQuery("");
       setFoodResults([]);
-      toast.show(`${f.name}을(를) 내 음식에 추가했어요`, "success");
+      toast.show(`${josa(f.name, "을/를")} 내 음식에 추가했어요`, "success");
     } catch (err) {
       setRecognizeNote(formatApiError(err));
     } finally {

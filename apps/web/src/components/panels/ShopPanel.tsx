@@ -13,6 +13,7 @@ import type { InventoryItemSummary } from "@/lib/inventory";
 import type { PetSummary } from "@/lib/pets";
 import type { CatalogItem, CatalogItemType } from "@/lib/types";
 import type { VfxKind } from "@/scene/petBillboard";
+import { josa } from "@/components/shell/josa";
 import { PixelIcon } from "../hud/PixelIcon";
 import { WardrobePanel } from "./WardrobePanel";
 
@@ -137,10 +138,12 @@ export function ShopPanel({
     setBusyId(`theme-${themeId}`);
     try {
       await mutatePetRoom(nickname, pet.id, { action: "set_theme", themeId });
+      const trimmedTheme = themeName.trim();
+      const ro = trimmedTheme ? josa(trimmedTheme, "으로/로").slice(trimmedTheme.length) : "로";
       onShowBubble({
         petId: pet.id,
         petName: pet.name,
-        text: `방 테마를 "${themeName}"(으)로 바꿨어! 분위기가 확 달라졌지?`,
+        text: `방 테마를 "${themeName}"${ro} 바꿨어! 분위기가 확 달라졌지?`,
         factBadge: "테마 변경",
         isThinking: false,
         isProactive: false,

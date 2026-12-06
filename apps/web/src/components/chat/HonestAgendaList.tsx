@@ -91,7 +91,7 @@ export function HonestAgendaList({
 export function HonestTodaySheetBody({ onPick }: { onPick: (petId: number) => void }) {
   const { pets, lifeStates, now } = useSession();
   return (
-    <div className="rs-today-sheet">
+    <div className={`rs-today-sheet ${styles.todaySheetBody}`}>
       {pets.map((pet) => {
         const state = lifeStates[pet.id] ?? fallbackLifeState(pet, now);
         const agenda = state.agenda ?? [];

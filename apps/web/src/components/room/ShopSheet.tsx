@@ -15,6 +15,7 @@ import type { CatalogItem, WearableSlot } from "@/lib/types";
 import { BottomSheet } from "@/components/shell/BottomSheet";
 import { useSession } from "@/components/shell/AppSession";
 import { Icon } from "@/components/shell/Icon";
+import { josa } from "@/components/shell/josa";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { useToast } from "@/components/shell/Toast";
 import { useVillage } from "@/components/home/VillageProvider";
@@ -112,7 +113,7 @@ export function ShopSheet({
       const res = await buyShopItem(nickname, item.id);
       setPoints(res.points);
       if (pet) village.playReaction(pet.id, "happy");
-      toast.show(`"${item.name}"을(를) 샀어요`, "success");
+      toast.show(`${josa(item.name, "을/를")} 샀어요`, "success");
       await Promise.all([load(), refresh()]);
     } catch (err) {
       toast.show(formatApiError(err), "error");

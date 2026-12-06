@@ -33,6 +33,7 @@ import {
 import type { SafetyModalState, SpeechBubbleState } from "@/hooks/useGameState";
 import type { PetSummary } from "@/lib/pets";
 import type { VfxKind } from "@/scene/petBillboard";
+import { josa } from "@/components/shell/josa";
 import { PixelIcon } from "../hud/PixelIcon";
 
 const SLOTS: { id: MealSlotKey; label: string }[] = [
@@ -1107,7 +1108,10 @@ function MealSetup({
 }
 
 function unmatchedNote(names: string[]): string {
-  return `"${names.join(", ")}"은(는) 인식하지 못했어요. ✎ 직접 입력으로 칼로리와 영양성분을 알려 주면 다음부터 알아볼게요.`;
+  const joined = names.join(", ");
+  const last = names[names.length - 1]?.trim() ?? "";
+  const particle = last ? josa(last, "은/는").slice(last.length) : "은";
+  return `"${joined}"${particle} 인식하지 못했어요. ✎ 직접 입력으로 칼로리와 영양성분을 알려 주면 다음부터 알아볼게요.`;
 }
 
 /** 인식 실패 안내: 경고창 없이 입력칸 바로 위에 빨간 글씨로만. */

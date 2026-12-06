@@ -5,6 +5,7 @@ import type { AutonomyLevel, PetPreferencesDto } from "@/lib/contracts";
 import { formatApiError } from "@/lib/apiClient";
 import { useSession } from "@/components/shell/AppSession";
 import { Icon } from "@/components/shell/Icon";
+import { josa } from "@/components/shell/josa";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { useToast } from "@/components/shell/Toast";
 import { formatKstTime } from "@/components/home/homeModel";
@@ -65,7 +66,9 @@ export function AgentPreferencesSection() {
     try {
       const next = await patchPetPreferences(nickname, activePet.id, { autonomyLevel: level });
       setPrefs(next);
-      toast.show(`${activePet.name} 연락 빈도를 '${AUTONOMY_OPTIONS.find((o) => o.value === level)?.label}'(으)로 바꿨어요`, "success");
+      const label = AUTONOMY_OPTIONS.find((o) => o.value === level)?.label ?? "";
+      const ro = label ? josa(label, "으로/로").slice(label.length) : "로";
+      toast.show(`${activePet.name} 연락 빈도를 '${label}'${ro} 바꿨어요`, "success");
     } catch (err) {
       toast.show(formatApiError(err), "error");
     } finally {

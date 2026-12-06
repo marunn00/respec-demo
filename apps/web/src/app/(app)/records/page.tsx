@@ -26,6 +26,8 @@ import { DateStrip, type DayCell } from "@/components/records/DateStrip";
 import { MealRing } from "@/components/records/MealRing";
 import { MealCards } from "@/components/records/MealCards";
 import { buildDateStripDays, kstDateString } from "@/components/records/recordsModel";
+import { WeeklyRecapCard } from "@/components/records/WeeklyRecapCard";
+import { WeeklyRecapSheet } from "@/components/records/WeeklyRecapSheet";
 import { WeatherPetCard } from "@/components/weather/WeatherPetCard";
 import { WeatherRow } from "@/components/weather/WeatherRow";
 import { SajuTimeline } from "@/components/records/SajuTimeline";
@@ -53,6 +55,7 @@ export default function RecordsPage() {
   const [readings, setReadings] = useState<LifeReadingSummary[] | null>(null);
   const [selected, setSelected] = useState<string>("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [recapOpen, setRecapOpen] = useState(false);
 
   const sajuPet = sajuPets[0] ?? null;
   const weatherPet = weatherPets[0] ?? null;
@@ -185,6 +188,7 @@ export default function RecordsPage() {
         </div>
       ) : (
         <div className="rs-stack rs-stack--lg">
+          <WeeklyRecapCard now={now} onOpen={() => setRecapOpen(true)} />
           {/* Meal */}
           {!mealPet ? (
             <section className="rs-card rs-empty-card">
@@ -335,6 +339,7 @@ export default function RecordsPage() {
           </section>
         </div>
       )}
+      <WeeklyRecapSheet open={recapOpen} now={now} onClose={() => setRecapOpen(false)} />
     </div>
   );
 }
