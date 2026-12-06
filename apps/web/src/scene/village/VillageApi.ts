@@ -4,17 +4,26 @@
  */
 import * as THREE from "three";
 import type { TimePeriod } from "../../lib/types";
-import type { Season, VillageEngineApi, VillagePetInput } from "../../lib/contracts";
+import type {
+  DecorDraftDto,
+  DecorDragEvent,
+  DecorRotation,
+  DecorScope,
+  Season,
+  VillageEngineApi,
+  VillagePetInput,
+  WeatherCondition,
+} from "../../lib/contracts";
 import type { PetActor } from "../petBillboard";
 import { surfaceY } from "./terrain";
 import { resolveLightingState, type LightingState } from "../clock";
 import { computeLocalSeason, estimateSunTimes, SOLAR_TERMS, sunStateAt, timeForPeriod, type SunState } from "./sunModel";
 import { WeatherState } from "./weatherState";
 import { ThunderFlash, windStrength } from "./weatherFx";
-import type { WeatherCondition } from "../../lib/contracts";
 import { TextureRegistry } from "../textures";
 import { VfxPool } from "../petBillboard";
 import { buildVillageLayout, type VillageLayout } from "./layout";
+import { isYardPlacementValid, YARD_COLS, YARD_ROWS } from "./houses";
 import { VillageWorld } from "./VillageScene";
 import { VillagePets } from "./villagePets";
 import { RoomWorld, type DecorDraft, type DecorGhost } from "./rooms";
@@ -194,6 +203,136 @@ export function plazaBoardGatherSpots(
   return spots;
 }
 
+/** Route RoomWorld / studio sound tags into CozyAudio effects. */
+export function routeDecorSound(
+  audio: Pick<CozyAudio, "playPickup" | "playPlace" | "playRotate" | "playInvalid" | "playPop">,
+  kind: string,
+  fallbackItemId?: string
+): void {
+  const raw = kind.trim();
+  const k = raw.toLowerCase();
+  if (k === "pickup" || k === "pick_up" || k === "lift") {
+    audio.playPickup();
+    return;
+  }
+  if (k === "rotate" || k === "turn") {
+    audio.playRotate();
+    return;
+  }
+  if (k === "invalid" || k === "error" || k === "thud" || k === "reject") {
+    audio.playInvalid();
+    return;
+  }
+  if (k.startsWith("place:")) {
+    audio.playPlace(raw.slice("place:".length) || fallbackItemId || "wood");
+    return;
+  }
+  if (k === "place" || k === "drop" || k === "land") {
+    audio.playPlace(fallbackItemId || "wood");
+    return;
+  }
+  if (k === "wood" || k === "stone" || k === "ceramic" || k === "metal" || k === "fabric" || k === "water" || k === "grass") {
+    audio.playPlace(k);
+    return;
+  }
+  audio.playPop(0);
+}
+
+/** Smooth edge auto-pan velocity (world units/s) when dragging near visible canvas inset edges. */
+export function computeEdgeAutoPan(
+  cssX: number,
+  cssY: number,
+  width: number,
+  height: number,
+  insets: { top: number; right: number; bottom: number; left: number },
+  maxSpeed: number,
+  reducedMotion: boolean
+): { vx: number; vz: number } {
+  if (reducedMotion || maxSpeed <= 0 || width <= 1 || height <= 1) return { vx: 0, vz: 0 };
+  if (cssX < 0 || cssY < 0 || cssX > width || cssY > height) return { vx: 0, vz: 0 };
+  const left = insets.left;
+  const right = width - insets.right;
+  const top = insets.top;
+  const bottom = height - insets.bottom;
+  const visW = Math.max(1, right - left);
+  const visH = Math.max(1, bottom - top);
+  const margin = Math.min(56, Math.min(visW, visH) * 0.14);
+  if (margin <= 1) return { vx: 0, vz: 0 };
+
+  let sx = 0;
+  if (cssX < left + margin) {
+    const t = Math.max(0, Math.min(1, (left + margin - cssX) / margin));
+    sx = -t * t;
+  } else if (cssX > right - margin) {
+    const t = Math.max(0, Math.min(1, (cssX - (right - margin)) / margin));
+    sx = t * t;
+  }
+
+  let sz = 0;
+  if (cssY < top + margin) {
+    const t = Math.max(0, Math.min(1, (top + margin - cssY) / margin));
+    sz = -t * t;
+  } else if (cssY > bottom - margin) {
+    const t = Math.max(0, Math.min(1, (cssY - (bottom - margin)) / margin));
+    sz = t * t;
+  }
+
+  return { vx: sx * maxSpeed, vz: sz * maxSpeed };
+}
+
+/** Ground-plane world delta for two-finger pan inside decor studio (no pinch zoom / twist). */
+export function computeTwoFingerPanWorld(
+  dxMid: number,
+  dyMid: number,
+  camDist: number,
+  camYaw: number,
+  pitch: number,
+  viewportHeight: number
+): { dx: number; dz: number } {
+  const t = Math.tan((FOV * Math.PI) / 360);
+  const unitsPerPx = (2 * camDist * t) / Math.max(1, viewportHeight);
+  const cy = Math.cos(camYaw);
+  const sy = Math.sin(camYaw);
+  const mx = -dxMid * unitsPerPx;
+  const mz = (-dyMid * unitsPerPx) / Math.sin(pitch);
+  return {
+    dx: mx * cy + mz * sy,
+    dz: -mx * sy + mz * cy,
+  };
+}
+
+interface RoomDecorEngine {
+  setDecorMode(on: boolean): void;
+  setDecorDraft?(draft: DecorDraftDto): void;
+  setDecorSelection?(key: string | null): void;
+  setDecorCallbacks?(
+    cbs: {
+      onDragMove(e: DecorDragEvent | null): void;
+      onDrop(e: DecorDragEvent): void;
+      onPickUp(e: { scope: DecorScope; key: string; itemId: string; dragging: boolean }): void;
+      onSound(kind: string, itemId?: string): void;
+    } | null
+  ): void;
+  beginDecorDrag?(
+    itemId: string,
+    ray: THREE.Ray,
+    pointer: { clientX: number; clientY: number; pointerId: number },
+    rotation?: DecorRotation
+  ): void;
+  handleDecorPointerDown?(ray: THREE.Ray, pointer: { clientX: number; clientY: number; pointerId: number }): void;
+  handleDecorPointerMove?(ray: THREE.Ray, pointer: { clientX: number; clientY: number; pointerId: number }): void;
+  handleDecorPointerUp?(ray: THREE.Ray, pointer: { clientX: number; clientY: number; pointerId: number }): void;
+  rotateDecorDrag?(): void;
+  cancelDecorDrag?(): void;
+  isDecorDragging?(): boolean;
+  getDecorItemScreenAnchor?(
+    key: string,
+    camera: THREE.Camera,
+    pipe: PixelPipeline,
+    dpr: number
+  ): { x: number; y: number; visible: boolean } | null;
+}
+
 export function createVillageEngine(canvas: HTMLCanvasElement, opts: VillageEngineOptions): VillageEngineApi {
   return new VillageEngine(canvas, opts);
 }
@@ -252,6 +391,61 @@ class VillageEngine implements VillageEngineApi {
   private decorItemCbs = new Set<(key: string) => void>();
   private yardTileTapCbs = new Set<(x: number, z: number) => void>();
   private yardEditPetId: number | null = null;
+
+  // ── v4.1 Decor Studio state ────────────────────────────────────────────────
+  private decorDragMoveCbs = new Set<(e: DecorDragEvent | null) => void>();
+  private decorDropCbs = new Set<(e: DecorDragEvent) => void>();
+  private decorPickUpCbs = new Set<(e: { scope: DecorScope; key: string; itemId: string; dragging: boolean }) => void>();
+  private decorScope: { scope: DecorScope; petId: number } | null = null;
+  private preStudioState:
+    | { mode: "village"; cam: CamState; zoomStop: 0 | 1 }
+    | { mode: "room"; petId: number; cam: CamState }
+    | null = null;
+  private roomDrafts = new Map<number, DecorDraftDto>();
+  private yardDrafts = new Map<number, DecorDraftDto>();
+  private committedHouseDecor = new Map<
+    number,
+    { skinId: string; yard?: { itemId: string; x: number; z: number; rotation: number }[] }
+  >();
+  private roomSelectedKey: string | null = null;
+  private yardSelectedKey: string | null = null;
+  private yardDimCurrent = 0;
+  private yardDimTarget = 0;
+  private studioPanMid: { x: number; y: number } | null = null;
+  private decorLastClient: { x: number; y: number } | null = null;
+  private activeDecorPointerId: number | null = null;
+  private globalMoveAttached = false;
+  private roomDragPointerId: number | null = null;
+  private roomPointerDownId: number | null = null;
+  private roomLastDragItemId: string | null = null;
+  private yardHiddenTimer: number | null = null;
+  private yardPress: {
+    pointerId: number;
+    key: string;
+    itemId: string;
+    x: number;
+    z: number;
+    rotation: DecorRotation;
+    sx: number;
+    sy: number;
+  } | null = null;
+  private yardEmptyPress: { pointerId: number } | null = null;
+  private yardDrag: {
+    pointerId: number;
+    itemId: string;
+    sourceKey: string | null;
+    originX: number;
+    originZ: number;
+    origRotation: DecorRotation;
+    rotation: DecorRotation;
+    lastX: number;
+    lastZ: number;
+    lastValid: boolean;
+    overGrid: boolean;
+    hasWorld: boolean;
+    lastWorld: THREE.Vector3;
+    startWorld: THREE.Vector3 | null;
+  } | null = null;
   private plazaAnim: {
     t: number;
     walkDur: number;
@@ -453,15 +647,26 @@ class VillageEngine implements VillageEngineApi {
    * promise resolves — the app shell finishes its circular wipe at that moment.
    */
   async enterRoom(petId: number): Promise<void> {
+    return this.enterRoomInternal(petId, this.decorMode);
+  }
+
+  private async enterRoomInternal(
+    petId: number,
+    withDecor: boolean,
+    restoreCam?: CamState
+  ): Promise<void> {
     if (this.disposed) return;
     this.cancelPlazaCelebration();
-    if (this.yardEditPetId !== null) this.setYardEditMode(null);
+    if (this.yardEditPetId !== null) {
+      this.world.props?.setYardEditMode(null);
+      this.yardEditPetId = null;
+    }
     const input = this.petInputs.find((p) => p.id === petId);
     if (!input) return;
     if (this.mode === "room" && this.room?.petId === petId) return;
     const token = ++this.transitionToken;
     this.props()?.skipBuild();
-    if (this.mode === "village") {
+    if (this.mode === "village" && !restoreCam) {
       this.savedVillageCam = { ...this.cam };
       const lot = this.layout?.lots.find((l) => l.petId === petId);
       const house = lot ? this.world.props?.houses.get(lot.lotId) : null;
@@ -485,11 +690,34 @@ class VillageEngine implements VillageEngineApi {
     if (cachedMeal) this.room.setMealContext(cachedMeal);
     const cachedSaju = this.roomSajuEl.has(petId) ? this.roomSajuEl.get(petId)! : this.defaultSajuEl;
     if (cachedSaju !== undefined) this.room.setSajuElement(cachedSaju);
-    if (this.draft && (this.draft.owner === "next" || this.draft.owner === petId)) {
+
+    const studioActiveHere = this.decorScope?.scope === "room" && this.decorScope.petId === petId;
+    const queuedStudioDraft = this.roomDrafts.get(petId);
+    if (queuedStudioDraft) {
+      const legacyDraft: DecorDraft = {
+        themeId: queuedStudioDraft.themeId ?? null,
+        items: queuedStudioDraft.items.map((i) => ({ ...i })),
+      };
+      this.draft = { owner: petId, value: legacyDraft };
+      const rExt = this.room as unknown as RoomDecorEngine;
+      if (rExt.setDecorDraft) rExt.setDecorDraft(queuedStudioDraft);
+      else this.room.setDraft(legacyDraft);
+    } else if (this.draft && (this.draft.owner === "next" || this.draft.owner === petId)) {
       this.draft.owner = petId;
       this.room.setDraft(this.draft.value);
     }
-    if (this.decorMode) this.room.setDecorMode(true);
+
+    const enableDecor = studioActiveHere || (withDecor && this.decorScope === null);
+    if (enableDecor) {
+      this.decorMode = true;
+      this.bindRoomDecorCallbacks(this.room);
+      this.room.setDecorMode(true);
+      if (this.roomSelectedKey) {
+        const rExt = this.room as unknown as RoomDecorEngine;
+        if (rExt.setDecorSelection) rExt.setDecorSelection(this.roomSelectedKey);
+        else this.room.select(this.roomSelectedKey);
+      }
+    }
     this.roomVfx = new VfxPool();
     this.room.scene.add(this.roomVfx.root);
     this.roomBursts = new Bursts(this.room.scene);
@@ -497,7 +725,7 @@ class VillageEngine implements VillageEngineApi {
     this.room.setActivity(input.activity ?? null);
     this.mode = "room";
     this.camAnim = null;
-    this.cam = this.roomCam();
+    this.cam = restoreCam ? { ...restoreCam } : this.roomCam(enableDecor);
     if (this.opts.builtInWipe) await this.wipeIfBuiltIn(false, input.category);
   }
 
@@ -651,6 +879,540 @@ class VillageEngine implements VillageEngineApi {
     if (key) this.audio.playPop(0);
   }
 
+  /* ───────── 꾸미기 스튜디오 v4.1 ───────── */
+
+  private roomDecor(): (RoomWorld & RoomDecorEngine) | null {
+    return this.room as unknown as (RoomWorld & RoomDecorEngine) | null;
+  }
+
+  private bindRoomDecorCallbacks(room: RoomWorld): void {
+    const ext = room as unknown as RoomDecorEngine;
+    ext.setDecorCallbacks?.({
+      onDragMove: (e) => {
+        if (!e && this.roomDragPointerId === null) return this.emitDecorDragMove(null);
+        this.emitDecorDragMove(e);
+      },
+      onDrop: (e) => {
+        this.detachGlobalDecorMove();
+        this.releasePointerSafe(this.roomDragPointerId ?? this.roomPointerDownId ?? this.activeDecorPointerId);
+        this.roomDragPointerId = null;
+        this.roomPointerDownId = null;
+        this.activeDecorPointerId = null;
+        this.roomLastDragItemId = null;
+        this.decorDropCbs.forEach((cb) => cb(e));
+      },
+      onPickUp: (e) => {
+        if (e.dragging) {
+          this.roomDragPointerId = this.roomPointerDownId;
+          this.roomLastDragItemId = e.itemId;
+        }
+        this.decorPickUpCbs.forEach((cb) => cb(e));
+      },
+      onSound: (kind, itemId) => {
+        routeDecorSound(this.audio, kind, itemId ?? this.roomLastDragItemId ?? undefined);
+      },
+    });
+  }
+
+  private emitDecorDragMove(e: DecorDragEvent | null): void {
+    this.decorDragMoveCbs.forEach((cb) => cb(e));
+  }
+
+  private attachGlobalDecorMove(): void {
+    if (this.globalMoveAttached) return;
+    window.addEventListener("pointermove", this.onGlobalDecorMove);
+    this.globalMoveAttached = true;
+  }
+
+  private detachGlobalDecorMove(): void {
+    if (!this.globalMoveAttached) return;
+    window.removeEventListener("pointermove", this.onGlobalDecorMove);
+    this.globalMoveAttached = false;
+  }
+
+  private releasePointerSafe(pointerId: number | null): void {
+    if (pointerId === null) return;
+    try {
+      if (this.canvas.hasPointerCapture?.(pointerId)) {
+        this.canvas.releasePointerCapture(pointerId);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private rayFromClient(clientX: number, clientY: number): THREE.Ray {
+    const rect = this.canvas.getBoundingClientRect();
+    const cssX = clientX - rect.left;
+    const cssY = clientY - rect.top;
+    const n = this.pipe.cssToNdc(cssX, cssY, this.dpr);
+    this.ndc.set(n.x, n.y);
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    return this.raycaster.ray;
+  }
+
+  private isAnyDecorDragging(): boolean {
+    if (this.yardDrag !== null) return true;
+    if (this.roomDragPointerId !== null) return true;
+    return this.roomDecor()?.isDecorDragging?.() ?? false;
+  }
+
+  private clearActiveDecorGestures(): void {
+    this.detachGlobalDecorMove();
+    this.releasePointerSafe(this.activeDecorPointerId ?? this.yardDrag?.pointerId ?? this.roomDragPointerId ?? this.roomPointerDownId);
+    this.activeDecorPointerId = null;
+    this.roomDragPointerId = null;
+    this.roomPointerDownId = null;
+    this.roomLastDragItemId = null;
+    this.studioPanMid = null;
+    this.decorLastClient = null;
+    this.yardPress = null;
+    this.yardEmptyPress = null;
+    if (this.yardHiddenTimer !== null) {
+      window.clearTimeout(this.yardHiddenTimer);
+      this.yardHiddenTimer = null;
+    }
+    this.yardDrag = null;
+    this.world.props?.setYardGhost(null);
+    this.world.props?.setYardHiddenKey(null);
+  }
+
+  setDecorScope(s: { scope: DecorScope; petId: number } | null): void {
+    if (this.disposed) return;
+    const prevScope = this.decorScope;
+    if (prevScope === null && s === null) return;
+    if (prevScope && s && prevScope.scope === s.scope && prevScope.petId === s.petId) return;
+
+    this.cancelDecorDrag();
+    this.clearActiveDecorGestures();
+    this.roomSelectedKey = null;
+    this.yardSelectedKey = null;
+
+    if (s !== null && prevScope === null) {
+      this.preStudioState =
+        this.mode === "room" && this.room
+          ? { mode: "room", petId: this.room.petId, cam: { ...this.cam } }
+          : { mode: "village", cam: { ...this.cam }, zoomStop: this.zoomStop };
+    }
+
+    if (s === null) {
+      const pre = this.preStudioState;
+      this.preStudioState = null;
+      this.decorScope = null;
+      this.decorMode = false;
+      this.yardDimTarget = 0;
+      if (this.opts.reducedMotion) {
+        this.yardDimCurrent = 0;
+        if (this.focusPetId === null) this.pipe.setFocusDim(0);
+      }
+      if (this.yardEditPetId !== null) {
+        this.world.props?.setYardEditMode(null);
+        this.yardEditPetId = null;
+      }
+      this.world.props?.setYardSelection(null);
+      this.yardDrafts.clear();
+      this.roomDrafts.clear();
+      this.transitionToken++;
+
+      if (pre?.mode === "room") {
+        if (this.mode === "room" && this.room?.petId === pre.petId) {
+          this.room.setDecorMode(false);
+          this.roomDecor()?.setDecorCallbacks?.(null);
+          void this.animateCam(pre.cam, 280);
+        } else {
+          void this.enterRoomInternal(pre.petId, false, pre.cam);
+        }
+        return;
+      }
+
+      if (pre?.mode === "village") {
+        if (this.mode === "room") {
+          this.savedVillageCam = { ...pre.cam };
+          this.zoomStop = pre.zoomStop;
+          void this.exitRoom();
+        } else {
+          this.zoomStop = pre.zoomStop;
+          void this.animateCam(pre.cam, 380);
+        }
+        return;
+      }
+
+      if (this.room) {
+        this.room.setDecorMode(false);
+        this.roomDecor()?.setDecorCallbacks?.(null);
+      }
+      return;
+    }
+
+    this.decorScope = { scope: s.scope, petId: s.petId };
+    this.decorMode = true;
+
+    if (s.scope === "room") {
+      this.yardDimTarget = 0;
+      if (this.opts.reducedMotion) {
+        this.yardDimCurrent = 0;
+        if (this.focusPetId === null) this.pipe.setFocusDim(0);
+      }
+      if (this.yardEditPetId !== null) {
+        this.world.props?.setYardEditMode(null);
+        this.yardEditPetId = null;
+      }
+      this.world.props?.setYardSelection(null);
+      if (this.mode === "room" && this.room?.petId === s.petId) {
+        const queued = this.roomDrafts.get(s.petId);
+        if (queued) this.setDecorDraft(queued);
+        this.bindRoomDecorCallbacks(this.room);
+        this.room.setDecorMode(true);
+        void this.animateCam(this.roomCam(true), 250);
+      } else {
+        void this.enterRoomInternal(s.petId, true);
+      }
+      return;
+    }
+
+    // s.scope === "yard"
+    this.transitionToken++;
+    if (this.mode === "room") {
+      this.roomDecor()?.setDecorCallbacks?.(null);
+      this.disposeRoom();
+      this.mode = "village";
+    }
+    this.yardEditPetId = s.petId;
+    this.world.props?.setYardEditMode(s.petId);
+    const cachedDraft = this.yardDrafts.get(s.petId);
+    if (cachedDraft) {
+      const fallbackSkin = this.world.getHouseSkinId(s.petId);
+      this.world.setHouseDecor(
+        s.petId,
+        {
+          skinId: cachedDraft.skinId ?? fallbackSkin,
+          yard: cachedDraft.items.map((it) => ({
+            key: it.key,
+            itemId: it.itemId,
+            x: it.x,
+            z: it.y,
+            rotation: it.rotation,
+          })),
+        },
+        { animate: false, crossFade: false, reducedMotion: this.opts.reducedMotion }
+      );
+    }
+    this.yardDimTarget = 0.15;
+    if (this.opts.reducedMotion) this.yardDimCurrent = 0.15;
+    const focusCam = this.yardStudioCam(s.petId);
+    if (focusCam) void this.animateCam(focusCam, 420);
+  }
+
+  setDecorDraft(draft: DecorDraftDto): void {
+    if (this.disposed) return;
+    const clone: DecorDraftDto = {
+      scope: draft.scope,
+      petId: draft.petId,
+      items: draft.items.map((i) => ({ ...i })),
+      themeId: draft.themeId,
+      skinId: draft.skinId,
+    };
+
+    if (clone.scope === "room") {
+      this.roomDrafts.set(clone.petId, clone);
+      const legacyDraft: DecorDraft = {
+        themeId: clone.themeId ?? null,
+        items: clone.items.map((i) => ({ ...i })),
+      };
+      this.draft = { owner: clone.petId, value: legacyDraft };
+      if (this.room && this.room.petId === clone.petId) {
+        const rExt = this.roomDecor();
+        if (rExt?.setDecorDraft) rExt.setDecorDraft(clone);
+        else this.room.setDraft(legacyDraft);
+      }
+      return;
+    }
+
+    const prevSkin = this.world.getHouseSkinId(clone.petId);
+    const nextSkin = clone.skinId ?? prevSkin;
+    this.yardDrafts.set(clone.petId, clone);
+    if (this.yardHiddenTimer !== null) {
+      window.clearTimeout(this.yardHiddenTimer);
+      this.yardHiddenTimer = null;
+    }
+    this.world.props?.setYardHiddenKey(null);
+    const rm = this.opts.reducedMotion;
+    this.world.setHouseDecor(
+      clone.petId,
+      {
+        skinId: nextSkin,
+        yard: clone.items.map((it) => ({
+          key: it.key,
+          itemId: it.itemId,
+          x: it.x,
+          z: it.y,
+          rotation: it.rotation,
+        })),
+      },
+      {
+        animate: !rm,
+        crossFade: !rm,
+        reducedMotion: rm,
+        onLand: (worldPos, itemId) => {
+          this.villageBursts.spawn(worldPos.clone().add(new THREE.Vector3(0, 0.14, 0)), "dust", rm);
+          this.audio.playPlace(itemId);
+        },
+      }
+    );
+    if (nextSkin !== prevSkin) {
+      this.audio.playPop(3);
+    }
+    if (this.yardSelectedKey) {
+      if (clone.items.some((it) => it.key === this.yardSelectedKey)) {
+        this.world.props?.setYardSelection(this.yardSelectedKey);
+      } else {
+        this.yardSelectedKey = null;
+        this.world.props?.setYardSelection(null);
+      }
+    }
+  }
+
+  beginDecorDrag(
+    itemId: string,
+    pointer: { clientX: number; clientY: number; pointerId: number },
+    rotation: DecorRotation = 0
+  ): void {
+    if (this.disposed || !this.decorScope) return;
+    this.audio.unlock();
+    this.cancelDecorDrag();
+    this.activeDecorPointerId = pointer.pointerId;
+    this.decorLastClient = { x: pointer.clientX, y: pointer.clientY };
+    try {
+      this.canvas.setPointerCapture?.(pointer.pointerId);
+    } catch {
+      /* ignore when initiated on DOM element */
+    }
+    this.attachGlobalDecorMove();
+
+    const ray = this.rayFromClient(pointer.clientX, pointer.clientY);
+    if (this.decorScope.scope === "room") {
+      const rExt = this.roomDecor();
+      if (rExt?.beginDecorDrag) {
+        this.roomDragPointerId = pointer.pointerId;
+        this.roomLastDragItemId = itemId;
+        this.bindRoomDecorCallbacks(rExt);
+        rExt.beginDecorDrag(itemId, ray, pointer, rotation);
+      }
+      return;
+    }
+
+    this.setDecorSelection(null);
+    this.audio.playPickup();
+    this.yardDrag = {
+      pointerId: pointer.pointerId,
+      itemId,
+      sourceKey: null,
+      originX: 0,
+      originZ: 0,
+      origRotation: rotation,
+      rotation,
+      lastX: 1,
+      lastZ: 0,
+      lastValid: false,
+      overGrid: false,
+      hasWorld: false,
+      lastWorld: new THREE.Vector3(),
+      startWorld: null,
+    };
+    this.updateYardDragAt(pointer.clientX, pointer.clientY);
+  }
+
+  rotateDecorDrag(): void {
+    if (this.disposed || !this.decorScope) return;
+    if (this.decorScope.scope === "room") {
+      this.roomDecor()?.rotateDecorDrag?.();
+      return;
+    }
+    if (this.yardDrag) {
+      this.yardDrag.rotation = (((this.yardDrag.rotation + 90) % 360) as DecorRotation);
+      this.audio.playRotate();
+      if (this.decorLastClient) {
+        this.updateYardDragAt(this.decorLastClient.x, this.decorLastClient.y);
+      } else if (this.yardDrag.overGrid) {
+        const items = this.currentYardDraftItems(this.decorScope.petId);
+        const valid = isYardPlacementValid(items, {
+          itemId: this.yardDrag.itemId,
+          x: this.yardDrag.lastX,
+          y: this.yardDrag.lastZ,
+          rotation: this.yardDrag.rotation,
+          ignoreKey: this.yardDrag.sourceKey,
+        });
+        this.yardDrag.lastValid = valid;
+        this.world.props?.setYardGhost(
+          {
+            itemId: this.yardDrag.itemId,
+            x: this.yardDrag.lastX,
+            z: this.yardDrag.lastZ,
+            rotation: this.yardDrag.rotation,
+            valid,
+          },
+          this.opts.reducedMotion
+        );
+      }
+      return;
+    }
+    if (this.yardSelectedKey) {
+      const items = this.currentYardDraftItems(this.decorScope.petId);
+      const sel = items.find((it) => it.key === this.yardSelectedKey);
+      if (sel) {
+        const nextRot = (((sel.rotation + 90) % 360) as DecorRotation);
+        this.world.props?.rotateYardItemPreview(sel.key, nextRot);
+        this.audio.playRotate();
+      }
+    }
+  }
+
+  cancelDecorDrag(): void {
+    if (this.disposed) return;
+    this.detachGlobalDecorMove();
+    this.releasePointerSafe(this.activeDecorPointerId ?? this.yardDrag?.pointerId ?? this.roomDragPointerId);
+    this.activeDecorPointerId = null;
+    this.decorLastClient = null;
+    this.yardPress = null;
+
+    if (this.decorScope?.scope === "room") {
+      this.roomDragPointerId = null;
+      this.roomLastDragItemId = null;
+      this.roomDecor()?.cancelDecorDrag?.();
+      this.emitDecorDragMove(null);
+      return;
+    }
+
+    if (this.yardDrag) {
+      this.yardDrag = null;
+      this.world.props?.setYardGhost(null);
+      this.world.props?.setYardHiddenKey(null);
+      this.emitDecorDragMove(null);
+    }
+  }
+
+  onDecorDragMove(cb: (e: DecorDragEvent | null) => void): () => void {
+    this.decorDragMoveCbs.add(cb);
+    return () => this.decorDragMoveCbs.delete(cb);
+  }
+
+  onDecorDrop(cb: (e: DecorDragEvent) => void): () => void {
+    this.decorDropCbs.add(cb);
+    return () => this.decorDropCbs.delete(cb);
+  }
+
+  onDecorPickUp(cb: (e: { scope: DecorScope; key: string; itemId: string; dragging: boolean }) => void): () => void {
+    this.decorPickUpCbs.add(cb);
+    return () => this.decorPickUpCbs.delete(cb);
+  }
+
+  setDecorSelection(key: string | null): void {
+    if (this.disposed) return;
+    if (this.decorScope?.scope === "yard") {
+      this.yardSelectedKey = key;
+      this.world.props?.setYardSelection(key);
+      return;
+    }
+    this.roomSelectedKey = key;
+    const rExt = this.roomDecor();
+    if (rExt?.setDecorSelection) rExt.setDecorSelection(key);
+    else this.room?.select(key);
+  }
+
+  getDecorItemScreenAnchor(key: string): { x: number; y: number; visible: boolean } | null {
+    if (this.disposed) return null;
+    if (this.mode === "room" && this.room) {
+      return this.roomDecor()?.getDecorItemScreenAnchor?.(key, this.camera, this.pipe, this.dpr) ?? null;
+    }
+    const worldPt = this.world.props?.getYardItemAnchorWorld(key);
+    if (!worldPt) return null;
+    const proj = this.anchorV.copy(worldPt).project(this.camera);
+    if (proj.z > 1) return { x: 0, y: 0, visible: false };
+    const { x, y } = this.pipe.ndcToCss(proj.x, proj.y, this.dpr);
+    const visible = x >= 0 && y >= 0 && x <= this.width && y <= this.height;
+    return { x, y, visible };
+  }
+
+  private currentYardDraftItems(petId: number) {
+    const cached = this.yardDrafts.get(petId);
+    if (cached) return cached.items;
+    const committed = this.committedHouseDecor.get(petId);
+    return (committed?.yard ?? []).map((it, idx) => ({
+      key: `committed:${idx}`,
+      itemId: it.itemId,
+      x: Math.max(0, Math.min(YARD_COLS - 1, Math.round(it.x))),
+      y: Math.max(0, Math.min(YARD_ROWS - 1, Math.round(it.z))),
+      rotation: ((((Number(it.rotation) || 0) % 360) + 360) % 360) as DecorRotation,
+    }));
+  }
+
+  private updateYardDragAt(clientX: number, clientY: number): void {
+    const d = this.yardDrag;
+    const scope = this.decorScope;
+    if (!d || !scope || scope.scope !== "yard") return;
+    this.decorLastClient = { x: clientX, y: clientY };
+    const ray = this.rayFromClient(clientX, clientY);
+    const tileHit = this.world.props?.pickYardTile(ray) ?? null;
+    if (!tileHit) {
+      d.overGrid = false;
+      d.lastValid = false;
+      this.world.props?.setYardGhost(null);
+      this.emitDecorDragMove(null);
+      return;
+    }
+    d.overGrid = true;
+    d.hasWorld = true;
+    d.lastWorld.copy(tileHit.world);
+    const items = this.currentYardDraftItems(scope.petId);
+    const valid = isYardPlacementValid(items, {
+      itemId: d.itemId,
+      x: tileHit.x,
+      y: tileHit.z,
+      rotation: d.rotation,
+      ignoreKey: d.sourceKey,
+    });
+    d.lastX = tileHit.x;
+    d.lastZ = tileHit.z;
+    d.lastValid = valid;
+    this.world.props?.setYardGhost(
+      {
+        itemId: d.itemId,
+        x: tileHit.x,
+        z: tileHit.z,
+        rotation: d.rotation,
+        valid,
+      },
+      this.opts.reducedMotion
+    );
+    this.emitDecorDragMove({
+      scope: "yard",
+      itemId: d.itemId,
+      sourceKey: d.sourceKey,
+      x: tileHit.x,
+      y: tileHit.z,
+      rotation: d.rotation,
+      valid,
+      clientX,
+      clientY,
+    });
+  }
+
+  private onGlobalDecorMove = (e: PointerEvent) => {
+    if (this.disposed || !this.decorScope) return;
+    if (this.activeDecorPointerId !== null && e.pointerId !== this.activeDecorPointerId) return;
+    this.decorLastClient = { x: e.clientX, y: e.clientY };
+    if (this.decorScope.scope === "room") {
+      const ray = this.rayFromClient(e.clientX, e.clientY);
+      this.roomDecor()?.handleDecorPointerMove?.(ray, {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        pointerId: e.pointerId,
+      });
+      return;
+    }
+    this.updateYardDragAt(e.clientX, e.clientY);
+  };
+
   onDecorTileTap(cb: (x: number, y: number) => void): () => void {
     this.decorTileCbs.add(cb);
     return () => this.decorTileCbs.delete(cb);
@@ -717,6 +1479,12 @@ class VillageEngine implements VillageEngineApi {
     this.opts.reducedMotion = on;
     this.pets.setReducedMotion(on);
     this.room?.setReducedMotion(on);
+    if (on) {
+      this.yardDimCurrent = this.yardDimTarget;
+      if (this.focusPetId === null && this.decorScope?.scope !== "yard") {
+        this.pipe.setFocusDim(0);
+      }
+    }
   }
 
   setHouseDecor(
@@ -724,6 +1492,14 @@ class VillageEngine implements VillageEngineApi {
     decor: { skinId: string; yard?: { itemId: string; x: number; z: number; rotation: number }[] }
   ): void {
     if (this.disposed) return;
+    this.committedHouseDecor.set(petId, {
+      skinId: decor.skinId,
+      yard: decor.yard?.map((y) => ({ ...y })),
+    });
+    // Do not overwrite an active yard studio draft with background SSE refreshes
+    if (this.decorScope?.scope === "yard" && this.decorScope.petId === petId && this.yardDrafts.has(petId)) {
+      return;
+    }
     this.world.setHouseDecor(petId, decor, {
       animate: !this.opts.reducedMotion,
       onLand: (worldPos, itemId) => {
@@ -1016,8 +1792,14 @@ class VillageEngine implements VillageEngineApi {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.clearActiveDecorGestures();
     this.cancelPlazaCelebration();
     this.yardEditPetId = null;
+    this.decorScope = null;
+    this.preStudioState = null;
+    this.roomDrafts.clear();
+    this.yardDrafts.clear();
+    this.committedHouseDecor.clear();
     this.transitionToken++;
     cancelAnimationFrame(this.raf);
     this.canvas.removeEventListener("pointerdown", this.onDown);
@@ -1051,6 +1833,9 @@ class VillageEngine implements VillageEngineApi {
     this.decorTileCbs.clear();
     this.decorItemCbs.clear();
     this.yardTileTapCbs.clear();
+    this.decorDragMoveCbs.clear();
+    this.decorDropCbs.clear();
+    this.decorPickUpCbs.clear();
   }
 
   /* ───────────────────────── camera ───────────────────────── */
@@ -1069,7 +1854,10 @@ class VillageEngine implements VillageEngineApi {
     if (same) return;
     this.insets = next;
     // re-frame the current view for the new visible area (keeps the user's zoom stop)
-    if (this.mode === "room") this.cam = this.roomCam();
+    if (this.decorScope?.scope === "yard") {
+      const yCam = this.yardStudioCam(this.decorScope.petId);
+      if (yCam) this.cam = yCam;
+    } else if (this.mode === "room") this.cam = this.roomCam();
     else if (!this.userMovedCamera) this.cam = this.homeCam();
     else this.cam = this.clampCam({ ...this.cam, dist: this.zoomStop ? this.nearDist() : this.farDist() });
   }
@@ -1140,7 +1928,30 @@ class VillageEngine implements VillageEngineApi {
     return { x: 0.2, y: 0.7, z: -0.75, dist: this.quantDist(dist, DENSITY_ROOM, "out"), yaw: decor ? 0 : 0.32 };
   }
 
+  private yardStudioCam(petId: number): CamState | null {
+    const focus = this.world.props?.getYardFocusFrame(petId);
+    if (!focus) return null;
+    const rawDist = this.aspect >= 1 ? this.distForWidth(7.6, 6.8) : this.distForWidth(5.8, 6.4);
+    const dist = this.quantDist(rawDist, this.densityVillage, "nearest");
+    const targetX = focus.yardCenter.x;
+    const targetZ = focus.yardCenter.z - 0.9;
+    const b = this.studioCamBounds();
+    return {
+      x: Math.max(b.minX, Math.min(b.maxX, targetX)),
+      y: focus.yardCenter.y + 0.55,
+      z: Math.max(b.minZ, Math.min(b.maxZ, targetZ)),
+      dist,
+      yaw: 0,
+    };
+  }
+
+  private studioCamBounds(): CamBounds {
+    if (this.mode === "room") return { minX: -2.2, maxX: 2.2, minZ: -2.2, maxZ: 2.2 };
+    return { minX: -12, maxX: 12, minZ: -12, maxZ: 12 };
+  }
+
   private camBounds(dist = this.cam.dist): CamBounds {
+    if (this.decorScope !== null) return this.studioCamBounds();
     if (this.mode === "room") return { minX: -1.5, maxX: 1.5, minZ: -1.5, maxZ: 1.5 };
     const t = Math.tan((FOV * Math.PI) / 360);
     const halfW = dist * t * this.aspect;
@@ -1227,27 +2038,138 @@ class VillageEngine implements VillageEngineApi {
     this.camVel.x = 0;
     this.camVel.z = 0;
     this.lastDragMs = performance.now();
-    this.canvas.setPointerCapture?.(e.pointerId);
+    try {
+      this.canvas.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* ignore synthetic events */
+    }
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, shift: e.shiftKey });
     if (this.pointers.size === 1) this.moved = false;
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       this.gesture = { dist: Math.hypot(a.x - b.x, a.y - b.y), angle: Math.atan2(b.y - a.y, b.x - a.x), zoomed: false };
       this.moved = true;
+      if (this.decorScope !== null) {
+        this.studioPanMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        this.yardPress = null;
+        this.yardEmptyPress = null;
+        if (this.isAnyDecorDragging()) this.cancelDecorDrag();
+      }
+      return;
+    }
+
+    if (this.decorScope !== null && this.pointers.size === 1 && e.button === 0) {
+      this.decorLastClient = { x: e.clientX, y: e.clientY };
+      const ray = this.rayFromClient(e.clientX, e.clientY);
+      if (this.decorScope.scope === "room") {
+        const rExt = this.roomDecor();
+        if (rExt?.handleDecorPointerDown) {
+          this.roomPointerDownId = e.pointerId;
+          this.bindRoomDecorCallbacks(rExt);
+          rExt.handleDecorPointerDown(ray, { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId });
+        }
+        return;
+      }
+
+      const pick = this.world.props?.pickYard(ray) ?? null;
+      if (pick?.kind === "item") {
+        this.yardPress = {
+          pointerId: e.pointerId,
+          key: pick.key,
+          itemId: pick.itemId,
+          x: pick.x,
+          z: pick.z,
+          rotation: pick.rotation,
+          sx: e.clientX,
+          sy: e.clientY,
+        };
+      } else {
+        this.yardEmptyPress = { pointerId: e.pointerId };
+      }
     }
   };
 
   private onMove = (e: PointerEvent) => {
+    // Avoid double-handling a pointer already driven by global window pointermove during drawer drag
+    if (this.globalMoveAttached && this.activeDecorPointerId === e.pointerId) return;
+
     const p = this.pointers.get(e.pointerId);
     if (!p) {
-      if (e.pointerType === "mouse" && this.mode === "village") this.updateHover(e.clientX, e.clientY);
+      if (e.pointerType === "mouse" && this.mode === "village" && this.decorScope === null) this.updateHover(e.clientX, e.clientY);
       return;
     }
+
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     p.x = e.clientX;
     p.y = e.clientY;
     if (Math.hypot(p.x - p.sx, p.y - p.sy) > TAP_SLOP) this.moved = true;
+
+    if (this.decorScope !== null) {
+      this.decorLastClient = { x: e.clientX, y: e.clientY };
+      if (this.pointers.size >= 2) {
+        this.camAnim = null;
+        const [a, b] = [...this.pointers.values()];
+        const midX = (a.x + b.x) / 2;
+        const midY = (a.y + b.y) / 2;
+        const prev = this.studioPanMid ?? { x: midX, y: midY };
+        const dxMid = midX - prev.x;
+        const dyMid = midY - prev.y;
+        this.studioPanMid = { x: midX, y: midY };
+        // In decor studio: allow ONLY two-finger pan; disable pinch zoom and twist yaw
+        const pan = computeTwoFingerPanWorld(dxMid, dyMid, this.cam.dist, this.cam.yaw, this.pitch, this.height);
+        const sb = this.studioCamBounds();
+        this.cam = {
+          ...this.cam,
+          x: Math.max(sb.minX, Math.min(sb.maxX, this.cam.x + pan.dx)),
+          z: Math.max(sb.minZ, Math.min(sb.maxZ, this.cam.z + pan.dz)),
+        };
+        return;
+      }
+
+      if (this.decorScope.scope === "room") {
+        const rExt = this.roomDecor();
+        if (rExt?.handleDecorPointerMove) {
+          const ray = this.rayFromClient(e.clientX, e.clientY);
+          rExt.handleDecorPointerMove(ray, { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId });
+        }
+        return;
+      }
+
+      if (this.yardPress && this.yardPress.pointerId === e.pointerId && Math.hypot(p.x - this.yardPress.sx, p.y - this.yardPress.sy) > TAP_SLOP) {
+        const pr = this.yardPress;
+        this.yardPress = null;
+        const startWorld = this.world.props?.getYardTileWorld(this.decorScope.petId, pr.x, pr.z) ?? null;
+        this.world.props?.setYardHiddenKey(pr.key);
+        this.setDecorSelection(null);
+        this.audio.playPickup();
+        this.yardDrag = {
+          pointerId: e.pointerId,
+          itemId: pr.itemId,
+          sourceKey: pr.key,
+          originX: pr.x,
+          originZ: pr.z,
+          origRotation: pr.rotation,
+          rotation: pr.rotation,
+          lastX: pr.x,
+          lastZ: pr.z,
+          lastValid: true,
+          overGrid: true,
+          hasWorld: startWorld !== null,
+          lastWorld: startWorld ? startWorld.clone() : new THREE.Vector3(),
+          startWorld,
+        };
+        this.decorPickUpCbs.forEach((cb) =>
+          cb({ scope: "yard", key: pr.key, itemId: pr.itemId, dragging: true })
+        );
+      }
+
+      if (this.yardDrag && this.yardDrag.pointerId === e.pointerId) {
+        this.updateYardDragAt(e.clientX, e.clientY);
+      }
+      return; // Single-finger pan/rotate disabled in studio
+    }
+
     if (!this.moved) return;
     this.camAnim = null;
     this.userMovedCamera = true;
@@ -1309,10 +2231,82 @@ class VillageEngine implements VillageEngineApi {
   };
 
   private onUp = (e: PointerEvent) => {
+    const isCancel = e.type === "pointercancel";
+
+    if (this.decorScope !== null) {
+      if (this.activeDecorPointerId === e.pointerId || this.roomDragPointerId === e.pointerId || this.roomPointerDownId === e.pointerId) {
+        this.pointers.delete(e.pointerId);
+        if (this.pointers.size < 2) {
+          this.gesture = null;
+          this.studioPanMid = null;
+        }
+        if (isCancel) {
+          this.cancelDecorDrag();
+          this.releasePointerSafe(e.pointerId);
+          return;
+        }
+        if (this.decorScope.scope === "room") {
+          const rExt = this.roomDecor();
+          this.detachGlobalDecorMove();
+          this.activeDecorPointerId = null;
+          this.roomDragPointerId = null;
+          this.roomPointerDownId = null;
+          this.decorLastClient = null;
+          if (rExt?.handleDecorPointerUp) {
+            const ray = this.rayFromClient(e.clientX, e.clientY);
+            rExt.handleDecorPointerUp(ray, { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId });
+          }
+          this.releasePointerSafe(e.pointerId);
+          return;
+        }
+      }
+
+      if (this.yardPress && this.yardPress.pointerId === e.pointerId) {
+        const pr = this.yardPress;
+        this.yardPress = null;
+        this.pointers.delete(e.pointerId);
+        this.releasePointerSafe(e.pointerId);
+        if (!isCancel && e.button === 0) {
+          this.setDecorSelection(pr.key);
+          this.audio.playPop(0);
+          this.decorPickUpCbs.forEach((cb) =>
+            cb({ scope: "yard", key: pr.key, itemId: pr.itemId, dragging: false })
+          );
+        }
+        return;
+      }
+
+      if (this.yardDrag && this.yardDrag.pointerId === e.pointerId) {
+        this.pointers.delete(e.pointerId);
+        if (this.pointers.size < 2) {
+          this.gesture = null;
+          this.studioPanMid = null;
+        }
+        if (isCancel) {
+          this.cancelDecorDrag();
+          this.releasePointerSafe(e.pointerId);
+          return;
+        }
+        this.finishYardDrop(e.clientX, e.clientY, e.pointerId);
+        return;
+      }
+
+      if (this.yardEmptyPress && this.yardEmptyPress.pointerId === e.pointerId) {
+        this.yardEmptyPress = null;
+        if (!this.moved && !isCancel && e.button === 0 && this.pointers.size === 1) {
+          this.setDecorSelection(null);
+        }
+      }
+    }
+
     const p = this.pointers.get(e.pointerId);
     if (!p) return;
     this.pointers.delete(e.pointerId);
-    if (this.pointers.size < 2) this.gesture = null;
+    if (this.pointers.size < 2) {
+      this.gesture = null;
+      this.studioPanMid = null;
+    }
+    if (this.decorScope !== null) return;
     if (this.moved && this.pointers.size === 0 && performance.now() - this.lastDragMs > 90) {
       this.camVel.x = 0;
       this.camVel.z = 0;
@@ -1320,8 +2314,112 @@ class VillageEngine implements VillageEngineApi {
     if (!this.moved && this.pointers.size === 0 && p.button === 0) this.handleTap(e.clientX, e.clientY);
   };
 
+  private finishYardDrop(clientX: number, clientY: number, pointerId: number): void {
+    const drag = this.yardDrag;
+    const scope = this.decorScope;
+    if (!drag || !scope || scope.scope !== "yard") return;
+
+    this.detachGlobalDecorMove();
+    this.releasePointerSafe(pointerId);
+    this.activeDecorPointerId = null;
+    this.decorLastClient = null;
+    this.yardDrag = null;
+
+    // Re-evaluate final drop coordinates at release position
+    const ray = this.rayFromClient(clientX, clientY);
+    const tileHit = this.world.props?.pickYardTile(ray) ?? null;
+    let x = drag.lastX;
+    let z = drag.lastZ;
+    let overGrid = drag.overGrid;
+    let valid = false;
+    const dropWorld = tileHit ? tileHit.world.clone() : drag.hasWorld ? drag.lastWorld.clone() : null;
+
+    if (tileHit) {
+      overGrid = true;
+      x = tileHit.x;
+      z = tileHit.z;
+      const items = this.currentYardDraftItems(scope.petId);
+      valid = isYardPlacementValid(items, {
+        itemId: drag.itemId,
+        x,
+        y: z,
+        rotation: drag.rotation,
+        ignoreKey: drag.sourceKey,
+      });
+    } else {
+      overGrid = false;
+      valid = false;
+    }
+
+    this.world.props?.setYardGhost(null);
+    this.emitDecorDragMove(null);
+
+    const evt: DecorDragEvent = {
+      scope: "yard",
+      itemId: drag.itemId,
+      sourceKey: drag.sourceKey,
+      x,
+      y: z,
+      rotation: drag.rotation,
+      valid,
+      clientX,
+      clientY,
+    };
+    this.decorDropCbs.forEach((cb) => cb(evt));
+
+    if (valid) {
+      if (drag.sourceKey) {
+        // Fallback restore if the host doesn't replace draft synchronously in onDecorDrop
+        if (this.yardHiddenTimer !== null) window.clearTimeout(this.yardHiddenTimer);
+        this.yardHiddenTimer = window.setTimeout(() => {
+          this.yardHiddenTimer = null;
+          if (!this.disposed) this.world.props?.setYardHiddenKey(null);
+        }, 150);
+      }
+      return;
+    }
+
+    if (drag.sourceKey) {
+      const stillInDraft = this.currentYardDraftItems(scope.petId).some((it) => it.key === drag.sourceKey);
+      if (!stillInDraft) {
+        // Stored back into drawer via app drop handler
+        this.world.props?.setYardHiddenKey(null);
+        this.setDecorSelection(null);
+        this.audio.playPickup();
+        return;
+      }
+      const originWorld = drag.startWorld ?? this.world.props?.getYardTileWorld(scope.petId, drag.originX, drag.originZ);
+      this.audio.playInvalid();
+      if (dropWorld && originWorld && !this.opts.reducedMotion) {
+        this.world.props?.playYardInvalidReturn({
+          itemId: drag.itemId,
+          fromWorld: dropWorld,
+          toWorld: originWorld,
+          rotation: drag.origRotation,
+          restoreKey: drag.sourceKey,
+          reducedMotion: this.opts.reducedMotion,
+        });
+      } else {
+        this.world.props?.setYardHiddenKey(null);
+      }
+      return;
+    }
+
+    if (overGrid && dropWorld) {
+      this.audio.playInvalid();
+      this.world.props?.playYardInvalidReturn({
+        itemId: drag.itemId,
+        fromWorld: dropWorld,
+        toWorld: null,
+        rotation: drag.rotation,
+        reducedMotion: this.opts.reducedMotion,
+      });
+    }
+  }
+
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    if (this.decorScope !== null) return;
     this.wheelAcc += e.deltaY;
     if (Math.abs(this.wheelAcc) > 60) {
       this.setZoom(this.wheelAcc < 0 ? 1 : 0);
@@ -1532,7 +2630,10 @@ class VillageEngine implements VillageEngineApi {
     this.height = h;
     this.renderer.setSize(w, h, false);
     this.wipe.mat.uniforms.uAspect.value = w / h;
-    if (this.mode === "room") this.cam = this.roomCam();
+    if (this.decorScope?.scope === "yard") {
+      const yCam = this.yardStudioCam(this.decorScope.petId);
+      if (yCam) this.cam = yCam;
+    } else if (this.mode === "room") this.cam = this.roomCam();
     else if (wasFar || this.zoomStop === 0) this.cam = this.clampCam({ ...this.cam, dist: this.farDist() });
     else this.cam = this.clampCam({ ...this.cam, dist: this.nearDist() });
   };
@@ -1559,7 +2660,36 @@ class VillageEngine implements VillageEngineApi {
         this.camAnim = null;
         done?.();
       }
-    } else if (this.pointers.size === 0 && this.mode === "village") {
+    } else if (this.decorScope !== null && this.isAnyDecorDragging() && this.decorLastClient) {
+      const rect = this.canvas.getBoundingClientRect();
+      const cssX = this.decorLastClient.x - rect.left;
+      const cssY = this.decorLastClient.y - rect.top;
+      const vel = computeEdgeAutoPan(cssX, cssY, this.width, this.height, this.insets, 4.2, this.opts.reducedMotion);
+      if (vel.vx !== 0 || vel.vz !== 0) {
+        const sb = this.studioCamBounds();
+        const cy = Math.cos(this.cam.yaw);
+        const sy = Math.sin(this.cam.yaw);
+        const dx = (vel.vx * cy + vel.vz * sy) * dt;
+        const dz = (-vel.vx * sy + vel.vz * cy) * dt;
+        const nx = Math.max(sb.minX, Math.min(sb.maxX, this.cam.x + dx));
+        const nz = Math.max(sb.minZ, Math.min(sb.maxZ, this.cam.z + dz));
+        if (nx !== this.cam.x || nz !== this.cam.z) {
+          this.cam = { ...this.cam, x: nx, z: nz };
+          this.applyCamera();
+          const ray = this.rayFromClient(this.decorLastClient.x, this.decorLastClient.y);
+          if (this.decorScope.scope === "room") {
+            const pid = this.roomDragPointerId ?? this.activeDecorPointerId ?? 1;
+            this.roomDecor()?.handleDecorPointerMove?.(ray, {
+              clientX: this.decorLastClient.x,
+              clientY: this.decorLastClient.y,
+              pointerId: pid,
+            });
+          } else {
+            this.updateYardDragAt(this.decorLastClient.x, this.decorLastClient.y);
+          }
+        }
+      }
+    } else if (this.pointers.size === 0 && this.mode === "village" && this.decorScope === null) {
       const phys: CamPhysicsState = { x: this.cam.x, z: this.cam.z, vx: this.camVel.x, vz: this.camVel.z };
       stepCameraPhysics(phys, this.camBounds(), dt, this.opts.reducedMotion);
       this.cam = { ...this.cam, x: phys.x, z: phys.z };
@@ -1699,6 +2829,32 @@ class VillageEngine implements VillageEngineApi {
     if (this.focusPetId !== null) {
       const a = this.getPetScreenAnchor(this.focusPetId);
       if (a) this.pipe.setFocusCircle(a.x, a.y, a.radius * 1.5 + 8, this.dpr);
+    } else if (this.mode === "village") {
+      if (this.yardDimCurrent !== this.yardDimTarget) {
+        if (rm) {
+          this.yardDimCurrent = this.yardDimTarget;
+        } else {
+          const step = dt * 0.65;
+          if (this.yardDimCurrent < this.yardDimTarget) this.yardDimCurrent = Math.min(this.yardDimTarget, this.yardDimCurrent + step);
+          else this.yardDimCurrent = Math.max(this.yardDimTarget, this.yardDimCurrent - step);
+        }
+      }
+      if (this.yardDimCurrent > 0.001 && this.decorScope?.scope === "yard") {
+        const frame = this.world.props?.getYardFocusFrame(this.decorScope.petId) ?? null;
+        if (frame) {
+          const cNdc = this.anchorV.copy(frame.center).project(this.camera);
+          const centerCss = this.pipe.ndcToCss(cNdc.x, cNdc.y, this.dpr);
+          const edgeWorld = this.tmpA.copy(frame.center).add(new THREE.Vector3(frame.radiusWorld, 0, 0)).project(this.camera);
+          const edgeCss = this.pipe.ndcToCss(edgeWorld.x, edgeWorld.y, this.dpr);
+          const radiusCss = Math.max(96, Math.hypot(edgeCss.x - centerCss.x, edgeCss.y - centerCss.y));
+          this.pipe.setFocusCircle(centerCss.x, centerCss.y, radiusCss, this.dpr);
+          this.pipe.setFocusDim(this.yardDimCurrent);
+        }
+      } else {
+        this.pipe.setFocusDim(this.yardDimCurrent);
+      }
+    } else {
+      this.pipe.setFocusDim(0);
     }
     this.renderActiveFrame(scene);
     this.trackFps(dt);

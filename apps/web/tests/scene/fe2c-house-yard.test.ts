@@ -4,11 +4,16 @@ import { buildVillageLayout } from "@/scene/village/layout";
 import { createWorldUniforms } from "@/scene/village/worldShader";
 import {
   buildProps,
+  evalInvalidReturn,
   HOUSE_SKIN_IDS,
+  isYardPlacementValid,
   resolveHouseSkin,
+  skinCrossFadeWeights,
   worldToYardTile,
   YARD_COLS,
   YARD_ROWS,
+  yardItemFootprint,
+  yardOccupiedCells,
   yardTileToWorld,
 } from "@/scene/village/houses";
 
@@ -170,6 +175,101 @@ describe("Wave 2 house skins & 3x2 yard placement", () => {
     expect(ghostGroup.children).toHaveLength(0);
     expect(editGroup.children).toHaveLength(0);
 
+    props.dispose();
+  });
+
+  it("validates 3x2 yard placement, cross-fade & return curves, picking, selection ring, anchors, and skin cross-fade", () => {
+    expect(yardItemFootprint("yard_bench", 0)).toEqual({ w: 1, d: 1 });
+    expect(yardOccupiedCells("yard_bench", 1, 1, 90)).toEqual([{ x: 1, z: 1 }]);
+
+    const existing = [
+      { key: "k1", itemId: "yard_bench", x: 0, y: 0, rotation: 0 as const },
+      { key: "k2", itemId: "yard_lantern", x: 2, y: 1, rotation: 90 as const },
+    ];
+    expect(isYardPlacementValid(existing, { itemId: "yard_mailbox", x: 1, y: 0, rotation: 0 })).toBe(true);
+    expect(isYardPlacementValid(existing, { itemId: "yard_mailbox", x: 0, y: 0, rotation: 0 })).toBe(false);
+    expect(isYardPlacementValid(existing, { itemId: "yard_mailbox", x: 0, y: 0, rotation: 0, ignoreKey: "k1" })).toBe(true);
+    expect(isYardPlacementValid(existing, { itemId: "yard_mailbox", x: 3, y: 0, rotation: 0 })).toBe(false);
+    expect(isYardPlacementValid(existing, { itemId: "yard_mailbox", x: 0, y: 2, rotation: 0 })).toBe(false);
+
+    const midFade = skinCrossFadeWeights(0.18, 0.36, false);
+    expect(midFade.done).toBe(false);
+    expect(midFade.inOpacity).toBeCloseTo(0.5, 2);
+    expect(midFade.outOpacity).toBeCloseTo(0.5, 2);
+    expect(skinCrossFadeWeights(0.05, 0.36, true)).toEqual({ outOpacity: 0, inOpacity: 1, done: true });
+
+    const arcMid = evalInvalidReturn(0.5, { x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 2 });
+    expect(arcMid.x).toBeCloseTo(1.75, 2);
+    expect(arcMid.y).toBeGreaterThan(0.15);
+    const fadeDrop = evalInvalidReturn(1, { x: 1, y: 0, z: 1 }, null);
+    expect(fadeDrop.opacity).toBeCloseTo(0, 5);
+
+    const props = buildProps(layout, createWorldUniforms());
+    props.setHouseDecor(11, {
+      skinId: "skin_default",
+      yard: [
+        { key: "y1", itemId: "yard_bench", x: 0, z: 0, rotation: 0 },
+        { key: "y2", itemId: "yard_lantern", x: 2, z: 1, rotation: 90 },
+      ],
+    });
+    props.setYardEditMode(11);
+    expect(props.yardItemHitTargets).toHaveLength(2);
+
+    const focus = props.getYardFocusFrame(11);
+    expect(focus).not.toBeNull();
+    expect(focus!.radiusWorld).toBeGreaterThan(1.5);
+
+    // Downward ray over (0, 0) hits placed item y1 in pickYard, while pickYardTile still returns the underlying tile
+    const w0 = props.getYardTileWorld(11, 0, 0)!;
+    const downRay0 = new THREE.Ray(new THREE.Vector3(w0.x, w0.y + 5, w0.z), new THREE.Vector3(0, -1, 0));
+    const itemPick = props.pickYard(downRay0);
+    expect(itemPick).toMatchObject({ kind: "item", key: "y1", itemId: "yard_bench", x: 0, z: 0, rotation: 0 });
+    const tilePick0 = props.pickYardTile(downRay0);
+    expect(tilePick0).toMatchObject({ x: 0, z: 0 });
+
+    // Hiding y1 prevents pickYard from hitting it and lets tile show through
+    props.setYardHiddenKey("y1");
+    expect(props.pickYard(downRay0)).toMatchObject({ kind: "tile", x: 0, z: 0 });
+    expect(props.getYardItemAnchorWorld("y1")).toBeNull();
+
+    // Selecting y2 reveals selection ring and returns world anchor above the lantern
+    props.setYardSelection("y2");
+    const selGroup = props.group.getObjectByName("yard-selection")!;
+    expect(selGroup.visible).toBe(true);
+    const anchor = props.getYardItemAnchorWorld("y2");
+    expect(anchor).not.toBeNull();
+    expect(anchor!.y).toBeGreaterThan(w0.y + 0.5);
+
+    // Invalid return animates and restores y1 when finished
+    const w1 = props.getYardTileWorld(11, 1, 0)!;
+    props.playYardInvalidReturn({
+      itemId: "yard_bench",
+      fromWorld: w1,
+      toWorld: w0,
+      rotation: 0,
+      restoreKey: "y1",
+      reducedMotion: false,
+    });
+    for (let i = 0; i < 12; i++) props.update(0.03, i * 0.03, 0.4, 0.1, false, 1 / 32);
+    expect(props.pickYard(downRay0)).toMatchObject({ kind: "item", key: "y1" });
+
+    // Cross-fade house skin change cleans up temporary fade group once done
+    props.setHouseDecor(
+      11,
+      {
+        skinId: "skin_starlight_roof",
+        yard: [
+          { key: "y1", itemId: "yard_bench", x: 0, z: 0, rotation: 0 },
+          { key: "y2", itemId: "yard_lantern", x: 2, z: 1, rotation: 90 },
+        ],
+      },
+      { crossFade: true, reducedMotion: false }
+    );
+    expect(props.group.children.some((c) => c.name === "house-fade-out")).toBe(true);
+    for (let i = 0; i < 20; i++) props.update(0.03, i * 0.03, 0.4, 0.1, false, 1 / 32);
+    expect(props.group.children.some((c) => c.name === "house-fade-out")).toBe(false);
+
+    props.setYardEditMode(null);
     props.dispose();
   });
 });

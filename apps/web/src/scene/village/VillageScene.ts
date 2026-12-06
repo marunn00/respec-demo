@@ -327,13 +327,22 @@ export class VillageWorld {
   setHouseDecor(
     petId: number,
     decor: HouseDecorInput,
-    opts?: { animate?: boolean; onLand?: (worldPos: THREE.Vector3, itemId: string) => void }
+    opts?: {
+      animate?: boolean;
+      crossFade?: boolean;
+      reducedMotion?: boolean;
+      onLand?: (worldPos: THREE.Vector3, itemId: string) => void;
+    }
   ): void {
     this.houseDecor.set(petId, {
       skinId: decor.skinId,
       yard: decor.yard?.map((y) => ({ ...y })),
     });
     this.props?.setHouseDecor(petId, decor, opts);
+  }
+
+  getHouseSkinId(petId: number): string {
+    return this.houseDecor.get(petId)?.skinId ?? "skin_default";
   }
 
   setPlazaClash(state: PlazaClashVisual | null): void {
