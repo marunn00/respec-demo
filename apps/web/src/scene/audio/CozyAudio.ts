@@ -4,7 +4,14 @@
  * Strictly muted by default (`enabled = false`) until explicitly toggled on, and
  * creates/resumes AudioContext only after a user gesture (`unlock()`).
  */
-import { foleyForItem, PENTATONIC_HZ, voiceProfileFor, type FoleyKind } from "./synthConfig";
+import {
+  foleyForItem,
+  isFoleyKind,
+  MATERIAL_PLACE_PRESET,
+  PENTATONIC_HZ,
+  voiceProfileFor,
+  type FoleyKind,
+} from "./synthConfig";
 
 export interface AmbienceInput {
   rain: number;
@@ -270,17 +277,107 @@ export class CozyAudio {
     });
   }
 
-  /** Procedural tactile material foley (wood, ceramic, fabric, water, grass). */
+  /** Play a short tone sweep routed to master gain. */
+  private playTone(
+    ctx: AudioContext,
+    t0: number,
+    wave: OscillatorType,
+    startHz: number,
+    endHz: number,
+    durSec: number,
+    peakGain: number
+  ): void {
+    if (!this.master) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(startHz, t0);
+    if (endHz !== startHz) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endHz), t0 + durSec * 0.88);
+    }
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.linearRampToValueAtTime(peakGain, t0 + Math.min(0.01, durSec * 0.16));
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + durSec);
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(t0);
+    osc.stop(t0 + durSec + 0.012);
+  }
+
+  /** Play a filtered pink-noise puff routed to master gain. */
+  private playNoise(
+    ctx: AudioContext,
+    t0: number,
+    filterType: BiquadFilterType,
+    freqHz: number,
+    q: number,
+    durSec: number,
+    peakGain: number
+  ): void {
+    if (!this.master || !this.noiseBuf) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.value = freqHz;
+    filter.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.linearRampToValueAtTime(peakGain, t0 + Math.min(0.012, durSec * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + durSec);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    src.start(t0, Math.random() * 1.2, durSec + 0.02);
+  }
+
+  /** Studio: cozy rising blip when lifting a placed prop or grabbing a drawer item. */
+  playPickup(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    this.playTone(ctx, ctx.currentTime, "sine", 420, 660, 0.065, 0.14);
+  }
+
+  /** Studio: crisp notch tick when rotating an item by 90°. */
+  playRotate(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    this.playTone(ctx, ctx.currentTime, "triangle", 760, 540, 0.035, 0.13);
+  }
+
+  /** Studio: soft low muted thud when dropping on an invalid or blocked tile. */
+  playInvalid(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    const t0 = ctx.currentTime;
+    this.playTone(ctx, t0, "sine", 155, 92, 0.115, 0.15);
+    this.playNoise(ctx, t0, "lowpass", 260, 0.7, 0.09, 0.07);
+  }
+
+  /** Studio: material-distinct tactile placement pop when an item lands. */
+  playPlace(kindOrItemId: FoleyKind | string): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    const kind: FoleyKind = isFoleyKind(kindOrItemId) ? kindOrItemId : foleyForItem(kindOrItemId);
+    const p = MATERIAL_PLACE_PRESET[kind];
+    const t0 = ctx.currentTime;
+    this.playTone(ctx, t0, p.wave, p.startHz, p.endHz, p.durSec, p.gain);
+    if (p.overtoneHz && p.overtoneGain) {
+      this.playTone(ctx, t0, "sine", p.overtoneHz, p.overtoneHz * 0.94, p.durSec * 0.82, p.overtoneGain);
+    }
+    if (p.noiseHz && p.noiseGain) {
+      this.playNoise(ctx, t0, "bandpass", p.noiseHz, p.noiseQ ?? 1.0, p.durSec, p.noiseGain);
+    }
+  }
+
+  /** Procedural tactile material foley (wood, stone, ceramic, metal, fabric, water, grass). */
   playFoley(kindOrItemId: FoleyKind | string): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
-    const kind: FoleyKind =
-      kindOrItemId === "wood" || kindOrItemId === "ceramic" || kindOrItemId === "fabric" || kindOrItemId === "water" || kindOrItemId === "grass"
-        ? kindOrItemId
-        : foleyForItem(kindOrItemId);
+    const kind: FoleyKind = isFoleyKind(kindOrItemId) ? kindOrItemId : foleyForItem(kindOrItemId);
     const t0 = ctx.currentTime;
 
-    if (kind === "wood" || kind === "ceramic" || kind === "water") {
+    if (kind === "wood" || kind === "stone" || kind === "ceramic" || kind === "metal" || kind === "water") {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       if (kind === "wood") {
@@ -290,6 +387,20 @@ export class CozyAudio {
         gain.gain.setValueAtTime(0.001, t0);
         gain.gain.linearRampToValueAtTime(0.2, t0 + 0.004);
         gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.08);
+      } else if (kind === "stone") {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(180, t0);
+        osc.frequency.exponentialRampToValueAtTime(102, t0 + 0.08);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(0.2, t0 + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.095);
+      } else if (kind === "metal") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(1240, t0);
+        osc.frequency.exponentialRampToValueAtTime(920, t0 + 0.11);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(0.13, t0 + 0.003);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.125);
       } else if (kind === "ceramic") {
         osc.type = "sine";
         osc.frequency.setValueAtTime(980, t0);
@@ -312,21 +423,7 @@ export class CozyAudio {
     }
 
     // Fabric / grass filtered noise burst
-    if (!this.noiseBuf) return;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.value = kind === "fabric" ? 420 : 1450;
-    filter.Q.value = kind === "fabric" ? 0.9 : 1.3;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, t0);
-    gain.gain.linearRampToValueAtTime(0.15, t0 + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.master);
-    src.start(t0, Math.random() * 1.2, 0.1);
+    this.playNoise(ctx, t0, "bandpass", kind === "fabric" ? 420 : 1450, kind === "fabric" ? 0.9 : 1.3, 0.09, 0.15);
   }
 
   dispose(): void {

@@ -13,9 +13,10 @@ import { GrowthSheet } from "@/components/growth/GrowthSheet";
 import { GoalSheet } from "@/components/growth/GoalSheet";
 import { MealSheet } from "@/components/meal/MealSheet";
 import { ShopSheet } from "@/components/room/ShopSheet";
+import type { ShopCategoryKey } from "@/lib/decor/types";
 import { useGame } from "@/components/game/GameProvider";
 import { ClashSheet } from "@/components/game/ClashSheet";
-import { YardEditor } from "@/components/yard";
+import { DecorStudioHost } from "@/components/decor";
 import { CollectionSheet } from "@/components/game/CollectionSheet";
 import { GiftClaimSheet } from "@/components/game/GiftClaimSheet";
 import { useVillage } from "@/components/home/VillageProvider";
@@ -58,7 +59,12 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
   const prevGameKindRef = useRef<"collection" | "gift" | "clash" | null>(gameActiveSheet?.kind ?? null);
   const [chat, setChat] = useState<{ petId: number | null; action: ChatAutoAction }>({ petId: null, action: null });
   const [quickPetId, setQuickPetId] = useState<number | null>(null);
-  const [panel, setPanel] = useState<{ kind: LegacyPanelKind | null; petId: number | null; draft: MealDraftDto | null }>({
+  const [panel, setPanel] = useState<{
+    kind: LegacyPanelKind | null;
+    petId: number | null;
+    draft: MealDraftDto | null;
+    shopCategory?: ShopCategoryKey;
+  }>({
     kind: null,
     petId: null,
     draft: null,
@@ -406,6 +412,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
       <ShopSheet
         open={active === "panel" && panel.kind === "shop"}
         petId={panel.petId}
+        initialCategory={panel.shopCategory}
         onClose={close}
       />
 
@@ -437,7 +444,14 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
       <GiftClaimSheet />
       <CollectionSheet />
       <ClashSheet />
-      <YardEditor />
+      <DecorStudioHost
+        shopOpen={active === "panel" && panel.kind === "shop"}
+        onOpenShop={(targetPetId, shopCategory) => {
+          setPanel({ kind: "shop", petId: targetPetId, draft: null, shopCategory });
+          setActive("panel");
+          record({ kind: "panel", petId: targetPetId, panel: "shop" });
+        }}
+      />
 
       <ConfirmDialog
         opts={confirmOpts}

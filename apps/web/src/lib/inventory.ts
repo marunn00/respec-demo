@@ -138,6 +138,32 @@ function countWearableUsageAcrossPets(
   return used;
 }
 
+const globalDecorLock = globalThis as unknown as {
+  __respecUserDecorLocks?: Map<number, Promise<unknown>>;
+};
+
+/** Serializes decor/wearable/shop mutations per user so cross-room & stock checks never race. */
+export async function withUserDecorLock<T>(
+  userId: number,
+  fn: () => Promise<T>
+): Promise<T> {
+  if (!globalDecorLock.__respecUserDecorLocks) {
+    globalDecorLock.__respecUserDecorLocks = new Map();
+  }
+  const map = globalDecorLock.__respecUserDecorLocks;
+  const prev = map.get(userId) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  const tail = next.catch(() => undefined);
+  map.set(userId, tail);
+  try {
+    return await next;
+  } finally {
+    if (map.get(userId) === tail) {
+      map.delete(userId);
+    }
+  }
+}
+
 /** Purchases a catalog item using 2-A hybrid ownership (single-unlock theme vs quantity-based props). */
 export async function buyCatalogItem(
   userId: number,
@@ -168,7 +194,8 @@ export async function buyCatalogItem(
     dealKey = `daily_deal:${userId}:${todayKey}:${item.id}`;
   }
 
-  return runSqliteTx(
+  return withUserDecorLock(userId, () =>
+    runSqliteTx(
     async (tx) => {
       const user = await tx.user.findUnique({
         where: { id: userId },
@@ -271,6 +298,7 @@ export async function buyCatalogItem(
       };
     },
     { retryOnUnique: true }
+  )
   );
 }
 
@@ -382,7 +410,7 @@ export async function getInventoryWithUsage(
   });
 }
 
-function publishMutationEvents(opts: {
+export function publishMutationEvents(opts: {
   type: "pet_updated" | "room_updated";
   nickname: string;
   targetPetId: number;
@@ -457,7 +485,8 @@ export async function updatePetWearable(
       ? undefined
       : requirePositiveIntField(input.moveFromPetId, "invalid_pet_id");
 
-  const { pet, nickname, sourcePetId } = await runSqliteTx(async (tx) => {
+  const { pet, nickname, sourcePetId } = await withUserDecorLock(userId, () =>
+    runSqliteTx(async (tx) => {
     const user = await tx.user.findUnique({
       where: { id: userId },
       select: { id: true, nickname: true },
@@ -561,7 +590,8 @@ export async function updatePetWearable(
       nickname: user.nickname,
       sourcePetId: movedSourcePetId,
     };
-  });
+  })
+  );
 
   publishMutationEvents({
     type: "pet_updated",
@@ -891,7 +921,8 @@ export async function mutatePetRoom(
   }
 
   // One transaction for all ops: a failing op rolls the whole batch back.
-  const { pet, nickname, sourcePetIds } = await runSqliteTx(async (tx) => {
+  const { pet, nickname, sourcePetIds } = await withUserDecorLock(userId, () =>
+    runSqliteTx(async (tx) => {
     const user = await tx.user.findUnique({
       where: { id: userId },
       select: { id: true, nickname: true },
@@ -954,7 +985,8 @@ export async function mutatePetRoom(
       nickname: user.nickname,
       sourcePetIds: [...affected],
     };
-  });
+  })
+  );
 
   const sourcePetId = sourcePetIds[0];
   for (const extra of sourcePetIds.slice(1)) {
@@ -1087,7 +1119,8 @@ export async function updateHouseDecor(
     throw new ApiError(400, "nothing_to_update");
   }
 
-  const txResult = await runSqliteTx(async (tx) => {
+  const txResult = await withUserDecorLock(userId, () =>
+    runSqliteTx(async (tx) => {
     const pet = await tx.pet.findFirst({
       where: { id: petId, userId },
       include: {
@@ -1177,7 +1210,8 @@ export async function updateHouseDecor(
       pet: serialized,
       houseDecor,
     };
-  });
+  })
+  );
 
   publishMutationEvents({
     type: "room_updated",

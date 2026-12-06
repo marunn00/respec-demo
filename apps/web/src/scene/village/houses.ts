@@ -4,7 +4,7 @@
  * material; animated bits (windows, lantern glow, smoke, flags, fountain) are returned.
  */
 import * as THREE from "three";
-import type { Season } from "../../lib/contracts";
+import type { DecorRotation, Season } from "../../lib/contracts";
 import { hash2, HOUSE_D, HOUSE_W, VILLAGE_SIZE, type DecorItem, type VillageLayout, type VillageLot } from "./layout";
 import { getBuildTexture, getWindowGlowMask, paintIcon, pixelTexture, type BuildTex } from "./pixelArt";
 import { gableEnd, gableRoof, MeshBatcher, scaleUv, worldBox, type Tint } from "./batch";
@@ -124,7 +124,106 @@ export function clampStarCount(ownerTotal: number): number {
   return Math.max(3, Math.min(24, n));
 }
 
+export interface YardFootprint {
+  w: number;
+  d: number;
+}
+
+const YARD_ITEM_FOOTPRINTS: Record<string, YardFootprint> = {
+  yard_bench: { w: 1, d: 1 },
+  yard_lantern: { w: 1, d: 1 },
+  yard_flower_arch: { w: 1, d: 1 },
+  yard_mailbox: { w: 1, d: 1 },
+  yard_pinwheel: { w: 1, d: 1 },
+};
+
+/**
+ * Tile footprint of a yard item after rotation.
+ * NOTE for merge with fe2a: once `src/lib/decor/footprint.ts` lands, delegate this to `itemFootprint(itemId, rotation)`.
+ */
+export function yardItemFootprint(itemId: string, rotation: DecorRotation = 0): YardFootprint {
+  const base = YARD_ITEM_FOOTPRINTS[itemId] ?? { w: 1, d: 1 };
+  return rotation === 90 || rotation === 270 ? { w: base.d, d: base.w } : { w: base.w, d: base.d };
+}
+
+/** Cells covered by an item at (x, z) on the 3×2 front yard grid. */
+export function yardOccupiedCells(
+  itemId: string,
+  x: number,
+  z: number,
+  rotation: DecorRotation
+): { x: number; z: number }[] {
+  const fp = yardItemFootprint(itemId, rotation);
+  const ax = Math.round(x);
+  const az = Math.round(z);
+  const cells: { x: number; z: number }[] = [];
+  for (let dx = 0; dx < fp.w; dx++) {
+    for (let dz = 0; dz < fp.d; dz++) {
+      cells.push({ x: ax + dx, z: az + dz });
+    }
+  }
+  return cells;
+}
+
+/** Validate 3×2 yard bounds and non-overlap against existing draft items (ignoring `ignoreKey` when moving). */
+export function isYardPlacementValid(
+  items: readonly { key: string; itemId: string; x: number; y: number; rotation: DecorRotation }[],
+  candidate: { itemId: string; x: number; y: number; rotation: DecorRotation; ignoreKey?: string | null }
+): boolean {
+  const cells = yardOccupiedCells(candidate.itemId, candidate.x, candidate.y, candidate.rotation);
+  for (const c of cells) {
+    if (c.x < 0 || c.x >= YARD_COLS || c.z < 0 || c.z >= YARD_ROWS) return false;
+  }
+  const taken = new Set<string>();
+  for (const it of items) {
+    if (candidate.ignoreKey && it.key === candidate.ignoreKey) continue;
+    for (const c of yardOccupiedCells(it.itemId, it.x, it.y, it.rotation)) {
+      taken.add(`${c.x},${c.z}`);
+    }
+  }
+  return cells.every((c) => !taken.has(`${c.x},${c.z}`));
+}
+
+/** Smooth house skin cross-fade weights (respects reducedMotion). */
+export function skinCrossFadeWeights(
+  t: number,
+  dur: number,
+  reducedMotion: boolean
+): { outOpacity: number; inOpacity: number; done: boolean } {
+  if (reducedMotion || dur <= 0 || t >= dur) return { outOpacity: 0, inOpacity: 1, done: true };
+  const k = Math.max(0, Math.min(1, t / dur));
+  const s = k * k * (3 - 2 * k);
+  return { outOpacity: 1 - s, inOpacity: s, done: false };
+}
+
+/** Smooth ease-back arc for invalid drops returning to origin (or fading out to drawer). */
+export function evalInvalidReturn(
+  k: number,
+  from: { x: number; y: number; z: number },
+  to: { x: number; y: number; z: number } | null
+): { x: number; y: number; z: number; scale: number; opacity: number } {
+  const c = Math.max(0, Math.min(1, k));
+  const e = 1 - Math.pow(1 - c, 3);
+  if (!to) {
+    return {
+      x: from.x,
+      y: from.y + Math.sin(c * Math.PI) * 0.14,
+      z: from.z,
+      scale: 1 - 0.65 * e,
+      opacity: 0.72 * (1 - e),
+    };
+  }
+  return {
+    x: from.x + (to.x - from.x) * e,
+    y: from.y + (to.y - from.y) * e + Math.sin(c * Math.PI) * 0.24,
+    z: from.z + (to.z - from.z) * e,
+    scale: 1 + Math.sin(c * Math.PI) * 0.08,
+    opacity: 0.85 + 0.15 * e,
+  };
+}
+
 export interface HouseYardItem {
+  key?: string;
   itemId: string;
   x: number;
   z: number;
@@ -142,6 +241,17 @@ export interface YardGhostInput {
   z: number;
   rotation: 0 | 90 | 180 | 270;
   valid: boolean;
+}
+
+export type YardPickResult =
+  | { kind: "item"; key: string; itemId: string; x: number; z: number; rotation: DecorRotation }
+  | { kind: "tile"; x: number; z: number; world: THREE.Vector3 };
+
+export interface YardFocusFrame {
+  center: THREE.Vector3;
+  houseCenter: THREE.Vector3;
+  yardCenter: THREE.Vector3;
+  radiusWorld: number;
 }
 
 export interface PlazaClashVisual {
@@ -171,6 +281,8 @@ export interface PropsBuild {
   boardJarPos: THREE.Vector3 | null;
   /** hit proxies for 3×2 yard tiles when yard edit mode is active */
   yardHitTargets: THREE.Object3D[];
+  /** hit proxies for placed yard props when yard edit mode is active */
+  yardItemHitTargets: THREE.Object3D[];
   playBuild(lotId: number, reducedMotion: boolean): Promise<void>;
   /** wind (km/h) for anemometers, weather vanes, windsocks and yard pinwheels */
   setWind(kmh: number): void;
@@ -180,12 +292,42 @@ export interface PropsBuild {
   setHouseDecor(
     petId: number,
     decor: HouseDecorInput,
-    opts?: { animate?: boolean; onLand?: (worldPos: THREE.Vector3, itemId: string) => void }
+    opts?: {
+      animate?: boolean;
+      crossFade?: boolean;
+      reducedMotion?: boolean;
+      onLand?: (worldPos: THREE.Vector3, itemId: string) => void;
+    }
   ): void;
   /** Highlight 3×2 yard tiles in front of a pet's house for placement editing (null exits) */
   setYardEditMode(petId: number | null): { center: THREE.Vector3 } | null;
-  /** Preview ghost yard item with valid/invalid tint */
-  setYardGhost(g: YardGhostInput | null): void;
+  /** Preview ghost yard item with valid/invalid tint and smooth tile snap */
+  setYardGhost(g: YardGhostInput | null, reducedMotion?: boolean): void;
+  /** Hide/unhide one placed prop while the user drags it */
+  setYardHiddenKey(key: string | null): void;
+  /** Highlight a placed yard prop with a selection ring (null clears) */
+  setYardSelection(key: string | null): void;
+  /** Preview a 90° rotation on an already placed yard prop */
+  rotateYardItemPreview(key: string, rotation: DecorRotation): void;
+  /** Ease an invalid drop back to its origin tile (or fade out if returning to drawer) */
+  playYardInvalidReturn(opts: {
+    itemId: string;
+    fromWorld: THREE.Vector3;
+    toWorld: THREE.Vector3 | null;
+    rotation: DecorRotation;
+    restoreKey?: string | null;
+    reducedMotion?: boolean;
+  }): void;
+  /** Raycast placed yard props or 3×2 tiles for the active edit lot */
+  pickYard(ray: THREE.Ray): YardPickResult | null;
+  /** Raycast only the 3×2 yard tile plane for the active edit lot (ignores placed props) */
+  pickYardTile(ray: THREE.Ray): { x: number; z: number; world: THREE.Vector3 } | null;
+  /** World center of one 3×2 yard tile for a pet */
+  getYardTileWorld(petId: number, x: number, z: number): THREE.Vector3 | null;
+  /** Top-center world anchor for floating toolbar controls over a selected yard prop */
+  getYardItemAnchorWorld(key: string): THREE.Vector3 | null;
+  /** House + front yard focus geometry for studio camera framing and spotlight dimming */
+  getYardFocusFrame(petId: number): YardFocusFrame | null;
   /** Mount or update plaza notice-board star jar & pennant from today's 별숲 한판 result */
   setPlazaClash(state: PlazaClashVisual | null): void;
   skipBuild(): void;
@@ -457,6 +599,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
 
   const hitTargets: THREE.Object3D[] = [];
   const yardHitTargets: THREE.Object3D[] = [];
+  const yardItemHitTargets: THREE.Object3D[] = [];
   let boardTarget: THREE.Object3D | null = null;
   let boardPos: THREE.Vector3 | null = null;
   let boardJarPos: THREE.Vector3 | null = null;
@@ -1059,17 +1202,108 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   sharedMatSet.add(yardLanternCoreMat);
   sharedMatSet.add(clashJarGlassMat);
 
+  interface PlacedYardProp {
+    key: string;
+    itemId: string;
+    x: number;
+    z: number;
+    rotation: DecorRotation;
+    group: THREE.Group;
+    hitMesh: THREE.Mesh;
+    worldPos: THREE.Vector3;
+    height: number;
+  }
+
+  interface SkinFadeAnim {
+    outGroup: THREE.Group;
+    outMats: THREE.Material[];
+    inEntries: { mesh: THREE.Mesh; origMat: THREE.Material; fadeMat: THREE.Material }[];
+    t: number;
+    dur: number;
+  }
+
+  interface InvalidReturnAnim {
+    group: THREE.Group;
+    from: THREE.Vector3;
+    to: THREE.Vector3 | null;
+    restoreKey: string | null;
+    t: number;
+    dur: number;
+  }
+
   const yardGroups = new Map<number, THREE.Group>();
-  const lotYardKeys = new Map<number, string[]>();
+  const yardPlaced = new Map<number, Map<string, PlacedYardProp>>();
+  const lotYardSigs = new Map<number, Map<string, string>>();
+  const lotYardCoords = new Map<number, Map<string, string>>();
   const yardSpinners: { obj: THREE.Object3D; lotId: number }[] = [];
   const landingAnims: { obj: THREE.Object3D; baseY: number; t: number; dur: number }[] = [];
+  const skinFades = new Map<number, SkinFadeAnim>();
+  const invalidReturns: InvalidReturnAnim[] = [];
   const yardEditGroup = new THREE.Group();
   yardEditGroup.name = "yard-edit";
   group.add(yardEditGroup);
   const ghostGroup = new THREE.Group();
   ghostGroup.name = "yard-ghost";
   group.add(ghostGroup);
+  const yardSelectionGroup = new THREE.Group();
+  yardSelectionGroup.name = "yard-selection";
+  yardSelectionGroup.visible = false;
+  group.add(yardSelectionGroup);
+
+  const tileHiMat = new THREE.MeshBasicMaterial({
+    color: "#ffd85a",
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
+  const tileHiMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), tileHiMat);
+  tileHiMesh.visible = false;
+  tileHiMesh.renderOrder = 4;
+  group.add(tileHiMesh);
+  disposables.push(tileHiMat, tileHiMesh.geometry);
+  sharedMatSet.add(tileHiMat);
+
+  {
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: "#ffe07a",
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.46, 24).rotateX(-Math.PI / 2), ringMat);
+    ringMesh.renderOrder = 5;
+    const framePlane = new THREE.PlaneGeometry(0.94, 0.94);
+    const frameEdges = new THREE.EdgesGeometry(framePlane);
+    framePlane.dispose();
+    frameEdges.rotateX(-Math.PI / 2);
+    const frameMat = new THREE.LineBasicMaterial({
+      color: "#ffd24a",
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    });
+    const frame = new THREE.LineSegments(frameEdges, frameMat);
+    frame.position.y = 0.004;
+    frame.renderOrder = 6;
+    yardSelectionGroup.add(ringMesh, frame);
+    disposables.push(ringMat, ringMesh.geometry, frameMat, frameEdges);
+    sharedMatSet.add(ringMat);
+    sharedMatSet.add(frameMat);
+  }
+
+  let ghostSig = "";
+  let ghostTile: [number, number] | null = null;
   let ghostShake = 0;
+  let ghostSnapT = 0;
+  const ghostSnapFrom = new THREE.Vector3();
+  const ghostTargetPos = new THREE.Vector3();
+  let ghostHasPos = false;
+  let hiddenYardKey: string | null = null;
+  let selectedYardKey: string | null = null;
+  const yardRaycaster = new THREE.Raycaster();
+  const yardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const yardHitVec = new THREE.Vector3();
 
   const clashGroup = new THREE.Group();
   clashGroup.name = "plaza-clash";
@@ -1223,12 +1457,138 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     return root;
   }
 
+  function rebuildActiveYardItemHits(): void {
+    yardItemHitTargets.length = 0;
+    if (activeEditPetId === null) return;
+    const lot = layout.lots.find((l) => l.petId === activeEditPetId && l.houseKind !== "empty");
+    if (!lot) return;
+    const placed = yardPlaced.get(lot.lotId);
+    if (!placed) return;
+    for (const p of placed.values()) {
+      yardItemHitTargets.push(p.hitMesh);
+    }
+  }
+
+  function finishSkinFade(lotId: number): void {
+    const sf = skinFades.get(lotId);
+    if (!sf) return;
+    skinFades.delete(lotId);
+    for (const entry of sf.inEntries) {
+      entry.mesh.material = entry.origMat;
+      entry.fadeMat.dispose();
+    }
+    group.remove(sf.outGroup);
+    clearGroupOwned(sf.outGroup);
+    sf.outGroup.clear();
+  }
+
+  function cloneFadeMaterial(src: THREE.Material, initialOpacity: number): THREE.Material {
+    const m = src.clone();
+    m.transparent = true;
+    m.depthWrite = false;
+    m.opacity = initialOpacity;
+    m.onBeforeCompile = src.onBeforeCompile;
+    m.customProgramCacheKey = src.customProgramCacheKey;
+    return m;
+  }
+
+  function cloneHouseGroupForFade(src: THREE.Group): { outGroup: THREE.Group; outMats: THREE.Material[] } {
+    const outGroup = new THREE.Group();
+    outGroup.name = "house-fade-out";
+    const outMats: THREE.Material[] = [];
+    const copyTree = (node: THREE.Object3D, dstParent: THREE.Object3D) => {
+      if (node instanceof THREE.Mesh && node.material !== hitMat && !Array.isArray(node.material)) {
+        const m = cloneFadeMaterial(node.material, 1);
+        const clone = new THREE.Mesh(node.geometry.clone(), m);
+        clone.name = "fade-mesh";
+        clone.position.copy(node.position);
+        clone.rotation.copy(node.rotation);
+        clone.scale.copy(node.scale);
+        clone.castShadow = false;
+        clone.receiveShadow = false;
+        clone.raycast = () => {};
+        dstParent.add(clone);
+        outMats.push(m);
+        return;
+      }
+      if (node instanceof THREE.Group) {
+        const g = new THREE.Group();
+        g.position.copy(node.position);
+        g.rotation.copy(node.rotation);
+        g.scale.copy(node.scale);
+        dstParent.add(g);
+        for (const ch of node.children) copyTree(ch, g);
+      }
+    };
+    for (const ch of src.children) copyTree(ch, outGroup);
+    return { outGroup, outMats };
+  }
+
+  function startSkinCrossFade(lot: VillageLot, skin: HouseSkinSpec, dur = 0.36): void {
+    finishSkinFade(lot.lotId);
+    const houseGroup = houseGroups.get(lot.lotId);
+    if (!houseGroup) return;
+    const { outGroup, outMats } = cloneHouseGroupForFade(houseGroup);
+    group.add(outGroup);
+    rebuildHouseLot(lot, skin, false);
+    const inEntries: SkinFadeAnim["inEntries"] = [];
+    houseGroup.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material !== hitMat && !Array.isArray(o.material)) {
+        const origMat = o.material;
+        const fadeMat = cloneFadeMaterial(origMat, 0);
+        o.material = fadeMat;
+        inEntries.push({ mesh: o, origMat, fadeMat });
+      }
+    });
+    skinFades.set(lot.lotId, { outGroup, outMats, inEntries, t: 0, dur });
+  }
+
+  function clearInvalidReturns(): void {
+    for (const ir of invalidReturns.splice(0)) {
+      group.remove(ir.group);
+      clearGroupOwned(ir.group);
+      ir.group.clear();
+    }
+  }
+
+  function findActiveLotAndBaseY(): { lot: VillageLot; baseY: number } | null {
+    if (activeEditPetId === null) return null;
+    const lot = layout.lots.find((l) => l.petId === activeEditPetId && l.houseKind !== "empty");
+    if (!lot) return null;
+    const center = yardTileToWorld(layout, lot, 1, 0);
+    return { lot, baseY: center.y };
+  }
+
+  function syncSelectionVisual(): void {
+    if (activeEditPetId === null || !selectedYardKey) {
+      yardSelectionGroup.visible = false;
+      if (ghostTile === null) tileHiMesh.visible = false;
+      return;
+    }
+    const lot = layout.lots.find((l) => l.petId === activeEditPetId && l.houseKind !== "empty");
+    const prop = lot ? yardPlaced.get(lot.lotId)?.get(selectedYardKey) ?? null : null;
+    if (!prop || !prop.group.visible) {
+      yardSelectionGroup.visible = false;
+      if (ghostTile === null) tileHiMesh.visible = false;
+      return;
+    }
+    yardSelectionGroup.position.set(prop.worldPos.x, prop.worldPos.y + 0.044, prop.worldPos.z);
+    yardSelectionGroup.visible = true;
+    if (ghostTile === null) {
+      tileHiMat.color.set("#ffd85a");
+      tileHiMat.opacity = 0.36;
+      tileHiMesh.position.set(prop.worldPos.x, prop.worldPos.y + 0.035, prop.worldPos.z);
+      tileHiMesh.visible = true;
+    }
+  }
+
   function clearLotYard(lotId: number): void {
     const yg = yardGroups.get(lotId);
     if (yg) {
       clearGroupOwned(yg);
       yg.clear();
     }
+    yardPlaced.delete(lotId);
     for (let i = glows.length - 1; i >= 0; i--) {
       if (glows[i].yardLotId === lotId) {
         (glows[i].sprite.material as THREE.Material).dispose();
@@ -1242,19 +1602,28 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       if (landingAnims[i].obj.userData.lotId === lotId) landingAnims.splice(i, 1);
     }
     yardLights.delete(lotId);
+    rebuildActiveYardItemHits();
   }
 
   function clearYardEdit(): void {
     clearGroupOwned(yardEditGroup);
     yardEditGroup.clear();
     yardHitTargets.length = 0;
+    yardItemHitTargets.length = 0;
+    yardSelectionGroup.visible = false;
+    tileHiMesh.visible = false;
   }
 
   function clearGhost(): void {
     clearGroupOwned(ghostGroup);
     ghostGroup.clear();
     ghostGroup.position.set(0, 0, 0);
+    ghostGroup.scale.set(1, 1, 1);
+    ghostSig = "";
+    ghostTile = null;
     ghostShake = 0;
+    ghostSnapT = 0;
+    ghostHasPos = false;
   }
 
   let activeEditPetId: number | null = null;
@@ -1490,6 +1859,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     boardPos,
     boardJarPos,
     yardHitTargets,
+    yardItemHitTargets,
     hitTargets,
     houses,
     veggies,
@@ -1501,7 +1871,12 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       if (!lot) return;
       const skin = resolveHouseSkin(decor.skinId);
       if (lotSkinIds.get(lot.lotId) !== skin.id) {
-        rebuildHouseLot(lot, skin, false);
+        if (opts.crossFade && !opts.reducedMotion) {
+          startSkinCrossFade(lot, skin);
+        } else {
+          finishSkinFade(lot.lotId);
+          rebuildHouseLot(lot, skin, false);
+        }
       }
       clearLotYard(lot.lotId);
       let yg = yardGroups.get(lot.lotId);
@@ -1511,37 +1886,98 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
         group.add(yg);
         yardGroups.set(lot.lotId, yg);
       }
-      const prevKeys = new Set(lotYardKeys.get(lot.lotId) ?? []);
-      const nextKeys: string[] = [];
-      const hadBefore = lotYardKeys.has(lot.lotId);
-      for (const it of decor.yard ?? []) {
+      const placedMap = new Map<string, PlacedYardProp>();
+      yardPlaced.set(lot.lotId, placedMap);
+
+      const prevCoords = lotYardCoords.get(lot.lotId);
+      const prevSigs = lotYardSigs.get(lot.lotId);
+      const nextCoords = new Map<string, string>();
+      const nextSigs = new Map<string, string>();
+      const hadBefore = lotYardCoords.has(lot.lotId);
+      const coordBox = new THREE.Box3();
+
+      (decor.yard ?? []).forEach((it, idx) => {
         const cx = Math.max(0, Math.min(YARD_COLS - 1, Math.round(it.x)));
         const cz = Math.max(0, Math.min(YARD_ROWS - 1, Math.round(it.z)));
+        const rotNorm = ((((Number(it.rotation) || 0) % 360) + 360) % 360) as DecorRotation;
+        const rotRad = -(rotNorm * Math.PI) / 180;
+        const key = it.key && it.key.length > 0 ? it.key : `legacy:${idx}:${it.itemId}@${cx},${cz}`;
+        const coordSig = `${it.itemId}@${cx},${cz}`;
+        const fullSig = `${it.itemId}@${cx},${cz},${rotNorm}`;
+        nextCoords.set(key, coordSig);
+        nextSigs.set(key, fullSig);
+
         const wp = yardTileToWorld(layout, lot, cx, cz);
-        const rotRad = -((Number(it.rotation) || 0) * Math.PI) / 180;
-        const itemKey = `${it.itemId}@${cx},${cz},${it.rotation || 0}`;
-        nextKeys.push(itemKey);
+        const worldPos = new THREE.Vector3(wp.x, wp.y, wp.z);
         const itemObj = buildYardItemMesh(it.itemId, null, {
           lotId: lot.lotId,
-          worldPos: new THREE.Vector3(wp.x, wp.y, wp.z),
+          worldPos,
         });
-        itemObj.position.set(wp.x, wp.y, wp.z);
         itemObj.rotation.y = rotRad;
+        itemObj.updateMatrixWorld(true);
+        coordBox.setFromObject(itemObj);
+        const propHeight = Number.isFinite(coordBox.max.y - coordBox.min.y)
+          ? Math.max(0.45, coordBox.max.y - coordBox.min.y)
+          : 0.7;
+
+        const hitMesh = new THREE.Mesh(new THREE.BoxGeometry(0.88, Math.max(0.7, propHeight + 0.14), 0.88), hitMat);
+        hitMesh.position.y = Math.max(0.35, (propHeight + 0.14) * 0.5);
+        hitMesh.userData = {
+          lotId: lot.lotId,
+          yardItemKey: key,
+          yardItemId: it.itemId,
+          yardTile: [cx, cz],
+        };
+        itemObj.add(hitMesh);
+
+        itemObj.position.set(wp.x, wp.y, wp.z);
         itemObj.userData.lotId = lot.lotId;
-        yg.add(itemObj);
-        if (opts.animate && (!hadBefore || !prevKeys.has(itemKey))) {
-          landingAnims.push({ obj: itemObj, baseY: wp.y, t: 0, dur: 0.34 });
-          opts.onLand?.(new THREE.Vector3(wp.x, wp.y, wp.z), it.itemId);
+        itemObj.userData.yardItemKey = key;
+        if (hiddenYardKey === key && activeEditPetId === petId) {
+          itemObj.visible = false;
         }
-      }
-      lotYardKeys.set(lot.lotId, nextKeys);
+        yg.add(itemObj);
+        placedMap.set(key, {
+          key,
+          itemId: it.itemId,
+          x: cx,
+          z: cz,
+          rotation: rotNorm,
+          group: itemObj,
+          hitMesh,
+          worldPos,
+          height: propHeight,
+        });
+
+        const prevAtKey = prevCoords?.get(key);
+        const sameLegacy = !it.key && prevSigs && [...prevSigs.values()].includes(fullSig);
+        if (opts.animate && (!hadBefore || (prevAtKey !== coordSig && !sameLegacy))) {
+          if (!opts.reducedMotion) landingAnims.push({ obj: itemObj, baseY: wp.y, t: 0, dur: 0.34 });
+          opts.onLand?.(worldPos.clone(), it.itemId);
+        }
+      });
+
+      lotYardCoords.set(lot.lotId, nextCoords);
+      lotYardSigs.set(lot.lotId, nextSigs);
+      yg.updateMatrixWorld(true);
+      rebuildActiveYardItemHits();
+      syncSelectionVisual();
       syncLights();
     },
     setYardEditMode(petId) {
       clearYardEdit();
       clearGhost();
+      clearInvalidReturns();
+      hiddenYardKey = null;
+      selectedYardKey = null;
       activeEditPetId = petId;
-      if (petId === null) return null;
+      if (petId === null) {
+        // Restore visibility of any props across lots
+        for (const placed of yardPlaced.values()) {
+          for (const p of placed.values()) p.group.visible = true;
+        }
+        return null;
+      }
       const lot = layout.lots.find((l) => l.petId === petId && l.houseKind !== "empty");
       if (!lot) {
         activeEditPetId = null;
@@ -1553,7 +1989,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
           const padMat = new THREE.MeshBasicMaterial({
             color: (zx + zz) % 2 === 0 ? "#fbf6ec" : "#e9dfc8",
             transparent: true,
-            opacity: 0.3,
+            opacity: 0.32,
             depthWrite: false,
           });
           const pad = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), padMat);
@@ -1568,7 +2004,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
           const rimMat = new THREE.LineBasicMaterial({
             color: "#ffd85a",
             transparent: true,
-            opacity: 0.8,
+            opacity: 0.85,
             depthWrite: false,
           });
           const rim = new THREE.LineSegments(rimEdges, rimMat);
@@ -1576,36 +2012,195 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
           rim.renderOrder = 4;
           yardEditGroup.add(rim);
 
-          const tHit = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.24, 0.96), hitMat);
+          const tHit = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.24, 0.98), hitMat);
           tHit.position.set(wp.x, wp.y + 0.08, wp.z);
           tHit.userData = { yardTile: [zx, zz], lotId: lot.lotId };
           yardEditGroup.add(tHit);
           yardHitTargets.push(tHit);
         }
       }
+      yardEditGroup.updateMatrixWorld(true);
+      rebuildActiveYardItemHits();
+      syncSelectionVisual();
       const center = yardTileToWorld(layout, lot, 1, 0);
       return { center: new THREE.Vector3(center.x, center.y, center.z + 0.5) };
     },
-    setYardGhost(g) {
-      clearGhost();
-      if (!g || activeEditPetId === null) return;
+    setYardGhost(g, reducedMotion = false) {
+      if (!g || activeEditPetId === null) {
+        clearGhost();
+        syncSelectionVisual();
+        return;
+      }
       const lot = layout.lots.find((l) => l.petId === activeEditPetId && l.houseKind !== "empty");
       if (!lot) return;
-      const wp = yardTileToWorld(layout, lot, g.x, g.z);
-      const tint = g.valid ? "#4cd97b" : "#f05a52";
-      const gMat = new THREE.MeshLambertMaterial({
-        color: tint,
-        emissive: tint,
-        emissiveIntensity: 0.35,
-        transparent: true,
-        opacity: 0.66,
-        depthWrite: false,
+      const cx = Math.max(0, Math.min(YARD_COLS - 1, Math.round(g.x)));
+      const cz = Math.max(0, Math.min(YARD_ROWS - 1, Math.round(g.z)));
+      const wp = yardTileToWorld(layout, lot, cx, cz);
+      const tileChanged = !ghostTile || ghostTile[0] !== cx || ghostTile[1] !== cz;
+      const sig = `${g.itemId}:${g.rotation}:${g.valid}`;
+
+      if (sig !== ghostSig) {
+        clearGroupOwned(ghostGroup);
+        ghostGroup.clear();
+        const tint = g.valid ? "#4cd97b" : "#f05a52";
+        const gMat = new THREE.MeshLambertMaterial({
+          color: tint,
+          emissive: tint,
+          emissiveIntensity: 0.4,
+          transparent: true,
+          opacity: g.valid ? 0.72 : 0.68,
+          depthWrite: false,
+        });
+        const preview = buildYardItemMesh(g.itemId, gMat, { forGhost: true });
+        preview.rotation.y = -(g.rotation * Math.PI) / 180;
+        ghostGroup.add(preview);
+        if (ghostSig && !g.valid && !reducedMotion) ghostShake = 0.24;
+        ghostSig = sig;
+      }
+
+      if (tileChanged && !reducedMotion && ghostHasPos) {
+        ghostSnapFrom.copy(ghostGroup.position);
+        ghostSnapT = 0.1;
+        if (!g.valid) ghostShake = 0.24;
+      } else {
+        ghostGroup.position.set(wp.x, wp.y + 0.045, wp.z);
+        ghostSnapT = 0;
+        if (!g.valid && !reducedMotion && tileChanged) ghostShake = 0.24;
+      }
+      ghostTargetPos.set(wp.x, wp.y + 0.045, wp.z);
+      ghostHasPos = true;
+      ghostTile = [cx, cz];
+
+      tileHiMat.color.set(g.valid ? "#4cd97b" : "#f05a52");
+      tileHiMat.opacity = g.valid ? 0.44 : 0.52;
+      tileHiMesh.position.set(wp.x, wp.y + 0.038, wp.z);
+      tileHiMesh.visible = true;
+    },
+    setYardHiddenKey(key) {
+      hiddenYardKey = key;
+      if (activeEditPetId === null) return;
+      const lot = layout.lots.find((l) => l.petId === activeEditPetId && l.houseKind !== "empty");
+      if (!lot) return;
+      const placed = yardPlaced.get(lot.lotId);
+      if (!placed) return;
+      for (const p of placed.values()) {
+        p.group.visible = p.key !== key;
+      }
+      syncSelectionVisual();
+    },
+    setYardSelection(key) {
+      selectedYardKey = key;
+      syncSelectionVisual();
+    },
+    rotateYardItemPreview(key, rotation) {
+      if (activeEditPetId === null) return;
+      const lot = layout.lots.find((l) => l.petId === activeEditPetId && l.houseKind !== "empty");
+      if (!lot) return;
+      const prop = yardPlaced.get(lot.lotId)?.get(key);
+      if (!prop) return;
+      prop.rotation = rotation;
+      prop.group.rotation.y = -(rotation * Math.PI) / 180;
+    },
+    playYardInvalidReturn(opts) {
+      if (opts.reducedMotion) {
+        if (opts.restoreKey && hiddenYardKey === opts.restoreKey) {
+          this.setYardHiddenKey(null);
+        }
+        return;
+      }
+      const retGroup = new THREE.Group();
+      const matOverride = opts.toWorld
+        ? null
+        : new THREE.MeshLambertMaterial({
+            color: "#f05a52",
+            emissive: "#8a2018",
+            emissiveIntensity: 0.45,
+            transparent: true,
+            opacity: 0.72,
+            depthWrite: false,
+          });
+      const built = buildYardItemMesh(opts.itemId, matOverride, { forGhost: true });
+      built.rotation.y = -(opts.rotation * Math.PI) / 180;
+      retGroup.add(built);
+      retGroup.position.copy(opts.fromWorld);
+      group.add(retGroup);
+      invalidReturns.push({
+        group: retGroup,
+        from: opts.fromWorld.clone(),
+        to: opts.toWorld ? opts.toWorld.clone() : null,
+        restoreKey: opts.restoreKey ?? null,
+        t: 0,
+        dur: opts.toWorld ? 0.26 : 0.2,
       });
-      const preview = buildYardItemMesh(g.itemId, gMat, { forGhost: true });
-      preview.rotation.y = -(g.rotation * Math.PI) / 180;
-      ghostGroup.add(preview);
-      ghostGroup.position.set(wp.x, wp.y, wp.z);
-      if (!g.valid) ghostShake = 0.24;
+    },
+    pickYard(ray) {
+      const active = findActiveLotAndBaseY();
+      if (!active) return null;
+      yardRaycaster.ray.copy(ray);
+      if (yardItemHitTargets.length > 0) {
+        yardGroups.get(active.lot.lotId)?.updateMatrixWorld(true);
+        const hits = yardRaycaster.intersectObjects(yardItemHitTargets, false);
+        for (const h of hits) {
+          const itemKey = h.object.userData.yardItemKey as string | undefined;
+          if (!itemKey || itemKey === hiddenYardKey) continue;
+          const prop = yardPlaced.get(active.lot.lotId)?.get(itemKey);
+          if (!prop || !prop.group.visible) continue;
+          return {
+            kind: "item",
+            key: prop.key,
+            itemId: prop.itemId,
+            x: prop.x,
+            z: prop.z,
+            rotation: prop.rotation,
+          };
+        }
+      }
+      const tileHit = this.pickYardTile(ray);
+      return tileHit ? { kind: "tile", x: tileHit.x, z: tileHit.z, world: tileHit.world } : null;
+    },
+    pickYardTile(ray) {
+      const active = findActiveLotAndBaseY();
+      if (!active) return null;
+      yardRaycaster.ray.copy(ray);
+      if (yardHitTargets.length > 0) {
+        yardEditGroup.updateMatrixWorld(true);
+        const hits = yardRaycaster.intersectObjects(yardHitTargets, false);
+        if (hits.length > 0) {
+          const [yx, yz] = hits[0].object.userData.yardTile as [number, number];
+          const wp = yardTileToWorld(layout, active.lot, yx, yz);
+          return { x: yx, z: yz, world: new THREE.Vector3(wp.x, wp.y, wp.z) };
+        }
+      }
+      yardPlane.set(new THREE.Vector3(0, 1, 0), -active.baseY);
+      if (!ray.intersectPlane(yardPlane, yardHitVec)) return null;
+      const cell = worldToYardTile(active.lot, yardHitVec.x, yardHitVec.z);
+      if (!cell) return null;
+      const wp = yardTileToWorld(layout, active.lot, cell.x, cell.z);
+      return { x: cell.x, z: cell.z, world: new THREE.Vector3(wp.x, wp.y, wp.z) };
+    },
+    getYardTileWorld(petId, x, z) {
+      const lot = layout.lots.find((l) => l.petId === petId && l.houseKind !== "empty");
+      if (!lot) return null;
+      const wp = yardTileToWorld(layout, lot, x, z);
+      return new THREE.Vector3(wp.x, wp.y, wp.z);
+    },
+    getYardItemAnchorWorld(key) {
+      if (activeEditPetId === null) return null;
+      const lot = layout.lots.find((l) => l.petId === activeEditPetId && l.houseKind !== "empty");
+      if (!lot) return null;
+      const prop = yardPlaced.get(lot.lotId)?.get(key);
+      if (!prop || !prop.group.visible) return null;
+      return new THREE.Vector3(prop.worldPos.x, prop.worldPos.y + prop.height + 0.18, prop.worldPos.z);
+    },
+    getYardFocusFrame(petId) {
+      const lot = layout.lots.find((l) => l.petId === petId && l.houseKind !== "empty");
+      if (!lot) return null;
+      const houseHit = houses.get(lot.lotId);
+      const yMid = yardTileToWorld(layout, lot, 1, 0);
+      const yardCenter = new THREE.Vector3(yMid.x, yMid.y, yMid.z + 0.5);
+      const houseCenter = houseHit ? houseHit.center.clone() : yardCenter.clone().add(new THREE.Vector3(0, 0, -2.0));
+      const center = new THREE.Vector3(yardCenter.x, yardCenter.y + 0.55, (houseCenter.z + yardCenter.z) * 0.5 + 0.35);
+      return { center, houseCenter, yardCenter, radiusWorld: 2.9 };
     },
     setPlazaClash(state) {
       clearClash();
@@ -1738,10 +2333,63 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
           landingAnims.splice(i, 1);
         }
       }
+      if (ghostSnapT > 0 && !reducedMotion) {
+        ghostSnapT = Math.max(0, ghostSnapT - dt);
+        const k = 1 - ghostSnapT / 0.1;
+        const e = 1 - Math.pow(1 - k, 3);
+        ghostGroup.position.lerpVectors(ghostSnapFrom, ghostTargetPos, e);
+        const pop = k < 0.5 ? 0.94 + (k / 0.5) * 0.1 : 1.04 - ((k - 0.5) / 0.5) * 0.04;
+        ghostGroup.scale.setScalar(pop);
+      } else if (ghostHasPos) {
+        ghostGroup.position.copy(ghostTargetPos);
+        ghostGroup.scale.setScalar(1);
+      }
       if (ghostShake > 0) {
         ghostShake = Math.max(0, ghostShake - dt);
         const baseObj = ghostGroup.children[0];
         if (baseObj) baseObj.position.x = Math.sin(ghostShake * 54) * 0.08 * (ghostShake / 0.24);
+      }
+      if (yardSelectionGroup.visible) {
+        const pulse = reducedMotion ? 1 : 1 + 0.045 * Math.sin(t * 4.2);
+        yardSelectionGroup.scale.set(pulse, 1, pulse);
+      }
+      for (const [lotId, sf] of [...skinFades.entries()]) {
+        sf.t += dt;
+        const w = skinCrossFadeWeights(sf.t, sf.dur, reducedMotion);
+        for (const m of sf.outMats) m.opacity = w.outOpacity;
+        for (const e of sf.inEntries) e.fadeMat.opacity = w.inOpacity;
+        if (w.done) finishSkinFade(lotId);
+      }
+      for (let i = invalidReturns.length - 1; i >= 0; i--) {
+        const ir = invalidReturns[i];
+        ir.t += dt;
+        const k = reducedMotion ? 1 : Math.min(1, ir.t / ir.dur);
+        const pose = evalInvalidReturn(k, ir.from, ir.to);
+        ir.group.position.set(pose.x, pose.y, pose.z);
+        ir.group.scale.setScalar(pose.scale);
+        ir.group.traverse((o) => {
+          if (o instanceof THREE.Mesh && o.material !== hitMat && !Array.isArray(o.material) && o.material.transparent) {
+            o.material.opacity = pose.opacity;
+          }
+        });
+        if (k >= 1) {
+          group.remove(ir.group);
+          clearGroupOwned(ir.group);
+          ir.group.clear();
+          if (ir.restoreKey && hiddenYardKey === ir.restoreKey) {
+            hiddenYardKey = null;
+            if (activeEditPetId !== null) {
+              const lot = layout.lots.find((l) => l.petId === activeEditPetId && l.houseKind !== "empty");
+              const prop = lot ? yardPlaced.get(lot.lotId)?.get(ir.restoreKey) : null;
+              if (prop) {
+                prop.group.visible = true;
+                if (!reducedMotion) landingAnims.push({ obj: prop.group, baseY: prop.worldPos.y, t: 0.14, dur: 0.28 });
+              }
+              syncSelectionVisual();
+            }
+          }
+          invalidReturns.splice(i, 1);
+        }
       }
       if (clashPennant) {
         clashPennant.rotation.y = reducedMotion ? 0.2 : Math.sin(t * (2.2 + windPush * 4.2)) * (0.2 + windPush * 0.24) + 0.18;
@@ -1871,10 +2519,13 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   };
 
   function clearLotYardsAndDynamic(): void {
+    for (const lid of [...skinFades.keys()]) finishSkinFade(lid);
+    clearInvalidReturns();
     clearYardEdit();
     clearGhost();
     clearClash();
     for (const lid of [...yardGroups.keys()]) clearLotYard(lid);
     yardGroups.clear();
+    yardPlaced.clear();
   }
 }

@@ -82,6 +82,8 @@ export function VillageCanvas() {
       engine.onEmptyLotTap(() => router.push("/adopt")),
       // The plaza board opens 별숲 한판 (GameProvider subscribes to onBoardTap); here only the haptic.
       engine.onBoardTap?.(() => haptic("tap")) ?? (() => {}),
+      engine.onDecorPickUp?.(() => haptic("tap")) ?? (() => {}),
+      engine.onDecorDrop?.((e) => haptic(e.valid ? "success" : "warn")) ?? (() => {}),
     ];
     const t = window.setTimeout(() => setShown(true), 250);
     return () => {

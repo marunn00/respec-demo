@@ -3,7 +3,101 @@
  */
 import type { SpeciesId } from "../../lib/types";
 
-export type FoleyKind = "wood" | "ceramic" | "fabric" | "water" | "grass";
+export type FoleyKind = "wood" | "ceramic" | "fabric" | "water" | "grass" | "stone" | "metal";
+
+export interface MaterialPlacePreset {
+  wave: OscillatorType;
+  startHz: number;
+  endHz: number;
+  durSec: number;
+  gain: number;
+  overtoneHz?: number;
+  overtoneGain?: number;
+  noiseHz?: number;
+  noiseQ?: number;
+  noiseGain?: number;
+}
+
+export const MATERIAL_PLACE_PRESET: Record<FoleyKind, MaterialPlacePreset> = {
+  wood: {
+    wave: "triangle",
+    startHz: 280,
+    endHz: 145,
+    durSec: 0.085,
+    gain: 0.2,
+    overtoneHz: 420,
+    overtoneGain: 0.05,
+  },
+  stone: {
+    wave: "sine",
+    startHz: 190,
+    endHz: 105,
+    durSec: 0.095,
+    gain: 0.21,
+    noiseHz: 340,
+    noiseQ: 1.4,
+    noiseGain: 0.08,
+  },
+  ceramic: {
+    wave: "sine",
+    startHz: 940,
+    endHz: 1120,
+    durSec: 0.11,
+    gain: 0.14,
+    overtoneHz: 1860,
+    overtoneGain: 0.06,
+  },
+  metal: {
+    wave: "triangle",
+    startHz: 1280,
+    endHz: 980,
+    durSec: 0.13,
+    gain: 0.13,
+    overtoneHz: 2140,
+    overtoneGain: 0.07,
+  },
+  fabric: {
+    wave: "sine",
+    startHz: 170,
+    endHz: 115,
+    durSec: 0.08,
+    gain: 0.11,
+    noiseHz: 420,
+    noiseQ: 0.9,
+    noiseGain: 0.13,
+  },
+  grass: {
+    wave: "sine",
+    startHz: 410,
+    endHz: 560,
+    durSec: 0.085,
+    gain: 0.1,
+    noiseHz: 1480,
+    noiseQ: 1.35,
+    noiseGain: 0.12,
+  },
+  water: {
+    wave: "sine",
+    startHz: 380,
+    endHz: 780,
+    durSec: 0.105,
+    gain: 0.16,
+    overtoneHz: 1140,
+    overtoneGain: 0.05,
+  },
+};
+
+export function isFoleyKind(value: string): value is FoleyKind {
+  return (
+    value === "wood" ||
+    value === "ceramic" ||
+    value === "fabric" ||
+    value === "water" ||
+    value === "grass" ||
+    value === "stone" ||
+    value === "metal"
+  );
+}
 
 export interface VoiceProfile {
   baseHz: number;
@@ -42,8 +136,53 @@ export function voiceProfileFor(species: string): VoiceProfile {
 export function foleyForItem(itemId: string): FoleyKind {
   const id = itemId.toLowerCase();
   if (id.includes("water") || id.includes("fountain") || id.includes("pond")) return "water";
-  if (id.includes("plant") || id.includes("flower") || id.includes("fern") || id.includes("monstera") || id.includes("herb")) return "grass";
-  if (id.includes("bed") || id.includes("cushion") || id.includes("rug") || id.includes("sofa") || id.includes("pillow") || id.includes("curtain")) return "fabric";
-  if (id.includes("orb") || id.includes("crystal") || id.includes("lamp") || id.includes("ceramic") || id.includes("tea_set") || id.includes("vase") || id.includes("globe")) return "ceramic";
+  if (id.includes("yard_lantern") || id.includes("stone") || id.includes("rock")) return "stone";
+  if (
+    id.includes("yard_mailbox") ||
+    id.includes("dumbbell") ||
+    id.includes("coffee_machine") ||
+    id.includes("weather_vane") ||
+    id.includes("neon_sign") ||
+    id.includes("metal") ||
+    id.includes("brass")
+  ) {
+    return "metal";
+  }
+  if (
+    id.includes("plant") ||
+    id.includes("flower") ||
+    id.includes("fern") ||
+    id.includes("monstera") ||
+    id.includes("herb") ||
+    id.includes("pinwheel") ||
+    id.includes("grass")
+  ) {
+    return "grass";
+  }
+  if (
+    id.includes("bed") ||
+    id.includes("cushion") ||
+    id.includes("rug") ||
+    id.includes("sofa") ||
+    id.includes("pillow") ||
+    id.includes("curtain") ||
+    id.includes("yoga_mat") ||
+    id.includes("camp_chair")
+  ) {
+    return "fabric";
+  }
+  if (
+    id.includes("orb") ||
+    id.includes("crystal") ||
+    id.includes("lamp") ||
+    id.includes("ceramic") ||
+    id.includes("tea_set") ||
+    id.includes("vase") ||
+    id.includes("globe") ||
+    id.includes("rain_gauge") ||
+    id.includes("lantern_paper")
+  ) {
+    return "ceramic";
+  }
   return "wood";
 }

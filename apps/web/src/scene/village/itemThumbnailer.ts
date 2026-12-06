@@ -6,7 +6,10 @@
 import * as THREE from "three";
 import { composeWearableIcon } from "@respec/pixel-engine";
 import { getCatalogItem, isHouseSkinId } from "../../lib/catalog";
-import { buildFurnitureMesh } from "../furniture3d";
+import {
+  applyFurnitureLighting,
+  buildFurnitureMesh,
+} from "../furniture3d";
 import { resolveThemeSpec, TextureRegistry } from "../textures";
 import {
   renderProceduralThumbnailDataUrl,
@@ -18,7 +21,7 @@ import {
   paintKitchenWall,
 } from "./roomArt";
 import { pixelTexture } from "./pixelArt";
-import { createWorldUniforms, patchRoomMaterial, patchWorldMaterial } from "./worldShader";
+import { createWorldUniforms, patchRoomMaterial } from "./worldShader";
 
 const DEFAULT_INK: [number, number, number] = [28, 22, 38];
 const MAX_CACHE_ENTRIES = 128;
@@ -171,6 +174,11 @@ function disposeTempGroup(root: THREE.Object3D): void {
   });
 }
 
+const _thumbBox = new THREE.Box3();
+const _thumbCenter = new THREE.Vector3();
+const _thumbSize = new THREE.Vector3();
+const _thumbCorner = new THREE.Vector3();
+
 function renderObjectToDataUrl(
   obj: THREE.Object3D,
   size: number,
@@ -180,16 +188,47 @@ function renderObjectToDataUrl(
   const scratch = getScratch();
   const rt = getRt(size);
   scratch.scene.add(obj);
+  obj.updateWorldMatrix(true, true);
 
-  const box = new THREE.Box3().setFromObject(obj);
-  const center = new THREE.Vector3();
-  const bsize = new THREE.Vector3();
-  box.getCenter(center);
-  box.getSize(bsize);
-  const span = Math.max(bsize.x, bsize.y, bsize.z, 0.35);
-  const halfH = span * 0.8;
+  _thumbBox.setFromObject(obj);
+  _thumbBox.getCenter(_thumbCenter);
+  _thumbBox.getSize(_thumbSize);
+
+  const horiz = Math.max(_thumbSize.x, _thumbSize.z, 0.25);
+  const isFlatFloor = _thumbSize.y < horiz * 0.35;
+  const yaw = Math.PI / 4;
+  const pitch = isFlatFloor ? 0.8 : 0.56;
+  const dist = 10;
 
   const cam = scratch.cam;
+  cam.position.set(
+    _thumbCenter.x + Math.sin(yaw) * Math.cos(pitch) * dist,
+    _thumbCenter.y + Math.sin(pitch) * dist,
+    _thumbCenter.z + Math.cos(yaw) * Math.cos(pitch) * dist
+  );
+  cam.lookAt(_thumbCenter);
+  cam.updateMatrixWorld(true);
+
+  let maxRight = 0.22;
+  let maxUp = 0.22;
+  const camInv = cam.matrixWorldInverse;
+  const min = _thumbBox.min;
+  const max = _thumbBox.max;
+  for (let ix = 0; ix < 2; ix++) {
+    for (let iy = 0; iy < 2; iy++) {
+      for (let iz = 0; iz < 2; iz++) {
+        _thumbCorner
+          .set(ix ? max.x : min.x, iy ? max.y : min.y, iz ? max.z : min.z)
+          .applyMatrix4(camInv);
+        const ax = Math.abs(_thumbCorner.x);
+        const ay = Math.abs(_thumbCorner.y);
+        if (ax > maxRight) maxRight = ax;
+        if (ay > maxUp) maxUp = ay;
+      }
+    }
+  }
+  const halfH = Math.max(maxRight, maxUp, 0.24) * 1.15;
+
   cam.left = -halfH;
   cam.right = halfH;
   cam.top = halfH;
@@ -197,16 +236,6 @@ function renderObjectToDataUrl(
   cam.near = 0.1;
   cam.far = 30;
   cam.updateProjectionMatrix();
-
-  const yaw = Math.PI / 4;
-  const pitch = 0.56;
-  const dist = 10;
-  cam.position.set(
-    center.x + Math.sin(yaw) * Math.cos(pitch) * dist,
-    center.y + Math.sin(pitch) * dist,
-    center.z + Math.cos(yaw) * Math.cos(pitch) * dist
-  );
-  cam.lookAt(center);
 
   const prevRt = renderer.getRenderTarget();
   const prevAutoClear = renderer.autoClear;
@@ -295,6 +324,74 @@ function buildMiniThemeSwatch(itemId: string, textures: TextureRegistry): {
   trimLeft.position.set(-0.5, 0.87, 0);
 
   group.add(floor, backWall, leftWall, trimBack, trimLeft);
+
+  const addMini = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    emissiveHex?: string
+  ) => {
+    const matOpts: THREE.MeshLambertMaterialParameters = emissiveHex
+      ? { color, emissive: new THREE.Color(emissiveHex), emissiveIntensity: 0.55 }
+      : { color };
+    const m = patchRoomMaterial(new THREE.MeshLambertMaterial(matOpts), uniforms);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  if (itemId === "theme_study") {
+    addMini(0.36, 0.36, 0.05, 0.12, 0.52, -0.44, "#92c5e6", "#6da8d6");
+    addMini(0.5, 0.05, 0.3, -0.04, 0.24, -0.14, "#9e6b43");
+    addMini(0.06, 0.22, 0.06, -0.22, 0.11, -0.06, "#66432b");
+    addMini(0.06, 0.22, 0.06, 0.14, 0.11, -0.06, "#66432b");
+    addMini(0.18, 0.08, 0.14, -0.06, 0.3, -0.12, "#c95f4e");
+    addMini(0.12, 0.12, 0.12, 0.16, 0.36, -0.14, "#f5ca5e", "#f3c15a");
+  } else if (itemId === "theme_gym") {
+    addMini(0.46, 0.42, 0.04, 0.08, 0.5, -0.44, "#bfe2f5", "#9ad0eb");
+    addMini(0.32, 0.03, 0.56, 0.08, 0.015, 0.08, "#4ca393");
+    addMini(0.42, 0.36, 0.18, -0.18, 0.18, -0.22, "#4f5866");
+    addMini(0.26, 0.08, 0.08, -0.18, 0.28, -0.18, "#c2ccd6");
+  } else if (itemId === "theme_observatory") {
+    addMini(0.38, 0.38, 0.06, 0.14, 0.54, -0.44, "#243a7a");
+    addMini(0.24, 0.24, 0.07, 0.14, 0.54, -0.43, "#fce288", "#f3d56f");
+    addMini(0.22, 0.28, 0.22, -0.08, 0.14, 0.04, "#54487a");
+    addMini(0.2, 0.2, 0.2, -0.08, 0.38, 0.04, "#7b9be6", "#7b9be6");
+  } else if (itemId === "theme_rooftop") {
+    addMini(0.56, 0.32, 0.05, 0.12, 0.54, -0.44, "#e8946f", "#d47555");
+    addMini(0.34, 0.05, 0.3, 0.02, 0.18, 0.06, "#c78f4a");
+    addMini(0.34, 0.28, 0.05, 0.02, 0.31, -0.06, "#c78f4a");
+    addMini(0.06, 0.5, 0.06, -0.28, 0.25, -0.26, "#55606e");
+    addMini(0.14, 0.14, 0.14, -0.28, 0.54, -0.26, "#f7d469", "#f3c15a");
+  } else if (itemId === "theme_teahouse") {
+    addMini(0.48, 0.42, 0.04, 0.1, 0.5, -0.44, "#f5ebd2", "#ebd8ad");
+    addMini(0.48, 0.14, 0.34, 0.04, 0.07, 0.06, "#7d4f32");
+    addMini(0.14, 0.12, 0.14, 0.04, 0.2, 0.06, "#b86342");
+    addMini(0.16, 0.26, 0.16, -0.26, 0.13, -0.24, "#f0c975", "#f0c975");
+  } else if (itemId === "theme_cozy_loft") {
+    addMini(0.4, 0.42, 0.16, -0.02, 0.21, -0.38, "#9c6244");
+    addMini(0.22, 0.2, 0.08, -0.02, 0.11, -0.32, "#f08a42", "#e86828");
+    addMini(0.52, 0.03, 0.44, 0.06, 0.015, 0.12, "#c96f53");
+    addMini(0.16, 0.18, 0.16, 0.3, 0.09, -0.2, "#4e8f58");
+  } else if (itemId === "theme_kitchen") {
+    addMini(0.42, 0.3, 0.05, 0.12, 0.56, -0.44, "#b8e2f4");
+    addMini(0.68, 0.28, 0.28, -0.02, 0.14, -0.3, "#ebe3d5");
+    addMini(0.18, 0.12, 0.18, -0.14, 0.34, -0.3, "#d67b4f");
+    addMini(0.14, 0.16, 0.14, 0.16, 0.35, -0.3, "#68b5d6");
+  } else if (itemId === "theme_greenhouse") {
+    addMini(0.46, 0.46, 0.04, 0.1, 0.5, -0.44, "#c9ebf7", "#a5dcf2");
+    addMini(0.44, 0.46, 0.04, -0.43, 0.5, 0.1, "#c9ebf7", "#a5dcf2");
+    addMini(0.2, 0.18, 0.2, -0.18, 0.09, -0.1, "#b86342");
+    addMini(0.28, 0.24, 0.28, -0.18, 0.28, -0.1, "#58a866");
+    addMini(0.18, 0.14, 0.18, 0.18, 0.07, 0.14, "#b86342");
+    addMini(0.24, 0.2, 0.24, 0.18, 0.22, 0.14, "#67bd75");
+  }
+
   return { group, extraTextures };
 }
 
@@ -376,40 +473,6 @@ export interface ThumbnailRenderOptions {
   textures?: TextureRegistry;
 }
 
-function buildYardMiniMesh(itemId: string): THREE.Group | null {
-  if (itemId !== "yard_mailbox" && itemId !== "yard_pinwheel") return null;
-  const group = new THREE.Group();
-  const uniforms = getScratch().uniforms;
-  const addPart = (w: number, h: number, d: number, x: number, y: number, z: number, color: string) => {
-    const mat = new THREE.MeshLambertMaterial({ color });
-    patchWorldMaterial(mat, uniforms, { cloud: false });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    mesh.position.set(x, y, z);
-    group.add(mesh);
-  };
-  if (itemId === "yard_mailbox") {
-    addPart(0.08, 0.48, 0.08, 0, 0.24, 0, "#875f44");
-    addPart(0.24, 0.18, 0.3, 0, 0.54, 0, "#cf5b4e");
-    addPart(0.2, 0.05, 0.28, 0, 0.64, 0, "#e37466");
-    addPart(0.04, 0.12, 0.03, 0.13, 0.58, -0.06, "#ffd85a");
-    addPart(0.18, 0.05, 0.03, 0, 0.56, 0.16, "#fbf6ec");
-  } else {
-    addPart(0.56, 0.12, 0.42, 0, 0.06, 0, "#b8b2a6");
-    addPart(0.46, 0.04, 0.32, 0, 0.13, 0, "#5c9e56");
-    addPart(0.05, 0.55, 0.05, 0, 0.4, 0, "#9c6d49");
-    for (let k = 0; k < 4; k++) {
-      const mat = new THREE.MeshLambertMaterial({ color: k % 2 ? "#69b8d4" : "#fbf6ec" });
-      patchWorldMaterial(mat, uniforms, { cloud: false });
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.07, 0.025).translate(0.09, 0, 0), mat);
-      blade.position.set(0, 0.66, 0.04);
-      blade.rotation.z = (k * Math.PI) / 2;
-      group.add(blade);
-    }
-    addPart(0.05, 0.05, 0.05, 0, 0.66, 0.05, "#ffd85a");
-  }
-  return group;
-}
-
 /**
  * Generates and caches a crisp 64×64 (or custom `size`) transparent PNG data URL
  * for any catalog item, house skin, or collection/gift item key.
@@ -454,6 +517,8 @@ export async function renderItemThumbnail(
 
   if (item.type === "room_theme") {
     if (!renderer) {
+      const proc = renderProceduralThumbnailDataUrl(itemId, s);
+      if (proc) return setCached(cacheKey, proc);
       const fb = renderFallbackSwatch(s, paletteHex);
       return fb ? setCached(cacheKey, fb) : null;
     }
@@ -462,19 +527,13 @@ export async function renderItemThumbnail(
     disposeTempGroup(group);
     for (const t of extraTextures) t.dispose();
     if (url) return setCached(cacheKey, url);
+    const proc = renderProceduralThumbnailDataUrl(itemId, s);
+    if (proc) return setCached(cacheKey, proc);
     const fb = renderFallbackSwatch(s, paletteHex);
     return fb ? setCached(cacheKey, fb) : null;
   }
 
-  // Yard props without a furniture3d mesh use buildYardMiniMesh in WebGL or procedural sprite fallback.
-  const yardMini = renderer ? buildYardMiniMesh(itemId) : null;
-  if (yardMini && renderer) {
-    const url = renderObjectToDataUrl(yardMini, s, renderer);
-    disposeTempGroup(yardMini);
-    if (url) return setCached(cacheKey, url);
-  }
-
-  // furniture
+  // furniture (including all 26 room items and 5 yard props via furniture3d.ts)
   if (!renderer) {
     const proc = renderProceduralThumbnailDataUrl(itemId, s);
     if (proc) return setCached(cacheKey, proc);
@@ -482,6 +541,19 @@ export async function renderItemThumbnail(
     return fb ? setCached(cacheKey, fb) : null;
   }
   const built = buildFurnitureMesh(itemId, 0, textures, getScratch().uniforms);
+  if (built.lamps.length > 0) {
+    applyFurnitureLighting(built.lamps, {
+      period: "night",
+      sunColor: "#94b4f5",
+      sunIntensity: 0.52,
+      sunPosition: [4.5, 8.0, 5.5],
+      ambientColor: "#465c91",
+      ambientIntensity: 0.54,
+      skyColor: "#111b3b",
+      windowGlow: 0.95,
+      lightsOn: true,
+    });
+  }
   const url = renderObjectToDataUrl(built.group, s, renderer);
   disposeTempGroup(built.group);
   if (url) return setCached(cacheKey, url);
