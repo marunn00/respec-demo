@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildDateStripDays, buildWeatherPetCopy, kstDateString } from "@/components/records/recordsModel";
 import { resolveDecorItemTap } from "@/components/room/decorModel";
+import { extractMealRoomContext, extractSajuRoomElement } from "@/components/room/roomContextModel";
 import { getCatalogItemMeta } from "@/lib/catalog";
 import { parseSheetQuery, withSheetQuery } from "@/components/shell/sheetUrl";
 
@@ -115,5 +116,75 @@ describe("fe1c DecorEditor interaction & layout", () => {
     expect(hostSrc).toContain('"collection"');
     expect(hostSrc).toContain('"gift"');
     expect(shellSrc).not.toContain("GameSheetsOverlay");
+  });
+
+  it("extracts meal context and dominant saju element for RoomView engine wiring", () => {
+    expect(extractMealRoomContext({ needsSetup: true, minor: false, date: "2026-12-06" })).toEqual({
+      foods: [],
+      water: null,
+    });
+
+    const ctx = extractMealRoomContext({
+      needsSetup: false,
+      minor: false,
+      date: "2026-12-06",
+      profile: {
+        sex: "F",
+        heightCm: 170,
+        weightKg: 65,
+        activity: 2,
+        mode: "maintain",
+        showKcal: true,
+        allergies: "",
+        adjustKcal: 0,
+        cupMl: 250,
+      },
+      targets: {
+        eer: 2000,
+        min: 1850,
+        max: 2150,
+        floor: 1500,
+        adjust: 0,
+        waterGoalMl: 1500,
+        minor: false,
+        macros: { carbPct: [50, 60], proteinPct: [15, 20], fatPct: [20, 30] },
+      },
+      totals: { kcal: 500, carbG: 60, proteinG: 20, fatG: 15, sugarG: 5, sodiumMg: 400, count: 1 },
+      status: "under",
+      logs: [
+        {
+          id: 1,
+          date: "2026-12-06",
+          slot: "lunch",
+          mode: "text",
+          note: "",
+          hasPhoto: false,
+          createdAt: "2026-12-06T12:00:00+09:00",
+          items: [
+            { id: 1, code: "a", name: "김치찌개", portion: 1, sure: true, grams: 300, kcal: 300, carbG: 20, proteinG: 15, fatG: 10, sugarG: 2, sodiumMg: 300 },
+            { id: 2, code: "b", name: "현미밥", portion: 1, sure: true, grams: 200, kcal: 200, carbG: 40, proteinG: 5, fatG: 5, sugarG: 3, sodiumMg: 100 },
+          ],
+        },
+      ],
+      water: { ml: 500, plainMl: 500, drinkMl: 0, goalMl: 1500, logs: [] },
+      tasks: [],
+      week: [],
+      concern: false,
+      radar: [],
+    });
+    expect(ctx).toEqual({
+      foods: ["김치찌개", "현미밥"],
+      water: { ml: 500, goalMl: 1500, cupMl: 250 },
+    });
+
+    expect(extractSajuRoomElement({ today: { day: { stemElement: "fire" } } } as never, [])).toBe("fire");
+    expect(
+      extractSajuRoomElement(null, [{ kind: "saju", sajuData: { saju: { dominant: "water" } } } as never])
+    ).toBe("water");
+
+    const roomSrc = fs.readFileSync(path.resolve(__dirname, "../../src/components/home/RoomView.tsx"), "utf-8");
+    expect(roomSrc).toContain("setMealContext");
+    expect(roomSrc).toContain("setSajuElement");
+    expect(roomSrc).toContain("sheets.openSaju(pet.id");
   });
 });

@@ -1,12 +1,19 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { getLifeReadings, getMealToday } from "@/lib/apiClient";
 import type { PetSummary } from "@/lib/pets";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { Icon } from "@/components/shell/Icon";
+import { fetchSajuView } from "@/components/saju/api";
 import { DecorEditor } from "@/components/room/DecorEditor";
 import { draftFromRoom } from "@/components/room/decorModel";
+import {
+  extractMealRoomContext,
+  extractSajuRoomElement,
+  type RoomContextBridge,
+} from "@/components/room/roomContextModel";
 import { useLifeState } from "@/hooks/useLifeState";
 import { AgendaList } from "./AgendaList";
 import { DiaryFeed, NeedsBars } from "./LifeWidgets";
@@ -24,15 +31,50 @@ function moodDots(mood: number): { on: number; label: string } {
 
 /** Room HUD (UX spec §6.3 room header, §6.7, §7.5): header, collapsible plan card, dock. */
 export function RoomView({ pet }: { pet: PetSummary }) {
-  const { now } = useSession();
+  const { nickname, now, lastEvent } = useSession();
   const sheets = useSheets();
   const village = useVillage();
   const life = useLifeState(pet.id);
   const [planOpen, setPlanOpen] = useState(false);
+  const [contextTick, setContextTick] = useState(0);
   const next = nextPlanLine(life, now);
   const nowDoing = activityLine(life?.activity, now);
   const color = categoryColor(pet.category);
   const mood = moodDots(life?.mood ?? 60);
+
+  useEffect(() => {
+    if (lastEvent && (lastEvent.type === "meal_logged" || lastEvent.type === "water_logged")) {
+      setContextTick((n) => n + 1);
+    }
+  }, [lastEvent]);
+
+  // Feed live meal (foods + water gauge) and dominant saju element into the 3D room engine.
+  useEffect(() => {
+    const roomApi = village.api as unknown as RoomContextBridge | null;
+    if (!roomApi || !nickname) return;
+    let cancelled = false;
+
+    if (isMealCategory(pet.category) && roomApi.setMealContext) {
+      // V4-WIRE: VillageApi.setMealContext pass-through to RoomWorld (rooms.ts:1006)
+      void getMealToday(nickname, pet.id)
+        .then((res) => {
+          if (!cancelled) roomApi.setMealContext?.(extractMealRoomContext(res.today));
+        })
+        .catch(() => {});
+    } else if (isSajuCategory(pet.category) && roomApi.setSajuElement) {
+      // V4-WIRE: VillageApi.setSajuElement pass-through to RoomWorld (rooms.ts:1022)
+      void Promise.all([
+        fetchSajuView(nickname, pet.id, "today", { narrate: 0 }).catch(() => null),
+        getLifeReadings(nickname, pet.id).then((r) => r.readings).catch(() => []),
+      ]).then(([view, readings]) => {
+        if (!cancelled) roomApi.setSajuElement?.(extractSajuRoomElement(view, readings));
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [village.api, nickname, pet.id, pet.category, contextTick]);
 
   // The engine renders the saved room; the decor editor overrides it with its draft.
   useEffect(() => {
@@ -50,7 +92,7 @@ export function RoomView({ pet }: { pet: PetSummary }) {
     : isMealCategory(pet.category)
     ? { label: "사진 기록", icon: "camera", run: () => sheets.openChat(pet.id, { action: "camera" }) }
     : isSajuCategory(pet.category)
-      ? { label: "오늘 기운", icon: "sparkle", run: () => sheets.openChat(pet.id, { action: "saju" }) }
+      ? { label: "오늘 기운", icon: "sparkle", run: () => sheets.openSaju(pet.id, "today") }
       : { label: "할 일", icon: "list", run: () => sheets.openPanel(recordPanelFor(pet), pet.id) };
 
   return (
