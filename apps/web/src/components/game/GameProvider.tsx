@@ -2,9 +2,12 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  ClashResultDto,
+  ClashTodayDto,
   CollectionDto,
   CollectionKind,
   PetGiftDto,
+  RewardDto,
   RitualTodayDto,
   SeasonDto,
   WorldCollectibleDto,
@@ -16,17 +19,20 @@ import {
   claimGift,
   claimWeeklyRitual,
   collectWorldCollectibleApi,
+  fetchClashToday,
   fetchCollections,
   fetchGifts,
   fetchRitualToday,
   fetchSeasonNow,
   fetchWorldCollectibles,
+  playClash,
 } from "./gameApi";
 import { nextUnclaimedGift } from "./gameModel";
 
 export type GameSheetState =
   | { kind: "collection"; filter: CollectionKind | "all" }
   | { kind: "gift"; giftId: number | null }
+  | { kind: "clash" }
   | null;
 
 interface GameContextValue {
@@ -36,13 +42,19 @@ interface GameContextValue {
   gifts: PetGiftDto[];
   unclaimedGifts: PetGiftDto[];
   collectibles: WorldCollectibleDto[];
+  clash: ClashTodayDto | null;
   activeSheet: GameSheetState;
   busy: boolean;
   openCollection: (filter?: CollectionKind | "all") => void;
   openGift: (giftId?: number | null) => void;
+  openClash: () => void;
   closeSheet: () => void;
   claimWeekly: () => Promise<void>;
   claimGiftById: (giftId: number) => Promise<void>;
+  submitClashPlay: (
+    draftCardId: string,
+    benchKeys: string[]
+  ) => Promise<{ alreadyPlayed: boolean; result: ClashResultDto; reward: RewardDto } | null>;
   refreshGame: () => Promise<void>;
 }
 
@@ -57,7 +69,7 @@ export function useGame(): GameContextValue {
 }
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
-  const { nickname, lastEvent, devClock } = useSession();
+  const { nickname, pets, lastEvent, devClock } = useSession();
   const toast = useToast();
   const village = useVillage();
 
@@ -66,6 +78,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [collections, setCollections] = useState<CollectionDto | null>(null);
   const [gifts, setGifts] = useState<PetGiftDto[]>([]);
   const [collectibles, setCollectibles] = useState<WorldCollectibleDto[]>([]);
+  const [clash, setClash] = useState<ClashTodayDto | null>(null);
   const [activeSheet, setActiveSheet] = useState<GameSheetState>(null);
   const [busy, setBusy] = useState(false);
 
@@ -77,24 +90,30 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setActiveSheet({ kind: "gift", giftId: giftId ?? null });
   }, []);
 
+  const openClash = useCallback(() => {
+    setActiveSheet({ kind: "clash" });
+  }, []);
+
   const closeSheet = useCallback(() => {
     setActiveSheet(null);
   }, []);
 
   const refreshGame = useCallback(async () => {
     const atIso = devClock.overridden ? devClock.at : undefined;
-    const [r, s, c, g, w] = await Promise.all([
+    const [r, s, c, g, w, ch] = await Promise.all([
       fetchRitualToday(nickname),
       fetchSeasonNow(atIso),
       fetchCollections(nickname),
       fetchGifts(nickname),
       fetchWorldCollectibles(nickname),
+      fetchClashToday(nickname),
     ]);
     setRitual(r);
     setSeason(s);
     setCollections(c);
     setGifts(g);
     setCollectibles(w);
+    setClash(ch);
   }, [nickname, devClock.overridden, devClock.at]);
 
   useEffect(() => {
@@ -118,12 +137,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
   }, [lastEvent, refreshGame]);
 
-  // Honor initial ?collection=1 / ?gift= deep links and tab re-tap reset
+  // Honor initial ?collection=1 / ?gift= / ?clash=1 deep links and tab re-tap reset
   useEffect(() => {
     if (typeof window === "undefined") return;
     const q = new URLSearchParams(window.location.search);
     if (q.get("collection") === "1") {
       setActiveSheet({ kind: "collection", filter: "all" });
+    } else if (q.get("clash") === "1") {
+      setActiveSheet({ kind: "clash" });
     } else if (q.has("gift")) {
       const id = Number(q.get("gift"));
       setActiveSheet({ kind: "gift", giftId: Number.isInteger(id) && id > 0 ? id : null });
@@ -176,11 +197,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const unsubCol = api.onCollectibleTap?.((id) => {
       void collectItemRef.current(id);
     });
+    const unsubBoard = api.onBoardTap?.(() => openClash());
     return () => {
       if (typeof unsubGift === "function") unsubGift();
       if (typeof unsubCol === "function") unsubCol();
+      if (typeof unsubBoard === "function") unsubBoard();
     };
-  }, [village.api, openGift]);
+  }, [village.api, openGift, openClash]);
 
   const claimWeekly = useCallback(async () => {
     if (busy || !ritual?.weeklyClaimable) return;
@@ -224,6 +247,38 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [busy, gifts, nickname, village, refreshGame, toast, openCollection]
   );
 
+  const submitClashPlay = useCallback(
+    async (draftCardId: string, benchKeys: string[]) => {
+      if (busy) return null;
+      setBusy(true);
+      try {
+        const res = await playClash(nickname, { draftCardId, benchKeys });
+        setClash((prev) =>
+          prev
+            ? { ...prev, alreadyPlayed: true, lastResult: res.result }
+            : prev
+        );
+        if (pets[0]?.id) {
+          village.playReaction(pets[0].id, "happy");
+        }
+        void refreshGame();
+        if (res.result.unlockedCard) {
+          toast.show(`기억 카드 '${res.result.unlockedCard.name}'를 도감에 담았어요`, {
+            tone: "success",
+            action: { label: "도감 보기", onClick: () => openCollection("saju_card") },
+          });
+        }
+        return res;
+      } catch {
+        toast.show("카드 조합을 다시 확인해 주세요", "error");
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, nickname, pets, village, refreshGame, toast, openCollection]
+  );
+
   const value = useMemo<GameContextValue>(
     () => ({
       ritual,
@@ -232,13 +287,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       gifts,
       unclaimedGifts,
       collectibles,
+      clash,
       activeSheet,
       busy,
       openCollection,
       openGift,
+      openClash,
       closeSheet,
       claimWeekly,
       claimGiftById,
+      submitClashPlay,
       refreshGame,
     }),
     [
@@ -248,13 +306,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       gifts,
       unclaimedGifts,
       collectibles,
+      clash,
       activeSheet,
       busy,
       openCollection,
       openGift,
+      openClash,
       closeSheet,
       claimWeekly,
       claimGiftById,
+      submitClashPlay,
       refreshGame,
     ]
   );

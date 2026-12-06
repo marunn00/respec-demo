@@ -6,6 +6,7 @@ const {
   fetchChatHistory,
   extractRoutineSlot,
   resolveInitialServerUrl,
+  createSseClient,
 } = require("../connection.js");
 
 test("default server URL is the tailnet demo origin and normalizes overrides", () => {
@@ -69,4 +70,25 @@ test("extractRoutineSlot reads flat and nested life_state_changed payloads", () 
   assert.equal(extractRoutineSlot({ state: { routineSlot: "morning" } }), "morning");
   assert.equal(extractRoutineSlot({ payload: { routineSlot: "bogus" } }), null);
   assert.equal(extractRoutineSlot(null), null);
+});
+
+test("createSseClient appends client=desktop to stream URL", async () => {
+  let requestedUrl = "";
+  const client = createSseClient({
+    serverUrl: "http://localhost:3501/",
+    nickname: "별님",
+    fetchImpl: async (url) => {
+      requestedUrl = url;
+      return { ok: false, status: 500 };
+    },
+    setTimer: () => 1,
+    clearTimer: () => {},
+  });
+  client.start();
+  await new Promise((r) => setTimeout(r, 10));
+  client.close();
+  assert.equal(
+    requestedUrl,
+    `http://localhost:3501/api/events/stream?nickname=${encodeURIComponent("별님")}&client=desktop`
+  );
 });

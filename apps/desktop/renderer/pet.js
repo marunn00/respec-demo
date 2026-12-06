@@ -1,19 +1,16 @@
 import {
-  composePetFrame,
-  getAnimationFrameCount,
-  GRID_SIZE,
-} from "./vendor/pixel-engine.mjs";
-import engineManifest from "./vendor/pixel-engine-manifest.mjs";
-import {
   EVENT_BUBBLE_MS,
   PROACTIVE_BUBBLE_MS,
   eventBubbleText,
   extractProactiveMessage,
+  isNightHourKst,
   resolveRenderableGenome,
 } from "./pet-helpers.mjs";
 
-const SUPPORTED_SPECIES =
-  engineManifest && Array.isArray(engineManifest.species) ? engineManifest.species : null;
+let composePetFrame = null;
+let getAnimationFrameCount = () => 1;
+let GRID_SIZE = 32;
+let SUPPORTED_SPECIES = null;
 const DEFAULT_WEARABLES = { head: null, face: null, back: null };
 
 const bubbleEl = document.getElementById("pet-bubble");
@@ -29,7 +26,26 @@ const offscreen = document.createElement("canvas");
 offscreen.width = GRID_SIZE;
 offscreen.height = GRID_SIZE;
 const offCtx = offscreen.getContext("2d");
-const offImageData = offCtx.createImageData(GRID_SIZE, GRID_SIZE);
+let offImageData = offCtx.createImageData(GRID_SIZE, GRID_SIZE);
+
+async function loadPixelEngine() {
+  try {
+    const [engineMod, manifestMod] = await Promise.all([
+      import("./vendor/pixel-engine.mjs"),
+      import("./vendor/pixel-engine-manifest.mjs"),
+    ]);
+    composePetFrame = engineMod.composePetFrame;
+    getAnimationFrameCount = engineMod.getAnimationFrameCount || (() => 1);
+    GRID_SIZE = engineMod.GRID_SIZE || 32;
+    offscreen.width = GRID_SIZE;
+    offscreen.height = GRID_SIZE;
+    offImageData = offCtx.createImageData(GRID_SIZE, GRID_SIZE);
+    const manifest = manifestMod && manifestMod.default ? manifestMod.default : manifestMod;
+    SUPPORTED_SPECIES = manifest && Array.isArray(manifest.species) ? manifest.species : null;
+  } catch {
+    // Allow UI/bubble preview when vendor bundle hasn't been built yet.
+  }
+}
 
 let petData = null;
 let fsmState = "IDLE";
@@ -81,6 +97,7 @@ function syncMouseIgnore() {
 }
 
 function composeSafely(animState, idx, facing) {
+  if (!composePetFrame) return null;
   const wearables = (petData && petData.wearables) || DEFAULT_WEARABLES;
   const genome = resolveRenderableGenome(petData && petData.genome, SUPPORTED_SPECIES);
   try {
@@ -233,12 +250,17 @@ function animationLoop(ts) {
   requestAnimationFrame(animationLoop);
 }
 
+function syncThemeAttr() {
+  document.documentElement.dataset.time = isNight ? "night" : "day";
+}
+
 function applyFsm(payload) {
   if (!payload) return;
   const wasNight = isNight;
   fsmState = payload.state || fsmState;
   direction = payload.direction || direction;
   isNight = Boolean(payload.isNight);
+  syncThemeAttr();
   updateFxClasses();
   renderSpriteFrame();
   if (isNight && !wasNight && fsmState === "REST") {
@@ -247,6 +269,16 @@ function applyFsm(payload) {
 }
 
 async function init() {
+  await loadPixelEngine();
+  const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const timeParam = params ? params.get("time") : null;
+  if (timeParam === "night" || timeParam === "day") {
+    isNight = timeParam === "night";
+  } else {
+    isNight = isNightHourKst();
+  }
+  syncThemeAttr();
+
   if (window.respecPet) {
     const initial = await window.respecPet.getInitialState();
     if (initial) {
@@ -254,6 +286,7 @@ async function init() {
       fsmState = initial.fsmState || "IDLE";
       direction = initial.direction || 1;
       isNight = Boolean(initial.isNight);
+      syncThemeAttr();
     }
 
     window.respecPet.onDataUpdate((payload) => {
@@ -279,6 +312,13 @@ async function init() {
       }
       renderSpriteFrame();
     });
+  } else if (params && params.get("preview") === "1") {
+    petData = {
+      name: "별이",
+      genome: { species: "spirit", formStage: 1, paletteId: "default", rarity: "common" },
+      wearables: { head: null, face: null, back: null },
+    };
+    showBubble("물 한 잔 마시고 잠깐 쉬자", { durationMs: 60000, proactive: true });
   }
 
   updateFxClasses();

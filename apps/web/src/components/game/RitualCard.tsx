@@ -13,7 +13,7 @@ const DAY_LABELS = ["월", "화", "수", "목", "금", "토", "일"];
 
 /** Full 3-lamp ritual card (desktop HomePanel & TodaySheet): calm lantern UI, zero guilt copy. */
 export function RitualCard({ compact = false }: { compact?: boolean }) {
-  const { ritual, unclaimedGifts, busy, claimWeekly, openCollection, openGift } = useGame();
+  const { ritual, unclaimedGifts, clash, busy, claimWeekly, openCollection, openGift, openClash } = useGame();
   const { pets } = useSession();
   const sheets = useSheets();
   if (!ritual) return null;
@@ -57,14 +57,31 @@ export function RitualCard({ compact = false }: { compact?: boolean }) {
             </span>
           ) : null}
         </div>
-        <button
-          type="button"
-          className="rs-text-btn"
-          onClick={() => openCollection("all")}
-          style={{ fontSize: "var(--fs-13)", fontWeight: 700, padding: "0 4px" }}
-        >
-          별숲 도감
-        </button>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+          {clash ? (
+            <button
+              type="button"
+              className="rs-btn rs-btn--soft rs-btn--sm"
+              onClick={() => openClash()}
+              style={{
+                minHeight: "44px",
+                background: clash.alreadyPlayed ? "var(--surface-2)" : "var(--lantern-soft, #fdf0db)",
+                color: "var(--ink)",
+                fontSize: "var(--fs-13)",
+              }}
+            >
+              {clash.alreadyPlayed ? "한판 결과" : "오늘의 한판"}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="rs-text-btn"
+            onClick={() => openCollection("all")}
+            style={{ fontSize: "var(--fs-13)", fontWeight: 700, padding: "0 4px" }}
+          >
+            별숲 도감
+          </button>
+        </div>
       </div>
 
       {ritual.welcomeBack ? (

@@ -2,13 +2,34 @@
  * Sheet ⇄ URL query (UX spec §5.1): `?chat=12`, `?pet=12`, `?today=1`, `?panel=meal&pet=12`, `?install=1`.
  * Opening a sheet pushes one history entry, so browser/Android Back closes the sheet first.
  */
-export type SheetKind = "chat" | "pet" | "today" | "panel" | "install" | "saju" | "weather" | "collection" | "gift";
+export type SheetKind =
+  | "chat"
+  | "pet"
+  | "today"
+  | "panel"
+  | "install"
+  | "saju"
+  | "weather"
+  | "collection"
+  | "gift"
+  | "clash";
 
 /** `?saju=today|chart|daewoon|period|compat[&pet=12]` — the 사주 sheet and its tab. */
 export const SAJU_TABS = ["today", "chart", "daewoon", "period", "compat"] as const;
 export type SajuTab = (typeof SAJU_TABS)[number];
 
-const SHEET_KEYS = ["chat", "pet", "today", "panel", "install", "saju", "weather", "collection", "gift"] as const;
+const SHEET_KEYS = [
+  "chat",
+  "pet",
+  "today",
+  "panel",
+  "install",
+  "saju",
+  "weather",
+  "collection",
+  "gift",
+  "clash",
+] as const;
 
 export interface SheetState {
   kind: SheetKind;
@@ -35,6 +56,7 @@ export function parseSheetQuery(search: string): SheetState | null {
   if (q.get("install") === "1") return { kind: "install", petId: null };
   if (q.get("weather") === "1") return { kind: "weather", petId: null };
   if (q.get("collection") === "1") return { kind: "collection", petId: null };
+  if (q.get("clash") === "1") return { kind: "clash", petId: null };
   if (q.has("gift")) return { kind: "gift", petId: num(q.get("gift")) };
   return null;
 }

@@ -1,13 +1,29 @@
-import { composePetFrame, GRID_SIZE } from "./vendor/pixel-engine.mjs";
-import engineManifest from "./vendor/pixel-engine-manifest.mjs";
 import {
   chatRoleClass,
+  extractAgentReason,
   filterPendingTasks,
+  isNightHourKst,
   resolveRenderableGenome,
 } from "./pet-helpers.mjs";
 
-const SUPPORTED_SPECIES =
-  engineManifest && Array.isArray(engineManifest.species) ? engineManifest.species : null;
+let composePetFrame = null;
+let GRID_SIZE = 32;
+let SUPPORTED_SPECIES = null;
+
+async function loadPixelEngine() {
+  try {
+    const [engineMod, manifestMod] = await Promise.all([
+      import("./vendor/pixel-engine.mjs"),
+      import("./vendor/pixel-engine-manifest.mjs"),
+    ]);
+    composePetFrame = engineMod.composePetFrame;
+    GRID_SIZE = engineMod.GRID_SIZE || 32;
+    const manifest = manifestMod && manifestMod.default ? manifestMod.default : manifestMod;
+    SUPPORTED_SPECIES = manifest && Array.isArray(manifest.species) ? manifest.species : null;
+  } catch {
+    // Allow renderer preview/UI logic to run even if vendor bundle hasn't been built yet.
+  }
+}
 
 const nameEl = document.getElementById("pet-name");
 const levelEl = document.getElementById("pet-level");
@@ -15,6 +31,7 @@ const avatarEl = document.getElementById("avatar");
 const messagesEl = document.getElementById("messages");
 const tasksEl = document.getElementById("tasks");
 const taskListEl = document.getElementById("task-list");
+const quickChipsEl = document.getElementById("quick-chips");
 const formEl = document.getElementById("chat-form");
 const inputEl = document.getElementById("chat-input");
 const sendBtn = document.getElementById("send-btn");
@@ -24,10 +41,20 @@ let pet = null;
 let messages = [];
 let pending = false;
 
+function applyTheme(explicitNight) {
+  const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const timeParam = params ? params.get("time") : null;
+  let night = isNightHourKst();
+  if (typeof explicitNight === "boolean") night = explicitNight;
+  else if (timeParam === "night") night = true;
+  else if (timeParam === "day") night = false;
+  document.documentElement.dataset.time = night ? "night" : "day";
+}
+
 function renderAvatar() {
   const ctx = avatarEl.getContext("2d");
   ctx.clearRect(0, 0, avatarEl.width, avatarEl.height);
-  if (!pet) return;
+  if (!pet || !composePetFrame) return;
   try {
     const rgba = composePetFrame(
       resolveRenderableGenome(pet.genome, SUPPORTED_SPECIES),
@@ -60,7 +87,17 @@ function renderMessages() {
   for (const m of messages) {
     const li = document.createElement("li");
     li.className = `msg ${chatRoleClass(m)}`;
-    li.textContent = m.content;
+    const bodyEl = document.createElement("span");
+    bodyEl.className = "msg-body";
+    bodyEl.textContent = m.content;
+    li.appendChild(bodyEl);
+    const reason = extractAgentReason(m);
+    if (reason) {
+      const whyEl = document.createElement("span");
+      whyEl.className = "msg-why";
+      whyEl.textContent = `왜? · ${reason}`;
+      li.appendChild(whyEl);
+    }
     messagesEl.appendChild(li);
   }
   if (pending) {
@@ -86,6 +123,7 @@ function renderTasks(tasks) {
     btn.type = "button";
     btn.textContent = "완료";
     btn.addEventListener("click", async () => {
+      if (!window.respecPet) return;
       btn.disabled = true;
       const res = await window.respecPet.completeTask(task.id);
       if (!res || !res.ok) btn.disabled = false;
@@ -95,34 +133,15 @@ function renderTasks(tasks) {
   }
 }
 
-window.respecPet.onChatContext((ctx) => {
-  if (!ctx) return;
-  const switched = ctx.petId !== petId;
-  petId = ctx.petId;
-  if (ctx.pet) pet = ctx.pet;
-  else if (switched) pet = null;
-  if (Array.isArray(ctx.messages)) {
-    messages = ctx.messages;
-  } else if (switched) {
-    messages = [];
-  }
-  if (switched) {
-    pending = false;
-    inputEl.value = "";
-  }
-  renderHeader();
-  renderMessages();
-  renderTasks(ctx.tasks);
-  inputEl.focus();
-});
-
-formEl.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const text = inputEl.value.trim();
+async function sendMessage(rawText) {
+  const text = rawText.trim();
   if (!text || pending) return;
   const forPet = petId;
-  inputEl.value = "";
   messages = [...messages, { role: "user", content: text }];
+  if (!window.respecPet) {
+    renderMessages();
+    return;
+  }
   pending = true;
   sendBtn.disabled = true;
   renderMessages();
@@ -141,20 +160,80 @@ formEl.addEventListener("submit", async (e) => {
     renderMessages();
     inputEl.focus();
   }
+}
+
+if (window.respecPet) {
+  window.respecPet.onChatContext((ctx) => {
+    if (!ctx) return;
+    const switched = ctx.petId !== petId;
+    petId = ctx.petId;
+    if (typeof ctx.isNight === "boolean") applyTheme(ctx.isNight);
+    if (ctx.pet) pet = ctx.pet;
+    else if (switched) pet = null;
+    if (Array.isArray(ctx.messages)) {
+      messages = ctx.messages;
+    } else if (switched) {
+      messages = [];
+    }
+    if (switched) {
+      pending = false;
+      inputEl.value = "";
+    }
+    renderHeader();
+    renderMessages();
+    renderTasks(ctx.tasks);
+    inputEl.focus();
+  });
+}
+
+formEl.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = inputEl.value.trim();
+  if (!text || pending) return;
+  inputEl.value = "";
+  await sendMessage(text);
 });
+
+if (quickChipsEl) {
+  quickChipsEl.addEventListener("click", (e) => {
+    const chip = e.target.closest?.(".quick-chip");
+    if (!chip) return;
+    const msg = chip.getAttribute("data-msg") || chip.textContent || "";
+    void sendMessage(msg);
+  });
+}
 
 document.getElementById("close-btn").addEventListener("click", () => {
-  window.respecPet.closeChat();
+  window.respecPet?.closeChat();
 });
 document.getElementById("open-main-btn").addEventListener("click", () => {
-  window.respecPet.openMain();
+  window.respecPet?.openMain();
 });
 document.getElementById("recall-btn").addEventListener("click", () => {
-  window.respecPet.recallPet();
+  window.respecPet?.recallPet();
 });
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") window.respecPet.closeChat();
+  if (e.key === "Escape") window.respecPet?.closeChat();
 });
 
+applyTheme();
+if (!window.respecPet && new URLSearchParams(window.location.search).get("preview") === "1") {
+  pet = {
+    name: "별이",
+    level: 4,
+    genome: { species: "spirit", formStage: 1, paletteId: "default", rarity: "common" },
+    wearables: { head: null, face: null, back: null },
+  };
+  messages = [
+    {
+      role: "assistant",
+      isProactive: true,
+      content: "오늘 점심 맛있게 챙겼어? 물도 한 잔 마시면 좋겠다.",
+      agentReason: "오늘 점심 기록이 아직 보이지 않아서 가볍게 물어봤어요",
+    },
+    { role: "user", content: "방금 물 마셨어!" },
+  ];
+}
 renderHeader();
 renderMessages();
+loadPixelEngine().then(() => renderAvatar());
