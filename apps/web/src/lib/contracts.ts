@@ -161,6 +161,9 @@ export interface VillageEngineApi {
   setAudioEnabled?(on: boolean): void;
   /** Pixel-framed PNG (data URL) of the current view. */
   capturePostcard?(): Promise<string | null>;
+  /** Room context (fe2a rooms + fe2c VillageApi): today's foods/water and the day's dominant saju element. */
+  setMealContext?(petId: number, ctx: { foods?: string[]; water?: { ml: number; goalMl: number; cupMl: number } | null }): void;
+  setSajuElement?(petId: number, element: string | null): void;
 }
 
 /** Chat message items (GET /api/pets/[id]/chat) gain optional agent transparency fields (UX §12.1). */
@@ -326,7 +329,7 @@ export interface PetPreferencesDto {
   mutedIntents: { intent: string; label: string; until: string }[];
 }
 
-/** GET/POST/PATCH/DELETE /api/pets/[id]/memories → { ok, memories: PetMemoryDto[] } */
+/** GET/POST/PATCH/DELETE /api/pets/[id]/memories → { ok, memories: PetMemoryDto[] } (always the full list; DELETE takes JSON body { nickname, memoryId }) */
 export interface PetMemoryDto {
   id: number;
   content: string; // "사진으로 남기는 게 편하대"
