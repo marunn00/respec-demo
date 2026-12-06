@@ -64,6 +64,10 @@ import type { WeatherMix } from "./weatherState";
 export type RoomTheme = "saju" | "meal" | "weather" | "cozy";
 export type Rot = 0 | 90 | 180 | 270;
 
+export const ROOM_SELECTION_RING_COLOR = "#ffe07a";
+export const ROOM_SELECTION_BOX_COLOR = "#ffd24a";
+export const ROOM_SELECTION_TILE_COLOR = "#ffd85a";
+
 export const SAJU_ELEMENT_COLORS: Record<string, string> = {
   목: "#5ec47a",
   wood: "#5ec47a",
@@ -559,9 +563,9 @@ export class RoomWorld {
 
     const ringGeo = new THREE.RingGeometry(0.41, 0.49, 28).rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: this.accent,
+      color: ROOM_SELECTION_RING_COLOR,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.9,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -2072,7 +2076,7 @@ export class RoomWorld {
     }
     const box = new THREE.Box3().setFromObject(p.group);
     box.expandByScalar(0.04);
-    const helper = new THREE.Box3Helper(box, this.accent);
+    const helper = new THREE.Box3Helper(box, new THREE.Color(ROOM_SELECTION_BOX_COLOR));
     (helper.material as THREE.LineBasicMaterial).depthTest = false;
     helper.renderOrder = 10;
     this.selection = helper;
@@ -2091,7 +2095,7 @@ export class RoomWorld {
         const cell = this.footprintCells[i];
         if (cell) {
           const fm = cell.material as THREE.MeshBasicMaterial;
-          fm.color.copy(this.accent);
+          fm.color.set(ROOM_SELECTION_TILE_COLOR);
           fm.opacity = 0.28;
         }
       }
@@ -2727,8 +2731,8 @@ export class RoomWorld {
         const pulse = rm ? 1 : 1 + Math.sin(this.time * 4.2) * 0.035;
         this.selectionRing.scale.set(fp.w * pulse, 1, fp.h * pulse);
         (this.selectionRing.material as THREE.MeshBasicMaterial).opacity = rm
-          ? 0.8
-          : 0.62 + 0.24 * Math.sin(this.time * 4.2);
+          ? 0.88
+          : 0.72 + 0.2 * Math.sin(this.time * 4.2);
       }
     }
 

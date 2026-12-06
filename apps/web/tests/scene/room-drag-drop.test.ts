@@ -19,7 +19,12 @@ import { resolveLightingState } from "@/scene/clock";
 import type { TextureRegistry } from "@/scene/textures";
 import type { DecorDraftDto, VillagePetInput } from "@/lib/contracts";
 import type { PixelPipeline } from "@/scene/village/pixelPipeline";
-import { RoomWorld } from "@/scene/village/rooms";
+import {
+  ROOM_SELECTION_BOX_COLOR,
+  ROOM_SELECTION_RING_COLOR,
+  ROOM_SELECTION_TILE_COLOR,
+  RoomWorld,
+} from "@/scene/village/rooms";
 
 const gAny = globalThis as { document?: unknown };
 const hadDoc = "document" in gAny;
@@ -450,6 +455,41 @@ describe("RoomWorld v4.1 drag & drop engine", () => {
     room.update(0.016, 0, DAY_LIGHT);
     expect(tickSpy).not.toHaveBeenCalled();
     tickSpy.mockRestore();
+
+    room.dispose();
+  });
+
+  it("uses warm gold selection colors instead of red category accent (#e2674f) for placed items", () => {
+    const room = new RoomWorld(
+      makePetInput({ category: "meal" }),
+      { textures: MOCK_TEXTURES, reducedMotion: false },
+      "#e2674f"
+    );
+    room.setDecorMode(true);
+    room.setDecorDraft({
+      scope: "room",
+      petId: 42,
+      themeId: null,
+      items: [{ key: "k-tbl", itemId: "dining_table_wood", x: 2, y: 3, rotation: 0 }],
+    });
+    room.setDecorSelection("k-tbl");
+
+    const internal = room as unknown as {
+      selection: THREE.Box3Helper | null;
+      selectionRing: THREE.Mesh;
+      footprintCells: THREE.Mesh[];
+    };
+
+    const ringHex = `#${(internal.selectionRing.material as THREE.MeshBasicMaterial).color.getHexString()}`;
+    const boxHex = `#${(internal.selection!.material as THREE.LineBasicMaterial).color.getHexString()}`;
+    const tileHex = `#${(internal.footprintCells[0].material as THREE.MeshBasicMaterial).color.getHexString()}`;
+
+    expect(ringHex).toBe(ROOM_SELECTION_RING_COLOR);
+    expect(boxHex).toBe(ROOM_SELECTION_BOX_COLOR);
+    expect(tileHex).toBe(ROOM_SELECTION_TILE_COLOR);
+    expect(ringHex).not.toBe("#e2674f");
+    expect(boxHex).not.toBe("#e2674f");
+    expect(tileHex).not.toBe("#e2674f");
 
     room.dispose();
   });
