@@ -145,11 +145,20 @@ export class PetLitProvider {
     this.rampRows = r.height;
   }
 
-  /** Textures for a displayed frame, or null when it has no lit maps (3/4 diagonals). */
+  /** Textures for any 8-way facing (left / front_left / back_left mirror their right counterparts). */
   frame(state: AnimState, idx: number, facing: Facing8, blink: boolean): LitFrameTextures | null {
-    const mirror = facing === "left";
-    const lf = mirror ? "right" : facing;
-    if (lf !== "front" && lf !== "back" && lf !== "right") return null;
+    const mirror = facing === "left" || facing === "front_left" || facing === "back_left";
+    const lf: Facing8 =
+      facing === "left"
+        ? "right"
+        : facing === "front_left"
+          ? "front_right"
+          : facing === "back_left"
+            ? "back_right"
+            : facing;
+    if (lf !== "front" && lf !== "back" && lf !== "right" && lf !== "front_right" && lf !== "back_right") {
+      return null;
+    }
     const key = litFrameKey(this.genome, this.wearables, state, idx, lf, blink && state === "idle");
     const cacheKey = `${key}|${mirror ? "m" : ""}`;
     let p = this.packed.get(cacheKey);

@@ -19,6 +19,8 @@ import type { TimePeriod } from "../lib/types";
 import { configurePixelTexture, type TextureRegistry } from "./textures";
 import {
   breathOffset,
+  computeBondGlow,
+  landingBounceAt,
   relativeYaw,
   resolveFacing8,
   toFacing4,
@@ -876,8 +878,8 @@ export class PetActor {
   private breathT = Math.random() * 2.4;
   private widthRatio = 0.45;
   private bottomRatio = 0.08;
-  /** 8-way facing prototype (only for species with 3/4 art) */
-  facings8 = false;
+  /** 8-way facing enabled by default across village & rooms */
+  facings8 = true;
   /** vertical stretch (1/cos(pitch)) so sprite pixels stay square under a tilted ortho camera */
   stretchY = 1;
   /** 0..1 night rim light */
@@ -914,6 +916,12 @@ export class PetActor {
   /** world offset that aligns the sprite edges to RT pixel boundaries (set by the engine) */
   renderOffset = new THREE.Vector3();
   reducedMotion = false;
+  private tapTiltTimer = 0;
+  private tapTiltDir: -1 | 1 = 1;
+  private tapNudgePending = false;
+  private landBounceActive = false;
+  private landBounceElapsed = 0;
+  private seatedSpec: { y: number; pose: AnimState; faceYaw?: number } | null = null;
   private targetPos = new THREE.Vector3();
   private hasTarget = false;
   private lastUploadedKey = "";
@@ -1205,6 +1213,60 @@ export class PetActor {
     this.bouncePhase = 0;
   }
 
+  /** Curious whole-pixel head tilt when tapped; nudges facing toward camera unless faceLocked. */
+  triggerTap(durationSec = 0.55): void {
+    if (this.reducedMotion) {
+      this.tapTiltTimer = 0;
+      return;
+    }
+    this.tapTiltTimer = Math.max(this.tapTiltTimer, durationSec);
+    this.tapTiltDir = this.tapTiltDir > 0 ? -1 : 1;
+    if (!this.faceLocked) this.tapNudgePending = true;
+  }
+
+  /** Small pixel bounce upon landing from stairs or furniture. */
+  triggerLandingBounce(): void {
+    if (this.reducedMotion) return;
+    this.landBounceActive = true;
+    this.landBounceElapsed = 0;
+  }
+
+  /** Seat/perch pet on furniture (chair, bed, rug) at `seat.y`, or null to disembark. */
+  setSeated(seat: { y: number; pose: AnimState; faceYaw?: number } | null): void {
+    if (seat) {
+      this.seatedSpec = { ...seat };
+      this.group.position.y = seat.y;
+      this.hasTarget = false;
+      this.script = null;
+      this.currentState = seat.pose;
+      if (seat.faceYaw !== undefined) this.facingYaw = seat.faceYaw;
+    } else if (this.seatedSpec) {
+      this.seatedSpec = null;
+      this.group.position.y = 0;
+    }
+  }
+
+  get isSeated(): boolean {
+    return this.seatedSpec !== null;
+  }
+
+  get isWalking(): boolean {
+    return this.currentState === "walk" && !this.seatedSpec;
+  }
+
+  /** Live accessibility setter so callers can toggle prefers-reduced-motion without recreating actors. */
+  setReducedMotion(on: boolean): void {
+    this.reducedMotion = on;
+    if (on) {
+      this.pendingFacing = null;
+      this.tapTiltTimer = 0;
+      this.tapNudgePending = false;
+      this.landBounceActive = false;
+      this.blinkLeft = 0;
+      this.bouncePhase = 0;
+    }
+  }
+
   getWorldPosition(target = new THREE.Vector3()): THREE.Vector3 {
     return target.copy(this.group.position);
   }
@@ -1293,9 +1355,21 @@ export class PetActor {
     if (key === this.lastUploadedKey) return;
     this.lastUploadedKey = key;
 
-    const mirror = facing === "left";
-    const litFacing = mirror ? "right" : facing;
-    const isLitFacing = litFacing === "front" || litFacing === "back" || litFacing === "right";
+    const mirror = facing === "left" || facing === "front_left" || facing === "back_left";
+    const litFacing: Facing8 =
+      facing === "left"
+        ? "right"
+        : facing === "front_left"
+          ? "front_right"
+          : facing === "back_left"
+            ? "back_right"
+            : facing;
+    const isLitFacing =
+      litFacing === "front" ||
+      litFacing === "back" ||
+      litFacing === "right" ||
+      litFacing === "front_right" ||
+      litFacing === "back_right";
 
     if (this.atlas && isLitFacing) {
       const cellIdx = atlasCellIndex(state, idx, litFacing as LitFacing, effectiveBlink);
@@ -1432,6 +1506,11 @@ export class PetActor {
     } else if (this.poseOverride) {
       this.currentState = this.poseOverride;
       this.hasTarget = false;
+    } else if (this.seatedSpec) {
+      this.currentState = this.seatedSpec.pose;
+      this.group.position.y = this.seatedSpec.y;
+      this.hasTarget = false;
+      if (this.seatedSpec.faceYaw !== undefined) this.facingYaw = this.seatedSpec.faceYaw;
     } else if (this.data.animState) {
       this.currentState = this.data.animState;
       this.hasTarget = false;
@@ -1555,12 +1634,14 @@ export class PetActor {
 
     if (
       !scripted &&
-      (this.currentState === "talk" ||
+      (this.tapNudgePending ||
+        this.currentState === "talk" ||
         this.currentState === "happy" ||
         this.vfxHappyTimer > 0) &&
       !this.faceLocked
     ) {
       this.facingYaw = cameraYaw;
+      this.tapNudgePending = false;
     }
 
     // Facing: 8-way (prototype species) or classic 4-way, then a squash "turn" transition.
@@ -1595,16 +1676,38 @@ export class PetActor {
     this.blinkLeft = Math.max(0, this.blinkLeft - clampedDt);
     this.uploadFrame(this.currentState, this.frameIndex, this.displayFacing, this.blinkLeft > 0);
 
-    // Subtle vertical hop during happy / celebration + whole-pixel nod/squash
+    // Subtle vertical hop during happy / celebration + whole-pixel nod/tilt/landing bounce
     let hop = 0;
-    if (this.currentState === "happy") {
+    if (this.currentState === "happy" && !this.reducedMotion) {
       this.bouncePhase += clampedDt * ((this.data.bondLevel ?? 1) >= 5 ? 9.2 : 8.5);
-      hop = Math.abs(Math.sin(this.bouncePhase)) * ((this.data.bondLevel ?? 1) >= 5 ? 0.25 : 0.22);
+      hop = Math.abs(Math.sin(this.bouncePhase)) * ((this.data.bondLevel ?? 1) >= 5 ? 0.26 : 0.23);
     } else {
       this.bouncePhase = 0;
     }
     const nod = scripted ? this.scriptNod() : 0;
     if (scripted) hop = 0;
+
+    let tilt: -1 | 0 | 1 = 0;
+    if (this.tapTiltTimer > 0 && !this.reducedMotion) {
+      this.tapTiltTimer = Math.max(0, this.tapTiltTimer - clampedDt);
+      tilt = this.tapTiltDir;
+    } else {
+      this.tapTiltTimer = 0;
+    }
+
+    let landLiftPx = 0;
+    let landSquash: -1 | 0 | 1 = 0;
+    let landWobY: -1 | 0 | 1 = 0;
+    if (this.landBounceActive && !this.reducedMotion) {
+      const lb = landingBounceAt(this.landBounceElapsed);
+      landLiftPx = lb.liftPx;
+      landSquash = lb.squash;
+      landWobY = lb.wobY;
+      this.landBounceElapsed += clampedDt;
+      if (lb.done) this.landBounceActive = false;
+    } else {
+      this.landBounceActive = false;
+    }
 
     // Pixel-quantised motion: hop, 1-px walk bob, 1-px idle breathing. Vertical world offsets
     // are scaled by 1/cos(pitch) so they project to whole screen pixels.
@@ -1613,15 +1716,15 @@ export class PetActor {
     let bob = 0;
     if (!this.reducedMotion) {
       if (this.currentState === "walk") bob = this.frameIndex % 2 === 1 ? 1 : 0;
-      else if (this.currentState === "idle") bob = breathOffset(this.breathT);
+      else if (this.currentState === "idle" && !this.seatedSpec) bob = breathOffset(this.breathT);
     }
     const s = this.group.scale.x || 1;
     this.hitMesh.position.set(
       this.renderOffset.x / s,
-      (Math.round(hop / px) + bob) * px * this.liftStretch + this.renderOffset.y / s,
+      (Math.round(hop / px) + bob + landLiftPx) * px * this.liftStretch + this.renderOffset.y / s,
       this.renderOffset.z / s
     );
-    // Motion volume: lean, step/hop/nod squash, lagging ears — whole-pixel remaps in the shader
+    // Motion volume: lean, step/hop/nod/tilt/breath/sleep squash, lagging ears — whole-pixel remaps in the shader
     const d = writeMotionDeform(
       {
         state: this.currentState,
@@ -1631,6 +1734,10 @@ export class PetActor {
         t: this.breathT,
         reducedMotion: this.reducedMotion || !this.motionVolume,
         nod,
+        tilt,
+        landSquash,
+        landWobY,
+        seated: this.seatedSpec !== null,
       },
       this._deformOut
     );
@@ -1638,9 +1745,10 @@ export class PetActor {
     const bodyH = Math.max(8, Math.round((this.topRatio - this.bottomRatio) * GRID_SIZE));
     this.uniforms.uBody.value.set(Math.round(this.bottomRatio * GRID_SIZE), bodyH);
 
-    // Ground shadow: sized to the sprite's opaque width, shrinks while hopping
-    const shadowScale = Math.max(0.68, 1 - hop * 1.1);
+    // Ground shadow: sized to the sprite's opaque width, shrinks while hopping or perched
+    const shadowScale = this.seatedSpec ? 0.78 : Math.max(0.68, 1 - hop * 1.1);
     const sw = (this.widthRatio * SPRITE_WORLD_SIZE * 1.05) / 0.9;
+    this.shadowMesh.position.y = this.seatedSpec ? 0.012 : 0.016;
     this.shadowMesh.scale.set(shadowScale * sw, 1, shadowScale * Math.max(0.7, sw * 0.8));
 
     // Y-cylindrical billboard facing camera yaw, leaned back a little toward the camera pitch
@@ -1739,15 +1847,12 @@ export class PetActor {
     u.uRim.value = this.rim;
     u.uRimColor.value.set(RIM_COLOR[period]);
 
-    const bond = this.data.bondLevel ?? 1;
-    if (bond >= 8 && !this.reducedMotion) {
-      const pulse = 0.25 + 0.15 * Math.sin(this.breathT * 2.5);
-      u.uBondGlow.value = this.currentState === "happy" ? 0.65 : pulse;
-    } else if (bond >= 8) {
-      u.uBondGlow.value = 0.28;
-    } else {
-      u.uBondGlow.value = 0;
-    }
+    u.uBondGlow.value = computeBondGlow(
+      this.data.bondLevel ?? 1,
+      this.breathT,
+      this.currentState === "happy",
+      this.reducedMotion
+    );
   }
 
   dispose(): void {

@@ -8,6 +8,7 @@ import {
   collectPalette,
   composePetFrame,
   composePetLitSprites,
+  litFrameKey,
   LitSpriteCache,
   luma,
   petFeatureColors,
@@ -283,9 +284,23 @@ describe("lit sprites: hue-shifted ramps", () => {
       const set = buildPetLitSet(genome(species, f), NO_WEAR, { cache: new LitSpriteCache() });
       expect(set.missing).toBe(0);
       expect(set.ramps.palette.length).toBeLessThan(255);
-      expect(set.frames.size).toBe(48);
+      expect(set.frames.size).toBe(80);
       for (const fr of set.frames.values())
         for (let i = 0; i < S * S; i++) expect(fr.index[i] === 255).toBe(fr.rgba[i * 4 + 3] < 128);
+    }
+  });
+
+  it.each(SPECIES)("%s: produces valid outward lit normals on 3/4 diagonals", (species) => {
+    const g = genome(species, 2);
+    const set = buildPetLitSet(g, NO_WEAR, { cache: new LitSpriteCache() });
+    for (const facing of ["front_right", "back_right"] as const) {
+      const fr = set.frames.get(litFrameKey(g, NO_WEAR, "idle", 0, facing, false));
+      expect(fr, `${species} ${facing}`).toBeDefined();
+      let litPixels = 0;
+      for (let i = 0; i < S * S; i++) {
+        if (fr!.rgba[i * 4 + 3] >= 128 && fr!.maps.normal[i * 4 + 3] === 255) litPixels++;
+      }
+      expect(litPixels).toBeGreaterThan(250);
     }
   });
 });

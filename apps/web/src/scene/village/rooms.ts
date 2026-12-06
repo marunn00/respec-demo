@@ -12,7 +12,16 @@ import * as THREE from "three";
 import type { PetCategory, TimePeriod } from "../../lib/types";
 import type { RoutineSlot, VillagePetInput } from "../../lib/contracts";
 import type { LightingState } from "../clock";
-import { applyFurnitureLighting, buildFurnitureMesh, type LampHandle } from "../furniture3d";
+import {
+  applyFurnitureLighting,
+  buildContextPropMesh,
+  buildFurnitureMesh,
+  furnitureLandingScaleAt,
+  resolveContextProps,
+  seatSpecForItem,
+  type LampHandle,
+  type SeatKind,
+} from "../furniture3d";
 import { MAX_PET_LAMPS, PetActor, type WanderBounds } from "../petBillboard";
 import { MealSceneController, type WaterGaugeInfo } from "../mealScene";
 import type { TextureRegistry } from "../textures";
@@ -188,6 +197,43 @@ const ROUTINE_TARGET: Partial<Record<RoutineSlot, { items: string[]; fallback: [
 };
 const DECOR_WAIT_TILE: [number, number] = [7, 7];
 const ROOM_PET_SCALE = 2 / 1.66;
+const CORNER_WAIT_CANDIDATES: readonly [number, number][] = [
+  [7, 7],
+  [0, 7],
+  [7, 0],
+  [0, 0],
+];
+
+/** Picks an unblocked corner (or perimeter) tile for the pet to wait on while decorating. */
+export function findDecorWaitTile(
+  blocked: ReadonlySet<string>,
+  avoid?: readonly [number, number] | null
+): [number, number] {
+  const isFree = (gx: number, gz: number) =>
+    !blocked.has(`${gx},${gz}`) && (!avoid || avoid[0] !== gx || avoid[1] !== gz);
+
+  for (const [cx, cz] of CORNER_WAIT_CANDIDATES) {
+    if (isFree(cx, cz)) return [cx, cz];
+  }
+
+  const perim: [number, number][] = [];
+  for (let gx = 0; gx < 8; gx++) {
+    for (let gz = 0; gz < 8; gz++) {
+      if ((gx === 0 || gx === 7 || gz === 0 || gz === 7) && isFree(gx, gz)) {
+        perim.push([gx, gz]);
+      }
+    }
+  }
+  perim.sort((a, b) => Math.hypot(a[0] - 7, a[1] - 7) - Math.hypot(b[0] - 7, b[1] - 7));
+  if (perim.length > 0) return perim[0];
+
+  for (let gz = 7; gz >= 0; gz--) {
+    for (let gx = 7; gx >= 0; gx--) {
+      if (isFree(gx, gz)) return [gx, gz];
+    }
+  }
+  return [7, 7];
+}
 
 /** room:* spot → furniture to stand next to (first found) and a fallback tile; centre stays free. */
 const ROOM_SPOTS: Record<string, { items: string[]; fallback: [number, number]; alcove?: Partial<Record<RoomTheme, [number, number]>> }> = {
@@ -215,7 +261,9 @@ interface PlacedItem {
   itemId: string;
   gx: number;
   gz: number;
+  rotation: Rot;
   group: THREE.Group;
+  landingT: number | null;
 }
 
 export class RoomWorld {
@@ -260,7 +308,24 @@ export class RoomWorld {
   private tileHighlight: THREE.Mesh;
   private ghost: THREE.Group | null = null;
   private ghostSig = "";
+  private ghostTile: [number, number] | null = null;
+  private ghostSnapTimer = 0;
   private ghostShake = 0;
+  private hasTicked = false;
+  private decorWaitTile: [number, number] | null = null;
+  private seatState: {
+    key: string;
+    kind: SeatKind;
+    seatY: number;
+    timer: number;
+    disembarkX: number;
+    disembarkZ: number;
+  } | null = null;
+  private seatCooldown = 0;
+  private lastSeatKey: string | null = null;
+  private readonly _dustPos = new THREE.Vector3();
+  private readonly _walkTarget = new THREE.Vector3();
+  private readonly _faceTarget = new THREE.Vector3();
   private selection: THREE.LineSegments | null = null;
   private selectedKey: string | null = null;
   private routine: RoutineSlot;
@@ -305,7 +370,7 @@ export class RoomWorld {
   motion = true;
   lit = true;
   aligner: ((p: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3) | null = null;
-  facings8 = false;
+  facings8 = true;
 
   constructor(private readonly input: VillagePetInput, private readonly opts: RoomWorldOptions, accent: string) {
     this.petId = input.id;
@@ -799,6 +864,11 @@ export class RoomWorld {
     const sig = items.map((i) => `${i.key}:${i.itemId}:${i.x},${i.y}:${i.rotation}`).join("|");
     if (sig === this.furnitureSig) return;
     this.furnitureSig = sig;
+
+    const prevMap = new Map<string, { itemId: string; gx: number; gz: number }>();
+    for (const [k, p] of this.placed) prevMap.set(k, { itemId: p.itemId, gx: p.gx, gz: p.gz });
+    const canAnimatePlace = (this.hasTicked || this.decorMode) && this.placed.size > 0;
+
     for (const p of this.placed.values()) {
       this.furnitureGroup.remove(p.group);
       this.disposeGroup(p.group);
@@ -806,10 +876,32 @@ export class RoomWorld {
     this.placed.clear();
     this.blocked.clear();
     this.lamps = [];
-    for (const it of items) {
-      const gx = Math.max(0, Math.min(7, Math.round(it.x)));
-      const gz = Math.max(0, Math.min(7, Math.round(it.y)));
+
+    const normalized = items.map((it) => ({
+      ...it,
+      gx: Math.max(0, Math.min(7, Math.round(it.x))),
+      gz: Math.max(0, Math.min(7, Math.round(it.y))),
+    }));
+    const contextProps = resolveContextProps(normalized);
+    const propsByTarget = new Map<string, typeof contextProps>();
+    for (const cp of contextProps) {
+      let arr = propsByTarget.get(cp.targetKey);
+      if (!arr) {
+        arr = [];
+        propsByTarget.set(cp.targetKey, arr);
+      }
+      arr.push(cp);
+    }
+
+    for (const it of normalized) {
+      const { gx, gz } = it;
       const built = buildFurnitureMesh(it.itemId, it.rotation, this.opts.textures, this.worldUniforms);
+      const attachedProps = propsByTarget.get(it.key);
+      if (attachedProps) {
+        for (const cp of attachedProps) {
+          built.group.add(buildContextPropMesh(cp.kind, cp.surfaceY, this.opts.textures, this.worldUniforms));
+        }
+      }
       built.group.position.set(g2w(gx), 0, g2w(gz));
       built.group.userData.furnitureItemId = it.itemId;
       built.group.userData.furniturePlacementId = null;
@@ -821,17 +913,106 @@ export class RoomWorld {
           o.userData.decorKey = it.key;
         }
       });
+
+      const prev = prevMap.get(it.key);
+      const isPlacedNow =
+        canAnimatePlace && (!prev || prev.gx !== gx || prev.gz !== gz || prev.itemId !== it.itemId);
+      const landingT = isPlacedNow && !this.opts.reducedMotion ? 0 : null;
+      if (landingT !== null) {
+        const ls = furnitureLandingScaleAt(0);
+        built.group.scale.set(ls.sx, ls.sy, ls.sz);
+        built.group.position.y = ls.yOffset;
+      }
+      if (isPlacedNow) {
+        this._dustPos.set(g2w(gx), 0.08, g2w(gz));
+        this.bursts?.spawn(this._dustPos, "dust", this.opts.reducedMotion);
+      }
+
       this.furnitureGroup.add(built.group);
       if (!built.isWalkableSurface) this.blocked.add(`${gx},${gz}`);
       this.lamps.push(...built.lamps);
-      this.placed.set(it.key, { key: it.key, itemId: it.itemId, gx, gz, group: built.group });
+      this.placed.set(it.key, {
+        key: it.key,
+        itemId: it.itemId,
+        gx,
+        gz,
+        rotation: it.rotation,
+        group: built.group,
+        landingT,
+      });
     }
     this.meal?.onFurnitureRebuilt();
     if (this.savedWaterGauge) this.meal?.setWaterGauge(this.savedWaterGauge);
     if (this.recentFoods.length > 0) this.meal?.showStaticFoods(this.recentFoods);
     if (this.sajuElementActive) this.applySajuCrystalTint();
     this.refreshSelection();
+
+    if (this.seatState) {
+      const seatedItem = this.placed.get(this.seatState.key);
+      const prevSeated = prevMap.get(this.seatState.key);
+      if (
+        !seatedItem ||
+        !prevSeated ||
+        seatedItem.gx !== prevSeated.gx ||
+        seatedItem.gz !== prevSeated.gz ||
+        seatedItem.itemId !== prevSeated.itemId
+      ) {
+        this.disembarkSeat(false);
+      }
+    }
+    if (this.decorMode && this.actor) {
+      const curWait = this.decorWaitTile;
+      if (!curWait || this.blocked.has(`${curWait[0]},${curWait[1]}`)) {
+        this.sendPetToDecorCorner(false);
+      }
+    }
     // if the pet now stands inside furniture, its own escape logic walks it out
+  }
+
+  /** App-level accessibility toggle for prefers-reduced-motion. */
+  setReducedMotion(on: boolean): void {
+    this.opts.reducedMotion = on;
+    this.actor?.setReducedMotion(on);
+    if (on) {
+      this.ghostShake = 0;
+      this.ghostSnapTimer = 0;
+      if (this.ghost) this.ghost.scale.set(1, 1, 1);
+      for (const p of this.placed.values()) {
+        if (p.landingT !== null) {
+          p.landingT = null;
+          p.group.scale.set(1, 1, 1);
+          p.group.position.y = 0;
+        }
+      }
+    }
+  }
+
+  /** Plays curious head tilt + happy reaction when tapping the pet inside its room. */
+  tapPet(): boolean {
+    if (!this.actor) return false;
+    this.actor.triggerTap();
+    this.actor.triggerHappy(1.2);
+    return true;
+  }
+
+  private sendPetToDecorCorner(animate = true): void {
+    const a = this.actor;
+    if (!a) return;
+    const wait = findDecorWaitTile(this.blocked, this.ghostTile);
+    this.decorWaitTile = wait;
+    this._walkTarget.set(g2w(wait[0]), 0, g2w(wait[1]));
+    if (animate) {
+      a.runScript({
+        kind: "walk",
+        waypoints: [this._walkTarget.clone()],
+        faceTo: new THREE.Vector3(0, 0, 0),
+        actSec: 0,
+        speed: 2.6,
+      });
+    } else {
+      a.cancelScript();
+      a.group.position.copy(this._walkTarget);
+    }
   }
 
   /** Render a client draft (or server state). themeId null keeps the category look. */
@@ -847,16 +1028,18 @@ export class RoomWorld {
     this.decorMode = on;
     this.grid.visible = on;
     if (!on) {
+      this.decorWaitTile = null;
       this.setGhost(null);
       this.select(null);
       this.tileHighlight.visible = false;
+    } else {
+      this.disembarkSeat(false);
     }
     const a = this.actor;
     if (!a) return;
     a.wander = !on;
     if (on) {
-      const t = new THREE.Vector3(g2w(DECOR_WAIT_TILE[0]), 0, g2w(DECOR_WAIT_TILE[1]));
-      a.runScript({ kind: "walk", waypoints: [t], faceTo: new THREE.Vector3(t.x, 0, t.z + 4), actSec: 0, speed: 2.2 });
+      this.sendPetToDecorCorner(true);
     } else {
       this.setRoutine(this.routine, true);
     }
@@ -874,11 +1057,14 @@ export class RoomWorld {
         this.ghost = null;
       }
       this.ghostSig = "";
+      this.ghostTile = null;
+      this.ghostSnapTimer = 0;
       if (!this.selectedKey) this.tileHighlight.visible = false;
       return;
     }
     const gx = Math.max(0, Math.min(7, Math.round(g.x)));
     const gz = Math.max(0, Math.min(7, Math.round(g.y)));
+    const tileChanged = !this.ghostTile || this.ghostTile[0] !== gx || this.ghostTile[1] !== gz;
     const sig = `${g.itemId}:${g.rotation}:${g.valid}`;
     if (sig !== this.ghostSig) {
       if (this.ghost) {
@@ -886,18 +1072,24 @@ export class RoomWorld {
         this.disposeGroup(this.ghost);
       }
       const built = buildFurnitureMesh(g.itemId, g.rotation, this.opts.textures);
+      const validCol = new THREE.Color("#6de0a8");
       built.group.traverse((o) => {
         if (o instanceof THREE.Mesh) {
           const src = o.material as THREE.MeshStandardMaterial;
           const m = src.clone();
           m.transparent = true;
-          m.opacity = 0.7;
           m.depthWrite = false;
-          if (!g.valid) {
-            m.color = new THREE.Color("#e2674f");
+          if (g.valid) {
+            m.opacity = 0.72;
+            m.color.lerp(validCol, 0.35);
+            m.emissive.set("#2b7a58");
+            m.emissiveIntensity = 0.35;
+          } else {
+            m.opacity = 0.68;
+            m.color.set("#e2674f");
             m.map = null;
-            m.emissive = new THREE.Color("#7a1e14");
-            m.emissiveIntensity = 0.6;
+            m.emissive.set("#8a2018");
+            m.emissiveIntensity = 0.55;
           }
           o.material = m;
           o.castShadow = false;
@@ -910,13 +1102,27 @@ export class RoomWorld {
       if (this.ghostSig && !g.valid && !this.opts.reducedMotion) this.ghostShake = 0.24;
       this.ghostSig = sig;
     }
+    if (tileChanged && !this.opts.reducedMotion) {
+      this.ghostSnapTimer = 0.14;
+      if (!g.valid) this.ghostShake = 0.24;
+    }
+    this.ghostTile = [gx, gz];
     this.ghost!.position.set(g2w(gx), 0.02, g2w(gz));
     this.ghost!.userData.baseX = g2w(gx);
     const hm = this.tileHighlight.material as THREE.MeshBasicMaterial;
     hm.color.set(g.valid ? "#4f8a6b" : "#e2674f");
-    hm.opacity = g.valid ? 0.4 : 0.5;
+    hm.opacity = g.valid ? 0.42 : 0.52;
     this.tileHighlight.position.set(g2w(gx), 0.025, g2w(gz));
     this.tileHighlight.visible = true;
+
+    if (this.decorMode && this.actor) {
+      const ax = Math.floor(this.actor.group.position.x + 4);
+      const az = Math.floor(this.actor.group.position.z + 4);
+      const waitMatches = this.decorWaitTile && this.decorWaitTile[0] === gx && this.decorWaitTile[1] === gz;
+      if ((ax === gx && az === gz) || waitMatches) {
+        this.sendPetToDecorCorner(true);
+      }
+    }
   }
 
   /** Shake the ghost (invalid placement attempt). */
@@ -973,13 +1179,29 @@ export class RoomWorld {
     return { tile: [gx, gz] };
   }
 
-  /** Pet walks next to a furniture item and uses it (bed → rest, table → eat, dispenser → drink). */
+  /** Pet walks next to a furniture item and uses it (chair/bed/rug → sit, table → eat, dispenser → drink). */
   useFurniture(key: string): void {
     const p = this.placed.get(key);
     const a = this.actor;
     if (!p || !a || this.decorMode) return;
     if (p.itemId === "water_station" && this.meal?.playDrink(a)) return;
     if ((p.itemId === "tea_table" || p.itemId === "dining_table_wood") && this.meal?.playEat(a, this.mealFoodsForReaction(), undefined, { x: 0, z: 8 })) return;
+    const seatSpec = seatSpecForItem(p.itemId);
+    if (seatSpec) {
+      this.disembarkSeat(false);
+      const approach = seatSpec.kind === "rug" ? [p.gx, p.gz] : this.nearestFree(p.gx, p.gz);
+      a.runScript({
+        kind: "walk",
+        waypoints: [new THREE.Vector3(g2w(approach[0]), 0, g2w(approach[1]))],
+        faceTo: p.group.position.clone(),
+        actSec: 0,
+        onDone: () => {
+          const cur = this.placed.get(key);
+          if (cur && !this.decorMode) this.sitOnItem(cur, seatSpec);
+        },
+      });
+      return;
+    }
     const spot = this.nearestFree(p.gx, p.gz);
     a.runScript({
       kind: "walk",
@@ -987,10 +1209,49 @@ export class RoomWorld {
       faceTo: p.group.position.clone(),
       actSec: 0,
       onDone: () => {
-        if (p.itemId === "bed_cozy" || p.itemId === "cushion_cat") this.restFor(4);
-        else a.triggerHappy(1.2);
+        a.triggerHappy(1.2);
       },
     });
+  }
+
+  private disembarkSeat(bounce: boolean): void {
+    const ss = this.seatState;
+    if (!ss || !this.actor) {
+      this.seatState = null;
+      return;
+    }
+    this.actor.setSeated(null);
+    this.actor.group.position.set(ss.disembarkX, 0, ss.disembarkZ);
+    if (bounce && ss.kind !== "rug") this.actor.triggerLandingBounce();
+    this.actor.wander = !this.decorMode && !this.activity;
+    this.lastSeatKey = ss.key;
+    this.seatCooldown = 5.0;
+    this.seatState = null;
+  }
+
+  private sitOnItem(p: PlacedItem, spec: NonNullable<ReturnType<typeof seatSpecForItem>>): void {
+    const a = this.actor;
+    if (!a || this.decorMode) return;
+    const free = this.nearestFree(p.gx, p.gz);
+    const disembarkX = spec.kind === "rug" ? g2w(p.gx) : g2w(free[0]);
+    const disembarkZ = spec.kind === "rug" ? g2w(p.gz) : g2w(free[1]);
+    a.wander = false;
+    a.group.position.set(g2w(p.gx), spec.seatY, g2w(p.gz));
+    const faceYaw = (p.rotation * Math.PI) / 180;
+    a.setSeated({ y: spec.seatY, pose: spec.pose, faceYaw });
+    this.seatState = {
+      key: p.key,
+      kind: spec.kind,
+      seatY: spec.seatY,
+      timer: 4.5,
+      disembarkX,
+      disembarkZ,
+    };
+  }
+
+  /** Returns active room seat key if pet is currently perched on furniture (for tests & UI inspection). */
+  get seatedItemKey(): string | null {
+    return this.seatState?.key ?? null;
   }
 
   /** Sets continuous sun sky color & weather from VillageApi (falls back to period when unset). */
@@ -1284,7 +1545,18 @@ export class RoomWorld {
 
   update(dt: number, cameraYaw: number, lighting: LightingState): void {
     this.time += dt;
+    this.hasTicked = true;
     const rm = this.opts.reducedMotion;
+
+    for (const p of this.placed.values()) {
+      if (p.landingT === null) continue;
+      p.landingT += dt;
+      const ls = furnitureLandingScaleAt(p.landingT);
+      p.group.scale.set(ls.sx, ls.sy, ls.sz);
+      p.group.position.y = ls.yOffset;
+      if (ls.done) p.landingT = null;
+    }
+
     const period = lighting.period;
     if (period !== this.lastPeriod) {
       this.lastPeriod = period;
@@ -1390,8 +1662,36 @@ export class RoomWorld {
       if (!this.aligner) a.renderOffset.set(0, 0, 0);
       if (this.aligner) this.aligner(a.group.position, a.renderOffset);
       a.facings8 = this.facings8;
-      a.reducedMotion = rm;
+      a.setReducedMotion(rm);
       a.rim = period === "night" ? 0.6 : period === "sunset" ? 0.25 : 0;
+
+      if (this.seatCooldown > 0) this.seatCooldown = Math.max(0, this.seatCooldown - dt);
+      if (this.seatState) {
+        if (this.decorMode || this.activity || this.routine === "sleep" || !a.isSeated) {
+          this.disembarkSeat(false);
+        } else {
+          this.seatState.timer -= dt;
+          if (this.seatState.timer <= 0) this.disembarkSeat(true);
+        }
+      } else if (!this.decorMode && !this.activity && this.routine !== "sleep" && !a.isScripted && a.isWalking && this.seatCooldown <= 0) {
+        let seatCount = 0;
+        for (const p of this.placed.values()) {
+          if (seatSpecForItem(p.itemId)) seatCount++;
+        }
+        const ax = a.group.position.x;
+        const az = a.group.position.z;
+        for (const p of this.placed.values()) {
+          const spec = seatSpecForItem(p.itemId);
+          if (!spec) continue;
+          if (seatCount > 1 && p.key === this.lastSeatKey) continue;
+          const dist = Math.hypot(ax - g2w(p.gx), az - g2w(p.gz));
+          if (dist <= (spec.kind === "rug" ? 0.5 : 1.2)) {
+            this.sitOnItem(p, spec);
+            break;
+          }
+        }
+      }
+
       a.update(dt, this.decorMode ? 0 : cameraYaw, this.bounds, period, [a]);
       const top = a.getTopWorldPosition();
       const headY = a.group.position.y + (top.y - a.group.position.y) * ROOM_PET_SCALE * this.stretch;
@@ -1403,9 +1703,23 @@ export class RoomWorld {
     this.player?.update(dt);
     if (this.bubble && this.actor) this.bubble.update(dt, this.actor.getBodyWorld().top, rm);
 
-    if (this.ghost && this.ghostShake > 0) {
-      this.ghostShake = Math.max(0, this.ghostShake - dt);
-      this.ghost.position.x = (this.ghost.userData.baseX as number) + Math.sin(this.ghostShake * 52) * 0.06 * (this.ghostShake / 0.24);
+    if (this.ghost) {
+      if (this.ghostSnapTimer > 0) {
+        this.ghostSnapTimer = Math.max(0, this.ghostSnapTimer - dt);
+        const k = this.ghostSnapTimer / 0.14;
+        const s = 1 + 0.07 * k;
+        this.ghost.scale.set(s, 1 + 0.1 * k, s);
+        this.ghost.position.y = 0.02 + 0.08 * k;
+      } else {
+        this.ghost.scale.set(1, 1, 1);
+        this.ghost.position.y = 0.02;
+      }
+      if (this.ghostShake > 0) {
+        this.ghostShake = Math.max(0, this.ghostShake - dt);
+        this.ghost.position.x = (this.ghost.userData.baseX as number) + Math.sin(this.ghostShake * 52) * 0.06 * (this.ghostShake / 0.24);
+      } else {
+        this.ghost.position.x = this.ghost.userData.baseX as number;
+      }
     }
 
     // Crisp 1-2px projector stars on back & left walls (dimmed/hidden in daytime)
