@@ -1692,3 +1692,22 @@ html, body { overflow-x: clip; }
 .tool-btn.is-active, .tool-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--room-accent, var(--brand)) 12%, transparent); }
 /* next steps: quiet text pills */
 .suggestion-chip, .quick-chip { border-color: var(--line); background: transparent; font-weight: 600; }
+
+/* ───── Tool cards (e.g. 궁합): the panel is the only box ───── */
+.tool-card { max-height: 62vh; overflow-y: auto; overscroll-behavior: contain; }
+.a2ui-card.is-tool {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 4px 2px 6px;
+  border-radius: 0;
+}
+.a2ui-card.is-tool::before { display: none; }
+.a2ui-card.is-tool .a2ui-col { gap: 14px; }
+.a2ui-card.is-tool .a2ui-field { display: flex; flex-direction: column; gap: 6px; }
+.a2ui-card.is-tool .a2ui-field-label { font-size: 12px; font-weight: 650; color: var(--muted); }
+.a2ui-card.is-tool .a2ui-btn { width: 100%; min-height: 44px; }
+/* one calendar control: our pixel calendar button; hide the browser's own picker icon */
+.a2ui-date-input::-webkit-calendar-picker-indicator { display: none; }
+.a2ui-date-row { display: flex; gap: 8px; align-items: stretch; }
+.a2ui-date-row .a2ui-date-input { flex: 1 1 auto; min-width: 0; }

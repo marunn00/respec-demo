@@ -1340,3 +1340,10 @@
 }
 .suggestionsWrap { gap: 8px; }
 .card > .divider:last-child, .column > .divider:last-child, .card > .column:last-child > .divider:last-child { display: none; }
+
+/* Tool cards: the host panel is the only box */
+.cardTool { border: 0; background: transparent; box-shadow: none; padding: 4px 2px 6px; border-radius: 0; }
+.cardTool::before { display: none; }
+.cardTool .btn { width: 100%; }
+.cardTool .column { gap: 14px; }
+.dateNative::-webkit-calendar-picker-indicator { display: none; }

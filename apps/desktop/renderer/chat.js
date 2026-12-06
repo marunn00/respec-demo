@@ -303,7 +303,7 @@ function renderToolTray() {
       btn.setAttribute("aria-label", tool.label);
       if (tool.surface) btn.setAttribute("aria-expanded", String(isActive));
 
-      const icon = createSvgIcon(document, tool.icon, 18);
+      const icon = createSvgIcon(document, TOOL_ICON[tool.id] || tool.icon, 18);
       if (icon) btn.appendChild(icon);
 
       const lbl = document.createElement("span");
@@ -431,6 +431,13 @@ function appendReplyToMessages(res) {
 }
 
 const openedSurfaceIds = new Set();
+
+/** Tool icons by tool id (the server's generic keys would give two tools the same icon). */
+const TOOL_ICON = {
+  saju_date: "calendar", saju_week: "calendarWeeks", saju_compat: "heart", saju_worry: "lightbulb",
+  meal_photo: "camera", meal_quick: "plus", meal_water: "water", meal_suggest: "bowl",
+  weather_outing: "clock", weather_forecast: "partlyCloudy", weather_city: "mapPin", weather_air: "wind",
+};
 
 function firstSentence(text) {
   const m = String(text || "").match(/^[\s\S]*?[.!?~](?=\s|$)/);

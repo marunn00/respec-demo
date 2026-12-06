@@ -5,6 +5,13 @@ import type { ChatRoomHomeDto } from "@/lib/contracts";
 import { Icon } from "@/components/shell/Icon";
 import { PixelIcon } from "@/components/shell/PixelIcon";
 import { pixelIconKey } from "@/components/shell/pixelIcons";
+
+/** Tool icons by tool id (the server's generic keys would give two tools the same icon). */
+const TOOL_ICON: Record<string, string> = {
+  saju_date: "calendar", saju_week: "calendarWeeks", saju_compat: "heart", saju_worry: "lightbulb",
+  meal_photo: "camera", meal_quick: "plus", meal_water: "water", meal_suggest: "bowl",
+  weather_outing: "clock", weather_forecast: "partlyCloudy", weather_city: "mapPin", weather_air: "wind",
+};
 import styles from "./room.module.css";
 
 export type RoomToolItem = ChatRoomHomeDto["tools"][number];
@@ -35,7 +42,11 @@ export function ToolTray({
             disabled={disabled}
             onClick={() => onSelect(tool)}
           >
-            {tool.icon ? (pixelIconKey(tool.icon) ? <PixelIcon name={tool.icon} size={16} /> : <Icon name={tool.icon} size={16} />) : null}
+            {(() => {
+              const icon = TOOL_ICON[tool.id] ?? tool.icon;
+              if (!icon) return null;
+              return pixelIconKey(icon) ? <PixelIcon name={icon} size={16} /> : <Icon name={icon as never} size={16} />;
+            })()}
             <span>{tool.label}</span>
           </button>
         );
