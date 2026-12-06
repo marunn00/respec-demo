@@ -59,21 +59,42 @@ function signature(b: WeatherBundle): string {
 }
 
 const inflight = new Map<string, Promise<CachedWeather | null>>();
+const failureBackoff = new Map<string, { failures: number; until: number }>();
+let lastProviderSeen: WeatherProvider | null = null;
+const BACKOFF_BASE_MS = 30_000;
+const BACKOFF_MAX_MS = 10 * 60_000;
+
+export function clearWeatherBackoff(cell?: WeatherCell): void {
+  if (cell) failureBackoff.delete(cellKey(cell));
+  else failureBackoff.clear();
+}
 
 /**
  * Fresh cache → returned as is. Otherwise fetch (5 s timeout) and store; on failure the last
  * cache is returned with stale=true (or null if there never was one). Concurrent calls share one fetch.
+ * Repeated failures apply per-cell exponential backoff (30 s .. 10 min) unless `force` is set.
  */
 export async function getWeatherForCell(cell: WeatherCell, opts: { force?: boolean } = {}): Promise<CachedWeather | null> {
+  const activeProvider = provider();
+  if (activeProvider !== lastProviderSeen) {
+    failureBackoff.clear();
+    lastProviderSeen = activeProvider;
+  }
+
   const cached = await readCachedWeather(cell);
   if (cached && !cached.stale && !opts.force) return cached;
   const key = cellKey(cell);
+  const backoff = failureBackoff.get(key);
+  if (!opts.force && backoff && Date.now() < backoff.until) {
+    return cached ? { ...cached, stale: true } : null;
+  }
   const running = inflight.get(key);
   if (running) return running;
   const job = (async () => {
     try {
-      const bundle = await provider().fetchBundle(cell);
+      const bundle = await activeProvider.fetchBundle(cell);
       const fetchedAt = new Date();
+      failureBackoff.delete(key);
       await prisma.weatherCache.upsert({
         where: { cellKey: key },
         create: { cellKey: key, lat: cell.lat, lon: cell.lon, payloadJson: JSON.stringify(bundle), fetchedAt },
@@ -84,6 +105,10 @@ export async function getWeatherForCell(cell: WeatherCell, opts: { force?: boole
       }
       return { bundle, fetchedAt, stale: false };
     } catch (err) {
+      const prevFailures = failureBackoff.get(key)?.failures ?? 0;
+      const failures = prevFailures + 1;
+      const delayMs = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (failures - 1));
+      failureBackoff.set(key, { failures, until: Date.now() + delayMs });
       console.warn("[weather] fetch failed:", err instanceof Error ? err.message : String(err));
       return cached ? { ...cached, stale: true } : null;
     } finally {
