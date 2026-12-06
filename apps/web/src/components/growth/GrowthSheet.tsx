@@ -90,10 +90,12 @@ export function GrowthSheet({
   };
 
   const levelPct = progression
-    ? progressPercent(progression.xp % 50, progression.xpToNext)
+    ? progressPercent(50 - progression.xpToNext, progression.xpToNext)
     : 0;
   const bondPct = progression
-    ? progressPercent(progression.bondXp, progression.bondToNext)
+    ? progression.bondToNext <= 0
+      ? 100
+      : progressPercent(30 - progression.bondToNext, progression.bondToNext)
     : 0;
 
   return (

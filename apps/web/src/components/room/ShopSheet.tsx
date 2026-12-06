@@ -47,6 +47,7 @@ export function ShopSheet({
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [inventory, setInventory] = useState<InventoryItemSummary[]>([]);
   const [points, setPoints] = useState<number>(user?.points ?? 0);
+  const [clovers, setClovers] = useState<number | undefined>(undefined);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
 
@@ -55,9 +56,11 @@ export function ShopSheet({
     setLoading(true);
     try {
       const [shopRes, invRes] = await Promise.all([getShop(nickname), getInventory(nickname)]);
+      const rawShop = shopRes as typeof shopRes & { clovers?: number };
       setCatalog(shopRes.items);
       setInventory(invRes.items);
-      setPoints(invRes.points);
+      setPoints(rawShop.points ?? invRes.points);
+      if (typeof rawShop.clovers === "number") setClovers(rawShop.clovers);
     } catch (err) {
       toast.show(formatApiError(err), "error");
     } finally {
@@ -155,9 +158,19 @@ export function ShopSheet({
     <BottomSheet open={open} onClose={onClose} snaps={[0.92]} title="꾸미기 · 상점" ariaLabel="꾸미기 상점">
       <div className={styles.sheet}>
         <div className={styles.topBar}>
-          <span className={styles.points}>
-            <Icon name="star" size={14} /> {points.toLocaleString()} P
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span className={styles.points}>
+              <Icon name="star" size={14} /> {points.toLocaleString()} P
+            </span>
+            {typeof clovers === "number" ? (
+              <span
+                className={styles.points}
+                style={{ background: "var(--brand-soft)", color: "var(--brand-ink)" }}
+              >
+                <Icon name="leaf" size={14} /> 네잎 {clovers.toLocaleString()}
+              </span>
+            ) : null}
+          </div>
           {pet ? (
             <button type="button" className="rs-btn rs-btn--soft rs-btn--sm" onClick={() => void enterRoomDecor()}>
               <Icon name="pencil" size={16} /> 방에서 꾸미기
@@ -290,7 +303,9 @@ export function ShopSheet({
               <div className={styles.itemList}>
                 {wearables.map((item) => {
                   const inv = invMap.get(item.id);
-                  const canAfford = points >= item.price;
+                  const isClover = item.currency === "clovers";
+                  const canAfford = isClover ? (clovers ?? 0) >= item.price : points >= item.price;
+                  const priceText = isClover ? `${item.price} 네잎` : `${item.price}P`;
                   return (
                     <div key={item.id} className={styles.itemRow}>
                       <ItemThumb itemId={item.id} paletteHex={item.paletteHex} thumb={thumbs[item.id]} name={item.name} />
@@ -304,7 +319,8 @@ export function ShopSheet({
                         disabled={!canAfford || busyId !== null}
                         onClick={() => void handleBuy(item)}
                       >
-                        {inv && inv.ownedQty > 0 ? `${item.price}P · 추가` : `${item.price}P`}
+                        {isClover ? <Icon name="leaf" size={13} /> : null}
+                        {inv && inv.ownedQty > 0 ? `${priceText} · 추가` : priceText}
                       </button>
                     </div>
                   );
@@ -321,6 +337,8 @@ export function ShopSheet({
                   const inv = invMap.get(item.id);
                   const owned = (inv?.ownedQty ?? 0) > 0;
                   const applied = pet?.room?.themeId === item.id;
+                  const isClover = item.currency === "clovers";
+                  const canAfford = isClover ? (clovers ?? 0) >= item.price : points >= item.price;
                   return (
                     <div key={item.id} className={styles.itemRow}>
                       <ItemThumb itemId={item.id} paletteHex={item.paletteHex} thumb={thumbs[item.id]} name={item.name} />
@@ -341,10 +359,11 @@ export function ShopSheet({
                         <button
                           type="button"
                           className="rs-btn rs-btn--soft rs-btn--sm"
-                          disabled={points < item.price || busyId !== null}
+                          disabled={!canAfford || busyId !== null}
                           onClick={() => void handleBuy(item)}
                         >
-                          {item.price}P
+                          {isClover ? <Icon name="leaf" size={13} /> : null}
+                          {isClover ? `${item.price} 네잎` : `${item.price}P`}
                         </button>
                       )}
                     </div>
@@ -359,6 +378,8 @@ export function ShopSheet({
                 {furniture.map((item) => {
                   const inv = invMap.get(item.id);
                   const owned = inv?.ownedQty ?? 0;
+                  const isClover = item.currency === "clovers";
+                  const canAfford = isClover ? (clovers ?? 0) >= item.price : points >= item.price;
                   return (
                     <div key={item.id} className={styles.itemRow}>
                       <ItemThumb itemId={item.id} paletteHex={item.paletteHex} thumb={thumbs[item.id]} name={item.name} />
@@ -372,10 +393,11 @@ export function ShopSheet({
                       <button
                         type="button"
                         className="rs-btn rs-btn--soft rs-btn--sm"
-                        disabled={points < item.price || busyId !== null}
+                        disabled={!canAfford || busyId !== null}
                         onClick={() => void handleBuy(item)}
                       >
-                        {item.price}P
+                        {isClover ? <Icon name="leaf" size={13} /> : null}
+                        {isClover ? `${item.price} 네잎` : `${item.price}P`}
                       </button>
                     </div>
                   );

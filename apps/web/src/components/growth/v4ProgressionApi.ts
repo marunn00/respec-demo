@@ -70,7 +70,6 @@ export async function fetchPetProgression(
   nickname: string,
   pet: PetSummary
 ): Promise<PetProgressionDto> {
-  // V4-WIRE: GET /api/pets/${pet.id}/progression?nickname=...
   try {
     const res = await fetch(
       `/api/pets/${pet.id}/progression?nickname=${encodeURIComponent(nickname)}`,
@@ -81,7 +80,7 @@ export async function fetchPetProgression(
       if (data.ok && data.progression) return data.progression;
     }
   } catch {
-    // fallback below
+    // offline/error fallback below
   }
 
   let diaryRecent: { label: string; xp: number; bondXp: number; at: string }[] = [];
