@@ -567,6 +567,7 @@
   font-size: var(--fs-15);
   color: var(--ink-2);
   line-height: 1.45;
+  word-break: keep-all;
 }
 .rs-type-card__points {
   display: flex;

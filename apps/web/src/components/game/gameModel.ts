@@ -199,18 +199,38 @@ export function nextUnclaimedGift(gifts: readonly PetGiftDto[]): PetGiftDto | nu
   return gifts.find((g) => !g.claimed) ?? null;
 }
 
+export function mergeCollectionCatalog(dto: CollectionDto): CollectionDto["catalog"] {
+  const merged = [...dto.catalog];
+  const seen = new Set(dto.catalog.map((c) => c.itemKey));
+  for (const entry of dto.entries) {
+    if (seen.has(entry.itemKey)) continue;
+    seen.add(entry.itemKey);
+    merged.push({
+      kind: entry.kind,
+      itemKey: entry.itemKey,
+      name: entry.name,
+      rarity: entry.rarity,
+      hint: "",
+      seasonal: null,
+    });
+  }
+  return merged;
+}
+
 export function collectionStats(dto: CollectionDto): {
   collectedCount: number;
   totalCount: number;
   byKind: Record<CollectionKind, { collected: number; total: number }>;
 } {
+  const merged = mergeCollectionCatalog(dto);
   const owned = new Set(dto.entries.map((e) => e.itemKey));
   const kinds: CollectionKind[] = ["creature", "constellation", "seasonal", "food", "keepsake", "saju_card"];
   const byKind = Object.fromEntries(kinds.map((k) => [k, { collected: 0, total: 0 }])) as Record<
     CollectionKind,
     { collected: number; total: number }
   >;
-  for (const item of dto.catalog) {
+  for (const item of merged) {
+    if (!byKind[item.kind]) continue;
     byKind[item.kind].total += 1;
     if (owned.has(item.itemKey)) {
       byKind[item.kind].collected += 1;
@@ -218,7 +238,7 @@ export function collectionStats(dto: CollectionDto): {
   }
   return {
     collectedCount: owned.size,
-    totalCount: dto.catalog.length,
+    totalCount: merged.length,
     byKind,
   };
 }

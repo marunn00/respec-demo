@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import type { CollectionKind } from "@/lib/contracts";
 import { BottomSheet } from "@/components/shell/BottomSheet";
 import { useGame } from "./GameProvider";
-import { COLLECTION_KIND_LABELS, collectionStats, SEASON_LABELS } from "./gameModel";
+import { COLLECTION_KIND_LABELS, collectionStats, mergeCollectionCatalog, SEASON_LABELS } from "./gameModel";
 import { GameItemThumb } from "./GiftClaimSheet";
 import s from "./game.module.css";
 
@@ -53,10 +53,8 @@ export function CollectionSheet() {
 
   const visibleItems = useMemo(() => {
     if (!collections) return [];
-    const list =
-      filter === "all"
-        ? collections.catalog
-        : collections.catalog.filter((item) => item.kind === filter);
+    const merged = mergeCollectionCatalog(collections);
+    const list = filter === "all" ? merged : merged.filter((item) => item.kind === filter);
     return [...list].sort((a, b) => Number(ownedMap.has(b.itemKey)) - Number(ownedMap.has(a.itemKey)));
   }, [collections, filter, ownedMap]);
 
