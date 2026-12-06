@@ -8,7 +8,7 @@ import { useSheets } from "@/components/shell/sheetsContext";
 import { useGame } from "@/components/game/GameProvider";
 import { Icon } from "@/components/shell/Icon";
 import { PetAvatar } from "@/components/shell/PetAvatar";
-import { Skeleton } from "@/components/shell/Skeleton";
+import { Skeleton, LoadingLine } from "@/components/shell/Skeleton";
 import { isMealCategory, isSajuCategory } from "@/components/home/homeModel";
 import {
   buildWarmthChartPoints,
@@ -174,6 +174,7 @@ export function WeeklyRecapSheet({
 
         {loading && !recap ? (
           <div className={styles.sheet}>
+            <LoadingLine text="한 주 이야기를 펼치는 중이에요" />
             <Skeleton height={116} radius={20} />
             <Skeleton height={132} radius={20} />
             <Skeleton height={96} radius={20} />

@@ -19,7 +19,7 @@
   min-height: 52px;
   padding: 0 20px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 12px;
   font-size: var(--fs-17);
   font-weight: 650;
   letter-spacing: -0.02em;
@@ -32,19 +32,23 @@
 .rs-btn:active:not(:disabled) {
   transform: scale(0.97);
 }
-.rs-btn:disabled {
-  opacity: 0.42;
-  cursor: default;
+.rs-btn:disabled,
+.rs-btn--primary:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+  border-color: var(--line);
+  box-shadow: none;
+  cursor: not-allowed;
 }
 .rs-btn--primary {
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
 }
 .rs-btn--primary:hover:not(:disabled) {
   background: var(--brand-ink);
 }
 .rs-root[data-time="night"] .rs-btn--primary {
-  color: #10241a;
+  color: var(--on-brand);
 }
 .rs-btn--soft {
   background: var(--brand-soft);
@@ -206,7 +210,9 @@
   transform: scale(0.95);
 }
 .rs-chip:disabled {
-  opacity: 0.5;
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 .rs-chip.is-on {
   background: var(--ink);
@@ -984,3 +990,17 @@ select.rs-input {
   font-weight: 650;
 }
 .rs-msg__why-q { font-weight: 700; color: var(--brand-ink); margin-right: 2px; }
+
+/* v5: loading sentence, shown only when a load passes 1.2s */
+.rs-loading-line {
+  margin: 0;
+  padding: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  opacity: 0;
+  animation: rs-loading-line-in 200ms ease-out 1200ms forwards;
+}
+@keyframes rs-loading-line-in { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .rs-loading-line { animation-duration: 1ms; }
+}

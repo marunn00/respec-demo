@@ -5,7 +5,7 @@ import { formatApiError, saveUserLocation } from "@/lib/apiClient";
 import { BottomSheet } from "@/components/shell/BottomSheet";
 import { useSession } from "@/components/shell/AppSession";
 import { Icon } from "@/components/shell/Icon";
-import { Skeleton } from "@/components/shell/Skeleton";
+import { Skeleton, LoadingLine } from "@/components/shell/Skeleton";
 import { useToast } from "@/components/shell/Toast";
 import { LocationPicker } from "./LocationPicker";
 import { AIR_TONE, CONDITION_LABEL, conditionIcon, dailyRows, hourlyStrip, kstHm, tempLabel } from "./weatherModel";
@@ -62,6 +62,7 @@ export function WeatherBody() {
   if (!weather) {
     return (
       <div className="rs-stack">
+        <LoadingLine text="하늘을 살피는 중이에요" />
         <Skeleton height={120} radius={22} />
         <Skeleton height={88} radius={22} />
         <Skeleton height={140} radius={22} />

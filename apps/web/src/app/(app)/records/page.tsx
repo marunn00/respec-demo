@@ -16,7 +16,7 @@ import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { useToast } from "@/components/shell/Toast";
 import { Icon } from "@/components/shell/Icon";
-import { Skeleton } from "@/components/shell/Skeleton";
+import { Skeleton, LoadingLine } from "@/components/shell/Skeleton";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { haptic } from "@/components/shell/haptics";
 import { josa } from "@/components/shell/josa";
@@ -182,6 +182,7 @@ export default function RecordsPage() {
 
       {loading ? (
         <div className="rs-stack">
+          <LoadingLine text="이번 주 기록을 모으는 중이에요" />
           <Skeleton height={164} radius={24} />
           <Skeleton height={72} radius={20} />
           <Skeleton height={72} radius={20} />

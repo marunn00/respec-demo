@@ -9,6 +9,8 @@ import { DaewoonTimeline } from "./DaewoonTimeline";
 import { SajuChartCard } from "./SajuChartCard";
 import { TodayFortuneCard } from "./TodayFortuneCard";
 import s from "./saju.module.css";
+import { LoadingLine } from "@/components/shell/Skeleton";
+import { josa } from "@/components/shell/josa";
 
 export type SajuPanelTab = "today" | "chart" | "daewoon" | "period" | "compat";
 type Tab = SajuPanelTab;
@@ -219,7 +221,10 @@ export function SajuProPanel({
         views.today?.today ? (
           <TodayFortuneCard today={views.today.today} petName={petName} petLine={views.today.narrative.text} />
         ) : (
-          <div className={s.skeleton} aria-busy="true" aria-label="불러오는 중" />
+          <>
+            <LoadingLine text={`${josa(petName ?? "사주 펫", "이/가")} 기운을 읽는 중이에요`} />
+            <div className={s.skeleton} aria-hidden />
+          </>
         )
       ) : null}
 
@@ -233,7 +238,10 @@ export function SajuProPanel({
             </p>
           </>
         ) : (
-          <div className={s.skeleton} aria-busy="true" aria-label="불러오는 중" />
+          <>
+            <LoadingLine text={`${josa(petName ?? "사주 펫", "이/가")} 기운을 읽는 중이에요`} />
+            <div className={s.skeleton} aria-hidden />
+          </>
         )
       ) : null}
 
@@ -261,7 +269,10 @@ export function SajuProPanel({
           {gender && views.daewoon?.daewoon && views.daewoon.daewoon.gender === gender ? (
             <DaewoonTimeline daewoon={views.daewoon.daewoon} petLine={views.daewoon.narrative.text} />
           ) : gender ? (
-            <div className={s.skeleton} aria-busy="true" aria-label="불러오는 중" />
+            <>
+            <LoadingLine text={`${josa(petName ?? "사주 펫", "이/가")} 기운을 읽는 중이에요`} />
+            <div className={s.skeleton} aria-hidden />
+          </>
           ) : null}
         </>
       ) : null}

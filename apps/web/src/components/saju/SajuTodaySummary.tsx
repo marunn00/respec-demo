@@ -5,6 +5,7 @@ import type { SajuV2Payload } from "@/lib/saju/view";
 import { Icon } from "@/components/shell/Icon";
 import { fetchSajuView } from "./api";
 import s from "./saju.module.css";
+import { LoadingLine } from "@/components/shell/Skeleton";
 
 const AREAS = [
   ["wealth", "재물"],
@@ -40,7 +41,13 @@ export function SajuTodaySummary({
 
   if (failed) return null;
   const t = view?.today;
-  if (!t) return <div className={s.skeleton} style={{ height: 150 }} aria-busy="true" aria-label="오늘의 운세 불러오는 중" />;
+  if (!t)
+    return (
+      <div>
+        <LoadingLine text="오늘의 기운을 읽는 중이에요" />
+        <div className={s.skeleton} style={{ height: 150 }} aria-hidden />
+      </div>
+    );
 
   return (
     <section className={`${s.root} ${s.shell}`} aria-label="오늘의 운세">

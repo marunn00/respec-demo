@@ -34,3 +34,15 @@ export function SkeletonRow({ avatar = true, lines = 2 }: { avatar?: boolean; li
     </div>
   );
 }
+
+/**
+ * Design v5: a skeleton that lasts longer than 1.2s gets one plain sentence.
+ * The line fades in after the delay (CSS only), so fast loads never show it.
+ */
+export function LoadingLine({ text }: { text: string }) {
+  return (
+    <p className="rs-loading-line" role="status" aria-live="polite">
+      {text}
+    </p>
+  );
+}

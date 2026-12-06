@@ -31,7 +31,7 @@ import { BottomSheet } from "@/components/shell/BottomSheet";
 import { useSession } from "@/components/shell/AppSession";
 import { Icon } from "@/components/shell/Icon";
 import { josa } from "@/components/shell/josa";
-import { Skeleton } from "@/components/shell/Skeleton";
+import { Skeleton, LoadingLine } from "@/components/shell/Skeleton";
 import { useToast } from "@/components/shell/Toast";
 import { useVillage } from "@/components/home/VillageProvider";
 import { isMealCategory } from "@/components/home/homeModel";
@@ -319,6 +319,7 @@ export function MealSheet({
     if (!today) {
       return (
         <div className={styles.sheet}>
+          <LoadingLine text="오늘 끼니를 불러오는 중이에요" />
           <Skeleton height={48} radius={16} />
           <Skeleton height={160} radius={22} />
           <Skeleton height={180} radius={22} />
