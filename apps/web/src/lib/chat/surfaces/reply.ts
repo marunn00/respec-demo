@@ -2,12 +2,11 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "../../db";
 import { ApiError } from "../../users";
 import { computeDailyFortune, computeFourPillars } from "../../saju";
-import { ELEMENT_ACTION_TIPS } from "../../sajuMeta";
 import { ageFromBirthYear, isMealMinor } from "../../meal/targets";
 import { guessSlot } from "../../meal/service";
 import type { MealDraft } from "../../meal/ai";
 import type { ChatCard } from "../../life/sajuVoice";
-import { sajuAnswer } from "../../life/sajuVoice";
+import { sajuSurfaceGuidance } from "../../life/sajuVoice";
 import { kstDateKey, now, shiftKstDate } from "../../life/clock";
 import { cellOf, readCachedWeather } from "../../weather/service";
 import type { WeatherFacts } from "../../weather/petCopy";
@@ -38,7 +37,7 @@ export async function buildReplySurface(userId: number, petId: number, input: { 
   if (["saju", "compat", "love"].includes(pet.category) && (input.intent === "generate_reading" || input.card?.kind === "saju" || input.offset !== undefined)) {
     const offset = input.offset ?? (/모레/.test(input.question ?? "") ? 2 : /내일|낼/.test(input.question ?? "") ? 1 : 0);
     const { saju, fortune } = sajuForUser(pet.user, offset, at);
-    return { surface: sajuSurface({ id, fortune, focus: ELEMENT_ACTION_TIPS[saju.yongshin].split(",")[0].trim(), caution: sajuAnswer(saju, fortune, "조심", at).split(/(?<=[.!?])\s+/)[0], offset, mode: /조심|주의/.test(input.question ?? "") ? "caution" : "today" }), suggestions };
+    return { surface: sajuSurface({ id, fortune, ...sajuSurfaceGuidance(saju, fortune, at), offset, mode: /조심|주의/.test(input.question ?? "") ? "caution" : "today" }), suggestions };
   }
   if (pet.category === "weather" && (input.intent === "weather_answer" || input.card?.kind === "weather")) {
     const facts = await weatherFactsFor(pet.user);

@@ -15,6 +15,7 @@ import { contextSuggestions, makeSurface, outingSurface } from "./surfaces";
 import { readSurface, surfaceFields, type StoredSurface } from "./surfaces/store";
 import type { ChatActionDto } from "../contracts";
 import { getChatRoomHome } from "./room-home";
+import { surfaceDate } from "./surfaces/format";
 
 const ACTIONS = ["send_message", "show_day", "set_outing_time", "log_water", "submit", "commitment", "open_sheet"];
 function object(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
@@ -23,13 +24,15 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
   const requested = typeof body.action === "string" ? { name: body.action } : object(body.action);
   const name = requested.name;
   if (typeof name !== "string" || !ACTIONS.includes(name)) throw new ApiError(400, "unknown_action");
-  if (!Number.isSafeInteger(body.messageId) || Number(body.messageId) <= 0) throw new ApiError(400, "invalid_surface");
+  if (body.messageId !== undefined && (!Number.isSafeInteger(body.messageId) || Number(body.messageId) <= 0)) throw new ApiError(400, "invalid_surface");
   const pet = await prisma.pet.findFirst({ where: { id: petId, userId }, include: { user: true, mealProfile: true } });
   if (!pet) throw new ApiError(404, "pet_not_found");
-  const source = await prisma.chatMessage.findFirst({ where: { id: Number(body.messageId), petId, role: "assistant" } });
+  const source = body.messageId !== undefined
+    ? await prisma.chatMessage.findFirst({ where: { id: Number(body.messageId), petId, role: "assistant" } })
+    : typeof body.surfaceId === "string" ? await prisma.chatMessage.findFirst({ where: { petId, role: "assistant", surfaceJson: { contains: `"surfaceId":"${body.surfaceId}"` } } }) : null;
   const stored = readSurface(source?.surfaceJson);
   if (!source || !stored) throw new ApiError(400, "invalid_surface");
-  const data = { ...stored.surface.data, ...object(requested.context), ...object(body.data) };
+  const data = { ...stored.surface.data, ...object(body.data), ...object(requested.context) };
   const visible = surfaceFields(stored).surface;
   if (visible ? stored.surface.surfaceId !== body.surfaceId : body.surfaceId && stored.surface.surfaceId !== body.surfaceId) throw new ApiError(400, "invalid_surface");
   const at = now();
@@ -95,7 +98,7 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
         const { saju, fortune } = sajuForUser(pet.user, offset, at);
         const day = offset === 0 ? "오늘" : offset === 1 ? "내일" : offset === 2 ? "모레" : "그날";
         reply = sajuAnswer(saju, fortune, "", at, day);
-        userLine = `${fortune.date} 운세`; label = "그날의 기운을 봤어요";
+        userLine = `${surfaceDate(fortune.date)} 운세`; label = "그날의 기운을 봤어요";
         next = await buildReplySurface(userId, petId, { intent: "generate_reading", offset, at });
       } else if (name === "set_outing_time") {
         const time = data.outing_time ?? data.time;

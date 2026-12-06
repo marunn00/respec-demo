@@ -113,12 +113,12 @@ it("a ready weather chip runs normal dialogue, persists its resolved user card, 
   const h = await home(pet.id, user.nickname);
   const response = await action(pet.id, user.nickname, tool(h, "weather_forecast"), "send_message", {}, { text: "내일 날씨 어때?" });
   expect(response.status).toBe(200); const body = await response.json();
-  expect(JSON.stringify(body.surface)).toContain("87%"); expect(JSON.stringify(body.surface)).toContain("2026-12-06");
+  expect(body.factBadge).toBe("내일 날씨"); expect(JSON.stringify(body.surface)).toContain("87%"); expect(JSON.stringify(body.surface)).toContain("2026-12-06");
   const owner = await prisma.chatMessage.findUniqueOrThrow({ where: { id: body.sourceMessageId } });
   expect(owner.role).toBe("user"); expect(owner.content).toBe("내일 날씨 어때?"); expect(JSON.parse(owner.surfaceJson!).surface.resolved.label).toBeTruthy();
   const fresh = await home(pet.id, user.nickname);
   const weekend = await action(pet.id, user.nickname, tool(fresh, "weather_forecast"), "send_message", {}, { text: "주말 날씨 어때?" });
-  const w = await weekend.json(); expect(w.reply).toContain("2026-12-06"); expect(w.reply).toContain("87%");
+  const w = await weekend.json(); expect(w.reply).toContain("12월 6일"); expect(w.reply).toContain("87%");
 });
 it("home water and native photo tools work, and an old meal submit returns the refreshed board", async () => {
   const { user, pet } = await setup("meal"); let h = await home(pet.id, user.nickname);
@@ -159,4 +159,43 @@ it("concurrent submissions share one receipt and cannot double-save a meal", asy
   const rs = await Promise.all([1, 2].map(() => action(pet.id, user.nickname, quick, "log_meal_quick", { foods: ["F01"], slot: "lunch" })));
   expect(rs.map(r => r.status)).toContain(200); expect(rs.every(r => [200, 409].includes(r.status))).toBe(true);
   expect(await prisma.mealLog.count({ where: { petId: pet.id } })).toBe(1);
+});
+it("inline second-stage submit works with surfaceId only, matching both web and Mac tool hosts", async () => {
+  const { user, pet } = await setup("meal"); const h = await home(pet.id, user.nickname);
+  const drafted = await (await action(pet.id, user.nickname, tool(h, "meal_quick"), "log_meal_quick", { foods: ["F01"], slot: "lunch" }, { stage: "draft" })).json();
+  const response = await action(pet.id, user.nickname, drafted.surface, "submit", { portion_0: 1.5, slot: "lunch" }, { formId: "meal_draft" });
+  expect(response.status).toBe(200); const body = await response.json(); expect(body.home.board.components.find((c: { type: string }) => c.type === "Slots").items[1].state).toBe("done");
+  const again = await action(pet.id, user.nickname, drafted.surface, "submit", { portion_0: 2, slot: "dinner" }, { formId: "meal_draft" });
+  expect(await again.json()).toEqual(body); expect(await prisma.mealLog.count({ where: { petId: pet.id } })).toBe(1);
+});
+it("an arbitrary date's caution chip stays on that date instead of falling back to today", async () => {
+  const { user, pet } = await setup("saju"); const h = await home(pet.id, user.nickname);
+  const shown = await (await action(pet.id, user.nickname, tool(h, "saju_date"), "show_date", { date: "2026-12-15" })).json();
+  const nav = shown.surface.components.find((c: { type: string }) => c.type === "Chips");
+  const caution = nav.options.find((o: { label: string }) => o.label === "조심할 것");
+  expect(caution.action).toMatchObject({ name: "show_date", context: { date: "2026-12-15", mode: "caution" } });
+  const response = await actionPost(createJsonRequest("http://localhost/action", { nickname: user.nickname, messageId: shown.messageId, surfaceId: shown.surface.surfaceId, action: caution.action }), params(pet.id));
+  expect(response.status).toBe(200); expect(JSON.stringify((await response.json()).surface)).toContain("2026-12-15");
+});
+it("button context wins over the source form's default day and mode, as real renderers submit all bindings", async () => {
+  const { user, pet } = await setup("saju"); const h = await home(pet.id, user.nickname);
+  const strip = h.board.components.find(c => c.type === "Slots"); const tomorrow = strip?.type === "Slots" ? strip.items[2].action! : null;
+  const response = await actionPost(createJsonRequest("http://localhost/action", { nickname: user.nickname, surfaceId: h.board.surfaceId, action: tomorrow, data: h.board.data }), params(pet.id));
+  const b = await response.json(); expect(response.status).toBe(200); expect(b.surface.data.date).toBe("2026-12-06");
+  const nav = b.surface.components.find((c: { type: string }) => c.type === "Chips"); const today = nav.options.find((o: { label: string }) => o.label === "오늘").action;
+  const back = await actionPost(createJsonRequest("http://localhost/action", { nickname: user.nickname, messageId: b.messageId, surfaceId: b.surface.surfaceId, action: today, data: b.surface.data }), params(pet.id));
+  expect(back.status).toBe(200); expect((await back.json()).surface.data.date).toBe("2026-12-05");
+});
+it("home card copy has plain Korean dates, no joined metadata, and bounded noun stats", async () => {
+  for (const category of ["saju", "weather", "meal"]) {
+    if (category === "weather") await cacheSeoul(makeBundle());
+    const { user, pet } = await setup(category); const h = await home(pet.id, user.nickname);
+    for (const s of [h.board, ...h.tools.flatMap(t => t.surface ? [t.surface] : [])]) {
+      for (const c of s.components) {
+        if (c.type === "Stat") expect(c.value.length, `${category} ${c.label}: ${c.value}`).toBeLessThanOrEqual(c.label === "조심할 것" ? 28 : 14);
+        const visible = c.type === "Text" ? c.text : c.type === "Stat" ? `${c.label} ${c.value}` : c.type === "Timeline" ? c.items.map(i => i.label).join(" ") : c.type === "Slots" ? c.items.map(i => `${i.label} ${i.caption ?? ""}`).join(" ") : "";
+        expect(visible).not.toMatch(/·|\d{4}-\d{2}-\d{2}/);
+      }
+    }
+  }
 });

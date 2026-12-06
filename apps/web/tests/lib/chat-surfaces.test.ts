@@ -49,8 +49,9 @@ it("meal binds each portion and slot, offers save/fix/water, and redacts kcal fo
 it("commitment offers only real progress and actions on the owner's actual promise", () => {
   const s = commitmentSurface("c", { id: 3, petId: 1, title: "점심 기록", goal: null, windowStart: kstInstant("2026-12-05", "00:00").toISOString(), windowEnd: kstInstant("2026-12-08", "00:00").toISOString(), status: "proposed", progress: { done: 1, target: 3 }, nextCheckAt: null, evidence: null, createdAt: at.toISOString(), acceptedAt: null });
   valid(s);
-  expect(JSON.stringify(s)).toContain("1 / 3");
-  expect(JSON.stringify(s)).toContain("2026-12-05 ~ 2026-12-07");
+  expect(s.components.some(c => c.type === "Stat")).toBe(false);
+  expect(s.components.filter(c => c.type === "Text")).toHaveLength(2);
+  expect(JSON.stringify(s)).toContain("12월 5일 ~ 12월 7일");
   expect(s.components.filter(c => c.type === "Button")).toHaveLength(3);
 });
 it("every category gets two or three relevant context chips", () => {
@@ -59,4 +60,19 @@ it("every category gets two or three relevant context chips", () => {
     expect(chips.length).toBeGreaterThanOrEqual(2); expect(chips.length).toBeLessThanOrEqual(3);
     for (const chip of chips) { expect(chip.label.length).toBeLessThan(18); expect(chip.action.name).toBeTruthy(); }
   }
+});
+it("surface copy uses readable dates, short time-aware saju guidance, three chips and contextual titles", async () => {
+  const { sajuSurfaceGuidance } = await import("@/lib/life/sajuVoice");
+  const fortune = computeDailyFortune(computeFourPillars("2000-01-01", null), "2026-12-06");
+  const guidance = sajuSurfaceGuidance({ yongshin: "wood", lacking: "wood" }, fortune, kstInstant("2026-12-06", "12:00"));
+  expect(guidance.focus).not.toContain("아침"); expect(guidance.focus.length).toBeLessThanOrEqual(14); expect(guidance.caution.length).toBeLessThanOrEqual(28);
+  const s = sajuSurface({ id: "copy", fortune, ...guidance, offset: 0 });
+  expect(s.components.find(c => c.id === "title")).toMatchObject({ text: "12월 6일 일요일" });
+  expect(s.components.find(c => c.id === "pillar")).toMatchObject({ type: "Text", style: "caption", text: `${fortune.dayPillar}일` });
+  const nav = s.components.find(c => c.type === "Chips"); expect(nav?.type === "Chips" && nav.options.map(i => i.label)).toEqual(["내일", "조심할 것", "자세히"]);
+  expect(s.components.filter(c => c.type === "Stat").map(c => c.type === "Stat" && c.label)).toEqual(["키워드", "잘 맞는 일", "조심할 것"]);
+  const w = weatherSurface("wc", { locationName: "서울", outingTime: null, stale: false, bundle: makeBundle() }, at);
+  expect(w.components.find(c => c.id === "title")).toMatchObject({ text: expect.stringMatching(/^서울, 지금 \d+° /) });
+  const draft = { slot: "dinner" as const, items: toDraftItems([{ code: "F01", portion: 1, sure: true }]), unmatched: [], source: "template" as const };
+  expect(mealDraftSurface("mc", draft, { minor: true, showKcal: false, petId: 1 }).components.find(c => c.id === "title")).toMatchObject({ text: "저녁 기록 초안" });
 });

@@ -32,7 +32,7 @@ import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type Memor
 import { PET_VOICE_RULE, PET_VOICE_RULE_SHORT, tamePetText, toBanmal } from "./voice";
 import { cellOf, readCachedWeather } from "../weather/service";
 import { isWeatherQuestion, weatherAnswer, weatherCard } from "../weather/petCopy";
-import { futureWeatherSurface } from "../chat/surfaces/room";
+import { futureWeatherReply } from "../chat/surfaces/room";
 import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../life/sajuVoice";
 import type { MealDraft } from "../meal/ai";
 import { runMealDialogueTurn } from "../meal/dialogue";
@@ -966,16 +966,16 @@ export async function runPetDialogue(
       ? { locationName: pet.user.locationName, outingTime: pet.user.outingTime, bundle: cached.bundle, stale: cached.stale }
       : null;
     const at = clockNow();
-    const weekend = /주말/.test(message) ? futureWeatherSurface("preview", facts, at, true) : null;
-    const dayLines = weekend?.components.flatMap(c => c.type === "Stat" ? [`${c.label}, ${c.value}.`] : []) ?? [];
-    const answer = weekend ? (dayLines.length ? `이번 주말 예보야. ${dayLines.join(" ")}` : "아직 주말 예보는 없어. 새 소식이 오면 같이 보자.") : weatherAnswer(message, facts, at);
-    const card = facts ? weatherCard(facts, at) : null;
-    const sent = await persistDialogue(userId, petId, message, answer, card ? "오늘 날씨" : null, card, { intent: "weather_answer" });
+    const answer = /주말/.test(message) ? futureWeatherReply(facts, at, true) : weatherAnswer(message, facts, at);
+    const future = /내일|주말/.test(message);
+    const card = facts && !future ? weatherCard(facts, at) : null;
+    const badge = facts ? /주말/.test(message) ? "주말 날씨" : future ? "내일 날씨" : "오늘 날씨" : null;
+    const sent = await persistDialogue(userId, petId, message, answer, badge, card, { intent: "weather_answer" });
     return {
       ok: true,
       reply: answer,
       replyParts: splitReplyParts(answer),
-      factBadge: card ? "오늘 날씨" : null,
+      factBadge: badge,
       ...sent,
       intent: "weather_answer",
       source: "template",

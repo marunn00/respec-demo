@@ -4,7 +4,7 @@ import { ApiError } from "../users";
 import { getUserPet } from "../pets";
 import { createLifeReading } from "../life";
 import { kstDateKey, kstInstant, now, shiftKstDate } from "../life/clock";
-import { compatWords, sajuAnswer } from "../life/sajuVoice";
+import { compatWords, sajuAnswer, sajuSurfaceGuidance } from "../life/sajuVoice";
 import { runPetDialogue } from "../llm/agent";
 import { splitReplyParts } from "../llm/templates";
 import { tamePetText } from "../llm/voice";
@@ -21,6 +21,7 @@ import { contextSuggestions, makeSurface } from "./surfaces";
 import { quickMealSurface, weekSurface } from "./surfaces/room";
 import { buildReplySurface, sajuForUser, weatherFactsFor } from "./surfaces/reply";
 import { readSurface, surfaceFields, type StoredSurface } from "./surfaces/store";
+import { surfaceDate, surfaceKeyword } from "./surfaces/format";
 
 const NEW_ACTIONS = ["log_meal_quick", "set_city", "show_date", "compat", "worry", "show_week", "log_slot"];
 const HOME_ACTIONS = [...NEW_ACTIONS, "send_message", "set_outing_time", "log_water", "open_sheet", "show_day"];
@@ -58,9 +59,9 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
     stored = { surface: bindSurfaceSource(surface, surfaceId), suggestions: [] };
   }
   if (!stored) throw new ApiError(400, "invalid_surface");
-  const data = { ...stored.surface.data, ...object(requested.context), ...object(body.data) };
+  const data = { ...stored.surface.data, ...object(body.data), ...object(requested.context) };
   const at = now(); const prefix = `room_action:${petId}:${createHash("sha256").update(surfaceId).digest("hex").slice(0, 24)}:`;
-  const choice = ["show_date", "show_day", "worry", "log_slot", "send_message"].includes(name) ? data.date ?? data.offset ?? data.topic ?? data.slot ?? data.text : null;
+  const choice = name === "show_date" ? { date: data.date, mode: data.mode ?? "today" } : ["show_day", "worry", "log_slot", "send_message"].includes(name) ? data.offset ?? data.topic ?? data.slot ?? data.text : null;
   const key = `${prefix}${name}:${createHash("sha256").update(JSON.stringify(choice) ?? "null").digest("hex").slice(0, 16)}`;
   const previous = await prisma.agentEvent.findUnique({ where: { dedupeKey: key } });
   if (previous?.result === "completed") return JSON.parse(previous.payloadJson!);
@@ -71,6 +72,7 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
   if (["set_city", "set_outing_time"].includes(name) && pet.category !== "weather") throw new ApiError(400, "not_weather_pet");
   if (["show_date", "show_day", "compat", "worry", "show_week"].includes(name) && !sajuPet) throw new ApiError(400, "not_saju_pet");
   if (name === "show_date" && !validDate(data.date)) throw new ApiError(400, "invalid_day");
+  if (name === "show_date" && data.mode !== undefined && !["today", "caution", "detail"].includes(String(data.mode))) throw new ApiError(400, "invalid_reading_mode");
   if (name === "show_day" && (!Number.isInteger(data.offset) || Math.abs(Number(data.offset)) > 31)) throw new ApiError(400, "invalid_day");
   if (name === "compat" && (typeof data.name !== "string" || !data.name.trim() || data.name.trim().length > 40 || !validDate(data.birthDate) || data.birthDate > kstDateKey(at))) throw new ApiError(400, "invalid_compatibility");
   if (name === "worry" && !["일", "공부", "관계", "돈"].includes(String(data.topic))) throw new ApiError(400, "invalid_topic");
@@ -116,12 +118,12 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
     } else {
       if (name === "log_meal_quick" && data.stage !== "draft") {
         const saved = await saveMeal(userId, petId, { slot: draft!.slot, mode: "manual", items: draft!.items.map(i => ({ code: i.code, portion: i.portion, sure: true })) });
-        userLine = `${MEAL_SLOT_LABEL[draft!.slot!]} · ${draft!.items.map(i => `${i.name} ${i.portion}인분`).join(", ")}`; label = "식사 기록했어요";
+        userLine = `${MEAL_SLOT_LABEL[draft!.slot!]}에 ${draft!.items.map(i => `${i.name} ${i.portion}인분`).join(", ")}`; label = "식사 기록했어요";
         ownerId = (await prisma.chatMessage.create({ data: { petId, role: "user", content: userLine, createdAt: at } })).id;
         const answer = await recordMealSavedMessage(petId, saved); answerId = answer.id; reply = answer.content;
         next = readSurface((await prisma.chatMessage.findUniqueOrThrow({ where: { id: answer.id } })).surfaceJson) ?? undefined;
       } else if (name === "log_meal_quick") {
-        userLine = draft!.items.map(i => i.name).join(" · "); reply = "양이랑 끼니를 확인해 줘."; label = "음식을 골랐어요";
+        userLine = draft!.items.map(i => i.name).join(", "); reply = "양이랑 끼니를 확인해 줘."; label = "음식을 골랐어요";
         next = await buildReplySurface(userId, petId, { intent: "meal_draft", draft, at });
       } else if (name === "log_slot") {
         userLine = `${MEAL_SLOT_LABEL[data.slot as MealSlot]} 기록하기`; reply = "먹은 음식을 골라줘."; label = "음식을 고르고 있어요";
@@ -141,26 +143,27 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
         next = await buildReplySurface(userId, petId, { intent: "weather_answer", at });
       } else if (name === "show_date" || name === "show_day") {
         const offset = name === "show_day" ? Number(data.offset) : Math.round((Date.parse(`${data.date}T12:00:00Z`) - Date.parse(`${kstDateKey(at)}T12:00:00Z`)) / 864e5);
-        const { saju, fortune } = sajuForUser(pet.user, offset, at); userLine = `${fortune.date} 운세`; reply = sajuAnswer(saju, fortune, "", at, fortune.date); label = "그날의 기운을 봤어요";
-        next = await buildReplySurface(userId, petId, { intent: "generate_reading", offset, at });
+        const question = data.mode === "caution" ? "조심" : data.mode === "detail" ? "풀이" : "";
+        const { saju, fortune } = sajuForUser(pet.user, offset, at); userLine = `${surfaceDate(fortune.date)} ${question || "운세"}`; reply = sajuAnswer(saju, fortune, question, at, surfaceDate(fortune.date)); label = "그날의 기운을 봤어요";
+        next = await buildReplySurface(userId, petId, { intent: "generate_reading", offset, question, at });
       } else if (name === "compat") {
         const targetName = tamePetText(String(data.name).trim());
         const reading = await createLifeReading(userId, petId, { kind: "compat", targetName, targetBirthDate: data.birthDate, skipReward: true, narrate: false });
         const match = compatWords(reading.compatibility!.score);
-        userLine = `${targetName} · ${data.birthDate} 궁합`; reply = `${targetName}와는 ${match}이야. 서로 편한 속도를 먼저 물어보자.`; label = "궁합을 봤어요";
-        next = { surface: makeSurface(randomUUID(), "saju", [{ id: "title", type: "Text", style: "title", text: `${targetName}와 나` }, { id: "match", type: "Stat", label: "둘의 기운", value: match }, ...(reading.compatibility!.details ?? []).slice(0, 2).map((text, i) => ({ id: `detail_${i}`, type: "Text" as const, text }))]), suggestions: contextSuggestions(pet.category, name, petId) };
+        userLine = `${targetName} 궁합 보기`; reply = `${targetName}와는 ${match}이야. 서로 편한 속도를 먼저 물어보자.`; label = "궁합을 봤어요";
+        next = { surface: makeSurface(randomUUID(), "saju", [{ id: "title", type: "Text", style: "title", text: `${targetName}와 나` }, { id: "match", type: "Stat", label: "둘의 기운", value: match.replace("서로 맞춰 가면 좋은 편", "맞춰 가면 좋은 편").replace("다른 점이 많아서 배려가 필요한 편", "배려가 필요한 편") }, ...(reading.compatibility!.details ?? []).slice(0, 2).map((text, i) => ({ id: `detail_${i}`, type: "Text" as const, text }))]), suggestions: contextSuggestions(pet.category, name, petId) };
       } else if (name === "worry") {
         const { saju, fortune } = sajuForUser(pet.user, 0, at);
         const advice: Record<string, string> = { "일": "끝낼 일 하나를 골라 작은 단계부터 해 보자.", "공부": "복습할 부분 하나만 골라 차근차근 읽어 보자.", "관계": "상대가 어떤 마음인지 먼저 물어보자.", "돈": "큰 결정을 서두르기보다 오늘 쓴 돈부터 살펴보자." };
-        const caution = sajuAnswer(saju, fortune, "조심", at);
+        const guidance = sajuSurfaceGuidance(saju, fortune, at); const caution = guidance.caution;
         userLine = `${data.topic} 고민`; reply = `오늘 키워드는 ${fortune.theme}이야. ${advice[String(data.topic)]} ${caution}`; label = "오늘의 조언을 봤어요";
-        next = { surface: makeSurface(randomUUID(), "saju", [{ id: "title", type: "Text", style: "title", text: `${data.topic} · 오늘의 조언` }, { id: "theme", type: "Stat", label: "오늘의 기운", value: fortune.theme }, { id: "tip", type: "Text", text: advice[String(data.topic)] }, { id: "caution", type: "Text", style: "caption", text: caution }]), suggestions: contextSuggestions(pet.category, name, petId) };
+        next = { surface: makeSurface(randomUUID(), "saju", [{ id: "title", type: "Text", style: "title", text: `${data.topic} 고민` }, { id: "theme", type: "Stat", label: "키워드", value: surfaceKeyword(fortune.theme) }, { id: "focus", type: "Stat", label: "잘 맞는 일", value: guidance.focus }, { id: "caution", type: "Stat", label: "조심할 것", value: caution }, { id: "tip", type: "Text", text: advice[String(data.topic)] }]), suggestions: contextSuggestions(pet.category, name, petId) };
       } else if (name === "show_week") {
         const { saju } = sajuForUser(pet.user, 0, at); userLine = "이번 주 운세"; reply = "이번 주 흐름이야. 궁금한 날을 골라봐."; label = "이번 주를 펼쳤어요";
         next = { surface: weekSurface(randomUUID(), saju, at), suggestions: contextSuggestions(pet.category, name, petId) };
       } else {
         const photo = data.mode === "photo";
-        userLine = photo ? "사진으로 식사 남기기" : "식단 설정 열기"; reply = photo ? "먹은 걸 찍어줘. 음식과 양은 저장 전에 확인할 수 있어." : "편하게 기록할 수 있게 식단 설정을 같이 맞춰보자."; label = photo ? "사진 기록을 열었어요" : "식단 설정을 열었어요";
+        userLine = photo ? "사진으로 식사 남기기" : "식단 설정 열기"; reply = photo ? "먹은 걸 찍어줘. 음식과 양은 저장 전에 확인할 수 있어." : "컵 크기와 식사 목표를 골라줘."; label = photo ? "사진 기록을 열었어요" : "식단 설정을 열었어요";
         clientAction = { name: "open_sheet", context: { ...data, petId } };
       }
       next ??= await buildReplySurface(userId, petId, { intent: name, at });
