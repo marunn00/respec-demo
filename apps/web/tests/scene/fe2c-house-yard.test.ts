@@ -148,10 +148,13 @@ describe("Wave 2 house skins & 3x2 yard placement", () => {
       yard: [{ itemId: "yard_pinwheel", x: 2, z: 0, rotation: 270 }],
     });
 
-    // Yard edit mode exposes 6 tappable 3x2 tiles and valid/invalid ghost tint
+    // Yard edit mode exposes 6 tappable 3x2 tiles, clean square LineSegments borders (no wireframe slash), and valid/invalid ghost tint
     const edit = props.setYardEditMode(12);
     expect(edit).not.toBeNull();
     expect(props.yardHitTargets).toHaveLength(6);
+    const editGroup = props.group.getObjectByName("yard-edit") as THREE.Group;
+    const lineRims = editGroup.children.filter((c) => c instanceof THREE.LineSegments);
+    expect(lineRims).toHaveLength(6);
 
     props.setYardGhost({ itemId: "yard_bench", x: 1, z: 1, rotation: 90, valid: true });
     const ghostGroup = props.group.getObjectByName("yard-ghost") as THREE.Group;
@@ -165,6 +168,7 @@ describe("Wave 2 house skins & 3x2 yard placement", () => {
     props.setYardEditMode(null);
     expect(props.yardHitTargets).toHaveLength(0);
     expect(ghostGroup.children).toHaveLength(0);
+    expect(editGroup.children).toHaveLength(0);
 
     props.dispose();
   });

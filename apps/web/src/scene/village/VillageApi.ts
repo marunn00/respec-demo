@@ -337,6 +337,7 @@ class VillageEngine implements VillageEngineApi {
     this.world.scene.add(this.pets.group, this.villageVfx.root, this.pickups.group);
     this.villageBursts = new Bursts(this.world.scene);
     this.pets.setBursts(this.villageBursts);
+    this.pets.setReducedMotion(!!opts.reducedMotion);
     this.dialogue = new DialogueCoordinator(this.pets.group, 1 / this.densityVillage, (_petId, species) => {
       this.audio.playPetVoice(species);
     });
@@ -474,6 +475,7 @@ class VillageEngine implements VillageEngineApi {
     this.disposeRoom();
     this.lastRoomSunKey = "";
     this.room = new RoomWorld(input, { textures: this.textures, reducedMotion: this.opts.reducedMotion }, CATEGORY_COLOR[input.category] ?? "#4f8a6b");
+    this.room.setReducedMotion(this.opts.reducedMotion);
     if (this.world.skyColor) {
       this.room.setSun({ sky: this.world.skyColor }, this.weather.mix);
     }
@@ -708,6 +710,13 @@ class VillageEngine implements VillageEngineApi {
     if (!this.disposed) this.audio.setEnabled(on);
   }
 
+  setReducedMotion(on: boolean): void {
+    if (this.disposed) return;
+    this.opts.reducedMotion = on;
+    this.pets.setReducedMotion(on);
+    this.room?.setReducedMotion(on);
+  }
+
   setHouseDecor(
     petId: number,
     decor: { skinId: string; yard?: { itemId: string; x: number; z: number; rotation: number }[] }
@@ -783,7 +792,7 @@ class VillageEngine implements VillageEngineApi {
         cheerDur: rm ? 0.45 : 1.3,
         retDur: rm ? 0.05 : 1.0,
         cheered: false,
-        boardLook: { x: props.boardPos!.x + 0.3, z: props.boardPos!.z },
+        boardLook: { x: props.boardPos!.x + 0.65, z: props.boardPos!.z + 3.0 },
         jarPos,
         items: actors.map((actor, idx) => ({
           actor,
@@ -1040,7 +1049,6 @@ class VillageEngine implements VillageEngineApi {
     this.decorTileCbs.clear();
     this.decorItemCbs.clear();
     this.yardTileTapCbs.clear();
-    this.decorItemCbs.clear();
   }
 
   /* ───────────────────────── camera ───────────────────────── */
@@ -1346,7 +1354,7 @@ class VillageEngine implements VillageEngineApi {
       }
       const pickedRoomPet = room.pickPetScreen(cssX, cssY, this.camera, this.pipe, this.dpr);
       if (pickedRoomPet !== null) {
-        room.actor?.triggerHappy(1.2);
+        room.tapPet();
         const sp = this.petInputs.find((p) => p.id === pickedRoomPet)?.species ?? "panda";
         this.audio.playPetVoice(sp);
         this.petTapCbs.forEach((cb) => cb(pickedRoomPet));
@@ -1391,8 +1399,7 @@ class VillageEngine implements VillageEngineApi {
     if (petHit !== null) {
       const sp = this.petInputs.find((p) => p.id === petHit.id)?.species ?? "panda";
       this.audio.playPetVoice(sp);
-      this.pets.get(petHit.id)?.triggerHappy(1.0);
-      this.pets.showTag(petHit.id);
+      this.pets.tapPet(petHit.id);
       this.petTapCbs.forEach((cb) => cb(petHit.id));
       return;
     }
@@ -1582,7 +1589,7 @@ class VillageEngine implements VillageEngineApi {
       this.room.aligner = this.opts.petMotion === false ? null : this.alignFn;
       this.room.motion = this.opts.petMotion !== false;
       this.room.lit = this.opts.litSprites !== false;
-      this.room.facings8 = !!this.opts.facings8;
+      this.room.facings8 = this.opts.facings8 !== false;
       this.room.update(dt, this.cam.yaw, this.lighting);
       this.roomVfx?.update(dt);
       this.roomBursts?.update(dt);
@@ -1609,7 +1616,7 @@ class VillageEngine implements VillageEngineApi {
       this.world.snow.update(this.elapsed, wx.snow, this.camTarget, wx.wind, px, rm);
       this.world.splash.update(this.elapsed, wx.rain * 0.9, this.camTarget, wx.wind, px, rm);
       this.world.props?.setWind(wx.wind);
-      this.pets.facings8 = !!this.opts.facings8;
+      this.pets.facings8 = this.opts.facings8 !== false;
       this.pets.update(dt, this.cam.yaw, this.lighting.period, rm);
       if (this.plazaAnim) {
         const pa = this.plazaAnim;

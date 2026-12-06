@@ -25,6 +25,7 @@ type RoomContextEngine = {
   setSajuElement?: (petIdOrEl: number | string | null, el?: string | null) => void;
   setPlazaClashState?: (result: Pick<ClashResultDto, "ownerTotal" | "outcome"> | null) => void;
   playPlazaCelebration?: (result: Pick<ClashResultDto, "ownerTotal" | "outcome">) => Promise<void>;
+  setReducedMotion?: (on: boolean) => void;
 };
 
 /** Persistent village stage. Lives in the (app) layout so tab switches never re-create the WebGL scene. */
@@ -298,6 +299,21 @@ export function VillageCanvas() {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("respec:audio-toggle", onToggle);
     };
+  }, [api]);
+
+  useEffect(() => {
+    const ext = api as RoomContextEngine | null;
+    if (!ext?.setReducedMotion || typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = (matches: boolean) => ext.setReducedMotion?.(matches);
+    sync(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => sync(e.matches);
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    }
+    mq.addListener?.(onChange);
+    return () => mq.removeListener?.(onChange);
   }, [api]);
 
   return (

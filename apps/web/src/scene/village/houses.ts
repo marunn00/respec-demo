@@ -354,6 +354,12 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
             if (!sharedMatSet.has(mm)) mm.dispose();
           }
         }
+      } else if (o instanceof THREE.LineSegments) {
+        o.geometry.dispose();
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const mm of mats) {
+          if (!sharedMatSet.has(mm)) mm.dispose();
+        }
       } else if (o instanceof THREE.Sprite) {
         (o.material as THREE.Material).dispose();
       }
@@ -1555,15 +1561,19 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
           pad.renderOrder = 3;
           yardEditGroup.add(pad);
 
-          const rimMat = new THREE.MeshBasicMaterial({
+          const rimPlane = new THREE.PlaneGeometry(0.92, 0.92);
+          const rimEdges = new THREE.EdgesGeometry(rimPlane);
+          rimPlane.dispose();
+          rimEdges.rotateX(-Math.PI / 2);
+          const rimMat = new THREE.LineBasicMaterial({
             color: "#ffd85a",
             transparent: true,
-            opacity: 0.45,
-            wireframe: true,
+            opacity: 0.8,
             depthWrite: false,
           });
-          const rim = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2), rimMat);
-          rim.position.set(wp.x, wp.y + 0.034, wp.z);
+          const rim = new THREE.LineSegments(rimEdges, rimMat);
+          rim.position.set(wp.x, wp.y + 0.036, wp.z);
+          rim.renderOrder = 4;
           yardEditGroup.add(rim);
 
           const tHit = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.24, 0.96), hitMat);
@@ -1845,6 +1855,12 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
           o.geometry.dispose();
           if (o.material !== hitMat && !Array.isArray(o.material) && !sharedMatSet.has(o.material)) {
             o.material.dispose();
+          }
+        } else if (o instanceof THREE.LineSegments) {
+          o.geometry.dispose();
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const mm of mats) {
+            if (!sharedMatSet.has(mm)) mm.dispose();
           }
         } else if (o instanceof THREE.Sprite) {
           (o.material as THREE.Material).dispose();
