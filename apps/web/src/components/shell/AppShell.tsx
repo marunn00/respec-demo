@@ -21,7 +21,6 @@ import { Icon } from "./Icon";
 import { TABS } from "./TabBar";
 import { measureWorldInsets } from "@/components/home/worldInsets";
 import { isNightAt } from "@/components/weather/weatherModel";
-import { GameSheetsOverlay } from "@/components/game/GameSheetsOverlay";
 
 const COLLAPSE_KEY = "respec.panelCollapsed";
 import {
@@ -348,7 +347,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </button>
       {/* bottom pill on phones, floating dock on tablets, floating rail on desktop */}
       <TabBar unread={unread} />
-      <GameSheetsOverlay />
 
       {wipe.phase !== "idle" ? (
         <div

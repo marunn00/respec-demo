@@ -13,6 +13,9 @@ import { GrowthSheet } from "@/components/growth/GrowthSheet";
 import { GoalSheet } from "@/components/growth/GoalSheet";
 import { MealSheet } from "@/components/meal/MealSheet";
 import { ShopSheet } from "@/components/room/ShopSheet";
+import { useGame } from "@/components/game/GameProvider";
+import { CollectionSheet } from "@/components/game/CollectionSheet";
+import { GiftClaimSheet } from "@/components/game/GiftClaimSheet";
 import { useVillage } from "@/components/home/VillageProvider";
 import { isSajuCategory } from "@/components/home/homeModel";
 import { categoryColor } from "@/components/home/petColors";
@@ -29,7 +32,7 @@ import {
   type SheetsApi,
 } from "./sheetsContext";
 
-type Active = "none" | "chat" | "pet" | "today" | "panel" | "install" | "saju" | "weather";
+type Active = "none" | "chat" | "pet" | "today" | "panel" | "install" | "saju" | "weather" | "collection" | "gift";
 
 /**
  * One sheet at a time (UX spec §5.1): opening another sheet swaps it. Confirm dialogs stack on top.
@@ -38,7 +41,18 @@ type Active = "none" | "chat" | "pet" | "today" | "panel" | "install" | "saju" |
 export function SheetsHost({ children }: { children: React.ReactNode }) {
   const { pets } = useSession();
   const village = useVillage();
+  const {
+    activeSheet: gameActiveSheet,
+    openCollection: openGameCollection,
+    openGift: openGameGift,
+    closeSheet: closeGameSheet,
+  } = useGame();
   const [active, setActive] = useState<Active>("none");
+  const activeRef = useRef<Active>(active);
+  activeRef.current = active;
+  const gameActiveRef = useRef(gameActiveSheet);
+  gameActiveRef.current = gameActiveSheet;
+  const prevGameKindRef = useRef<"collection" | "gift" | null>(gameActiveSheet?.kind ?? null);
   const [chat, setChat] = useState<{ petId: number | null; action: ChatAutoAction }>({ petId: null, action: null });
   const [quickPetId, setQuickPetId] = useState<number | null>(null);
   const [panel, setPanel] = useState<{ kind: LegacyPanelKind | null; petId: number | null; draft: MealDraftDto | null }>({
@@ -66,7 +80,15 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     openedOn.current = window.location.pathname;
   }, []);
 
+  const closeGameIfOpen = useCallback(() => {
+    if (gameActiveRef.current) {
+      prevGameKindRef.current = null;
+      closeGameSheet();
+    }
+  }, [closeGameSheet]);
+
   const close = useCallback(() => {
+    closeGameIfOpen();
     setActive("none");
     if (pushed.current) {
       pushed.current = false;
@@ -74,31 +96,34 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     } else if (parseSheetQuery(window.location.search)) {
       window.history.replaceState(window.history.state, "", withSheetQuery(window.location.href, null));
     }
-  }, []);
+  }, [closeGameIfOpen]);
 
   const showChat = useCallback(
     (petId: number, action: ChatAutoAction = null) => {
+      closeGameIfOpen();
       village.selectPet(null);
       setChat({ petId, action });
       setChatSnap(null);
       setActive("chat");
     },
-    [village]
+    [village, closeGameIfOpen]
   );
 
   const openSajuSheet = useCallback(
     (petId: number | null, tab: SajuTab = "today") => {
+      closeGameIfOpen();
       village.selectPet(null);
       const targetId = petId ?? pets.find((p) => isSajuCategory(p.category))?.id ?? null;
       setSaju({ petId: targetId, tab });
       setActive("saju");
       record({ kind: "saju", petId: targetId, tab });
     },
-    [village, pets, record]
+    [village, pets, record, closeGameIfOpen]
   );
 
   const openNativePanel = useCallback(
     (kind: LegacyPanelKind, petId: number | null, opts?: { draft?: MealDraftDto | null }) => {
+      closeGameIfOpen();
       village.selectPet(null);
       if (kind === "life") {
         openSajuSheet(petId, "today");
@@ -108,16 +133,30 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
       setActive("panel");
       record({ kind: "panel", petId, panel: kind });
     },
-    [village, openSajuSheet, record]
+    [village, openSajuSheet, record, closeGameIfOpen]
   );
 
   /** Apply a sheet state coming from the URL (deep link, Forward). */
   const applyUrl = useCallback(
     (s: SheetState | null) => {
       if (!s) {
+        closeGameIfOpen();
         setActive("none");
         return;
       }
+      if (s.kind === "collection") {
+        prevGameKindRef.current = "collection";
+        setActive("collection");
+        openGameCollection("all");
+        return;
+      }
+      if (s.kind === "gift") {
+        prevGameKindRef.current = "gift";
+        setActive("gift");
+        openGameGift(s.petId ?? null);
+        return;
+      }
+      closeGameIfOpen();
       if (s.kind === "chat" && s.petId) showChat(s.petId);
       else if (s.kind === "pet" && s.petId) {
         setQuickPetId(s.petId);
@@ -138,7 +177,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         setActive("saju");
       }
     },
-    [showChat]
+    [showChat, closeGameIfOpen, openGameCollection, openGameGift]
   );
 
   const deepLinked = useRef(false);
@@ -146,13 +185,42 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     if (deepLinked.current || pets.length === 0) return;
     deepLinked.current = true;
     const s = parseSheetQuery(window.location.search);
-    if (s?.petId && !pets.some((p) => p.id === s.petId)) {
+    if (s?.petId && s.kind !== "gift" && !pets.some((p) => p.id === s.petId)) {
       window.history.replaceState(window.history.state, "", withSheetQuery(window.location.href, null));
       return;
     }
     if (s) openedOn.current = window.location.pathname;
     applyUrl(s);
   }, [pets, applyUrl]);
+
+  useEffect(() => {
+    const nextKind = gameActiveSheet?.kind ?? null;
+    if (nextKind === prevGameKindRef.current) return;
+    prevGameKindRef.current = nextKind;
+    if (nextKind === "collection") {
+      if (activeRef.current !== "collection") {
+        village.selectPet(null);
+        setActive("collection");
+        const cur = parseSheetQuery(window.location.search);
+        if (cur?.kind === "collection") openedOn.current = window.location.pathname;
+        else record({ kind: "collection", petId: null });
+      }
+      return;
+    }
+    if (nextKind === "gift") {
+      if (activeRef.current !== "gift") {
+        village.selectPet(null);
+        setActive("gift");
+        const cur = parseSheetQuery(window.location.search);
+        if (cur?.kind === "gift") openedOn.current = window.location.pathname;
+        else record({ kind: "gift", petId: gameActiveSheet?.kind === "gift" ? gameActiveSheet.giftId : null });
+      }
+      return;
+    }
+    if (activeRef.current === "collection" || activeRef.current === "gift") {
+      close();
+    }
+  }, [gameActiveSheet, village, record, close]);
 
   useEffect(() => {
     const onPop = () => {
@@ -167,9 +235,10 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     if (openedOn.current && openedOn.current !== pathname) {
       openedOn.current = null;
       pushed.current = false;
+      closeGameIfOpen();
       setActive("none");
     }
-  }, [pathname]);
+  }, [pathname, closeGameIfOpen]);
 
   const api = useMemo<SheetsApi>(
     () => ({
@@ -186,12 +255,14 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         record({ kind: "chat", petId });
       },
       openPet: (petId) => {
+        closeGameIfOpen();
         village.selectPet(null);
         setQuickPetId(petId);
         setActive("pet");
         record({ kind: "pet", petId });
       },
       openToday: () => {
+        closeGameIfOpen();
         setActive("today");
         record({ kind: "today", petId: null });
       },
@@ -199,15 +270,31 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         openNativePanel(kind, petId, opts);
       },
       openWeather: () => {
+        closeGameIfOpen();
         setActive("weather");
         record({ kind: "weather", petId: null });
       },
       openInstall: () => {
+        closeGameIfOpen();
         setActive("install");
         record({ kind: "install", petId: null });
       },
       openSaju: (petId, tab = "today") => {
         openSajuSheet(petId, tab);
+      },
+      openCollection: () => {
+        village.selectPet(null);
+        prevGameKindRef.current = "collection";
+        setActive("collection");
+        openGameCollection("all");
+        record({ kind: "collection", petId: null });
+      },
+      openGift: (giftId) => {
+        village.selectPet(null);
+        prevGameKindRef.current = "gift";
+        setActive("gift");
+        openGameGift(giftId ?? null);
+        record({ kind: "gift", petId: giftId ?? null });
       },
       confirm: (opts) =>
         new Promise((resolve) => {
@@ -219,7 +306,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         village.selectPet(null);
       },
     }),
-    [village, showChat, openSajuSheet, openNativePanel, record, close]
+    [village, showChat, openSajuSheet, openNativePanel, record, close, closeGameIfOpen, openGameCollection, openGameGift]
   );
 
   return (
@@ -327,6 +414,9 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         }}
         onClose={close}
       />
+
+      <GiftClaimSheet />
+      <CollectionSheet />
 
       <ConfirmDialog
         opts={confirmOpts}

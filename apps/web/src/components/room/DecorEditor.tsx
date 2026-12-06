@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buyShopItem, formatApiError, getInventory, getShop, mutatePetRoom } from "@/lib/apiClient";
-import { CATALOG_ITEMS } from "@/lib/catalog";
+import { CATALOG_ITEMS, getCatalogItemMeta } from "@/lib/catalog";
 import type { InventoryItemSummary, RoomMutationAction } from "@/lib/inventory";
 import type { PetSummary } from "@/lib/pets";
 import { useSession } from "@/components/shell/AppSession";
@@ -267,11 +267,17 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
   };
 
   const furniture = useMemo(
-    () => (inventory ?? []).filter((i) => i.type === "furniture" && i.ownedQty > 0),
+    () =>
+      (inventory ?? []).filter(
+        (i) => i.type === "furniture" && i.ownedQty > 0 && getCatalogItemMeta(i.itemId).zone !== "yard"
+      ),
     [inventory]
   );
   const themes = useMemo(
-    () => (inventory ?? []).filter((i) => i.type === "room_theme" && i.ownedQty > 0),
+    () =>
+      (inventory ?? []).filter(
+        (i) => i.type === "room_theme" && i.ownedQty > 0 && getCatalogItemMeta(i.itemId).zone !== "yard"
+      ),
     [inventory]
   );
   const ownedIds = useMemo(
@@ -281,7 +287,10 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
   const shop = useMemo(
     () =>
       CATALOG_ITEMS.filter(
-        (c) => (c.type === "furniture" || c.type === "room_theme") && !ownedIds.has(c.id)
+        (c) =>
+          (c.type === "furniture" || c.type === "room_theme") &&
+          !ownedIds.has(c.id) &&
+          getCatalogItemMeta(c.id).zone !== "yard"
       ),
     [ownedIds]
   );

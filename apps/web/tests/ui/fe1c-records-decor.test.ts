@@ -3,6 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildDateStripDays, buildWeatherPetCopy, kstDateString } from "@/components/records/recordsModel";
 import { resolveDecorItemTap } from "@/components/room/decorModel";
+import { getCatalogItemMeta } from "@/lib/catalog";
+import { parseSheetQuery, withSheetQuery } from "@/components/shell/sheetUrl";
 
 const EMOJI_RE = /\p{Extended_Pictographic}/u;
 
@@ -95,6 +97,23 @@ describe("fe1c DecorEditor interaction & layout", () => {
     const src = fs.readFileSync(path.resolve(__dirname, "../../src/components/room/DecorEditor.tsx"), "utf-8");
     const css = fs.readFileSync(path.resolve(__dirname, "../../src/components/room/decorV4.module.css"), "utf-8");
     expect(src).toContain("renderItemThumbnail");
+    expect(src).toContain("getCatalogItemMeta");
     expect(css).toContain("repeat(3, minmax(0, 1fr))");
+    expect(getCatalogItemMeta("skin_starlight_roof").zone).toBe("yard");
+    expect(getCatalogItemMeta("yard_mailbox").zone).toBe("yard");
+  });
+
+  it("registers collection and gift sheets in SheetsHost and removes GameSheetsOverlay from AppShell", () => {
+    expect(parseSheetQuery("?collection=1")).toEqual({ kind: "collection", petId: null });
+    expect(parseSheetQuery("?gift=1")).toEqual({ kind: "gift", petId: 1 });
+    expect(withSheetQuery("/home", { kind: "collection", petId: null })).toBe("/home?collection=1");
+
+    const hostSrc = fs.readFileSync(path.resolve(__dirname, "../../src/components/shell/SheetsHost.tsx"), "utf-8");
+    const shellSrc = fs.readFileSync(path.resolve(__dirname, "../../src/components/shell/AppShell.tsx"), "utf-8");
+    expect(hostSrc).toContain("<GiftClaimSheet />");
+    expect(hostSrc).toContain("<CollectionSheet />");
+    expect(hostSrc).toContain('"collection"');
+    expect(hostSrc).toContain('"gift"');
+    expect(shellSrc).not.toContain("GameSheetsOverlay");
   });
 });
