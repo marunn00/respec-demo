@@ -30,6 +30,7 @@ import { dropPastItems, mergeAgenda, planAction, planAgenda } from "./agent/plan
 import { checkAction } from "./agent/policy";
 import { reflectDay } from "./agent/reflect";
 import { DO_NOTHING, type ActionSource, type AgentAction } from "./agent/tools";
+import { commitmentAgenda, extractCommitment, refreshCommitments } from "./commitments";
 
 export interface LifeTickOptions {
   llmConfig?: LlmCallConfig;
@@ -116,11 +117,20 @@ export async function ensureAgenda(obs: Observation, at: Date, opts: LifeTickOpt
   if (kstTime(at).hour < 6) return false;
   const useLlm = opts.useLlm !== false;
   const row = await prisma.petAgenda.findUnique({ where: { petId_date: { petId: obs.petId, date: obs.date } } });
+  const promises = commitmentAgenda(await refreshCommitments(obs.petId, at), at);
+  if (row && promises.length) {
+    const old = parseAgendaItems(row.itemsJson).filter(i => !i.commitmentId);
+    const itemsJson = JSON.stringify([...promises, ...old].slice(0, 6));
+    if (itemsJson !== row.itemsJson) {
+      await prisma.petAgenda.update({ where: { id: row.id }, data: { itemsJson } });
+      return true;
+    }
+  }
 
   if (!row) {
     const llmItems = useLlm ? await planAgenda(obs, opts.llmConfig) : null;
     const essentials = dropPastItems(fallbackAgenda(obs), obs.minutes);
-    const items = llmItems ? mergeAgenda(llmItems, essentials) : essentials;
+    const items = [...promises, ...(llmItems ? mergeAgenda(llmItems, essentials) : essentials)].slice(0, 6);
     await prisma.petAgenda.upsert({
       where: { petId_date: { petId: obs.petId, date: obs.date } },
       create: { petId: obs.petId, date: obs.date, itemsJson: JSON.stringify(items), source: llmItems ? "agent" : "rules" },
@@ -178,6 +188,8 @@ export async function evaluatePet(
   let obs = await observe(petId, at);
   if (!obs) return null;
 
+  if (obs.newUserMessage) await extractCommitment(obs.userId, petId, obs.newUserMessage.content, obs.newUserMessage.id, at);
+
   await maybeReflect(obs, at, opts);
   if (await ensureAgenda(obs, at, opts)) {
     obs = (await observe(petId, at)) ?? obs;
@@ -212,6 +224,7 @@ export async function evaluatePet(
         at,
         source: "rules",
         push: verdict.push,
+        followupAt: verdict.followupAt,
         considered: obs.triggers,
       });
       return { petId, tool: r.tool, reason: r.reason, source: "rules", messageId: r.messageId, pushed: r.pushed, rejected };

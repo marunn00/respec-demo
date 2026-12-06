@@ -15,4 +15,6 @@ Pre-flight: commitments feed agenda/observation and receipts; their IDs must be 
 
 Task 1: complete, three regressions RED→GREEN; life-v4 + life-engine + life-activity = 32/32 passing. Public energy is derived from activity needs; expired activities end in the read model, with normal tick rollover unchanged. Overdue unexecuted agenda items expose missed, never done.
 
+Task 2: commitment persistence/API, deterministic intake (follow-up/task/memory), derived agenda and real-record verification implemented; 24/24 targeted tests pass after RED. Source-message keys deduplicate proposals; existing GoalPlan/Task models are reused without schema changes. Schema additions use scalar IDs only. Three-day replay fixture verifies progress 0→1→2→3 from actual meals, never passage of time.
+
 Original measured baseline: judgment 24/34 raw, 33/34 pipeline; tools 18/20 raw, 19/20 pipeline; latencies p50/p95 1562/1997 ms and 1640.5/2173 ms respectively.

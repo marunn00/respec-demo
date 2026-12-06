@@ -43,6 +43,7 @@ async function markAgendaDone(petId: number, date: string, trigger: Trigger | nu
   let changed = false;
   items.forEach((item, idx) => {
     if (item.done) return;
+    if (item.commitmentId) return; // Owner progress is verified from real records, never contact delivery.
     if ((trigger.agendaIndex !== undefined && trigger.agendaIndex === idx) || (trigger.rule && item.rule === trigger.rule)) {
       item.done = true;
       item.status = "done";

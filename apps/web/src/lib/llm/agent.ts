@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma, runSqliteTx } from "../db";
 import { now as clockNow } from "../life/clock";
+import { extractCommitment } from "../life/commitments";
 import { publishUserEvent } from "../events";
 import { createLifeReading, type LifeReadingOutcome } from "../life";
 import { getUserPet, serializePet, type PetSummary } from "../pets";
@@ -1121,6 +1122,9 @@ export async function runPetDialogue(
   });
 
   const updatedPet = await getUserPet(userId, petId);
+
+  const ownerMessage = await prisma.chatMessage.findFirst({ where: { petId, role: "user", content: message }, orderBy: { id: "desc" } });
+  if (ownerMessage) await extractCommitment(userId, petId, message, ownerMessage.id, clockNow());
 
   return {
     ok: true,

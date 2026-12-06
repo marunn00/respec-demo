@@ -475,3 +475,87 @@ model WeatherCache {
   fetchedAt   DateTime
   updatedAt   DateTime @updatedAt
 }
+
+// ── BE-1 ──
+// Scalar links keep this workstream independent of BE-2's existing models.
+model PetCommitment {
+  id              Int       @id @default(autoincrement())
+  petId           Int
+  userId          Int
+  title           String
+  goal            String?
+  kind            String
+  slot            String?
+  status          String    @default("proposed")
+  target          Int       @default(1)
+  progress        Int       @default(0)
+  windowStart     DateTime
+  windowEnd       DateTime
+  nextCheckAt     DateTime?
+  acceptedAt      DateTime?
+  evidence        String?
+  sourceMessageId Int?
+  sourceKey       String    @unique
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([petId, status, windowEnd])
+}
+
+model AgentEvent {
+  id               Int       @id @default(autoincrement())
+  userId           Int
+  petId            Int
+  messageId        Int?      @unique
+  dedupeKey        String    @unique
+  kind             String    @default("decision")
+  at               DateTime
+  intent           String
+  reason           String
+  source           String
+  evidenceJson     String    @default("[]")
+  policyChecksJson String    @default("[]")
+  result           String
+  nextCheckAt      DateTime?
+  commitmentId     Int?
+  payloadJson      String?
+  createdAt        DateTime  @default(now())
+
+  @@index([petId, at])
+}
+
+model AgentOutbox {
+  id          Int       @id @default(autoincrement())
+  userId      Int
+  petId       Int
+  key         String    @unique
+  kind        String
+  payloadJson String
+  deliveredAt DateTime?
+  attempts    Int       @default(0)
+  lastError   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([deliveredAt, id])
+}
+
+model PetAgentPreferences {
+  petId          Int      @id
+  userId         Int
+  autonomyLevel  String   @default("balanced")
+  quietStartHour Int      @default(23)
+  quietEndHour   Int      @default(7)
+  mutedJson      String   @default("{}")
+  updatedAt      DateTime @updatedAt
+}
+
+model PetMemoryDetail {
+  memoryId      Int      @id
+  petId         Int
+  kind          String   @default("fact")
+  source        String   @default("pet")
+  sourceEventId Int?
+  updatedAt     DateTime @updatedAt
+
+  @@index([petId, kind])
+}

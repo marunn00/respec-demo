@@ -5,6 +5,7 @@
  * Everything here is pure over an Observation.
  */
 import { fixedSafetyMessage } from "../safety";
+import { extractMemoryFact } from "../llm/judge";
 import type { AgentMealSlot, AgentTool } from "./agent/tools";
 import { makeAction, type AgentAction } from "./agent/tools";
 import type { AgendaItem, Observation } from "./agent/observe";
@@ -60,6 +61,7 @@ export interface Trigger {
   detail?: string;
   agendaIndex?: number;
   followupId?: number;
+  commitmentId?: number;
 }
 
 export const CONSIDER_COOLDOWN_MS = 30 * 60_000;
@@ -288,12 +290,12 @@ export function collectTriggers(obs: Observation): Trigger[] {
 
   const out = [...rules];
   (obs.agenda ?? []).forEach((item, idx) => {
-    if (item.done) return;
+    if (item.done || item.status === "missed" || item.status === "skipped") return;
     // Rule-linked items are covered by their rule trigger (which also closes the item when it fires).
     if (item.rule) return;
     const atMin = hhmmToMinutes(item.at);
     if (atMin < 0 || atMin > obs.minutes || obs.minutes - atMin > 180) return;
-    const dedupeKey = `agenda:${idx}:${obs.date}`;
+    const dedupeKey = item.commitmentId ? `commitment:${item.commitmentId}:${obs.date}` : `agenda:${idx}:${obs.date}`;
     if (blocked(obs, dedupeKey)) return;
     out.push({
       id: `agenda:${idx}`,
@@ -304,6 +306,7 @@ export function collectTriggers(obs: Observation): Trigger[] {
       suggested: "send_message",
       detail: item.intent,
       agendaIndex: idx,
+      commitmentId: item.commitmentId ?? undefined,
     });
   });
 
@@ -417,18 +420,52 @@ export function ruleActionFor(trigger: Trigger, obs: Observation): AgentAction |
       text: ruleTemplateText(trigger, obs),
     });
   }
+  if (trigger.kind === "agenda" && /(아침|점심|저녁|식사|밥|사진|기록)/.test(trigger.detail ?? "")) {
+    const mealSlot = /아침/.test(trigger.detail ?? "") ? "breakfast" : /저녁/.test(trigger.detail ?? "") ? "dinner" : "lunch";
+    return makeAction({ tool: obs.category === "meal" ? "request_photo" : "send_message", trigger: trigger.id, reason: "같이 하기로 한 약속이라서", mealSlot, text: "같이 남기기로 한 기록, 지금 남겨 볼까? 바쁘면 나중에 해도 돼." });
+  }
+  return null;
+}
+
+/** Offline intake is deterministic and takes precedence over optional social contact. */
+export function ownerActivityAction(obs: Observation): AgentAction | null {
+  const t = obs.triggers.find(t => t.kind === "activity");
+  const message = obs.newUserMessage?.content;
+  if (!t || !message) return null;
+  const fact = extractMemoryFact(message, new Date(obs.at));
+  const future = /(할게|할래|해볼|거야|싶어)/.test(message);
+  const clock = /(오전|오후|저녁|밤)?\s*(\d{1,2})\s*시/.exec(message);
+  if (future && clock && /(발표|연습|시험|면접)/.test(message)) {
+    let hour = Number(clock[2]);
+    if (/(오후|저녁|밤)/.test(clock[1] ?? "") && hour < 12) hour += 12;
+    const followupHour = Math.min(23, hour + 1);
+    return makeAction({ tool: "schedule_followup", trigger: t.id, at: `${String(followupHour).padStart(2, "0")}:00`, content: /발표/.test(message) ? "발표 연습" : "말해 준 일정", reason: "일정 끝나면 안부 묻기" });
+  }
+  if (fact) return makeAction({ tool: "save_memory", trigger: t.id, key: fact.key, content: fact.content, reason: "네가 알려 준 사실 기억하기" });
+  if (!future) return null;
+  if (/(걷기|산책|공부|운동|독서)/.test(message)) {
+    const minutes = Number(/(\d+)\s*분/.exec(message)?.[1] ?? 10);
+    const title = /걷기|산책/.test(message) ? `${minutes}분 걷기` : /독서/.test(message) ? "독서" : /공부/.test(message) ? "공부" : "운동";
+    return makeAction({ tool: "create_task", trigger: t.id, title, minutes, reason: "네가 하겠다고 한 일 남기기" });
+  }
   return null;
 }
 
 /** Fallback planner: the highest-priority rule/follow-up action, or null (do nothing). */
 export function fallbackAction(obs: Observation): AgentAction | null {
+  if (!obs.meal?.riskAlert) {
+    const intake = ownerActivityAction(obs);
+    if (intake) return intake;
+  }
   const triggers = obs.triggers;
   for (const rule of RULE_PRIORITY) {
     const t = triggers.find((x) => x.rule === rule);
     if (t) return ruleActionFor(t, obs);
   }
   const f = triggers.find((x) => x.kind === "followup");
-  return f ? ruleActionFor(f, obs) : null;
+  if (f) return ruleActionFor(f, obs);
+  const agenda = triggers.find(t => t.kind === "agenda");
+  return agenda ? ruleActionFor(agenda, obs) : null;
 }
 
 /** Deterministic agenda used when the LLM cannot write one (max 4, sorted by time). */
