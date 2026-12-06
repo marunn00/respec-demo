@@ -612,6 +612,8 @@ model CardMatch {
 
   @@unique([userId, date])
   @@index([userId, createdAt])
+}
+
 // ── BE-1 ──
 // Scalar links keep this workstream independent of BE-2's existing models.
 model PetCommitment {
