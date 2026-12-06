@@ -1,5 +1,5 @@
 import { prisma } from "./db";
-import { subj } from "./life/activity/diary";
+import { obj, subj } from "./life/activity/diary";
 import { kstDateKey, kstInstant, now as clockNow, shiftKstDate } from "./life/clock";
 import { ageFromBirthYear, isMealMinor } from "./meal/targets";
 import { countLitLamps, kstWeekStart } from "./rituals";
@@ -192,42 +192,42 @@ function buildPetSummaryLine(
 
   if (pet.category === "saju" || pet.category === "compat" || pet.category === "love") {
     if (counts.readings > 0) {
-      return `${petWith} 오늘의 기운을 ${counts.readings}번 살피며 차분한 한 주를 보냈어요.`;
+      return `이번 주에 ${petWith} 오늘의 기운을 ${counts.readings}번 봤어요.`;
     }
     if (counts.chats > 0) {
-      return `${petWith} ${counts.chats}번 마음을 나누며 곁을 지킨 한 주였어요.`;
+      return `이번 주에 ${petWith} ${counts.chats}번 이야기했어요.`;
     }
-    return `${petSubj} 관측대에서 다정한 별빛을 모아 기다리고 있어요.`;
+    return `이번 주엔 ${petWith} 함께한 기록이 없어요. 아침에 오늘 기운을 한번 열어 보세요.`;
   }
 
   if (pet.category === "meal" || pet.category === "diet") {
     // Strictly no body weights, calories, or portion numbers in summary templates.
     if (counts.meals > 0 && counts.water > 0) {
-      return `${petWith} ${counts.meals}번의 식탁과 ${counts.water}번의 물 한 잔을 다정하게 챙겼어요.`;
+      return `이번 주에 ${petWith} 식사 ${counts.meals}번, 물 ${counts.water}번을 기록했어요.`;
     }
     if (counts.meals > 0) {
-      return `${petWith} ${counts.meals}번의 포근한 식사 기록을 함께 남겼어요.`;
+      return `이번 주에 ${petWith} 식사를 ${counts.meals}번 기록했어요.`;
     }
     if (counts.diary > 0) {
-      return `${petSubj} 부엌과 텃밭에서 부지런히 작은 추억 ${counts.diary}개를 만들었어요.`;
+      return `${petSubj} 이번 주에 부엌과 텃밭에서 ${counts.diary}번 일했어요.`;
     }
-    return `${petSubj} 따뜻한 주방에서 다음 식사 이야기를 기다리고 있어요.`;
+    return `이번 주엔 식사 기록이 없어요. 한 끼만 남겨도 ${petSubj} 알아봐요.`;
   }
 
   if (pet.category === "weather") {
     if (counts.weather > 0) {
-      return `${petWith} ${counts.weather}번 오늘 하늘빛을 확인하며 외출 채비를 맞췄어요.`;
+      return `이번 주에 ${petWith} 날씨를 ${counts.weather}번 확인했어요.`;
     }
     if (counts.gifts > 0) {
-      return `${petSubj} 바람 따라 섬을 돌며 작은 선물 ${counts.gifts}개를 찾아왔어요.`;
+      return `${petSubj} 이번 주에 섬을 돌다가 선물 ${counts.gifts}개를 가져왔어요.`;
     }
-    return `${petSubj} 맑은 날도 흐린 날도 하늘 소식을 전해 줄 준비를 하고 있어요.`;
+    return `이번 주엔 날씨 확인 기록이 없어요. 외출 전에 ${obj(pet.name)} 불러 보세요.`;
   }
 
   if (counts.diary > 0) {
-    return `${petWith} 별숲 섬에서 ${counts.diary}개의 작은 하루 조각을 모았어요.`;
+    return `${petSubj} 이번 주에 섬에서 ${counts.diary}번 활동했어요.`;
   }
-  return `${petSubj} 이번 주도 곁에서 조용히 응원을 보내고 있어요.`;
+  return `이번 주엔 ${petWith} 함께한 기록이 없어요.`;
 }
 
 function buildNextWeekSuggestion(params: {
@@ -250,45 +250,45 @@ function buildNextWeekSuggestion(params: {
     if (minLamp.key === "talk") {
       return {
         suggestionKey: "talk",
-        suggestion: "다음 주에는 잠깐이라도 펫에게 먼저 한마디 건네서 대화 등불을 더 자주 밝혀 보세요.",
+        suggestion: "대화 등불이 가장 적게 켜졌어요. 다음 주엔 펫에게 먼저 한마디 걸어 보세요.",
       };
     }
     if (minLamp.key === "meal") {
       return {
         suggestionKey: "meal",
-        suggestion: "다음 주에는 식사나 물 한 잔을 가볍게 기록해 끼니 등불을 더 환하게 채워 보세요.",
+        suggestion: "끼니 등불이 가장 적게 켜졌어요. 다음 주엔 식사나 물 한 잔을 기록해 보세요.",
       };
     }
     return {
       suggestionKey: "energy",
-      suggestion: "다음 주 아침에는 오늘의 기운이나 날씨 확인으로 첫 등불을 가볍게 켜 보세요.",
+      suggestion: "기운 등불이 가장 적게 켜졌어요. 다음 주엔 아침에 오늘 기운이나 날씨를 확인해 보세요.",
     };
   }
 
   if (params.missedCommitments > params.keptCommitments) {
     return {
       suggestionKey: "commitment",
-      suggestion: "다음 주에는 작고 실천하기 쉬운 약속 하나만 골라 차근차근 지켜 보세요.",
+      suggestion: "놓친 약속이 지킨 약속보다 많았어요. 다음 주엔 약속을 하나만 잡아 보세요.",
     };
   }
 
   if (params.clashPlays === 0) {
     return {
       suggestionKey: "clash",
-      suggestion: "다음 주에는 광장 게시판에서 별숲 한판을 가볍게 즐기며 기억 카드를 모아 보세요.",
+      suggestion: "이번 주엔 별숲 한판을 안 했어요. 광장 게시판에서 한 판 해 보세요.",
     };
   }
 
   if (params.collectiblesFound === 0) {
     return {
       suggestionKey: "collectible",
-      suggestion: "다음 주에는 섬 곳곳에 숨어 있는 반짝이는 수집품도 하나씩 주워 보세요.",
+      suggestion: "이번 주엔 섬 수집품을 줍지 않았어요. 반짝이는 곳을 눌러 보세요.",
     };
   }
 
   return {
     suggestionKey: "keep_going",
-    suggestion: "이번 주 리듬이 아주 고르고 따뜻했어요. 다음 주에도 지금처럼 포근한 하루를 이어 가요.",
+    suggestion: "세 등불이 모두 주 5일 이상 켜졌어요. 다음 주도 이대로면 돼요.",
   };
 }
 

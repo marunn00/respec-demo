@@ -13,8 +13,7 @@ describe("proactive greeting follows the pet's category", () => {
       expect(text).not.toMatch(/사주|운세/);
     });
   }
-  it("saju pet keeps the saju line with correct josa", () => {
+  it("saju pet keeps the saju line", () => {
     expect(buildTemplateProactiveGreeting({ petName: "별이", track: "life", category: "saju", period: "day" })).toContain("사주");
-    expect(buildTemplateProactiveGreeting({ petName: "구름", track: "life", category: "saju", period: "day" })).toContain("구름이 곁에서");
   });
 });

@@ -1287,7 +1287,7 @@ export function computeDailyFortune(
         (p === todayBranchIdx && q === userDayBranchIdx)
     );
     if (harmony) {
-      dayBranchRelation = "대인 호흡이 잘 맞는 날";
+      dayBranchRelation = "사람 만나기 좋은 날";
     } else if (clash) {
       dayBranchRelation = "일정 변수 챙기기 좋은 날";
     }
@@ -1336,7 +1336,7 @@ export function computeDailyFortune(
 
   if (dayBranchRelation === "일정 변수 챙기기 좋은 날") {
     parts.push("약속이나 이동 일정이 바뀔 수 있으니 시간을 조금 넉넉히 잡아두면 든든합니다.");
-  } else if (dayBranchRelation === "대인 호흡이 잘 맞는 날") {
+  } else if (dayBranchRelation === "사람 만나기 좋은 날") {
     parts.push("주변 사람과의 대화나 협업 호흡이 부드러우니 먼저 안부를 건네봐도 좋아요.");
   }
 

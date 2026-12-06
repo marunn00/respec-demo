@@ -214,7 +214,7 @@ export function ruleTriggers(obs: Observation): Trigger[] {
     add({ id: "rule:seasonal_term", kind: "rule", rule: "seasonal_term", dedupeKey: `seasonal_term:${d}`, label: `오늘 ${obs.season.solarTerm.name} 시작`, detail: obs.season.solarTerm.name, suggested: "send_message" });
   }
   if (m >= 19 * 60 && m < 21 * 60 && obs.ritual?.litLamps === 0 && !obs.ritual.nudgedToday && !obs.ritual.nudgedYesterday) {
-    add({ id: "rule:ritual_gentle_nudge", kind: "rule", rule: "ritual_gentle_nudge", dedupeKey: `ritual_gentle_nudge:${d}`, label: "저녁에 가볍게 함께할 시간", suggested: "send_message" });
+    add({ id: "rule:ritual_gentle_nudge", kind: "rule", rule: "ritual_gentle_nudge", dedupeKey: `ritual_gentle_nudge:${d}`, label: "저녁에 잠깐 같이 쉴 시간", suggested: "send_message" });
   }
 
   if (m >= 8 * 60 && m < 21 * 60) {
@@ -408,7 +408,7 @@ export function ruleTemplateText(trigger: Trigger, obs: Observation): string {
 export const RULE_REASONS: Record<RuleId, string> = {
   safety_checkin: "네가 괜찮은지 마음이 쓰여서",
   seasonal_term: "새 계절의 시작을 함께 느끼고 싶어서",
-  ritual_gentle_nudge: "저녁에 가볍게 함께하고 싶어서",
+  ritual_gentle_nudge: "저녁에 잠깐 같이 쉬고 싶어서",
   memory_event_today: "오늘 중요한 날이라 응원하고 싶어서",
   saju_morning_reading: "아침에 오늘 기운을 전해 주고 싶어서",
   meal_lunch_nudge: "점심은 잘 챙겼는지 궁금해서",
@@ -506,7 +506,7 @@ export function fallbackAgenda(obs: Observation): AgendaItem[] {
     items.push({ at: "09:00", intent: `${memoryLabel(mem.content)} 응원하기`.slice(0, 16), why: "오늘이 그날이니까", rule: "memory_event_today", done: false });
   }
   if (isSajuCategory(obs.category)) {
-    items.push({ at: "08:00", intent: "오늘 기운 알려 주기", why: "하루 흐름을 알면 마음이 가벼우니까", rule: "saju_morning_reading", done: false });
+    items.push({ at: "08:00", intent: "오늘 기운 알려 주기", why: "아침에 알면 하루 계획 세우기 편하니까", rule: "saju_morning_reading", done: false });
     items.push({ at: "18:00", intent: "별 보러 가기", why: "저녁 하늘이 맑으면 기분이 좋아", rule: null, done: false });
     items.push({ at: "21:30", intent: "오늘 하루 물어보기", why: "잠들기 전에 같이 정리하고 싶어", rule: "saju_evening_review", done: false });
   } else if (obs.category === "weather") {
@@ -514,11 +514,11 @@ export function fallbackAgenda(obs: Observation): AgendaItem[] {
     items.push({ at: "16:00", intent: "구름 구경하기", why: "하늘 보는 게 제일 좋아", rule: null, done: false });
     items.push({ at: "20:30", intent: "내일 날씨 알려 주기", why: "내일 옷 고를 때 편하게", rule: "weather_evening_preview", done: false });
   } else if (obs.category === "meal") {
-    items.push({ at: "13:30", intent: "점심 챙겨 주기", why: "점심을 거르면 오후가 힘드니까", rule: "meal_lunch_nudge", done: false });
-    items.push({ at: "15:00", intent: "물 한 잔 같이 마시기", why: "오후엔 물을 자주 잊으니까", rule: "water_nudge", done: false });
-    items.push({ at: "20:00", intent: "오늘 밥 얘기하기", why: "하루를 가볍게 정리하려고", rule: null, done: false });
+    items.push({ at: "13:30", intent: "점심 챙겨 주기", why: "점심 잘 먹었는지 궁금하니까", rule: "meal_lunch_nudge", done: false });
+    items.push({ at: "15:00", intent: "물 한 잔 같이 마시기", why: "오후엔 물 마시는 걸 놓치기 쉬워서", rule: "water_nudge", done: false });
+    items.push({ at: "20:00", intent: "오늘 밥 얘기하기", why: "오늘 먹은 걸 같이 돌아보려고", rule: null, done: false });
   } else {
-    items.push({ at: "09:00", intent: "할 일 하나 같이 고르기", why: "작게 시작하면 끝까지 가니까", rule: null, done: false });
+    items.push({ at: "09:00", intent: "할 일 하나 같이 고르기", why: "하나만 골라 두면 시작하기 쉬우니까", rule: null, done: false });
     items.push({ at: "21:00", intent: "오늘 하루 물어보기", why: "잘한 걸 하나 찾아 주고 싶어", rule: null, done: false });
   }
   return items.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 4);

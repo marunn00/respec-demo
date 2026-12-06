@@ -128,13 +128,13 @@ export function describeCommitments(c: WeeklyRecapDto["commitments"]): {
   if (c.total === 0) {
     return {
       headline: "아직 함께 정한 약속이 없어요",
-      note: "펫과의 대화에서 작은 약속 하나를 골라 가볍게 시작해 보세요.",
+      note: "펫과 이야기하다 약속을 하나 잡아 보세요.",
     };
   }
   if (c.kept > 0 && c.missed === 0) {
     return {
       headline: `이번 주 약속 ${c.kept}건을 차분히 지켰어요`,
-      note: c.active > 0 ? `지금 이어가고 있는 약속도 ${c.active}건 있어요.` : "작은 리듬이 예쁘게 쌓이고 있어요.",
+      note: c.active > 0 ? `지금 이어가고 있는 약속도 ${c.active}건 있어요.` : "지금 진행 중인 약속은 없어요.",
     };
   }
   if (c.kept === 0 && c.missed > 0) {
@@ -174,7 +174,7 @@ export function resolveSuggestionAction(key: WeeklyRecapDto["suggestionKey"]): {
     case "collectible":
       return { lampLabel: "섬 산책 · 도감", ctaLabel: "별숲 도감 구경하기", icon: "leaf" };
     default:
-      return { lampLabel: "이번 주 리듬", ctaLabel: "펫과 가볍게 안부 나누기", icon: "heart" };
+      return { lampLabel: "이번 주", ctaLabel: "펫에게 안부 묻기", icon: "heart" };
   }
 }
 

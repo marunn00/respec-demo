@@ -64,12 +64,12 @@ export function sajuAnswer(
   const focus = f.yongshinMatch
     ? "미뤄 둔 일이나 중요한 결정을 밀고 나가기 좋대."
     : f.missingMatch
-      ? "평소 부족한 기운이 채워져서 컨디션이 한결 부드러울 거야."
+      ? "평소 부족한 기운이 채워지는 날이래. 하고 싶던 일 하나 해 보자."
       : "꼭 끝내고 싶은 일 하나만 깔끔하게 마무리해 보자.";
   const caution =
     f.dayBranchRelation === "일정 변수 챙기기 좋은 날"
       ? "약속이나 이동 시간이 바뀔 수 있으니 여유 있게 잡아 둬."
-      : f.dayBranchRelation === "대인 호흡이 잘 맞는 날"
+      : f.dayBranchRelation === "사람 만나기 좋은 날"
         ? "조심할 건 크게 없어. 먼저 안부를 건네 보면 더 좋아."
         : "한꺼번에 여러 일을 벌이지만 않으면 괜찮아.";
   const asksCaution = /(조심|주의|피해|나쁜|안 좋)/.test(question);
