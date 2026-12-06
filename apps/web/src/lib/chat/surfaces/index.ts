@@ -2,9 +2,11 @@ import type { ChatActionDto, ChatComponentDto, ChatSuggestionDto, ChatSurfaceDto
 import type { DailyFortuneSummary } from "../../sajuMeta";
 import type { MealDraft } from "../../meal/ai";
 import type { WeatherFacts } from "../../weather/petCopy";
-import { conditionKo, outfitFor } from "../../weather/mapping";
+import { conditionKo } from "../../weather/mapping";
 import { hoursBetween, todayOf } from "../../weather/service";
 import { kstDateKey, kstHHMM } from "../../life/clock";
+import { shortOutfit, surfaceDate, surfaceKeyword } from "./format";
+import { MEAL_SLOT_LABEL, type MealSlot } from "../../meal/service";
 
 export function makeSurface(id: string, tone: "saju" | "weather" | "meal" | "neutral", components: ChatComponentDto[], data?: ChatSurfaceDto["data"]): ChatSurfaceDto {
   const nested = new Set(components.flatMap(c => "children" in c ? c.children : []));
@@ -17,18 +19,20 @@ function buttons(items: { id: string; label: string; action: ChatActionDto; prim
 export function sajuSurface(input: { id: string; fortune: DailyFortuneSummary; focus: string; caution: string; offset: number; mode?: "today" | "caution" }): ChatSurfaceDto {
   const f = input.fortune;
   const day = input.offset === 1 ? "내일" : input.offset === 2 ? "모레" : "오늘";
+  const dated = input.offset < 0 || input.offset > 2;
   return makeSurface(input.id, "saju", [
-    { id: "title", type: "Text", style: "title", text: `${f.date} · ${f.dayPillar}일` },
-    { id: "theme", type: "Stat", label: "키워드", value: f.theme },
+    { id: "title", type: "Text", style: "title", text: surfaceDate(f.date, "long") },
+    { id: "pillar", type: "Text", style: "caption", text: `${f.dayPillar}일` },
+    { id: "theme", type: "Stat", label: "키워드", value: surfaceKeyword(f.theme) },
     { id: "focus", type: "Stat", label: "잘 맞는 일", value: input.focus },
     { id: "caution", type: "Stat", label: "조심할 것", value: input.caution },
     { id: "nav", type: "Chips", options: [
-      { label: "오늘", action: { name: "show_day", context: { offset: 0 } } },
-      { label: "내일", action: { name: "show_day", context: { offset: 1 } } },
-      { label: "조심할 것", action: { name: "send_message", context: { text: `${day} 조심할 것 알려줘` } } },
-      { label: "자세히", action: { name: "send_message", context: { text: `${day} 운세 자세히 풀어줘` } } },
-    ] },
-  ], { offset: input.offset, mode: input.mode ?? "today" });
+      ...(input.offset !== 0 ? [{ label: "오늘", action: { name: "show_day", context: { offset: 0 } } }] : []),
+      ...(input.offset !== 1 ? [{ label: "내일", action: { name: "show_day", context: { offset: 1 } } }] : []),
+      { label: "조심할 것", action: dated ? { name: "show_date", context: { date: f.date, mode: "caution" } } : { name: "send_message", context: { text: `${day} 조심할 것 알려줘` } } },
+      { label: "자세히", action: dated ? { name: "show_date", context: { date: f.date, mode: "detail" } } : { name: "send_message", context: { text: `${day} 운세 자세히 풀어줘` } } },
+    ].slice(0, 3) },
+  ], { date: f.date, offset: input.offset, mode: input.mode ?? "today" });
 }
 
 export function weatherSurface(id: string, f: WeatherFacts, at: Date): ChatSurfaceDto {
@@ -36,12 +40,12 @@ export function weatherSurface(id: string, f: WeatherFacts, at: Date): ChatSurfa
   const day = todayOf(b, at);
   const hours = hoursBetween(b, at, new Date(at.getTime() + 12 * 3600_000)).filter((_, i) => i % 3 === 0);
   const parts: ChatComponentDto[] = [
-    { id: "title", type: "Text", style: "title", text: `${f.locationName} · 지금 날씨` },
+    { id: "title", type: "Text", style: "title", text: `${f.locationName}, 지금 ${Math.round(b.current.temperatureC)}° ${conditionKo(b.current.condition)}` },
     { id: "now", type: "Stat", label: conditionKo(b.current.condition), value: `${b.current.temperatureC}°C` },
   ];
-  if (hours.length) parts.push({ id: "hours", type: "Timeline", items: hours.map(h => ({ time: kstHHMM(new Date(h.at)), label: `${h.temperatureC}°C · 비 ${h.precipitationProbability}%`, emphasis: h.precipitationProbability >= 60 })) });
-  if (day) parts.push({ id: "range", type: "Stat", label: "최저 / 최고", value: `${day.minC}°C / ${day.maxC}°C` });
-  parts.push({ id: "outfit", type: "Stat", label: "옷차림", value: outfitFor(day?.minC ?? b.current.temperatureC, day?.maxC ?? b.current.temperatureC) });
+  if (hours.length) parts.push({ id: "hours", type: "Timeline", items: hours.map(h => ({ time: kstHHMM(new Date(h.at)), label: `${h.temperatureC}도에 비 ${h.precipitationProbability}%`, emphasis: h.precipitationProbability >= 60 })) });
+  if (day) parts.push({ id: "range", type: "Stat", label: "최저/최고", value: `${day.minC}~${day.maxC}°` });
+  parts.push({ id: "outfit", type: "Stat", label: "옷차림", value: shortOutfit(day?.minC ?? b.current.temperatureC, day?.maxC ?? b.current.temperatureC) });
   if (f.stale) parts.push({ id: "stale", type: "Text", style: "caption", text: "조금 전에 받아 온 예보예요" });
   parts.push(...buttons([{ id: "outing", label: "외출 시간 우산 알림", action: { name: "set_outing_time" } }]));
   return makeSurface(id, "weather", parts);
@@ -59,7 +63,8 @@ export function outingSurface(id: string, f: WeatherFacts | null, at: Date): Cha
 
 export function mealDraftSurface(id: string, draft: MealDraft, opts: { minor: boolean; showKcal: boolean; petId: number; defaultSlot?: string }): ChatSurfaceDto {
   const data: NonNullable<ChatSurfaceDto["data"]> = { slot: draft.slot ?? opts.defaultSlot ?? null };
-  const parts: ChatComponentDto[] = [{ id: "title", type: "Text", style: "title", text: "이렇게 남길까요?" }];
+  const slot = draft.slot ?? opts.defaultSlot;
+  const parts: ChatComponentDto[] = [{ id: "title", type: "Text", style: "title", text: `${slot ? MEAL_SLOT_LABEL[slot as MealSlot] ?? "식사" : "식사"} 기록 초안` }];
   for (const [i, item] of draft.items.entries()) {
     data[`portion_${i}`] = item.portion;
     parts.push({ id: `food_${i}`, type: "Stepper", bind: `portion_${i}`, min: .5, max: 2, step: .5, label: item.name, unit: "인분" });
@@ -82,9 +87,9 @@ export function mealEntrySurface(id: string, petId: number, slot?: string): Chat
 export function commitmentSurface(id: string, c: CommitmentDto): ChatSurfaceDto {
   const parts: ChatComponentDto[] = [
     { id: "title", type: "Text", style: "title", text: c.title },
-    { id: "period", type: "Text", style: "caption", text: `${kstDateKey(new Date(c.windowStart))} ~ ${kstDateKey(new Date(Date.parse(c.windowEnd) - 1))}` },
+    { id: "period", type: "Text", style: "caption", text: `${surfaceDate(kstDateKey(new Date(c.windowStart)))} ~ ${surfaceDate(kstDateKey(new Date(Date.parse(c.windowEnd) - 1)))}` },
   ];
-  if (c.progress) parts.push({ id: "progress", type: "Stat", label: "함께한 기록", value: `${c.progress.done} / ${c.progress.target}` });
+  if (c.progress && c.status !== "proposed") parts.push({ id: "progress", type: "Stat", label: "함께한 기록", value: `${c.progress.done} / ${c.progress.target}` });
   if (["proposed", "accepted", "running", "waiting"].includes(c.status)) parts.push(...buttons([
     ...(c.status === "proposed" ? [{ id: "accept", label: "할래", primary: true, action: { name: "commitment", context: { id: c.id, action: "accept" } } }] : []),
     { id: "snooze", label: "조금 미루기", action: { name: "commitment", context: { id: c.id, action: "snooze" } } },

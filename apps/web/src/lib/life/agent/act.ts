@@ -19,8 +19,7 @@ import { extractMemoryFact } from "../../llm/judge";
 import { randomUUID } from "node:crypto";
 import { contextSuggestions, mealEntrySurface, sajuSurface, weatherSurface } from "../../chat/surfaces";
 import { surfaceFields, type StoredSurface } from "../../chat/surfaces/store";
-import { ELEMENT_ACTION_TIPS } from "../../sajuMeta";
-import { sajuAnswer } from "../sajuVoice";
+import { sajuSurfaceGuidance } from "../sajuVoice";
 
 export interface ActResult {
   tool: AgentAction["tool"];
@@ -78,7 +77,7 @@ export async function act(
       const report = { headline: fortune.theme, sections: [{ title: "오늘의 기운", badge: fortune.dayPillar, body: fortune.advice }] };
       await tx.lifeReading.create({ data: { petId: obs.petId, kind: "saju", sajuJson: JSON.stringify({ saju, dailyFortune: fortune, report }), summaryText: fortune.advice, rewarded: false, createdAt: at } });
       card = sajuCard({ report, summaryText: fortune.advice, fortune });
-      stored.surface = sajuSurface({ id: surfaceId, fortune, focus: ELEMENT_ACTION_TIPS[saju.yongshin].split(",")[0].trim(), caution: sajuAnswer(saju, fortune, "조심", at).split(/(?<=[.!?])\s+/)[0], offset: 0 });
+      stored.surface = sajuSurface({ id: surfaceId, fortune, ...sajuSurfaceGuidance(saju, fortune, at), offset: 0 });
       action = { ...action, text: sajuMorningLine(fortune) };
     }
     if (contact && action.tool === "send_weather_card" && obs.weather) card = weatherCard(obs.weather, at);

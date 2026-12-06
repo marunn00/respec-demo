@@ -88,6 +88,17 @@ function tipFor(tips: string, at: Date): string {
   return fit[0] ?? list[0] ?? tips;
 }
 
+/** Compact UI copy from the same elements/stage as the spoken reading. */
+export function sajuSurfaceGuidance(saju: Pick<SajuProfile, "yongshin" | "lacking">, f: DailyFortuneSummary, at: Date) {
+  const shortCaution: Record<string, string> = {
+    장생: "한 번에 여러 일을 벌이진 마.", 목욕: "큰 결정은 하루 묵혀 봐.", 관대: "한 번 더 듣고 말하자.",
+    건록: "쉬는 시간도 잡아 둬.", 제왕: "주변 말에도 귀를 기울여 봐.", 쇠: "마감은 여유 있게 잡아.",
+    병: "일정은 꼭 필요한 것만 남겨.", 사: "새 일은 내일로 미뤄도 돼.", 묘: "돈 쓰는 건 한 번 더 생각해.",
+    절: "미련 남는 약속은 정리해.", 태: "실행은 작게만 해 봐.", 양: "서두르지 말고 준비부터 해.",
+  };
+  return { focus: tipFor(ELEMENT_ACTION_TIPS[saju.yongshin ?? saju.lacking], at).replace(/·/g, "이나 "), caution: shortCaution[f.twelveStage] ?? "한 번에 여러 일을 벌이진 마." };
+}
+
 /**
  * Direct answer to a saju question from the deterministic reading (QA P1-4). The shape follows the
  * question: a quick "오늘 어때", a fuller "풀이", or "조심할 거". 반말, ≤3 short sentences, no numbers.

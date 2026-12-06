@@ -24,5 +24,5 @@ export async function persistDialogue(userId: number, petId: number, message: st
     stored = await buildReplySurface(userId, petId, { intent: "commitment_offer", commitment, at });
     await prisma.chatMessage.update({ where: { id: outcome.answer.id }, data: { surfaceJson: JSON.stringify(stored) } });
   }
-  return { messageId: outcome.answer.id, ...surfaceFields(stored) };
+  return { messageId: outcome.answer.id, userMessageId: outcome.owner.id, ...surfaceFields(stored) };
 }

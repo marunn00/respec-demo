@@ -5,6 +5,7 @@ import { getUserPet } from "../pets";
 import { runPetDialogue } from "../llm/agent";
 import { splitReplyParts } from "../llm/templates";
 import { addWater, saveMeal } from "../meal/service";
+import type { MealDraft } from "../meal/ai";
 import { recordMealSavedMessage } from "../life/chatCards";
 import { changeCommitment } from "../life/commitments";
 import { sajuAnswer } from "../life/sajuVoice";
@@ -13,6 +14,8 @@ import { buildReplySurface, sajuForUser, weatherFactsFor } from "./surfaces/repl
 import { contextSuggestions, makeSurface, outingSurface } from "./surfaces";
 import { readSurface, surfaceFields, type StoredSurface } from "./surfaces/store";
 import type { ChatActionDto } from "../contracts";
+import { getChatRoomHome } from "./room-home";
+import { surfaceDate } from "./surfaces/format";
 
 const ACTIONS = ["send_message", "show_day", "set_outing_time", "log_water", "submit", "commitment", "open_sheet"];
 function object(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
@@ -21,13 +24,15 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
   const requested = typeof body.action === "string" ? { name: body.action } : object(body.action);
   const name = requested.name;
   if (typeof name !== "string" || !ACTIONS.includes(name)) throw new ApiError(400, "unknown_action");
-  if (!Number.isSafeInteger(body.messageId) || Number(body.messageId) <= 0) throw new ApiError(400, "invalid_surface");
+  if (body.messageId !== undefined && (!Number.isSafeInteger(body.messageId) || Number(body.messageId) <= 0)) throw new ApiError(400, "invalid_surface");
   const pet = await prisma.pet.findFirst({ where: { id: petId, userId }, include: { user: true, mealProfile: true } });
   if (!pet) throw new ApiError(404, "pet_not_found");
-  const source = await prisma.chatMessage.findFirst({ where: { id: Number(body.messageId), petId, role: "assistant" } });
+  const source = body.messageId !== undefined
+    ? await prisma.chatMessage.findFirst({ where: { id: Number(body.messageId), petId, role: "assistant" } })
+    : typeof body.surfaceId === "string" ? await prisma.chatMessage.findFirst({ where: { petId, role: "assistant", surfaceJson: { contains: `"surfaceId":"${body.surfaceId}"` } } }) : null;
   const stored = readSurface(source?.surfaceJson);
   if (!source || !stored) throw new ApiError(400, "invalid_surface");
-  const data = { ...stored.surface.data, ...object(requested.context), ...object(body.data) };
+  const data = { ...stored.surface.data, ...object(body.data), ...object(requested.context) };
   const visible = surfaceFields(stored).surface;
   if (visible ? stored.surface.surfaceId !== body.surfaceId : body.surfaceId && stored.surface.surfaceId !== body.surfaceId) throw new ApiError(400, "invalid_surface");
   const at = now();
@@ -48,14 +53,19 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
   if (name === "log_water" && pet.category !== "meal") throw new ApiError(400, "not_meal_pet");
   if (name === "commitment" && (stored.payload?.kind !== "commitment" || data.id !== stored.payload.id || !["accept", "snooze", "cancel"].includes(String(data.action)))) throw new ApiError(400, "invalid_commitment_action");
   if (name === "open_sheet" && !["meal", "weather", "saju", "pet", "today", "collection", "gift", "clash"].includes(String(data.sheet))) throw new ApiError(400, "invalid_sheet");
+  let pendingDraft: MealDraft | undefined;
+  if (stored.payload?.kind === "meal_draft") {
+    if (!["breakfast", "lunch", "dinner", "snack"].includes(String(data.slot))) throw new ApiError(400, "invalid_meal_form");
+    pendingDraft = { ...stored.payload.draft, slot: data.slot as MealDraft["slot"], items: stored.payload.draft.items.map((item, i) => {
+      const portion = data[`portion_${i}`];
+      if (typeof portion !== "number" || ![.5, 1, 1.5, 2].includes(portion)) throw new ApiError(400, "invalid_portion");
+      return { ...item, portion: portion as typeof item.portion };
+    }) };
+  }
   let meal: { slot: string; items: { code: string; portion: number; sure: boolean }[] } | undefined;
   if (name === "submit") {
-    if (data.formId !== "meal_draft" || stored.payload?.kind !== "meal_draft" || pet.category !== "meal" || !["breakfast", "lunch", "dinner", "snack"].includes(String(data.slot))) throw new ApiError(400, "invalid_meal_form");
-    meal = { slot: String(data.slot), items: stored.payload.draft.items.map((item, i) => {
-      const portion = data[`portion_${i}`] ?? stored.surface.data?.[`portion_${i}`];
-      if (typeof portion !== "number" || ![.5, 1, 1.5, 2].includes(portion)) throw new ApiError(400, "invalid_portion");
-      return { code: item.code, portion, sure: item.sure };
-    }) };
+    if (data.formId !== "meal_draft" || !pendingDraft || pet.category !== "meal") throw new ApiError(400, "invalid_meal_form");
+    meal = { slot: String(pendingDraft.slot), items: pendingDraft.items.map(item => ({ code: item.code, portion: item.portion, sure: item.sure })) };
     if (!meal.items.length) throw new ApiError(400, "empty_meal");
   }
   const claimed = await runSqliteTx(async tx => {
@@ -88,7 +98,7 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
         const { saju, fortune } = sajuForUser(pet.user, offset, at);
         const day = offset === 0 ? "오늘" : offset === 1 ? "내일" : offset === 2 ? "모레" : "그날";
         reply = sajuAnswer(saju, fortune, "", at, day);
-        userLine = `${fortune.date} 운세`; label = "그날의 기운을 봤어요";
+        userLine = `${surfaceDate(fortune.date)} 운세`; label = "그날의 기운을 봤어요";
         next = await buildReplySurface(userId, petId, { intent: "generate_reading", offset, at });
       } else if (name === "set_outing_time") {
         const time = data.outing_time ?? data.time;
@@ -110,6 +120,10 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
         const water = await addWater(userId, petId, undefined);
         reply = "물 한 잔 기록했어."; userLine = "물 한 잔 기록"; label = "물 한 잔 기록했어요";
         next = { surface: makeSurface(randomUUID(), "meal", [{ id: "title", type: "Text", style: "title", text: "물 기록했어요" }, { id: "total", type: "Stat", label: "오늘 마신 물", value: `${water.totalMl}mL` }]), suggestions: contextSuggestions(pet.category, name, petId) };
+        if (pendingDraft) {
+          next = await buildReplySurface(userId, petId, { intent: "meal_draft", draft: pendingDraft, at });
+          if (next.payload?.kind === "meal_draft" && stored.payload?.kind === "meal_draft") next.payload.photoPath = stored.payload.photoPath;
+        }
       } else if (name === "commitment") {
         const commitment = await changeCommitment(userId, petId, Number(data.id), String(data.action), at);
         reply = data.action === "accept" ? `${commitment.title}, 같이 해 보자.` : data.action === "snooze" ? "하루 미뤘어. 네 속도로 하자." : "이 약속은 여기서 멈출게.";
@@ -117,7 +131,7 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
         label = data.action === "accept" ? "약속했어요" : data.action === "snooze" ? "조금 미뤘어요" : "여기서 멈췄어요";
         next = await buildReplySurface(userId, petId, { intent: "commitment_updated", commitment, at });
       } else if (name === "open_sheet") {
-        clientAction = { name, context: { ...data, petId } };
+        clientAction = { name, context: { ...data, petId, ...(pendingDraft ? { draft: pendingDraft } : {}) } };
         userLine = `${data.sheet === "meal" ? "식사 기록" : data.sheet === "weather" ? "시간별 예보" : "자세한 내용"} 열기`;
         reply = data.sheet === "meal" ? "먹은 음식을 골라줘." : data.sheet === "weather" ? "시간별 예보를 같이 보자." : "풀이를 같이 펼쳐 보자.";
         label = "화면을 열었어요";
@@ -144,8 +158,13 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
   }
 
   async function finish(result: object, caption: string) {
+    if (pendingDraft) {
+      stored!.surface.data = { ...stored!.surface.data, slot: pendingDraft.slot };
+      pendingDraft.items.forEach((item, i) => { stored!.surface.data![`portion_${i}`] = item.portion; });
+    }
+    if (name === "set_outing_time" && stored!.surface.data && (data.outing_time || data.time)) stored!.surface.data.outing_time = String(data.outing_time ?? data.time);
     stored!.surface.resolved = { label: caption, at: at.toISOString() };
-    const response = { ...result, sourceMessageId: source!.id, sourceSurface: surfaceFields(stored).surface, sourceResolved: stored!.surface.resolved };
+    const response = { ...result, sourceMessageId: source!.id, sourceSurfaceId: stored!.surface.surfaceId, sourceSurface: surfaceFields(stored).surface, sourceResolved: stored!.surface.resolved, home: await getChatRoomHome(userId, petId, at) };
     await runSqliteTx(async tx => {
       await tx.chatMessage.update({ where: { id: source!.id }, data: { surfaceJson: JSON.stringify(stored) } });
       await tx.agentEvent.update({ where: { dedupeKey: key }, data: { result: "completed", reason: caption, payloadJson: JSON.stringify(response) } });

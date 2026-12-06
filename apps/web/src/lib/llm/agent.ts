@@ -32,6 +32,7 @@ import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type Memor
 import { PET_VOICE_RULE, PET_VOICE_RULE_SHORT, tamePetText, toBanmal } from "./voice";
 import { cellOf, readCachedWeather } from "../weather/service";
 import { isWeatherQuestion, weatherAnswer, weatherCard } from "../weather/petCopy";
+import { futureWeatherReply } from "../chat/surfaces/room";
 import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../life/sajuVoice";
 import type { MealDraft } from "../meal/ai";
 import { runMealDialogueTurn } from "../meal/dialogue";
@@ -338,6 +339,7 @@ export interface PetDialogueResult {
   /** 식단 펫: 저장 전 음식 인식 초안 (사용자가 패널에서 확인 후 저장) */
   mealDraft?: MealDraft | null;
   messageId?: number;
+  userMessageId?: number;
   surface?: ChatSurfaceDto | null;
   resolved?: ChatSurfaceDto["resolved"];
   suggestions?: ChatSuggestionDto[];
@@ -964,14 +966,16 @@ export async function runPetDialogue(
       ? { locationName: pet.user.locationName, outingTime: pet.user.outingTime, bundle: cached.bundle, stale: cached.stale }
       : null;
     const at = clockNow();
-    const answer = weatherAnswer(message, facts, at);
-    const card = facts ? weatherCard(facts, at) : null;
-    const sent = await persistDialogue(userId, petId, message, answer, card ? "오늘 날씨" : null, card, { intent: "weather_answer" });
+    const answer = /주말/.test(message) ? futureWeatherReply(facts, at, true) : weatherAnswer(message, facts, at);
+    const future = /내일|주말/.test(message);
+    const card = facts && !future ? weatherCard(facts, at) : null;
+    const badge = facts ? /주말/.test(message) ? "주말 날씨" : future ? "내일 날씨" : "오늘 날씨" : null;
+    const sent = await persistDialogue(userId, petId, message, answer, badge, card, { intent: "weather_answer" });
     return {
       ok: true,
       reply: answer,
       replyParts: splitReplyParts(answer),
-      factBadge: card ? "오늘 날씨" : null,
+      factBadge: badge,
       ...sent,
       intent: "weather_answer",
       source: "template",
