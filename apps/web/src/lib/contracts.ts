@@ -205,6 +205,11 @@ export interface PetActivityDto {
   /** Optional one-line inner thought (반말, ≤24 chars) */
   thought?: string | null;
   source: "agent" | "rules";
+  /** v4: short spoken line for pet-to-pet ping-pong (반말, ≤20 chars, no emoji). */
+  dialogueLine?: string | null;
+  /** v4: shared plan between pets (BE-1 society). */
+  sharedPlanId?: number | null;
+  role?: string | null;
 }
 
 export interface PetNeedsDto {
