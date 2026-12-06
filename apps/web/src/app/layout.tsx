@@ -16,7 +16,7 @@ import "../styles/layout.css";
 
 export const metadata: Metadata = {
   title: "re:spec",
-  description: "먼저 말을 거는 AI 펫들이 사는 작은 섬 마을. 사주와 식단을 함께 챙겨요.",
+  description: "먼저 말을 거는 AI 펫들이 사는 작은 섬 마을. 사주·식단·날씨를 함께 챙겨요.",
   applicationName: "re:spec",
   appleWebApp: {
     capable: true,
