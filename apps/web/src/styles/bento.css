@@ -447,28 +447,46 @@ html[data-vt="back"]::view-transition-new(root) {
 }
 
 /* ───── v5: pet tiles = one mood word, what it's doing, the next plan; no meters ───── */
-/* v5: pets are rows in one list (dividers), not a stack of cards */
-.rs-bento__pets { gap: 0; padding: 0 16px; border-radius: var(--r-md); background: var(--surface); }
+/* v5.1: one status card per pet: who / doing / thought, a pip gauge line, the next plan */
+.rs-bento__pets { gap: 8px; }
 .rs-bento__pet,
 .rs-bento .rs-bento__pet {
   display: flex;
-  flex-direction: row;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 12px;
-  padding: 12px 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  overflow: visible;
+  padding: 16px;
+  border-radius: var(--r-md);
+  background: var(--surface);
 }
-.rs-bento__pet + .rs-bento__pet { border-top: 1px solid var(--line); }
+.rs-bento__pet-top { display: flex; align-items: flex-start; gap: 8px; }
+.rs-bento__pet-top .rs-bento__pet-main { flex: 1 1 auto; align-items: center; }
+.rs-bento__pet-name small { color: var(--muted); }
+.rs-bento__pet-name .rs-bento__mood { margin-left: auto; color: var(--pet-color); }
+.rs-bento__pet-doing { display: inline-flex; align-items: center; gap: 6px; }
+.rs-bento__thought { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-pips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.rs-pips__item { display: flex; align-items: center; gap: 4px; color: var(--ink-2); min-width: 0; }
+.rs-pips__bar { display: flex; gap: 2px; flex: 1 1 auto; }
+.rs-pips__bar i { flex: 1 1 0; height: 8px; max-width: 8px; background: var(--line-2); }
+.rs-pips__bar i.is-on { background: var(--pet-color); }
+.rs-pips__item.is-low { color: var(--accent-ink, var(--muted)); }
+.rs-pips__item.is-low .rs-pips__bar i.is-on { background: var(--accent); }
 .rs-bento__pet-main { flex: 1 1 auto; align-items: flex-start; }
 .rs-bento__pet-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rs-bento__pet-name { display: flex; align-items: baseline; gap: 8px; }
 .rs-bento__mood { color: var(--pet-color); font-weight: 650; }
 .rs-bento__pet-doing { color: var(--ink-2); font-size: var(--fs-13); }
 .rs-bento__left { font-style: normal; color: var(--muted); margin-left: 6px; }
-.rs-bento__next { font-size: var(--fs-12); color: var(--muted); }
+.rs-bento__next { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--muted); }
 .rs-bento__talk {
   flex: none;
   align-self: center;
@@ -485,3 +503,5 @@ html[data-vt="back"]::view-transition-new(root) {
 }
 .rs-bento__talk:hover { background: var(--surface-2); color: var(--ink); }
 .rs-bento__talk:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rs-bento__pet-top .rs-bento__pet-text { flex: 1 1 auto; }
+.rs-bento__pet .rs-activity__pulse { background: var(--pet-color); }

@@ -446,7 +446,7 @@ html[data-shell="electron"][data-titlebar="hidden"] .rs-titlebar {
 
 /* inner cards stay solid on the glass panels so text keeps its contrast */
 @media (min-width: 600px) {
-  .rs-bento__pets,
+  .rs-bento__pet,
   .rs-bento__news,
   .rs-bento__today .rs-todaycard,
   .rs-group,
