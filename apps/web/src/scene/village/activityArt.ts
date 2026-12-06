@@ -466,13 +466,13 @@ function makeBubbleMeasure(ctx: CanvasRenderingContext2D, font: string): (s: str
 }
 
 /** Crisp cream speech bubble for pet-to-pet dialogueLine ping-pong. */
-export function paintDialogueBubble(text: string): HTMLCanvasElement {
+export function paintDialogueBubble(text: string, maxLinePx = BUBBLE_MAX_LINE_PX): HTMLCanvasElement {
   void ensurePixelFontLoaded();
   const cv = document.createElement("canvas");
   const ctx = cv.getContext("2d")!;
   const font = buildBubbleFont();
   const measureWidth = makeBubbleMeasure(ctx, font);
-  const lines = wrapBubbleLines(text, measureWidth, BUBBLE_MAX_LINE_PX, 3);
+  const lines = wrapBubbleLines(text, measureWidth, maxLinePx, 3);
   const lineWidths = lines.map((line) => Math.max(1, Math.ceil(measureWidth(line))));
   const maxLineW = Math.max(24, ...lineWidths);
   const rawW = maxLineW + BUBBLE_PAD_X * 2 + 2;
@@ -507,13 +507,13 @@ export function paintDialogueBubble(text: string): HTMLCanvasElement {
 }
 
 /** Cloud-shaped thought bubble with crisp Galmuri11 Korean text wrapped onto integer pixels. */
-export function paintThought(text: string): HTMLCanvasElement {
+export function paintThought(text: string, maxLinePx = BUBBLE_MAX_LINE_PX): HTMLCanvasElement {
   void ensurePixelFontLoaded();
   const cv = document.createElement("canvas");
   const ctx = cv.getContext("2d")!;
   const font = buildBubbleFont();
   const measureWidth = makeBubbleMeasure(ctx, font);
-  const lines = wrapBubbleLines(text, measureWidth, BUBBLE_MAX_LINE_PX, 3);
+  const lines = wrapBubbleLines(text, measureWidth, maxLinePx, 3);
   const lineWidths = lines.map((line) => Math.max(1, Math.ceil(measureWidth(line))));
   const maxLineW = Math.max(24, ...lineWidths);
   const rawW = maxLineW + BUBBLE_PAD_X * 2 + 2;

@@ -241,9 +241,14 @@ describe("Galmuri11 pixel bubble text metrics & integer wrapping", () => {
     drawCalls = [];
     const speechSingle = paintDialogueBubble("한 장만 더 읽자");
     const speechLong = paintDialogueBubble("한 장만 더 읽자! 간이 딱 맞아");
+    const speechNarrow = paintDialogueBubble("간이 딱 맞아! 오늘 날씨 딱이야", 96);
+    const thoughtNarrow = paintThought("간이 딱 맞아! 오늘 날씨 딱이야", 96);
     const speechCalls = [...drawCalls];
     expect(speechSingle.width % 2).toBe(0);
     expect(speechLong.width % 2).toBe(0);
+    expect(speechNarrow.width % 2).toBe(0);
+    expect(speechNarrow.width).toBeLessThanOrEqual(96 + BUBBLE_PAD_X * 2 + 4);
+    expect(thoughtNarrow.width).toBeLessThanOrEqual(96 + BUBBLE_PAD_X * 2 + 4);
     expect(speechLong.height).toBeGreaterThan(speechSingle.height);
     for (const c of speechCalls) {
       expect(c.font).toMatch(/^400 12px /);

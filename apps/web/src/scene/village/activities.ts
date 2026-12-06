@@ -6,6 +6,8 @@
 import * as THREE from "three";
 import type { PetActivityKind, VillagePetInput } from "../../lib/contracts";
 import {
+  BUBBLE_MAX_LINE_PX,
+  BUBBLE_PAD_X,
   getPixelFontVersion,
   nearestTexture,
   paintDialogueBubble,
@@ -199,8 +201,10 @@ export function resolveBubbleOverlaps(
     const orig = boxes[idx];
     const w = base.right - base.left;
     const h = base.bottom - base.top;
-    const clampX = (x: number) => Math.max(minX, Math.min(Math.max(minX, maxX - w), x));
-    const clampY = (y: number) => Math.max(minY, Math.min(Math.max(minY, maxY - h), y));
+    const clampX = (x: number) =>
+      w > maxX - minX ? (minX + maxX - w) / 2 : Math.max(minX, Math.min(maxX - w, x));
+    const clampY = (y: number) =>
+      h > maxY - minY ? (minY + maxY - h) / 2 : Math.max(minY, Math.min(maxY - h, y));
 
     let chosen: Rect = base;
     if (!isFree(base, placed)) {
@@ -413,7 +417,7 @@ function pixelSprite(t: THREE.Texture, unit: number, opts: { anchorBottom?: bool
 
 let nextBubbleGroupId = 1;
 const activeClampBubbles = new Set<EmoteBubble>();
-const activeDialogueBubbles = new Map<THREE.Sprite, number>();
+const activeDialogueBubbles = new Map<THREE.Sprite, { id: number; setMaxLinePx: (px: number) => void }>();
 
 /** Emote bubble + optional thought line floating over a pet. */
 export class EmoteBubble {
@@ -423,6 +427,7 @@ export class EmoteBubble {
   private emoteId: string | null = null;
   private thoughtText: string | null = null;
   private thoughtFontVer = -1;
+  private maxLinePx = BUBBLE_MAX_LINE_PX;
   private suppressed = false;
   readonly lastAnchor = new THREE.Vector3();
   private t = Math.random() * 4;
@@ -437,13 +442,19 @@ export class EmoteBubble {
     if (this.emote) this.emote.visible = !on;
   }
 
+  setMaxLinePx(px: number): void {
+    if (px === this.maxLinePx) return;
+    this.maxLinePx = px;
+    if (this.thoughtText) this.paintThoughtSprite(this.thoughtText);
+  }
+
   private paintThoughtSprite(text: string): void {
     if (this.thought) {
       this.thought.removeFromParent();
       this.thought.material.map?.dispose();
       this.thought.material.dispose();
     }
-    this.thought = pixelSprite(nearestTexture(paintThought(text)), this.unit, { anchorBottom: true, overlay: true });
+    this.thought = pixelSprite(nearestTexture(paintThought(text, this.maxLinePx)), this.unit, { anchorBottom: true, overlay: true });
     this.thought.center.set(0.5, 0);
     this.thought.visible = !this.suppressed;
     this.parent.add(this.thought);
@@ -737,6 +748,7 @@ interface DialogueSlot {
   sprite: THREE.Sprite | null;
   text: string | null;
   fontVer: number;
+  maxLinePx: number;
   lastSpeakerId: number | null;
   elapsed: number;
 }
@@ -781,7 +793,7 @@ export class DialogueCoordinator {
       activeKeys.add(pair.key);
       let slot = this.slots.get(pair.key);
       if (!slot) {
-        slot = { sprite: null, text: null, fontVer: -1, lastSpeakerId: null, elapsed: 0 };
+        slot = { sprite: null, text: null, fontVer: -1, maxLinePx: BUBBLE_MAX_LINE_PX, lastSpeakerId: null, elapsed: 0 };
         this.slots.set(pair.key, slot);
       }
       slot.elapsed += dt;
@@ -827,11 +839,24 @@ export class DialogueCoordinator {
           slot.sprite.material.map?.dispose();
           slot.sprite.material.dispose();
         }
-        slot.sprite = pixelSprite(nearestTexture(paintDialogueBubble(line)), this.unit, { anchorBottom: true, overlay: true });
-        slot.sprite.center.set(0.5, 0);
-        slot.sprite.renderOrder = 32;
-        this.parent.add(slot.sprite);
-        activeDialogueBubbles.set(slot.sprite, nextBubbleGroupId++);
+        const curSlot = slot;
+        const lineForSlot = line;
+        const unit = this.unit;
+        const sprite = pixelSprite(nearestTexture(paintDialogueBubble(line, curSlot.maxLinePx)), unit, { anchorBottom: true, overlay: true });
+        sprite.center.set(0.5, 0);
+        sprite.renderOrder = 32;
+        this.parent.add(sprite);
+        activeDialogueBubbles.set(sprite, {
+          id: nextBubbleGroupId++,
+          setMaxLinePx(px: number) {
+            if (px === curSlot.maxLinePx || !curSlot.sprite) return;
+            curSlot.maxLinePx = px;
+            curSlot.sprite.material.map?.dispose();
+            curSlot.sprite.material.map = nearestTexture(paintDialogueBubble(lineForSlot, px));
+            curSlot.sprite.material.needsUpdate = true;
+          },
+        });
+        slot.sprite = sprite;
         slot.text = line;
         slot.fontVer = fontVer;
       }
@@ -894,29 +919,38 @@ export function clampBubblesToViewport(
   dpr: number,
   chimneys: readonly THREE.Vector3[]
 ): void {
-  const rawGroups: { id: number; priority: number; sprites: THREE.Sprite[] }[] = [];
-  activeClampBubbles.forEach((b) => {
-    const list = b.getClampSprites();
-    if (list.length) rawGroups.push({ id: b.id, priority: 1, sprites: list });
-  });
-  activeDialogueBubbles.forEach((id, s) => {
-    if (s.visible) rawGroups.push({ id, priority: 2, sprites: [s] });
-  });
-  if (!rawGroups.length) return;
-
   const e = camera.matrixWorld.elements;
   camRight.set(e[0], e[1], e[2]).normalize();
   camUp.set(e[4], e[5], e[6]).normalize();
   const cssPerWorld = pipe.k / Math.max(1e-5, pipe.texel * dpr);
   const worldPerCss = 1 / Math.max(1e-5, cssPerWorld);
+  const clampInsets = insets.right > 0 ? { ...insets, right: insets.right + 14 } : insets;
+  const availWidthCss = Math.max(96, width - clampInsets.left - clampInsets.right - 20);
+  const rawMaxLine = Math.max(
+    72,
+    Math.min(BUBBLE_MAX_LINE_PX, Math.floor(availWidthCss / Math.max(1e-5, cssPerWorld)) - BUBBLE_PAD_X * 2 - 4)
+  );
+  const targetMaxLinePx = Math.max(72, Math.floor(rawMaxLine / 4) * 4);
+
+  const rawGroups: { id: number; priority: number; sprites: THREE.Sprite[] }[] = [];
+  activeClampBubbles.forEach((b) => {
+    b.setMaxLinePx(targetMaxLinePx);
+    const list = b.getClampSprites();
+    if (list.length) rawGroups.push({ id: b.id, priority: 1, sprites: list });
+  });
+  activeDialogueBubbles.forEach((meta, s) => {
+    if (s.visible) {
+      meta.setMaxLinePx(targetMaxLinePx);
+      rawGroups.push({ id: meta.id, priority: 2, sprites: [s] });
+    }
+  });
+  if (!rawGroups.length) return;
 
   const chimneyCss: { x: number; y: number }[] = [];
   for (const ch of chimneys) {
     tmpProj.set(ch.x + 0.15, ch.y + 0.55, ch.z).project(camera);
     if (tmpProj.z <= 1) chimneyCss.push(pipe.ndcToCss(tmpProj.x, tmpProj.y, dpr));
   }
-
-  const clampInsets = insets.right > 0 ? { ...insets, right: insets.right + 14 } : insets;
 
   const projected: { vis: THREE.Sprite[]; box: BubbleLayoutBox }[] = [];
   for (const grp of rawGroups) {
