@@ -226,6 +226,7 @@ export class VillageWorld {
   ambient: AmbientLife | null = null;
 
   private season: Season = "spring";
+  private festivalId: string | null = null;
   private windKmh = 8;
   private snowCover = 0;
   private thunder = 0;
@@ -312,8 +313,20 @@ export class VillageWorld {
     this.nature = buildNature(layout, this.uniforms, { veggies: this.props.veggies });
     this.ambient = new AmbientLife(layout);
     this.splash.setHeightMap(this.terrain.heightMap, layout.size);
+    this.terrain.setSeason(this.season);
+    this.nature.setSeason(this.season);
+    this.props.setSeason(this.season, this.festivalId);
     this.content.add(this.terrain.group, this.props.group, this.nature.group, this.ambient.group);
     if (this.current) this.applyPalette(this.current);
+  }
+
+  setSeason(s: { season: Season; solarTermKey: string; festivalId: string | null }): void {
+    this.season = s.season;
+    this.festivalId = s.festivalId;
+    this.terrain?.setSeason(s.season);
+    this.nature?.setSeason(s.season);
+    this.props?.setSeason(s.season, s.festivalId);
+    void s.solarTermKey;
   }
 
   clear(): void {

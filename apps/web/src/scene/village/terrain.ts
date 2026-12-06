@@ -3,6 +3,7 @@
  * per-vertex AO), stairs, bridges, and the stylised pixel water surface with shore foam.
  */
 import * as THREE from "three";
+import type { Season } from "../../lib/contracts";
 import { hash2, VILLAGE_SIZE, type TileKind, type VillageLayout } from "./layout";
 import { ATLAS, cellUv, getBuildTexture, getTerrainAtlas, pathCell, sandCell } from "./pixelArt";
 import { patchWorldMaterial, type WorldUniforms } from "./worldShader";
@@ -77,6 +78,7 @@ export interface TerrainBuild {
   group: THREE.Group;
   waterMaterial: THREE.ShaderMaterial;
   heightMap: THREE.DataTexture;
+  setSeason(season: Season): void;
   dispose(): void;
 }
 
@@ -398,6 +400,10 @@ export function buildTerrain(layout: VillageLayout, uniforms: WorldUniforms, emp
     group,
     waterMaterial,
     heightMap,
+    setSeason(season: Season) {
+      const next = getTerrainAtlas(season);
+      if (terrainMat.map !== next) terrainMat.map = next;
+    },
     dispose() {
       group.traverse((o) => {
         if (o instanceof THREE.Mesh) {

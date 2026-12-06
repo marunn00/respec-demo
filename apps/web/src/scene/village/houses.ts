@@ -4,6 +4,7 @@
  * material; animated bits (windows, lantern glow, smoke, flags, fountain) are returned.
  */
 import * as THREE from "three";
+import type { Season } from "../../lib/contracts";
 import { hash2, HOUSE_D, HOUSE_W, type DecorItem, type VillageLayout, type VillageLot } from "./layout";
 import { getBuildTexture, getWindowGlowMask, paintIcon, pixelTexture, type BuildTex } from "./pixelArt";
 import { gableEnd, gableRoof, MeshBatcher, scaleUv, worldBox, type Tint } from "./batch";
@@ -31,6 +32,8 @@ export interface PropsBuild {
   playBuild(lotId: number, reducedMotion: boolean): Promise<void>;
   /** wind (km/h) for anemometers, weather vanes and windsocks */
   setWind(kmh: number): void;
+  /** Seasonal & Korean festival props in the plaza */
+  setSeason(season: Season, festivalId: string | null): void;
   skipBuild(): void;
   readonly building: boolean;
   hitTargets: THREE.Object3D[];
@@ -383,6 +386,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     // finial + flag
     box("brass", 0.06, 0.9, 0.06, cx + 0.15, y + 3.25, cz + 0.05);
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.39).translate(0.31, 0, 0), flagMat);
+    disposables.push(flag.geometry);
     flag.position.set(cx + 0.18, y + 3.5, cz + 0.05);
     flag.castShadow = true;
     parent.add(flag);
@@ -704,14 +708,232 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     b.done();
   };
 
+  /* ───────── seasonal & festival plaza props ───────── */
+  const festivalGroup = new THREE.Group();
+  festivalGroup.name = "festival-props";
+  group.add(festivalGroup);
+  const baseLights = glows.map((g) => g.sprite.position.clone());
+  const festivalDisposables: { dispose(): void }[] = [];
+  const festivalGlows: { sprite: THREE.Sprite; pool: THREE.Mesh | null; ph: number }[] = [];
+  const festivalFloaters: { obj: THREE.Object3D; baseY: number; ph: number }[] = [];
+  const festivalSteam: { sprite: THREE.Sprite; origin: THREE.Vector3; age: number; life: number }[] = [];
+  let festivalKey = "";
+
+  const clearFestival = () => {
+    festivalGroup.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        if (!o.name.startsWith("batch:")) {
+          const m = o.material as THREE.Material | THREE.Material[];
+          (Array.isArray(m) ? m : [m]).forEach((mm) => mm.dispose());
+        }
+      }
+    });
+    festivalGroup.clear();
+    for (const d of festivalDisposables.splice(0)) d.dispose();
+    festivalGlows.length = 0;
+    festivalFloaters.length = 0;
+    festivalSteam.length = 0;
+  };
+
+  const buildFestival = (season: Season, festivalId: string | null) => {
+    const key = `${season}|${festivalId ?? ""}`;
+    if (key === festivalKey) return;
+    festivalKey = key;
+    clearFestival();
+
+    const fBatch = new MeshBatcher(makeMat);
+    const fBox = (
+      matKey: Key,
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      opts: { rotY?: number; tint?: Tint; shade?: number; rot?: [number, number, number] } = {}
+    ) =>
+      fBatch.add(worldBox(w, h, d), matKey, {
+        position: [x, y, z],
+        rotation: opts.rot ?? [0, opts.rotY ?? 0, 0],
+        tint: opts.tint,
+        shadeBottom: opts.shade,
+      });
+
+    const fGlow = (x: number, y: number, z: number, size: number, color: string, pool = true) => {
+      const mat = new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(x, y, z);
+      sprite.scale.set(size, size, 1);
+      festivalGroup.add(sprite);
+      festivalDisposables.push(mat);
+      let poolMesh: THREE.Mesh | null = null;
+      if (pool) {
+        const pm = new THREE.MeshBasicMaterial({ map: poolTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
+        poolMesh = new THREE.Mesh(poolGeom, pm);
+        poolMesh.position.set(x, surfaceY(layout, x, z) + 0.025, z);
+        poolMesh.scale.set(size * 2.0, 1, size * 2.0);
+        poolMesh.renderOrder = 2;
+        festivalGroup.add(poolMesh);
+        festivalDisposables.push(pm);
+      }
+      festivalGlows.push({ sprite, pool: poolMesh, ph: (x * 2.7 + z * 1.9) % 6.28 });
+    };
+
+    const addSnowman = (x: number, z: number, scarfHex: string, rotY: number) => {
+      const y = surfaceY(layout, x, z);
+      fBox("flat", 0.5, 0.4, 0.5, x, y + 0.2, z, { tint: "#f2f7fc", shade: 0.15, rotY });
+      fBox("flat", 0.36, 0.3, 0.36, x, y + 0.52, z, { tint: "#fbfdff", shade: 0.1, rotY });
+      fBox("flat", 0.38, 0.08, 0.38, x, y + 0.39, z, { tint: scarfHex, rotY });
+      fBox("flat", 0.1, 0.18, 0.06, x + 0.14, y + 0.3, z + 0.16, { tint: scarfHex, rotY });
+      // Carrot nose & coal eyes facing camera
+      fBox("flat", 0.06, 0.06, 0.16, x, y + 0.52, z + 0.22, { tint: "#f08a3c" });
+      fBox("flat", 0.05, 0.05, 0.04, x - 0.08, y + 0.58, z + 0.18, { tint: "#2a2230" });
+      fBox("flat", 0.05, 0.05, 0.04, x + 0.08, y + 0.58, z + 0.18, { tint: "#2a2230" });
+      // Twig arms
+      fBox("flat", 0.26, 0.04, 0.04, x - 0.28, y + 0.28, z, { tint: "#6a4a32", rot: [0, 0, 0.35] });
+      fBox("flat", 0.26, 0.04, 0.04, x + 0.28, y + 0.28, z, { tint: "#6a4a32", rot: [0, 0, -0.35] });
+      // Cozy knit beanie
+      fBox("flat", 0.34, 0.12, 0.34, x, y + 0.72, z, { tint: scarfHex, rotY });
+    };
+
+    if (season === "winter") {
+      addSnowman(1.85, 1.65, "#d84c3a", -0.25);
+      addSnowman(-2.65, 2.25, "#4fa8a8", 0.3);
+    }
+
+    if (festivalId === "first_snow") {
+      // Glowing winter ice lanterns flanking the plaza fountain
+      for (const [lx, lz] of [[-1.35, -0.8], [1.35, -0.8]] as const) {
+        const y = surfaceY(layout, lx, lz);
+        fBox("stoneWall", 0.32, 0.12, 0.32, lx, y + 0.06, lz, { tint: "#c8d8e6" });
+        fBox("flat", 0.26, 0.28, 0.26, lx, y + 0.26, lz, { tint: "#cfefff" });
+        fBox("emissive", 0.14, 0.18, 0.14, lx, y + 0.26, lz, { tint: "#ffe6a8" });
+        fBox("flat", 0.3, 0.07, 0.3, lx, y + 0.43, lz, { tint: "#b0d4ea" });
+        fGlow(lx, y + 0.26, lz, 0.9, "#ffdca0");
+      }
+    } else if (festivalId === "chuseok_lanterns" || festivalId === "daeboreum_moon" || festivalId === "chilseok_milkyway") {
+      // Korean Chuseok lantern arch over north plaza entry + bobbing wish lanterns
+      const ax = 0;
+      const az = -3.05;
+      const ay = surfaceY(layout, ax, az);
+      fBox("plankWall", 0.11, 2.0, 0.11, ax - 1.0, ay + 1.0, az, { tint: "#7a4a32" });
+      fBox("plankWall", 0.11, 2.0, 0.11, ax + 1.0, ay + 1.0, az, { tint: "#7a4a32" });
+      fBox("plankWall", 2.3, 0.1, 0.12, ax, ay + 1.98, az, { tint: "#935a3c" });
+      for (const [lx, col] of [[-0.55, "#ff7b54"], [0, "#ffd86b"], [0.55, "#ff7b54"]] as const) {
+        fBox("flat", 0.03, 0.22, 0.03, ax + lx, ay + 1.82, az, { tint: "#4a3a32" });
+        fBox("emissive", 0.2, 0.26, 0.2, ax + lx, ay + 1.58, az, { tint: col });
+        fBox("flat", 0.24, 0.04, 0.24, ax + lx, ay + 1.72, az, { tint: "#3f539c" });
+        fGlow(ax + lx, ay + 1.58, az, 1.05, col, false);
+      }
+      // Three floating wish lanterns gently bobbing
+      const lanternSpecs: [number, number, number, string][] = [
+        [1.8, 1.65, -1.2, "#ffb36b"],
+        [-1.8, 1.85, 0.5, "#ff876b"],
+        [2.9, 1.55, -1.7, "#ffe082"],
+      ];
+      for (let i = 0; i < lanternSpecs.length; i++) {
+        const [wx, wy, wz, col] = lanternSpecs[i];
+        const g = new THREE.Group();
+        g.position.set(wx, wy, wz);
+        const body = new THREE.Mesh(worldBox(0.24, 0.3, 0.24), new THREE.MeshBasicMaterial({ color: col }));
+        const rim = new THREE.Mesh(worldBox(0.26, 0.05, 0.26), new THREE.MeshBasicMaterial({ color: "#7a3b2a" }));
+        rim.position.y = 0.16;
+        g.add(body, rim);
+        festivalGroup.add(g);
+        festivalFloaters.push({ obj: g, baseY: wy, ph: i * 1.9 });
+        fGlow(wx, wy, wz, 0.85, col, false);
+      }
+    } else if (festivalId === "dongji_patjuk") {
+      // Cozy Dongji red-bean porridge (팥죽) stall on west plaza margin
+      const sx = -2.55;
+      const sz = -1.45;
+      const sy = surfaceY(layout, sx, sz);
+      fBox("plankWall", 1.15, 0.6, 0.6, sx, sy + 0.3, sz, { tint: "#a87e58", shade: 0.25 });
+      fBox("planks", 1.25, 0.07, 0.68, sx, sy + 0.62, sz, { tint: "#e6c69c" });
+      for (const px of [-0.55, 0.55]) fBox("plankWall", 0.08, 1.5, 0.08, sx + px, sy + 0.75, sz - 0.26, { tint: "#7a5236" });
+      fBatch.add(worldBox(1.36, 0.08, 0.85), "awning", { position: [sx, sy + 1.48, sz + 0.02], rotation: [0.22, 0, 0] });
+      // Simmering cauldron + dark-red patjuk + white rice-ball dots (새알심)
+      const potG = new THREE.CylinderGeometry(0.22, 0.18, 0.22, 8);
+      fBatch.add(potG, "flat", { position: [sx - 0.22, sy + 0.76, sz], tint: "#3a3a44" });
+      potG.dispose();
+      fBox("flat", 0.3, 0.04, 0.3, sx - 0.22, sy + 0.86, sz, { tint: "#7a2626" });
+      fBox("flat", 0.06, 0.04, 0.06, sx - 0.26, sy + 0.89, sz - 0.03, { tint: "#fbf6ec" });
+      fBox("flat", 0.06, 0.04, 0.06, sx - 0.17, sy + 0.89, sz + 0.04, { tint: "#fbf6ec" });
+      // Wooden serving bowls
+      for (const bx of [0.22, 0.44]) {
+        fBox("flat", 0.14, 0.08, 0.14, sx + bx, sy + 0.69, sz + 0.1, { tint: "#8c5634" });
+        fBox("flat", 0.1, 0.03, 0.1, sx + bx, sy + 0.74, sz + 0.1, { tint: "#8a2b2b" });
+      }
+      // Warm red lantern + glow + rising steam
+      fBox("emissive", 0.16, 0.22, 0.16, sx + 0.56, sy + 1.24, sz + 0.22, { tint: "#ff9a52" });
+      fGlow(sx + 0.56, sy + 1.24, sz + 0.22, 1.0, "#ff9d5c");
+      for (let i = 0; i < 4; i++) {
+        const smMat = new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0, color: "#fbf6ec" });
+        const sm = new THREE.Sprite(smMat);
+        sm.scale.set(0.22, 0.22, 1);
+        festivalGroup.add(sm);
+        festivalDisposables.push(smMat);
+        festivalSteam.push({ sprite: sm, origin: new THREE.Vector3(sx - 0.22, sy + 0.92, sz), age: (i / 4) * 2.2, life: 2.2 });
+      }
+    } else if (season === "spring" || festivalId === "cherry_blossom" || festivalId === "cherry_blossoms") {
+      // Sakura flower boxes flanking north plaza entry
+      for (const [fx, fz] of [[-1.05, -2.9], [1.05, -2.9]] as const) {
+        const y = surfaceY(layout, fx, fz);
+        fBox("plankWall", 0.56, 0.22, 0.3, fx, y + 0.11, fz, { tint: "#b08458" });
+        fBox("flat", 0.5, 0.16, 0.24, fx, y + 0.26, fz, { tint: "#e898b2" });
+        fBox("flat", 0.2, 0.1, 0.16, fx - 0.1, y + 0.36, fz, { tint: "#ffdfea" });
+        fBox("flat", 0.2, 0.1, 0.16, fx + 0.12, y + 0.34, fz + 0.03, { tint: "#f6bed0" });
+      }
+    } else if (season === "summer" || festivalId === "summer_hydrangea") {
+      // 3D hydrangea planters beside plaza benches
+      for (const [hx, hz, tintA, tintB] of [
+        [1.95, -2.4, "#78a2ff", "#b69cff"],
+        [-2.35, 0.55, "#8cb6ff", "#9cd8ff"],
+      ] as const) {
+        const y = surfaceY(layout, hx, hz);
+        fBox("stoneWall", 0.44, 0.24, 0.44, hx, y + 0.12, hz, { tint: "#d6d4cc" });
+        fBox("flat", 0.38, 0.14, 0.38, hx, y + 0.3, hz, { tint: "#3f7a42" });
+        fBox("flat", 0.24, 0.18, 0.24, hx - 0.07, y + 0.42, hz - 0.05, { tint: tintA });
+        fBox("flat", 0.22, 0.16, 0.22, hx + 0.09, y + 0.4, hz + 0.07, { tint: tintB });
+      }
+    } else if (season === "autumn") {
+      // Harvest pumpkins & persimmons near signpost
+      for (const [px, pz] of [[2.55, -0.95], [-1.9, -2.35]] as const) {
+        const y = surfaceY(layout, px, pz);
+        fBox("planks", 0.42, 0.2, 0.34, px, y + 0.1, pz, { tint: "#c89a62" });
+        fBox("flat", 0.2, 0.16, 0.2, px - 0.08, y + 0.24, pz, { tint: "#e8782c" });
+        fBox("flat", 0.14, 0.12, 0.14, px + 0.1, y + 0.22, pz + 0.04, { tint: "#f2a638" });
+        fBox("flat", 0.04, 0.06, 0.04, px - 0.08, y + 0.34, pz, { tint: "#4a6a32" });
+      }
+    } else if (festivalId === "seollal" || festivalId === "seollal_kite" || festivalId === "new_year_sunrise") {
+      // Korean Seollal kite stand & warm festive lanterns at plaza edge
+      for (const [lx, lz, col] of [[-1.35, -0.8, "#ff7b54"], [1.35, -0.8, "#ffd86b"]] as const) {
+        const y = surfaceY(layout, lx, lz);
+        fBox("plankWall", 0.1, 1.4, 0.1, lx, y + 0.7, lz, { tint: "#7a4a32" });
+        fBox("emissive", 0.2, 0.26, 0.2, lx, y + 1.32, lz, { tint: col });
+        fGlow(lx, y + 1.32, lz, 0.95, col);
+      }
+    }
+
+    fBatch.build(festivalGroup, { castShadow: (k) => k !== "emissive" });
+    apiLights.length = 0;
+    apiLights.push(...baseLights, ...festivalGlows.map((g) => g.sprite.position.clone()));
+  };
+
+  const apiLights: THREE.Vector3[] = [...baseLights];
+
   return {
     group,
-    lights: glows.map((g) => g.sprite.position.clone()),
+    lights: apiLights,
     chimneys,
     boardTarget,
     hitTargets,
     houses,
     veggies,
+    setSeason(season: Season, festivalId: string | null) {
+      buildFestival(season, festivalId);
+    },
     playBuild(lotId: number, reducedMotion: boolean): Promise<void> {
       finishBuild();
       const g = houseGroups.get(lotId);
@@ -775,6 +997,25 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
         (g.sprite.material as THREE.SpriteMaterial).opacity = lit * 0.85 * flicker;
         if (g.pool) (g.pool.material as THREE.MeshBasicMaterial).opacity = lit * 0.5 * flicker;
       }
+      for (const g of festivalGlows) {
+        const flicker = reducedMotion ? 1 : 0.9 + Math.sin(t * 6.5 + g.ph) * 0.08;
+        const flit = Math.max(0.35, lit);
+        (g.sprite.material as THREE.SpriteMaterial).opacity = flit * 0.85 * flicker;
+        if (g.pool) (g.pool.material as THREE.MeshBasicMaterial).opacity = flit * 0.45 * flicker;
+      }
+      for (const f of festivalFloaters) {
+        f.obj.position.y = f.baseY + (reducedMotion ? 0 : Math.sin(t * 1.4 + f.ph) * 0.14);
+        f.obj.rotation.y = reducedMotion ? 0 : t * 0.35 + f.ph;
+      }
+      for (const s of festivalSteam) {
+        s.age += reducedMotion ? 0 : dt;
+        if (s.age > s.life) s.age -= s.life;
+        const k = s.age / s.life;
+        s.sprite.position.set(s.origin.x + Math.sin(k * 4 + s.age) * 0.08, s.origin.y + k * 0.75, s.origin.z);
+        const sc = 0.14 + k * 0.24;
+        s.sprite.scale.set(sc, sc, 1);
+        (s.sprite.material as THREE.SpriteMaterial).opacity = (k < 0.2 ? k / 0.2 : 1 - (k - 0.2) / 0.8) * 0.55;
+      }
       // smoke responds to real wind speed
       for (const s of smoke) {
         s.age += reducedMotion ? 0 : dt;
@@ -809,6 +1050,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       if (fountainWater) (fountainWater.material as THREE.MeshBasicMaterial).color.setRGB(0.5 - night * 0.3, 0.84 - night * 0.45, 0.9 - night * 0.35);
     },
     dispose() {
+      clearFestival();
       group.traverse((o) => {
         if (o instanceof THREE.Mesh && o.name.startsWith("batch:")) {
           o.geometry.dispose();

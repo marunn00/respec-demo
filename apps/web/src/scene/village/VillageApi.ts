@@ -4,9 +4,9 @@
  */
 import * as THREE from "three";
 import type { TimePeriod } from "../../lib/types";
-import type { VillageEngineApi, VillagePetInput } from "../../lib/contracts";
+import type { Season, VillageEngineApi, VillagePetInput } from "../../lib/contracts";
 import { resolveLightingState, type LightingState } from "../clock";
-import { estimateSunTimes, sunStateAt, timeForPeriod, type SunState } from "./sunModel";
+import { computeLocalSeason, estimateSunTimes, sunStateAt, timeForPeriod, type SunState } from "./sunModel";
 import { WeatherState } from "./weatherState";
 import { ThunderFlash, windStrength } from "./weatherFx";
 import type { WeatherCondition } from "../../lib/contracts";
@@ -140,6 +140,7 @@ class VillageEngine implements VillageEngineApi {
   private homeFocus = { x: 0, z: 1 };
   private userMovedCamera = false;
   private hoverPetId: number | null = null;
+  private seasonInfo: { season: Season; solarTermKey: string; festivalId: string | null };
 
   private pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number; shift: boolean }>();
   private gesture: { dist: number; angle: number; zoomed: boolean } | null = null;
@@ -200,6 +201,9 @@ class VillageEngine implements VillageEngineApi {
 
     this.lighting = resolveLightingState(new Date(), "realtime");
     this.world.setLighting(this.lighting, true);
+    const localSeason = computeLocalSeason(this.nowDate());
+    this.seasonInfo = { season: localSeason.season, solarTermKey: localSeason.solarTerm.key, festivalId: localSeason.festivalId };
+    this.world.setSeason(this.seasonInfo);
     this.updateSun(0, true);
 
     // circle wipe overlay
@@ -497,6 +501,12 @@ class VillageEngine implements VillageEngineApi {
   setTimeOverride(period: TimePeriod | null): void {
     this.override = period;
     this.updateSun(0, this.opts.reducedMotion);
+  }
+
+  setSeason(s: { season: Season; solarTermKey: string; festivalId: string | null }): void {
+    if (this.disposed) return;
+    this.seasonInfo = { ...s };
+    this.world.setSeason(this.seasonInfo);
   }
 
   /* ───────── real time · real sun · real weather ───────── */

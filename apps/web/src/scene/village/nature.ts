@@ -3,6 +3,7 @@
  * rocks, shells, veggies) with wind sway, plus butterflies (day) and fireflies (night).
  */
 import * as THREE from "three";
+import type { Season } from "../../lib/contracts";
 import { hash2, type VillageLayout } from "./layout";
 import { getSpriteSheet, TEXELS_PER_TILE, type SpriteName } from "./pixelArt";
 import { patchWorldMaterial, type WorldUniforms } from "./worldShader";
@@ -23,6 +24,7 @@ const SWAY: Record<MatKind, number> = { tree: 0.018, grass: 0.1, rigid: 0 };
 
 export interface NatureBuild {
   group: THREE.Group;
+  setSeason(season: Season): void;
   update(dt: number, t: number, night: number, reducedMotion: boolean, px?: number): void;
   dispose(): void;
 }
@@ -197,6 +199,15 @@ export function buildNature(
 
   return {
     group,
+    setSeason(season: Season) {
+      const next = getSpriteSheet(season).texture;
+      mats.forEach((m) => {
+        if (m.map !== next) m.map = next;
+      });
+      depthMats.forEach((m) => {
+        if (m.map !== next) m.map = next;
+      });
+    },
     update(dt, t, night, reducedMotion, px = 1 / 32) {
       const day = 1 - night;
       for (const b of butterflies) {
