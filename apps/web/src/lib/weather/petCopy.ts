@@ -27,7 +27,7 @@ export interface WeatherCard {
 
 const r = (v: number) => Math.round(v);
 
-function eunNeun(word: string): string {
+export function eunNeun(word: string): string {
   const code = word.trim().slice(-1).charCodeAt(0);
   const batchim = code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 !== 0;
   return `${word}${batchim ? "은" : "는"}`;

@@ -9,6 +9,7 @@ import { prisma } from "../db";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "../llm/client";
 import { checkRisk } from "../safety";
 import { ApiError } from "../users";
+import { eunNeun } from "../weather/petCopy";
 import {
   GENTLE_REPLY,
   isGentleSignal,
@@ -254,7 +255,7 @@ async function draftTurn(message: string, config: LlmCallConfig | undefined, min
     // 먹었다고 했는데 목록에 없는 음식 → 직접 등록하도록 패널을 연다
     return {
       intent: "meal_draft",
-      reply: `${draft.unmatched.join(", ")}은(는) 아직 내 음식 목록에 없어. 칼로리랑 영양성분을 알려 주면 기억해 둘게!`,
+      reply: `${eunNeun(draft.unmatched.join(", "))} 아직 내 음식 목록에 없어. 칼로리랑 영양성분을 알려 주면 기억해 둘게!`,
       factBadge: "직접 등록",
       source: draft.source === "none" ? "template" : draft.source,
       draft,
