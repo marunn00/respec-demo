@@ -935,6 +935,14 @@ export type BuildTex =
   | "roofNavy"
   | "roofGreen"
   | "roofSky"
+  | "roofStarlight"
+  | "roofHerb"
+  | "roofGlass"
+  | "roofHanok"
+  | "wallStarlight"
+  | "wallHerb"
+  | "wallGlass"
+  | "wallHanok"
   | "domeNavy"
   | "brass"
   | "brick"
@@ -945,7 +953,14 @@ export type BuildTex =
   | "windowRound"
   | "door"
   | "doorArch"
+  | "doorStarlight"
+  | "doorHerb"
+  | "doorGlass"
+  | "doorHanok"
   | "starFlag"
+  | "pennantAhead"
+  | "pennantTied"
+  | "pennantBehind"
   | "awning"
   | "signAdopt"
   | "lanternGlow"
@@ -1063,6 +1078,58 @@ function paintStarFlag(p: Painter): void {
   p.px(8, 3, "#fff3c2");
   // tail notch
   p.rect(14, 4, 2, 2, "#00000000" as unknown as string, 0);
+}
+
+function paintPennant(p: Painter, colMain: string, colHi: string, colDark: string, ink: string): void {
+  // Triangular crisp pixel banner (16×10) pointing right, transparent outside
+  for (let x = 0; x < 16; x++) {
+    const halfSpan = Math.max(1, Math.round(4.5 * (1 - x / 15.5)));
+    const y0 = 5 - halfSpan;
+    const h = halfSpan * 2;
+    p.rect(x, y0, 1, h, colMain);
+    p.px(x, y0, ink);
+    p.px(x, y0 + h - 1, ink);
+    if (h > 2) p.px(x, y0 + 1, colHi);
+    if (h > 3) p.px(x, y0 + h - 2, colDark);
+  }
+  p.rect(0, 0, 1, 10, ink);
+  // Crisp mini pixel star near hoist side
+  p.rect(3, 4, 3, 2, "#fff9e0");
+  p.rect(4, 3, 1, 4, "#fff9e0");
+}
+
+function paintSkinDoor(
+  p: Painter,
+  frameDark: string,
+  frameLight: string,
+  panel: string,
+  panelShade: string,
+  glass: string,
+  glassHi: string,
+  knob: string,
+  hanokLattice = false
+): void {
+  p.rect(1, 1, 14, 15, frameDark);
+  p.rect(2, 2, 12, 14, panel);
+  p.rect(2, 2, 12, 1, frameLight);
+  for (const x of [5, 9]) p.rect(x, 2, 1, 14, panelShade);
+  p.rect(2, 8, 12, 1, panelShade);
+  if (hanokLattice) {
+    // Traditional wooden lattice panes over cream hanji paper
+    p.rect(3, 3, 10, 5, glass);
+    p.rect(3, 3, 1, 5, frameDark);
+    p.rect(7, 3, 2, 5, frameDark);
+    p.rect(12, 3, 1, 5, frameDark);
+    p.rect(3, 5, 10, 1, frameDark);
+    p.px(4, 4, glassHi);
+    p.px(10, 4, glassHi);
+    p.rect(10, 10, 2, 2, knob);
+  } else {
+    p.rect(5, 3, 6, 3, glass);
+    p.px(6, 3, glassHi);
+    p.px(5, 4, glassHi);
+    p.rect(11, 9, 2, 2, knob);
+  }
 }
 
 function paintAwning(p: Painter): void {
@@ -1205,6 +1272,101 @@ export function getBuildTexture(kind: BuildTex): THREE.CanvasTexture {
       p = new Painter(16, 16);
       paintRoof(p, ["#2f5a3a", "#3f7349", "#548f5a", "#6fab6c", "#93c98a"], 3);
       break;
+    case "roofStarlight":
+      p = new Painter(16, 16);
+      paintRoof(p, ["#25325d", "#33457c", "#445c9e", "#5d79be", "#89a4e2"], 21);
+      p.px(3, 2, "#ffe89e");
+      p.px(11, 6, "#ffe89e");
+      p.px(6, 10, "#d7e2ff");
+      p.px(13, 13, "#ffe89e");
+      break;
+    case "roofHerb":
+      p = new Painter(16, 16);
+      paintRoof(p, ["#7a3a28", "#9e5138", "#c46d4c", "#db8b66", "#f0b28c"], 22);
+      p.px(2, 5, "#658e4c");
+      p.px(3, 5, "#7ea962");
+      p.px(10, 13, "#658e4c");
+      break;
+    case "roofGlass": {
+      p = new Painter(16, 16);
+      p.rect(0, 0, 16, 16, "#4c817d");
+      for (const gx of [1, 9]) {
+        for (const gy of [1, 9]) {
+          p.rect(gx, gy, 6, 6, "#9fd3cf");
+          p.rect(gx, gy, 6, 1, "#bfe8e4");
+          p.rect(gx, gy, 1, 6, "#bfe8e4");
+          p.px(gx + 1, gy + 1, "#e2f7f5");
+          p.px(gx + 2, gy + 2, "#e2f7f5");
+          p.rect(gx, gy + 5, 6, 1, "#7cb5b0");
+        }
+      }
+      break;
+    }
+    case "roofHanok": {
+      p = new Painter(16, 16);
+      p.rect(0, 0, 16, 16, "#2c313c");
+      for (let x = 0; x < 16; x += 4) {
+        p.rect(x, 0, 1, 16, "#21252e");
+        p.rect(x + 1, 0, 2, 16, "#464d5e");
+        p.rect(x + 1, 0, 1, 14, "#636b80");
+        for (let y = 2; y < 14; y += 4) p.rect(x + 1, y, 2, 1, "#353b48");
+        p.rect(x + 1, 14, 2, 2, "#788096");
+        p.px(x + 1, 14, "#c6beaa");
+      }
+      break;
+    }
+    case "wallStarlight": {
+      p = new Painter(16, 16);
+      p.rect(0, 0, 16, 16, "#deddf0");
+      const r = rng(31);
+      for (let i = 0; i < 12; i++) p.px(Math.floor(r() * 16), Math.floor(r() * 13), r() < 0.5 ? "#ecebf8" : "#cbc9e3");
+      p.rect(0, 0, 16, 2, "#46578c");
+      p.rect(0, 13, 16, 3, "#374470");
+      p.rect(0, 13, 16, 1, "#6b7eb8");
+      break;
+    }
+    case "wallHerb": {
+      p = new Painter(16, 16);
+      p.rect(0, 0, 16, 10, "#f2e2c8");
+      p.rect(0, 9, 16, 1, "#c8a982");
+      p.rect(0, 10, 16, 6, "#d4bea0");
+      for (let row = 0; row < 2; row++) {
+        const off = row % 2 ? 3 : 0;
+        const y = 10 + row * 3;
+        for (let x = -off; x < 16; x += 6) {
+          p.rect(x + 1, y, 5, 2, row % 2 ? "#b65b41" : "#c76c4d");
+          p.rect(x + 1, y, 5, 1, "#db8869");
+        }
+      }
+      break;
+    }
+    case "wallGlass": {
+      p = new Painter(16, 16);
+      p.rect(0, 0, 16, 16, "#4d7873");
+      for (const gx of [1, 9]) {
+        p.rect(gx, 2, 6, 11, "#a9dcd9");
+        p.rect(gx, 2, 6, 2, "#cef0ee");
+        p.px(gx + 1, 3, "#eefaf9");
+        p.px(gx + 2, 4, "#eefaf9");
+        p.rect(gx, 7, 6, 1, "#6ba8a1");
+      }
+      p.rect(0, 13, 16, 3, "#5a8c85");
+      break;
+    }
+    case "wallHanok": {
+      p = new Painter(16, 16);
+      p.rect(0, 0, 16, 16, "#efe5d2");
+      p.rect(0, 0, 16, 2, "#6d4c37");
+      p.rect(0, 13, 16, 3, "#7d5840");
+      p.rect(0, 0, 2, 16, "#6d4c37");
+      p.rect(14, 0, 2, 16, "#875f44");
+      // Delicate hanji lattice frieze along upper wall
+      p.rect(2, 3, 12, 3, "#f7f0e2");
+      p.rect(5, 3, 1, 3, "#875f44");
+      p.rect(10, 3, 1, 3, "#875f44");
+      p.rect(2, 4, 12, 1, "#a07556");
+      break;
+    }
     case "thatch": {
       p = new Painter(16, 16);
       const r = rng(4);
@@ -1265,9 +1427,44 @@ export function getBuildTexture(kind: BuildTex): THREE.CanvasTexture {
       paintDoor(p, true);
       repeat = false;
       break;
+    case "doorStarlight":
+      p = new Painter(16, 16);
+      paintSkinDoor(p, "#25325d", "#5d79be", "#364982", "#2b3a69", "#ffe89e", "#fff7d6", "#ffd85a");
+      repeat = false;
+      break;
+    case "doorHerb":
+      p = new Painter(16, 16);
+      paintSkinDoor(p, "#3a573d", "#749e76", "#4f7854", "#406345", "#ffe4a8", "#fff5d8", "#d6a44e");
+      repeat = false;
+      break;
+    case "doorGlass":
+      p = new Painter(16, 16);
+      paintSkinDoor(p, "#3f6965", "#7cb5b0", "#558a84", "#467570", "#bfe8e4", "#eefaf9", "#d6a44e");
+      repeat = false;
+      break;
+    case "doorHanok":
+      p = new Painter(16, 16);
+      paintSkinDoor(p, "#593b29", "#946a4d", "#78533b", "#64432e", "#f7eedb", "#fffaf0", "#3a3a44", true);
+      repeat = false;
+      break;
     case "starFlag":
       p = new Painter(16, 10);
       paintStarFlag(p);
+      repeat = false;
+      break;
+    case "pennantAhead":
+      p = new Painter(16, 10);
+      paintPennant(p, "#f2b33d", "#ffe382", "#cf7b2d", "#5c341d");
+      repeat = false;
+      break;
+    case "pennantTied":
+      p = new Painter(16, 10);
+      paintPennant(p, "#59a7cc", "#a2dff5", "#3d7ea3", "#244359");
+      repeat = false;
+      break;
+    case "pennantBehind":
+      p = new Painter(16, 10);
+      paintPennant(p, "#8a70bd", "#bca8ec", "#654c96", "#372759");
       repeat = false;
       break;
     case "awning":

@@ -7,7 +7,7 @@ import type { LightingState } from "../clock";
 import type { VillageLayout } from "./layout";
 import { buildTerrain, type TerrainBuild } from "./terrain";
 import { buildNature, type NatureBuild } from "./nature";
-import { buildProps, type PropsBuild } from "./houses";
+import { buildProps, type HouseDecorInput, type PlazaClashVisual, type PropsBuild } from "./houses";
 import { createWorldUniforms, type WorldUniforms } from "./worldShader";
 import type { Season } from "../../lib/contracts";
 import type { SunState } from "./sunModel";
@@ -230,6 +230,8 @@ export class VillageWorld {
   private windKmh = 8;
   private snowCover = 0;
   private thunder = 0;
+  private houseDecor = new Map<number, HouseDecorInput>();
+  private plazaClash: PlazaClashVisual | null = null;
 
   private sky: THREE.Mesh;
   private skyUniforms: { uTop: { value: THREE.Color }; uHorizon: { value: THREE.Color }; uStars: { value: number }; uTime: { value: number } };
@@ -316,8 +318,27 @@ export class VillageWorld {
     this.terrain.setSeason(this.season);
     this.nature.setSeason(this.season);
     this.props.setSeason(this.season, this.festivalId);
+    for (const [petId, dec] of this.houseDecor) this.props.setHouseDecor(petId, dec, { animate: false });
+    if (this.plazaClash) this.props.setPlazaClash(this.plazaClash);
     this.content.add(this.terrain.group, this.props.group, this.nature.group, this.ambient.group);
     if (this.current) this.applyPalette(this.current);
+  }
+
+  setHouseDecor(
+    petId: number,
+    decor: HouseDecorInput,
+    opts?: { animate?: boolean; onLand?: (worldPos: THREE.Vector3, itemId: string) => void }
+  ): void {
+    this.houseDecor.set(petId, {
+      skinId: decor.skinId,
+      yard: decor.yard?.map((y) => ({ ...y })),
+    });
+    this.props?.setHouseDecor(petId, decor, opts);
+  }
+
+  setPlazaClash(state: PlazaClashVisual | null): void {
+    this.plazaClash = state ? { ...state } : null;
+    this.props?.setPlazaClash(this.plazaClash);
   }
 
   setSeason(s: { season: Season; solarTermKey: string; festivalId: string | null }): void {

@@ -5,12 +5,149 @@
  */
 import * as THREE from "three";
 import type { Season } from "../../lib/contracts";
-import { hash2, HOUSE_D, HOUSE_W, type DecorItem, type VillageLayout, type VillageLot } from "./layout";
+import { hash2, HOUSE_D, HOUSE_W, VILLAGE_SIZE, type DecorItem, type VillageLayout, type VillageLot } from "./layout";
 import { getBuildTexture, getWindowGlowMask, paintIcon, pixelTexture, type BuildTex } from "./pixelArt";
 import { gableEnd, gableRoof, MeshBatcher, scaleUv, worldBox, type Tint } from "./batch";
 import { patchWorldMaterial, type WorldUniforms } from "./worldShader";
 import { surfaceY, tileToWorld, WATER_Y } from "./terrain";
 import { PixelQuadParticles } from "./effects";
+
+export const YARD_COLS = 3;
+export const YARD_ROWS = 2;
+
+export const HOUSE_SKIN_IDS = [
+  "skin_default",
+  "skin_starlight_roof",
+  "skin_herb_cottage",
+  "skin_raindrop_glass",
+  "skin_hanok_tile",
+] as const;
+
+export type HouseSkinId = (typeof HOUSE_SKIN_IDS)[number];
+
+export interface HouseSkinSpec {
+  id: HouseSkinId;
+  roofTex: BuildTex | null;
+  domeTex: BuildTex | null;
+  wallTex: BuildTex | null;
+  wallTint: string | null;
+  trimTint: string | null;
+  ridgeTint: string | null;
+  doorTex: "doorStarlight" | "doorHerb" | "doorGlass" | "doorHanok" | null;
+}
+
+const HOUSE_SKIN_SPECS: Record<HouseSkinId, HouseSkinSpec> = {
+  skin_default: {
+    id: "skin_default",
+    roofTex: null,
+    domeTex: null,
+    wallTex: null,
+    wallTint: null,
+    trimTint: null,
+    ridgeTint: null,
+    doorTex: null,
+  },
+  skin_starlight_roof: {
+    id: "skin_starlight_roof",
+    roofTex: "roofStarlight",
+    domeTex: "domeNavy",
+    wallTex: "wallStarlight",
+    wallTint: "#e2e1f4",
+    trimTint: "#46578c",
+    ridgeTint: "#2b396b",
+    doorTex: "doorStarlight",
+  },
+  skin_herb_cottage: {
+    id: "skin_herb_cottage",
+    roofTex: "roofHerb",
+    domeTex: "roofHerb",
+    wallTex: "wallHerb",
+    wallTint: "#f2e2c8",
+    trimTint: "#6c4b37",
+    ridgeTint: "#7e3b28",
+    doorTex: "doorHerb",
+  },
+  skin_raindrop_glass: {
+    id: "skin_raindrop_glass",
+    roofTex: "roofGlass",
+    domeTex: "roofGlass",
+    wallTex: "wallGlass",
+    wallTint: "#d5efec",
+    trimTint: "#466d69",
+    ridgeTint: "#3e6662",
+    doorTex: "doorGlass",
+  },
+  skin_hanok_tile: {
+    id: "skin_hanok_tile",
+    roofTex: "roofHanok",
+    domeTex: "roofHanok",
+    wallTex: "wallHanok",
+    wallTint: "#efe5d2",
+    trimTint: "#6d4c37",
+    ridgeTint: "#2f333d",
+    doorTex: "doorHanok",
+  },
+};
+
+/** Resolve BE-2 house skin ID into roof/wall/door material overrides (falls back cleanly to default). */
+export function resolveHouseSkin(skinId: string | null | undefined): HouseSkinSpec {
+  if (skinId && skinId in HOUSE_SKIN_SPECS) return HOUSE_SKIN_SPECS[skinId as HouseSkinId];
+  return HOUSE_SKIN_SPECS.skin_default;
+}
+
+/** World coordinates for a 3×2 front-yard grid cell (x ∈ 0..2, z ∈ 0..1) on a lot. */
+export function yardTileToWorld(
+  layout: VillageLayout,
+  lot: VillageLot,
+  x: number,
+  z: number
+): { x: number; y: number; z: number } {
+  const cx = Math.max(0, Math.min(YARD_COLS - 1, Math.round(x)));
+  const cz = Math.max(0, Math.min(YARD_ROWS - 1, Math.round(z)));
+  const w = tileToWorld(lot.x + cx, lot.z + HOUSE_D + cz);
+  const y = Math.max(0, surfaceY(layout, w.x, w.z));
+  return { x: w.x, y, z: w.z };
+}
+
+/** Inverse of yardTileToWorld: returns 3×2 yard cell coords or null if outside this lot's yard. */
+export function worldToYardTile(lot: VillageLot, wx: number, wz: number): { x: number; z: number } | null {
+  const half = VILLAGE_SIZE / 2;
+  const tx = Math.floor(wx + half) - lot.x;
+  const tz = Math.floor(wz + half) - (lot.z + HOUSE_D);
+  if (tx < 0 || tx >= YARD_COLS || tz < 0 || tz >= YARD_ROWS) return null;
+  return { x: tx, z: tz };
+}
+
+/** Star particles shown in/over the plaza 별숲 한판 jar based on ownerTotal score. */
+export function clampStarCount(ownerTotal: number): number {
+  const n = Number.isFinite(ownerTotal) ? Math.round(ownerTotal) : 0;
+  return Math.max(3, Math.min(24, n));
+}
+
+export interface HouseYardItem {
+  itemId: string;
+  x: number;
+  z: number;
+  rotation: number;
+}
+
+export interface HouseDecorInput {
+  skinId: string;
+  yard?: HouseYardItem[];
+}
+
+export interface YardGhostInput {
+  itemId: string;
+  x: number;
+  z: number;
+  rotation: 0 | 90 | 180 | 270;
+  valid: boolean;
+}
+
+export interface PlazaClashVisual {
+  ownerTotal: number;
+  outcome: "ahead" | "tied" | "behind";
+}
 
 export interface HouseHit {
   lotId: number;
@@ -29,11 +166,28 @@ export interface PropsBuild {
   chimneys: THREE.Vector3[];
   /** hit proxy for the plaza notice board */
   boardTarget: THREE.Object3D | null;
+  /** base world position of the plaza notice board & star jar */
+  boardPos: THREE.Vector3 | null;
+  boardJarPos: THREE.Vector3 | null;
+  /** hit proxies for 3×2 yard tiles when yard edit mode is active */
+  yardHitTargets: THREE.Object3D[];
   playBuild(lotId: number, reducedMotion: boolean): Promise<void>;
-  /** wind (km/h) for anemometers, weather vanes and windsocks */
+  /** wind (km/h) for anemometers, weather vanes, windsocks and yard pinwheels */
   setWind(kmh: number): void;
   /** Seasonal & Korean festival props in the plaza */
   setSeason(season: Season, festivalId: string | null): void;
+  /** Apply house skin + 3×2 front yard decor for a pet's house */
+  setHouseDecor(
+    petId: number,
+    decor: HouseDecorInput,
+    opts?: { animate?: boolean; onLand?: (worldPos: THREE.Vector3, itemId: string) => void }
+  ): void;
+  /** Highlight 3×2 yard tiles in front of a pet's house for placement editing (null exits) */
+  setYardEditMode(petId: number | null): { center: THREE.Vector3 } | null;
+  /** Preview ghost yard item with valid/invalid tint */
+  setYardGhost(g: YardGhostInput | null): void;
+  /** Mount or update plaza notice-board star jar & pennant from today's 별숲 한판 result */
+  setPlazaClash(state: PlazaClashVisual | null): void;
   skipBuild(): void;
   readonly building: boolean;
   hitTargets: THREE.Object3D[];
@@ -43,7 +197,17 @@ export interface PropsBuild {
   dispose(): void;
 }
 
-type Key = BuildTex | "flat" | "glass" | "doorTex" | "doorArchTex" | "emissive";
+type Key =
+  | BuildTex
+  | "flat"
+  | "glass"
+  | "doorTex"
+  | "doorArchTex"
+  | "doorStarlight"
+  | "doorHerb"
+  | "doorGlass"
+  | "doorHanok"
+  | "emissive";
 
 const TEX_KEYS = new Set<string>([
   "plaster",
@@ -55,6 +219,14 @@ const TEX_KEYS = new Set<string>([
   "roofNavy",
   "roofGreen",
   "roofSky",
+  "roofStarlight",
+  "roofHerb",
+  "roofGlass",
+  "roofHanok",
+  "wallStarlight",
+  "wallHerb",
+  "wallGlass",
+  "wallHanok",
   "domeNavy",
   "brass",
   "brick",
@@ -96,8 +268,17 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   };
   const makeMatRaw = (key: string): THREE.Material => {
     if (key === "flat") return patchWorldMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), uniforms, { cloud: true });
-    if (key === "doorTex" || key === "doorArchTex")
-      return new THREE.MeshLambertMaterial({ map: getBuildTexture(key === "doorTex" ? "door" : "doorArch"), alphaTest: 0.5, vertexColors: true });
+    if (
+      key === "doorTex" ||
+      key === "doorArchTex" ||
+      key === "doorStarlight" ||
+      key === "doorHerb" ||
+      key === "doorGlass" ||
+      key === "doorHanok"
+    ) {
+      const texKey: BuildTex = key === "doorTex" ? "door" : key === "doorArchTex" ? "doorArch" : (key as BuildTex);
+      return new THREE.MeshLambertMaterial({ map: getBuildTexture(texKey), alphaTest: 0.5, vertexColors: true });
+    }
     if (key === "signAdopt") return new THREE.MeshLambertMaterial({ map: getBuildTexture("signAdopt"), vertexColors: true });
     if (TEX_KEYS.has(key))
       return patchWorldMaterial(new THREE.MeshLambertMaterial({ map: getBuildTexture(key as BuildTex), vertexColors: true }), uniforms, { cloud: true });
@@ -159,19 +340,47 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     facade.push({ geom: g, mat: round ? windowRoundMat : windowMat });
   };
 
-  const glows: { sprite: THREE.Sprite; pool: THREE.Mesh | null; base: number; ph: number }[] = [];
+  const sharedMatSet = new Set<THREE.Material>([
+    windowMat,
+    windowRoundMat,
+  ]);
+  const clearGroupOwned = (root: THREE.Object3D) => {
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        if (!o.name.startsWith("batch:")) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const mm of mats) {
+            if (!sharedMatSet.has(mm)) mm.dispose();
+          }
+        }
+      } else if (o instanceof THREE.Sprite) {
+        (o.material as THREE.Material).dispose();
+      }
+    });
+  };
+
+  let currentLotId: number | null = null;
+  let recordVeggies = true;
+  const lotGlowPositions = new Map<number, THREE.Vector3[]>();
+  const yardLights = new Map<number, THREE.Vector3[]>();
+  const baseLightPositions: THREE.Vector3[] = [];
+  const lotChimneys = new Map<number, THREE.Vector3[]>();
+  const baseChimneys: THREE.Vector3[] = [];
+  let clashLightPos: THREE.Vector3 | null = null;
+
+  const glows: { sprite: THREE.Sprite; pool: THREE.Mesh | null; base: number; ph: number; lotId: number | null; yardLotId: number | null }[] = [];
   const glowTex = getBuildTexture("lanternGlow");
   const poolTex = getBuildTexture("glowPool");
   const poolGeom = new THREE.PlaneGeometry(1, 1);
   poolGeom.rotateX(-Math.PI / 2);
   disposables.push(poolGeom);
-  const addGlow = (x: number, y: number, z: number, size: number, color: string, pool = true) => {
+  const addGlow = (x: number, y: number, z: number, size: number, color: string, pool = true, yardLotId: number | null = null) => {
     const mat = new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
     const sprite = new THREE.Sprite(mat);
     sprite.position.set(x, y, z);
     sprite.scale.set(size, size, 1);
     parent.add(sprite);
-    disposables.push(mat);
     let poolMesh: THREE.Mesh | null = null;
     if (pool) {
       const pm = new THREE.MeshBasicMaterial({ map: poolTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
@@ -181,54 +390,83 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       poolMesh.scale.set(size * 2.2, 1, size * 2.2);
       poolMesh.renderOrder = 2;
       parent.add(poolMesh);
-      disposables.push(pm);
     }
-    glows.push({ sprite, pool: poolMesh, base: 1, ph: (x * 3.1 + z * 1.7) % 6.28 });
+    const ownerLot = yardLotId !== null ? null : currentLotId;
+    glows.push({ sprite, pool: poolMesh, base: 1, ph: (x * 3.1 + z * 1.7) % 6.28, lotId: ownerLot, yardLotId });
+    if (yardLotId !== null) {
+      const arr = yardLights.get(yardLotId) ?? [];
+      arr.push(new THREE.Vector3(x, y, z));
+      yardLights.set(yardLotId, arr);
+    } else if (ownerLot !== null) {
+      const arr = lotGlowPositions.get(ownerLot) ?? [];
+      arr.push(new THREE.Vector3(x, y, z));
+      lotGlowPositions.set(ownerLot, arr);
+    } else {
+      baseLightPositions.push(new THREE.Vector3(x, y, z));
+    }
   };
 
   /* ───────── smoke ───────── */
   const smokeTex = pixelTexture(paintIcon("smoke"));
   disposables.push(smokeTex);
-  const smoke: { sprite: THREE.Sprite; origin: THREE.Vector3; age: number; life: number }[] = [];
+  const smoke: { sprite: THREE.Sprite; origin: THREE.Vector3; age: number; life: number; lotId: number | null }[] = [];
   const chimneys: THREE.Vector3[] = [];
+  const syncChimneys = () => {
+    chimneys.length = 0;
+    chimneys.push(...baseChimneys);
+    for (const arr of lotChimneys.values()) chimneys.push(...arr);
+  };
   const addChimney = (x: number, y: number, z: number) => {
-    chimneys.push(new THREE.Vector3(x, y, z));
+    const pt = new THREE.Vector3(x, y, z);
+    if (currentLotId !== null) {
+      const arr = lotChimneys.get(currentLotId) ?? [];
+      arr.push(pt);
+      lotChimneys.set(currentLotId, arr);
+    } else {
+      baseChimneys.push(pt);
+    }
     for (let i = 0; i < 7; i++) {
       const mat = new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0.0, color: "#f4f1ea" });
       const s = new THREE.Sprite(mat);
       s.scale.set(0.3, 0.3, 1);
       parent.add(s);
-      disposables.push(mat);
-      smoke.push({ sprite: s, origin: new THREE.Vector3(x, y, z), age: (i / 7) * 3.2, life: 3.2 });
+      smoke.push({ sprite: s, origin: new THREE.Vector3(x, y, z), age: (i / 7) * 3.2, life: 3.2, lotId: currentLotId });
     }
   };
 
   /* ───────── flags ───────── */
-  const flags: { mesh: THREE.Mesh; ph: number }[] = [];
+  const flags: { mesh: THREE.Mesh; ph: number; lotId: number | null }[] = [];
   const flagMat = patchWorldMaterial(
     new THREE.MeshLambertMaterial({ map: getBuildTexture("starFlag"), side: THREE.DoubleSide, alphaTest: 0.5 }),
     uniforms,
     { cloud: true }
   );
   disposables.push(flagMat);
+  sharedMatSet.add(flagMat);
 
   /* ───────── badges (+ over empty lots) ───────── */
   const plusTex = pixelTexture(paintIcon("plus"));
   disposables.push(plusTex);
-  const badges: { sprite: THREE.Sprite; y: number; ph: number }[] = [];
+  const badges: { sprite: THREE.Sprite; y: number; ph: number; lotId: number | null }[] = [];
 
   const hitTargets: THREE.Object3D[] = [];
+  const yardHitTargets: THREE.Object3D[] = [];
   let boardTarget: THREE.Object3D | null = null;
+  let boardPos: THREE.Vector3 | null = null;
+  let boardJarPos: THREE.Vector3 | null = null;
   const houseGroups = new Map<number, THREE.Group>();
+  const lotSkinIds = new Map<number, HouseSkinId>();
   let windKmh = 8;
+  let curSeason: Season = "spring";
   const houses = new Map<number, HouseHit>();
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   disposables.push(hitMat);
+  sharedMatSet.add(hitMat);
   const veggies: { x: number; z: number; v: number }[] = [];
 
-  const lantern = (x: number, z: number, h = 1.15) => {
+  const lantern = (x: number, z: number, h = 1.15, trimTint?: string | null) => {
     const y0 = surfaceY(layout, x, z);
-    box("plankWall", 0.12, h, 0.12, x, y0 + h / 2, z, { tint: "#a08a78", shade: 0.4 });
+    box("plankWall", 0.12, h, 0.12, x, y0 + h / 2, z, { tint: trimTint ?? "#a08a78", shade: 0.4 });
     box("flat", 0.3, 0.06, 0.3, x, y0 + h + 0.03, z, { tint: "#4a3a32" });
     box("emissive", 0.2, 0.22, 0.2, x, y0 + h + 0.17, z, { tint: "#ffe2a0" });
     box("flat", 0.32, 0.06, 0.32, x, y0 + h + 0.31, z, { tint: "#4a3a32" });
@@ -237,7 +475,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   };
 
   /* ───────── weather station cottage (weather pet) ───────── */
-  const spinners: { obj: THREE.Object3D; kind: "anemo" | "vane" | "sock"; base: number }[] = [];
+  const spinners: { obj: THREE.Object3D; kind: "anemo" | "vane" | "sock"; base: number; lotId: number | null }[] = [];
   const stationMats = {
     metal: patchWorldMaterial(new THREE.MeshLambertMaterial({ color: "#c7ccd2" }), uniforms, { cloud: true }),
     dark: patchWorldMaterial(new THREE.MeshLambertMaterial({ color: "#4a4f5a" }), uniforms, { cloud: true }),
@@ -247,22 +485,98 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     vane: patchWorldMaterial(new THREE.MeshLambertMaterial({ color: "#d1a645" }), uniforms, { cloud: true }),
   };
   Object.values(stationMats).forEach((m) => disposables.push(m));
-  const liveBox = (parent: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
+  sharedMatSet.add(stationMats.metal);
+  sharedMatSet.add(stationMats.dark);
+  sharedMatSet.add(stationMats.cup);
+  sharedMatSet.add(stationMats.sockA);
+  sharedMatSet.add(stationMats.sockB);
+  sharedMatSet.add(stationMats.vane);
+  const liveBox = (parentObj: THREE.Object3D, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
     const g = new THREE.BoxGeometry(w, h, d);
     const m = new THREE.Mesh(g, mat);
     m.position.set(x, y, z);
     m.castShadow = true;
-    parent.add(m);
-    disposables.push(g);
+    parentObj.add(m);
     return m;
   };
+
+  function purgeLotOwned(lotId: number): void {
+    for (let i = glows.length - 1; i >= 0; i--) {
+      if (glows[i].lotId === lotId) {
+        (glows[i].sprite.material as THREE.Material).dispose();
+        if (glows[i].pool) (glows[i].pool!.material as THREE.Material).dispose();
+        glows.splice(i, 1);
+      }
+    }
+    for (let i = smoke.length - 1; i >= 0; i--) {
+      if (smoke[i].lotId === lotId) {
+        (smoke[i].sprite.material as THREE.Material).dispose();
+        smoke.splice(i, 1);
+      }
+    }
+    for (let i = flags.length - 1; i >= 0; i--) {
+      if (flags[i].lotId === lotId) flags.splice(i, 1);
+    }
+    for (let i = spinners.length - 1; i >= 0; i--) {
+      if (spinners[i].lotId === lotId) spinners.splice(i, 1);
+    }
+    for (let i = badges.length - 1; i >= 0; i--) {
+      if (badges[i].lotId === lotId) {
+        (badges[i].sprite.material as THREE.Material).dispose();
+        badges.splice(i, 1);
+      }
+    }
+    lotGlowPositions.delete(lotId);
+    lotChimneys.delete(lotId);
+  }
+
+  function rebuildHouseLot(lot: VillageLot, skin: HouseSkinSpec, initial: boolean): void {
+    const c = tileToWorld(lot.x + 1, lot.z + 1);
+    const base = Math.max(0, surfaceY(layout, c.x, c.z));
+    const side = lot.x >= 12 ? -1 : 1;
+    const houseGroup = houseGroups.get(lot.lotId)!;
+    if (!initial) {
+      clearGroupOwned(houseGroup);
+      purgeLotOwned(lot.lotId);
+      houseGroup.clear();
+    }
+    lotSkinIds.set(lot.lotId, skin.id);
+    currentLotId = lot.lotId;
+    recordVeggies = initial;
+    batch = new MeshBatcher(makeMat);
+    parent = houseGroup;
+    if (lot.houseKind === "kitchen") buildKitchen(c.x, base, c.z, side, skin);
+    else if (lot.houseKind === "weather") buildWeatherStation(c.x, base, c.z, skin);
+    else if (lot.houseKind === "observatory") buildObservatory(c.x, base, c.z, skin);
+    else if (lot.houseKind === "cottage") buildCottage(c.x, base, c.z, lot, skin);
+    else buildEmptyLot(c.x, base, c.z);
+    if (lot.houseKind !== "empty") {
+      // mailbox beside the doorstep
+      const mx = c.x + 1.15;
+      const mz = c.z + 1.32;
+      box("plankWall", 0.08, 0.6, 0.08, mx, base + 0.3, mz, { tint: skin.trimTint ?? undefined });
+      box("flat", 0.26, 0.2, 0.34, mx, base + 0.68, mz, {
+        tint: skin.ridgeTint ?? (lot.houseKind === "observatory" ? "#4b5bb0" : "#d8553f"),
+      });
+      box("flat", 0.04, 0.12, 0.03, mx + 0.15, base + 0.72, mz - 0.08, { tint: "#ffd85a" });
+    }
+    flushFacade(houseGroup);
+    batch.build(houseGroup, { castShadow: (k) => k !== "emissive" && k !== "signAdopt" });
+    batch = sharedBatch;
+    parent = group;
+    currentLotId = null;
+    recordVeggies = true;
+    if (!initial) {
+      syncChimneys();
+      syncLights();
+    }
+  }
 
   /* ───────── houses ───────── */
   for (const lot of layout.lots) {
     const c = tileToWorld(lot.x + 1, lot.z + 1); // centre tile of 3×3
     const base = Math.max(0, surfaceY(layout, c.x, c.z));
     const doorW = tileToWorld(lot.door.x, lot.door.z);
-    const front = c.z + HOUSE_D / 2; // world z of the front edge
     const hit = new THREE.Mesh(new THREE.BoxGeometry(HOUSE_W, 3.2, HOUSE_D + 0.6), hitMat);
     hit.position.set(c.x, base + 1.6, c.z + 0.2);
     hit.userData = { lotId: lot.lotId, petId: lot.petId, kind: lot.houseKind };
@@ -276,31 +590,12 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       kind: lot.houseKind,
     });
 
-    const side = lot.x >= 12 ? -1 : 1;
     const houseGroup = new THREE.Group();
     houseGroup.name = `house:${lot.lotId}`;
     houseGroup.userData = { lotId: lot.lotId, petId: lot.petId, pivot: new THREE.Vector3(c.x, base, c.z) };
     group.add(houseGroup);
     houseGroups.set(lot.lotId, houseGroup);
-    batch = new MeshBatcher(makeMat);
-    parent = houseGroup;
-    if (lot.houseKind === "kitchen") buildKitchen(c.x, base, c.z, side);
-    else if (lot.houseKind === "weather") buildWeatherStation(c.x, base, c.z);
-    else if (lot.houseKind === "observatory") buildObservatory(c.x, base, c.z);
-    else if (lot.houseKind === "cottage") buildCottage(c.x, base, c.z, lot);
-    else buildEmptyLot(c.x, base, c.z);
-    if (lot.houseKind !== "empty") {
-      // mailbox beside the doorstep
-      const mx = c.x + 1.15;
-      const mz = c.z + 1.32;
-      box("plankWall", 0.08, 0.6, 0.08, mx, base + 0.3, mz);
-      box("flat", 0.26, 0.2, 0.34, mx, base + 0.68, mz, { tint: lot.houseKind === "observatory" ? "#4b5bb0" : "#d8553f" });
-      box("flat", 0.04, 0.12, 0.03, mx + 0.15, base + 0.72, mz - 0.08, { tint: "#ffd85a" });
-    }
-    flushFacade(houseGroup);
-    batch.build(houseGroup, { castShadow: (k) => k !== "emissive" && k !== "signAdopt" });
-    batch = sharedBatch;
-    parent = group;
+    rebuildHouseLot(lot, HOUSE_SKIN_SPECS.skin_default, true);
   }
 
   function windowsOn(cx: number, y: number, cz: number, w: number, d: number, round = false, skipFront = false) {
@@ -312,32 +607,35 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     windowPlane(round, cx - w / 2 - 0.012, y, cz, -Math.PI / 2);
   }
 
-  function door(cx: number, y: number, z: number, arch = false) {
+  function door(cx: number, y: number, z: number, arch = false, doorKey: Key | null = null) {
     const g = new THREE.PlaneGeometry(0.62, 0.9);
-    batch.add(g, arch ? "doorArchTex" : "doorTex", { position: [cx, y + 0.45, z + 0.013] });
+    batch.add(g, doorKey ?? (arch ? "doorArchTex" : "doorTex"), { position: [cx, y + 0.45, z + 0.013] });
     // doorstep
     box("stoneWall", 0.8, 0.08, 0.3, cx, y + 0.04, z + 0.15, { tint: "#d8d4cc" });
   }
 
-  function buildKitchen(cx: number, y: number, cz: number, side: number) {
+  function buildKitchen(cx: number, y: number, cz: number, side: number, skin: HouseSkinSpec) {
     // House sits right of centre; the left strip of the lot is a vegetable garden with a well.
     const W = 2.0;
     const D = 2.0;
     const hx = cx + 0.38;
+    const wallK: Key = skin.wallTex ?? "timber";
+    const roofK: Key = skin.roofTex ?? "roofRed";
+    const trimCol = skin.trimTint ?? "#8a6a50";
     box("stoneWall", W + 0.2, 0.26, D + 0.2, hx, y + 0.13, cz, { shade: 0.3 });
-    box("timber", W, 1.45, D, hx, y + 0.26 + 0.725, cz);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box("plankWall", 0.14, 1.45, 0.14, hx + (sx * W) / 2, y + 0.26 + 0.725, cz + (sz * D) / 2, { tint: "#8a6a50" });
+    box(wallK, W, 1.45, D, hx, y + 0.26 + 0.725, cz, { tint: skin.wallTint ?? undefined });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box("plankWall", 0.14, 1.45, 0.14, hx + (sx * W) / 2, y + 0.26 + 0.725, cz + (sz * D) / 2, { tint: trimCol });
     const eave = y + 0.26 + 1.45;
-    batch.add(gableRoof(W, D, 1.0, 0.24), "roofRed", { position: [hx, eave, cz] });
-    for (const sx of [-1, 1]) batch.add(gableEnd(D, 1.0), "timber", { position: [hx + (sx * W) / 2, eave, cz], rotation: [0, sx > 0 ? 0 : Math.PI, 0] });
-    box("flat", W + 0.56, 0.1, 0.16, hx, eave + 1.03, cz, { tint: "#7d2f2b" });
+    batch.add(gableRoof(W, D, 1.0, 0.24), roofK, { position: [hx, eave, cz] });
+    for (const sx of [-1, 1]) batch.add(gableEnd(D, 1.0), wallK, { position: [hx + (sx * W) / 2, eave, cz], rotation: [0, sx > 0 ? 0 : Math.PI, 0], tint: skin.wallTint ?? undefined });
+    box("flat", W + 0.56, 0.1, 0.16, hx, eave + 1.03, cz, { tint: skin.ridgeTint ?? "#7d2f2b" });
     // chimney with smoke
     const chx = hx + 0.55;
     box("brick", 0.4, 1.3, 0.4, chx, eave + 0.55, cz - 0.45);
     box("stoneWall", 0.5, 0.12, 0.5, chx, eave + 1.24, cz - 0.45, { tint: "#a7a39a" });
     addChimney(chx, eave + 1.35, cz - 0.45);
     // door (aligned with the lot doorstep), striped awning, windows
-    door(cx, y + 0.26, cz + D / 2);
+    door(cx, y + 0.26, cz + D / 2, false, skin.doorTex);
     batch.add(worldBox(0.95, 0.06, 0.5), "awning", { position: [cx, y + 1.38, cz + D / 2 + 0.22], rotation: [0.35, 0, 0] });
     windowPlane(false, hx + 0.6, y + 1.0, cz + D / 2 + 0.012, 0);
     windowPlane(false, hx + W / 2 + 0.012, y + 1.0, cz, Math.PI / 2);
@@ -351,7 +649,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       const bz = cz - 1.1 + i * 0.62;
       box("soil", 0.78, 0.16, 0.46, gx, y + 0.08, bz);
       box("plankWall", 0.82, 0.06, 0.05, gx, y + 0.17, bz + 0.24, { tint: "#9a7a5a" });
-      for (let k = 0; k < 3; k++) veggies.push({ x: gx - 0.25 + k * 0.25, z: bz + 0.06, v: i + side + 1 });
+      if (recordVeggies) for (let k = 0; k < 3; k++) veggies.push({ x: gx - 0.25 + k * 0.25, z: bz + 0.06, v: i + side + 1 });
     }
     // picket fence on the outer edge
     const fx = cx - 1.47;
@@ -365,20 +663,25 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     cyl("flat", 0.27, 0.27, 0.04, 8, wx, y + 0.45, wz, { tint: "#2f6f98" });
     box("plankWall", 0.07, 0.8, 0.07, wx - 0.32, y + 0.62, wz);
     box("plankWall", 0.07, 0.8, 0.07, wx + 0.32, y + 0.62, wz);
-    batch.add(gableRoof(0.66, 0.5, 0.28, 0.06), "roofRed", { position: [wx, y + 1.02, wz] });
-    box("flat", 0.58, 0.05, 0.05, wx, y + 0.86, wz, { tint: "#6a4a32" });
+    batch.add(gableRoof(0.66, 0.5, 0.28, 0.06), roofK, { position: [wx, y + 1.02, wz] });
+    box("flat", 0.58, 0.05, 0.05, wx, y + 0.86, wz, { tint: trimCol });
     cyl("planks", 0.08, 0.065, 0.13, 6, wx + 0.05, y + 0.7, wz, { tint: "#c8a070" });
   }
 
-  function buildObservatory(cx: number, y: number, cz: number) {
+  function buildObservatory(cx: number, y: number, cz: number, skin: HouseSkinSpec) {
     const R = 1.05;
+    const wallK: Key = skin.wallTex ?? "plaster";
+    const annexWallK: Key = skin.wallTex ?? "plankWall";
+    const roofK: Key = skin.roofTex ?? "roofNavy";
+    const domeK: Key = skin.domeTex ?? "domeNavy";
+    const trimCol = skin.trimTint ?? "#7a5a46";
     cyl("stoneWall", R + 0.18, R + 0.25, 0.3, 8, cx, y + 0.15, cz, { shade: 0.3 });
-    cyl("plaster", R, R, 1.55, 8, cx, y + 0.3 + 0.775, cz, { tint: "#dcd8f2" });
-    cyl("plankWall", R + 0.07, R + 0.07, 0.14, 8, cx, y + 1.85, cz, { tint: "#7a5a46" });
+    cyl(wallK, R, R, 1.55, 8, cx, y + 0.3 + 0.775, cz, { tint: skin.wallTint ?? "#dcd8f2" });
+    cyl("plankWall", R + 0.07, R + 0.07, 0.14, 8, cx, y + 1.85, cz, { tint: trimCol });
     // dome
     const dome = new THREE.SphereGeometry(R + 0.04, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
     scaleUv(dome, 6, 2);
-    batch.add(dome, "domeNavy", { position: [cx, y + 1.92, cz], rotation: [0, Math.PI / 8, 0] });
+    batch.add(dome, domeK, { position: [cx, y + 1.92, cz], rotation: [0, Math.PI / 8, 0] });
     // slit (dark band facing north-west, visible from above) + telescope poking out
     box("flat", 0.3, 0.06, 1.0, cx - 0.18, y + 2.72, cz - 0.42, { tint: "#151a36", rot: [0.55, 0.25, 0] });
     cyl("brass", 0.1, 0.13, 1.15, 8, cx - 0.32, y + 2.95, cz - 0.6, { rot: [-0.75, 0, 0.35] });
@@ -386,17 +689,16 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     // finial + flag
     box("brass", 0.06, 0.9, 0.06, cx + 0.15, y + 3.25, cz + 0.05);
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.39).translate(0.31, 0, 0), flagMat);
-    disposables.push(flag.geometry);
     flag.position.set(cx + 0.18, y + 3.5, cz + 0.05);
     flag.castShadow = true;
     parent.add(flag);
-    flags.push({ mesh: flag, ph: cx });
+    flags.push({ mesh: flag, ph: cx, lotId: currentLotId });
     // annex with arched door, facing the camera
     const az = cz + R + 0.12;
-    box("plankWall", 1.0, 1.05, 0.62, cx, y + 0.3 + 0.525, az - 0.1, { tint: "#a99ad6" });
-    batch.add(gableRoof(0.62, 1.0, 0.42, 0.12), "roofNavy", { position: [cx, y + 1.35, az - 0.1], rotation: [0, Math.PI / 2, 0] });
-    for (const sz of [-1, 1]) batch.add(gableEnd(1.0, 0.42), "plankWall", { position: [cx, y + 1.35, az - 0.1 + sz * 0.31], rotation: [0, sz > 0 ? -Math.PI / 2 : Math.PI / 2, 0], tint: "#a99ad6" });
-    door(cx, y + 0.3, az + 0.21, true);
+    box(annexWallK, 1.0, 1.05, 0.62, cx, y + 0.3 + 0.525, az - 0.1, { tint: skin.wallTint ?? "#a99ad6" });
+    batch.add(gableRoof(0.62, 1.0, 0.42, 0.12), roofK, { position: [cx, y + 1.35, az - 0.1], rotation: [0, Math.PI / 2, 0] });
+    for (const sz of [-1, 1]) batch.add(gableEnd(1.0, 0.42), annexWallK, { position: [cx, y + 1.35, az - 0.1 + sz * 0.31], rotation: [0, sz > 0 ? -Math.PI / 2 : Math.PI / 2, 0], tint: skin.wallTint ?? "#a99ad6" });
+    door(cx, y + 0.3, az + 0.21, true, skin.doorTex);
     // round windows around the tower
     for (const a of [-0.9, 0.9, Math.PI - 0.6, -Math.PI / 2 - 0.2, Math.PI / 2 + 0.2]) {
       const wx = cx + Math.sin(a) * (R + 0.012);
@@ -404,23 +706,28 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       windowPlane(true, wx, y + 1.25, wz, a, 0.5);
     }
     // star lamp + crystal planter
-    lantern(cx - 1.2, cz + 1.25, 0.85);
+    lantern(cx - 1.2, cz + 1.25, 0.85, skin.trimTint);
     box("stoneWall", 0.34, 0.24, 0.34, cx - 1.25, y + 0.12, cz + 0.45, { tint: "#d8d4f0" });
     box("emissive", 0.11, 0.3, 0.11, cx - 1.25, y + 0.38, cz + 0.45, { tint: "#c4b0ff", rot: [0, 0.6, 0.15] });
     addGlow(cx - 1.25, y + 0.42, cz + 0.45, 0.6, "#b49bff", false);
   }
 
-  function buildWeatherStation(cx: number, y: number, cz: number) {
+  function buildWeatherStation(cx: number, y: number, cz: number, skin: HouseSkinSpec) {
     const W = 2.0;
     const D = 1.9;
     const hx = cx + 0.3;
+    const wallK: Key = skin.wallTex ?? "plaster";
+    const roofK: Key = skin.roofTex ?? "roofSky";
+    const trimCol = skin.trimTint ?? "#6f8fa8";
+    const wallTint = skin.wallTint ?? "#e6f0f8";
     box("stoneWall", W + 0.2, 0.24, D + 0.2, hx, y + 0.12, cz, { shade: 0.3 });
-    box("plaster", W, 1.4, D, hx, y + 0.24 + 0.7, cz, { tint: "#e6f0f8" });
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box("plankWall", 0.12, 1.4, 0.12, hx + (sx * W) / 2, y + 0.24 + 0.7, cz + (sz * D) / 2, { tint: "#6f8fa8" });
+    box(wallK, W, 1.4, D, hx, y + 0.24 + 0.7, cz, { tint: wallTint });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box("plankWall", 0.12, 1.4, 0.12, hx + (sx * W) / 2, y + 0.24 + 0.7, cz + (sz * D) / 2, { tint: trimCol });
     const eave = y + 0.24 + 1.4;
-    batch.add(gableRoof(W, D, 0.95, 0.24), "roofSky", { position: [hx, eave, cz] });
-    for (const sx of [-1, 1]) batch.add(gableEnd(D, 0.95), "plaster", { position: [hx + (sx * W) / 2, eave, cz], rotation: [0, sx > 0 ? 0 : Math.PI, 0], tint: "#e6f0f8" });
-    door(cx, y + 0.24, cz + D / 2);
+    batch.add(gableRoof(W, D, 0.95, 0.24), roofK, { position: [hx, eave, cz] });
+    for (const sx of [-1, 1]) batch.add(gableEnd(D, 0.95), wallK, { position: [hx + (sx * W) / 2, eave, cz], rotation: [0, sx > 0 ? 0 : Math.PI, 0], tint: wallTint });
+    if (skin.ridgeTint) box("flat", W + 0.48, 0.08, 0.14, hx, eave + 0.98, cz, { tint: skin.ridgeTint });
+    door(cx, y + 0.24, cz + D / 2, false, skin.doorTex);
     windowPlane(true, hx + 0.6, y + 1.05, cz + D / 2 + 0.012, 0, 0.5);
     windowPlane(true, hx + W / 2 + 0.012, y + 1.05, cz, Math.PI / 2, 0.5);
     // weather vane on the ridge (turns with the wind)
@@ -431,7 +738,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     liveBox(vane, stationMats.vane, 0.12, 0.16, 0.03, -0.27, 0.45, 0); // tail fin
     liveBox(vane, stationMats.vane, 0.08, 0.08, 0.08, 0.28, 0.45, 0); // arrow head
     parent.add(vane);
-    spinners.push({ obj: vane, kind: "vane", base: 0.6 });
+    spinners.push({ obj: vane, kind: "vane", base: 0.6, lotId: currentLotId });
     // lattice mast with a spinning anemometer (left of the house)
     const mx = cx - 1.08;
     const mz = cz - 0.35;
@@ -455,7 +762,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       anemo.add(arm);
     }
     parent.add(anemo);
-    spinners.push({ obj: anemo, kind: "anemo", base: 0 });
+    spinners.push({ obj: anemo, kind: "anemo", base: 0, lotId: currentLotId });
     // windsock on a pole at the front-right corner
     const sx = cx + 1.25;
     const sz = cz + 1.05;
@@ -470,30 +777,36 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
       m.position.set(0.09 + k * 0.16, 0, 0);
       m.castShadow = true;
       sock.add(m);
-      disposables.push(g);
     }
     parent.add(sock);
-    spinners.push({ obj: sock, kind: "sock", base: -0.4 });
+    spinners.push({ obj: sock, kind: "sock", base: -0.4, lotId: currentLotId });
     // rain gauge on a post (front-left)
     const gx = cx - 1.15;
     const gz = cz + 1.15;
     box("plankWall", 0.06, 0.55, 0.06, gx, y + 0.28, gz, { tint: "#8a6a50" });
     cyl("flat", 0.08, 0.08, 0.24, 8, gx, y + 0.66, gz, { tint: "#dff1ff" });
     cyl("flat", 0.065, 0.065, 0.1, 8, gx, y + 0.6, gz, { tint: "#6cb4ee" });
-    lantern(cx - 0.55, cz + 1.3, 0.85);
+    lantern(cx - 0.55, cz + 1.3, 0.85, skin.trimTint);
   }
 
-  function buildCottage(cx: number, y: number, cz: number, lot: VillageLot) {
+  function buildCottage(cx: number, y: number, cz: number, lot: VillageLot, skin: HouseSkinSpec) {
     const W = 2.2;
     const D = 1.9;
+    const wallK: Key = skin.wallTex ?? "plankWall";
+    const roofK: Key = skin.roofTex ?? "roofGreen";
+    const wallTint = skin.wallTint ?? (hash2(lot.x, lot.z, 1) < 0.5 ? "#f2e6d0" : "#e6f0dc");
     box("stoneWall", W + 0.2, 0.24, D + 0.2, cx, y + 0.12, cz, { shade: 0.3 });
-    box("plankWall", W, 1.35, D, cx, y + 0.24 + 0.675, cz, { tint: hash2(lot.x, lot.z, 1) < 0.5 ? "#f2e6d0" : "#e6f0dc" });
+    box(wallK, W, 1.35, D, cx, y + 0.24 + 0.675, cz, { tint: wallTint });
+    if (skin.trimTint) {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box("plankWall", 0.12, 1.35, 0.12, cx + (sx * W) / 2, y + 0.24 + 0.675, cz + (sz * D) / 2, { tint: skin.trimTint });
+    }
     const eave = y + 0.24 + 1.35;
-    batch.add(gableRoof(W, D, 0.95, 0.24), "roofGreen", { position: [cx, eave, cz] });
-    for (const sx of [-1, 1]) batch.add(gableEnd(D, 0.95), "plankWall", { position: [cx + (sx * W) / 2, eave, cz], rotation: [0, sx > 0 ? 0 : Math.PI, 0] });
-    door(cx, y + 0.24, cz + D / 2);
+    batch.add(gableRoof(W, D, 0.95, 0.24), roofK, { position: [cx, eave, cz] });
+    for (const sx of [-1, 1]) batch.add(gableEnd(D, 0.95), wallK, { position: [cx + (sx * W) / 2, eave, cz], rotation: [0, sx > 0 ? 0 : Math.PI, 0], tint: wallTint });
+    if (skin.ridgeTint) box("flat", W + 0.48, 0.08, 0.14, cx, eave + 0.98, cz, { tint: skin.ridgeTint });
+    door(cx, y + 0.24, cz + D / 2, false, skin.doorTex);
     windowsOn(cx, y + 0.95, cz, W, D);
-    lantern(cx - 1.3, cz + 1.25, 0.9);
+    lantern(cx - 1.3, cz + 1.25, 0.9, skin.trimTint);
   }
 
   function buildEmptyLot(cx: number, y: number, cz: number) {
@@ -530,8 +843,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     s.scale.set(0.55, 0.55, 1);
     s.position.set(sx, y + 1.65, sz);
     parent.add(s);
-    disposables.push(mat);
-    badges.push({ sprite: s, y: y + 1.65, ph: cx });
+    badges.push({ sprite: s, y: y + 1.65, ph: cx, lotId: currentLotId });
   }
 
   /* ───────── plaza + decor props ───────── */
@@ -578,6 +890,8 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
         bHit.userData = { kind: "notice_board" };
         group.add(bHit);
         boardTarget = bHit;
+        boardPos = new THREE.Vector3(x, y, z);
+        boardJarPos = new THREE.Vector3(x + 0.84, y + 0.56, z + 0.24);
         disposables.push(bHitGeom);
         break;
       }
@@ -709,10 +1023,254 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   };
 
   /* ───────── seasonal & festival plaza props ───────── */
+  /* ───────── 3x2 yard props, edit grid & plaza clash jar/pennant ───────── */
+  const yardMatCache = new Map<string, THREE.MeshLambertMaterial>();
+  const yardMat = (hex: string): THREE.MeshLambertMaterial => {
+    const hit = yardMatCache.get(hex);
+    if (hit) return hit;
+    const m = patchWorldMaterial(new THREE.MeshLambertMaterial({ color: hex }), uniforms, { cloud: true });
+    yardMatCache.set(hex, m);
+    disposables.push(m);
+    sharedMatSet.add(m);
+    return m;
+  };
+  const yardFlowerCol: Record<Season, string> = {
+    spring: "#f59bbd",
+    summer: "#78a2ff",
+    autumn: "#f08a3c",
+    winter: "#e2edf8",
+  };
+  const yardFlowerMat = patchWorldMaterial(new THREE.MeshLambertMaterial({ color: yardFlowerCol[curSeason] }), uniforms, { cloud: true });
+  const yardLanternCoreMat = new THREE.MeshBasicMaterial({ color: "#ffe4a8" });
+  const clashJarGlassMat = new THREE.MeshBasicMaterial({
+    color: "#bce7f7",
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
+  disposables.push(yardFlowerMat, yardLanternCoreMat, clashJarGlassMat);
+  sharedMatSet.add(yardFlowerMat);
+  sharedMatSet.add(yardLanternCoreMat);
+  sharedMatSet.add(clashJarGlassMat);
+
+  const yardGroups = new Map<number, THREE.Group>();
+  const lotYardKeys = new Map<number, string[]>();
+  const yardSpinners: { obj: THREE.Object3D; lotId: number }[] = [];
+  const landingAnims: { obj: THREE.Object3D; baseY: number; t: number; dur: number }[] = [];
+  const yardEditGroup = new THREE.Group();
+  yardEditGroup.name = "yard-edit";
+  group.add(yardEditGroup);
+  const ghostGroup = new THREE.Group();
+  ghostGroup.name = "yard-ghost";
+  group.add(ghostGroup);
+  let ghostShake = 0;
+
+  const clashGroup = new THREE.Group();
+  clashGroup.name = "plaza-clash";
+  group.add(clashGroup);
+  let clashPennant: THREE.Mesh | null = null;
+  let clashStars: PixelQuadParticles | null = null;
+  let clashGlowSprite: THREE.Sprite | null = null;
+  let clashStarCount = 0;
+  let clashElapsed = 0;
+
+  const syncLights = () => {
+    apiLights.length = 0;
+    apiLights.push(...baseLightPositions);
+    for (const arr of lotGlowPositions.values()) apiLights.push(...arr);
+    for (const arr of yardLights.values()) apiLights.push(...arr);
+    for (const g of festivalGlows) apiLights.push(g.sprite.position.clone());
+    if (clashLightPos) apiLights.push(clashLightPos.clone());
+  };
+
+  function buildYardItemMesh(
+    itemId: string,
+    overrideMat: THREE.Material | null,
+    opts: { lotId?: number; worldPos?: THREE.Vector3; forGhost?: boolean } = {}
+  ): THREE.Group {
+    const root = new THREE.Group();
+    const boxPart = (w: number, h: number, d: number, x: number, y: number, z: number, col: string) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), overrideMat ?? yardMat(col));
+      m.position.set(x, y, z);
+      m.castShadow = !opts.forGhost;
+      m.receiveShadow = !opts.forGhost;
+      root.add(m);
+      return m;
+    };
+    const cylPart = (rt: number, rb: number, h: number, seg: number, x: number, y: number, z: number, col: string) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), overrideMat ?? yardMat(col));
+      m.position.set(x, y, z);
+      m.castShadow = !opts.forGhost;
+      root.add(m);
+      return m;
+    };
+
+    switch (itemId) {
+      case "yard_bench": {
+        for (const lx of [-0.28, 0.28]) {
+          for (const lz of [-0.14, 0.14]) boxPart(0.06, 0.24, 0.06, lx, 0.12, lz, "#4a4f5a");
+          boxPart(0.06, 0.32, 0.05, lx, 0.36, -0.15, "#4a4f5a");
+        }
+        boxPart(0.72, 0.06, 0.34, 0, 0.26, 0.01, "#d8a872");
+        boxPart(0.72, 0.07, 0.05, 0, 0.38, -0.15, "#c8965e");
+        boxPart(0.72, 0.07, 0.05, 0, 0.48, -0.15, "#d8a872");
+        break;
+      }
+      case "yard_lantern": {
+        boxPart(0.36, 0.08, 0.36, 0, 0.04, 0, "#9ea4ad");
+        cylPart(0.1, 0.13, 0.28, 6, 0, 0.22, 0, "#8d939c");
+        boxPart(0.28, 0.05, 0.28, 0, 0.38, 0, "#9ea4ad");
+        const core = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.18), overrideMat ?? yardLanternCoreMat);
+        core.position.set(0, 0.5, 0);
+        root.add(core);
+        boxPart(0.38, 0.07, 0.38, 0, 0.63, 0, "#686e78");
+        boxPart(0.12, 0.07, 0.12, 0, 0.7, 0, "#9ea4ad");
+        if (!opts.forGhost && opts.worldPos && opts.lotId !== undefined) {
+          const prevParent = parent;
+          parent = root;
+          // Local 0, 0.5, 0 inside root + register exact world position for pet rim lighting
+          const gMat = new THREE.SpriteMaterial({
+            map: glowTex,
+            color: "#ffd98a",
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            opacity: 0,
+          });
+          const sp = new THREE.Sprite(gMat);
+          sp.position.set(0, 0.5, 0);
+          sp.scale.set(0.9, 0.9, 1);
+          root.add(sp);
+          glows.push({
+            sprite: sp,
+            pool: null,
+            base: 1,
+            ph: (opts.worldPos.x * 2.3 + opts.worldPos.z) % 6.28,
+            lotId: null,
+            yardLotId: opts.lotId,
+          });
+          const arr = yardLights.get(opts.lotId) ?? [];
+          arr.push(new THREE.Vector3(opts.worldPos.x, opts.worldPos.y + 0.5, opts.worldPos.z));
+          yardLights.set(opts.lotId, arr);
+          parent = prevParent;
+        }
+        break;
+      }
+      case "yard_flower_arch": {
+        for (const sx of [-0.36, 0.36]) {
+          boxPart(0.08, 0.88, 0.08, sx, 0.44, -0.1, "#9c6d49");
+          boxPart(0.08, 0.88, 0.08, sx, 0.44, 0.1, "#9c6d49");
+          boxPart(0.13, 0.42, 0.22, sx, 0.62, 0, "#5c9e56");
+        }
+        boxPart(0.84, 0.09, 0.3, 0, 0.9, 0, "#875c3c");
+        boxPart(0.7, 0.09, 0.26, 0, 0.97, 0, "#5c9e56");
+        for (const [bx, by, bz] of [
+          [-0.22, 1.0, 0.11],
+          [0.04, 1.02, -0.09],
+          [0.24, 0.99, 0.1],
+          [-0.36, 0.72, 0.1],
+          [0.36, 0.66, -0.1],
+        ] as const) {
+          const fm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.08), overrideMat ?? yardFlowerMat);
+          fm.position.set(bx, by, bz);
+          root.add(fm);
+        }
+        break;
+      }
+      case "yard_mailbox": {
+        boxPart(0.08, 0.48, 0.08, 0, 0.24, 0, "#875f44");
+        boxPart(0.24, 0.18, 0.3, 0, 0.54, 0, "#cf5b4e");
+        boxPart(0.2, 0.05, 0.28, 0, 0.64, 0, "#e37466");
+        boxPart(0.04, 0.12, 0.03, 0.13, 0.58, -0.06, "#ffd85a");
+        boxPart(0.18, 0.05, 0.03, 0, 0.56, 0.16, "#fbf6ec");
+        break;
+      }
+      case "yard_pinwheel": {
+        boxPart(0.56, 0.12, 0.42, 0, 0.06, 0, "#b8b2a6");
+        boxPart(0.46, 0.04, 0.32, 0, 0.13, 0, "#5c9e56");
+        boxPart(0.05, 0.55, 0.05, 0, 0.4, 0, "#9c6d49");
+        const rotor = new THREE.Group();
+        rotor.position.set(0, 0.66, 0.04);
+        for (let k = 0; k < 4; k++) {
+          const blade = new THREE.Mesh(
+            new THREE.BoxGeometry(0.18, 0.07, 0.025).translate(0.09, 0, 0),
+            overrideMat ?? yardMat(k % 2 ? "#69b8d4" : "#fbf6ec")
+          );
+          blade.rotation.z = (k * Math.PI) / 2;
+          blade.castShadow = !opts.forGhost;
+          rotor.add(blade);
+        }
+        boxPart(0.05, 0.05, 0.05, 0, 0.66, 0.05, "#ffd85a");
+        root.add(rotor);
+        if (!opts.forGhost && opts.lotId !== undefined) yardSpinners.push({ obj: rotor, lotId: opts.lotId });
+        break;
+      }
+      default: {
+        boxPart(0.44, 0.18, 0.44, 0, 0.09, 0, "#a8764c");
+        boxPart(0.36, 0.08, 0.36, 0, 0.21, 0, "#5c9e56");
+        const fm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.14), overrideMat ?? yardFlowerMat);
+        fm.position.set(0, 0.27, 0);
+        root.add(fm);
+        break;
+      }
+    }
+    return root;
+  }
+
+  function clearLotYard(lotId: number): void {
+    const yg = yardGroups.get(lotId);
+    if (yg) {
+      clearGroupOwned(yg);
+      yg.clear();
+    }
+    for (let i = glows.length - 1; i >= 0; i--) {
+      if (glows[i].yardLotId === lotId) {
+        (glows[i].sprite.material as THREE.Material).dispose();
+        glows.splice(i, 1);
+      }
+    }
+    for (let i = yardSpinners.length - 1; i >= 0; i--) {
+      if (yardSpinners[i].lotId === lotId) yardSpinners.splice(i, 1);
+    }
+    for (let i = landingAnims.length - 1; i >= 0; i--) {
+      if (landingAnims[i].obj.userData.lotId === lotId) landingAnims.splice(i, 1);
+    }
+    yardLights.delete(lotId);
+  }
+
+  function clearYardEdit(): void {
+    clearGroupOwned(yardEditGroup);
+    yardEditGroup.clear();
+    yardHitTargets.length = 0;
+  }
+
+  function clearGhost(): void {
+    clearGroupOwned(ghostGroup);
+    ghostGroup.clear();
+    ghostGroup.position.set(0, 0, 0);
+    ghostShake = 0;
+  }
+
+  let activeEditPetId: number | null = null;
+
+  function clearClash(): void {
+    clearGroupOwned(clashGroup);
+    if (clashStars) {
+      clashStars.dispose();
+      clashStars = null;
+    }
+    clashGroup.clear();
+    clashPennant = null;
+    clashGlowSprite = null;
+    clashStarCount = 0;
+    clashLightPos = null;
+    syncLights();
+  }
+
+  /* ───────── seasonal & festival plaza props ───────── */
   const festivalGroup = new THREE.Group();
   festivalGroup.name = "festival-props";
   group.add(festivalGroup);
-  const baseLights = glows.map((g) => g.sprite.position.clone());
   const festivalDisposables: { dispose(): void }[] = [];
   const festivalGlows: { sprite: THREE.Sprite; pool: THREE.Mesh | null; ph: number }[] = [];
   const festivalFloaters: { obj: THREE.Object3D; baseY: number; ph: number }[] = [];
@@ -720,15 +1278,7 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   let festivalKey = "";
 
   const clearFestival = () => {
-    festivalGroup.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.geometry.dispose();
-        if (!o.name.startsWith("batch:")) {
-          const m = o.material as THREE.Material | THREE.Material[];
-          (Array.isArray(m) ? m : [m]).forEach((mm) => mm.dispose());
-        }
-      }
-    });
+    clearGroupOwned(festivalGroup);
     festivalGroup.clear();
     for (const d of festivalDisposables.splice(0)) d.dispose();
     festivalGlows.length = 0;
@@ -737,6 +1287,8 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
   };
 
   const buildFestival = (season: Season, festivalId: string | null) => {
+    curSeason = season;
+    yardFlowerMat.color.set(yardFlowerCol[season]);
     const key = `${season}|${festivalId ?? ""}`;
     if (key === festivalKey) return;
     festivalKey = key;
@@ -917,22 +1469,200 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     }
 
     fBatch.build(festivalGroup, { castShadow: (k) => k !== "emissive" });
-    apiLights.length = 0;
-    apiLights.push(...baseLights, ...festivalGlows.map((g) => g.sprite.position.clone()));
+    syncLights();
   };
 
-  const apiLights: THREE.Vector3[] = [...baseLights];
+  const apiLights: THREE.Vector3[] = [];
+  syncLights();
+  syncChimneys();
 
   return {
     group,
     lights: apiLights,
     chimneys,
     boardTarget,
+    boardPos,
+    boardJarPos,
+    yardHitTargets,
     hitTargets,
     houses,
     veggies,
     setSeason(season: Season, festivalId: string | null) {
       buildFestival(season, festivalId);
+    },
+    setHouseDecor(petId, decor, opts = {}) {
+      const lot = layout.lots.find((l) => l.petId === petId && l.houseKind !== "empty");
+      if (!lot) return;
+      const skin = resolveHouseSkin(decor.skinId);
+      if (lotSkinIds.get(lot.lotId) !== skin.id) {
+        rebuildHouseLot(lot, skin, false);
+      }
+      clearLotYard(lot.lotId);
+      let yg = yardGroups.get(lot.lotId);
+      if (!yg) {
+        yg = new THREE.Group();
+        yg.name = `yard:${lot.lotId}`;
+        group.add(yg);
+        yardGroups.set(lot.lotId, yg);
+      }
+      const prevKeys = new Set(lotYardKeys.get(lot.lotId) ?? []);
+      const nextKeys: string[] = [];
+      const hadBefore = lotYardKeys.has(lot.lotId);
+      for (const it of decor.yard ?? []) {
+        const cx = Math.max(0, Math.min(YARD_COLS - 1, Math.round(it.x)));
+        const cz = Math.max(0, Math.min(YARD_ROWS - 1, Math.round(it.z)));
+        const wp = yardTileToWorld(layout, lot, cx, cz);
+        const rotRad = -((Number(it.rotation) || 0) * Math.PI) / 180;
+        const itemKey = `${it.itemId}@${cx},${cz},${it.rotation || 0}`;
+        nextKeys.push(itemKey);
+        const itemObj = buildYardItemMesh(it.itemId, null, {
+          lotId: lot.lotId,
+          worldPos: new THREE.Vector3(wp.x, wp.y, wp.z),
+        });
+        itemObj.position.set(wp.x, wp.y, wp.z);
+        itemObj.rotation.y = rotRad;
+        itemObj.userData.lotId = lot.lotId;
+        yg.add(itemObj);
+        if (opts.animate && (!hadBefore || !prevKeys.has(itemKey))) {
+          landingAnims.push({ obj: itemObj, baseY: wp.y, t: 0, dur: 0.34 });
+          opts.onLand?.(new THREE.Vector3(wp.x, wp.y, wp.z), it.itemId);
+        }
+      }
+      lotYardKeys.set(lot.lotId, nextKeys);
+      syncLights();
+    },
+    setYardEditMode(petId) {
+      clearYardEdit();
+      clearGhost();
+      activeEditPetId = petId;
+      if (petId === null) return null;
+      const lot = layout.lots.find((l) => l.petId === petId && l.houseKind !== "empty");
+      if (!lot) {
+        activeEditPetId = null;
+        return null;
+      }
+      for (let zx = 0; zx < YARD_COLS; zx++) {
+        for (let zz = 0; zz < YARD_ROWS; zz++) {
+          const wp = yardTileToWorld(layout, lot, zx, zz);
+          const padMat = new THREE.MeshBasicMaterial({
+            color: (zx + zz) % 2 === 0 ? "#fbf6ec" : "#e9dfc8",
+            transparent: true,
+            opacity: 0.3,
+            depthWrite: false,
+          });
+          const pad = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), padMat);
+          pad.position.set(wp.x, wp.y + 0.032, wp.z);
+          pad.renderOrder = 3;
+          yardEditGroup.add(pad);
+
+          const rimMat = new THREE.MeshBasicMaterial({
+            color: "#ffd85a",
+            transparent: true,
+            opacity: 0.45,
+            wireframe: true,
+            depthWrite: false,
+          });
+          const rim = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2), rimMat);
+          rim.position.set(wp.x, wp.y + 0.034, wp.z);
+          yardEditGroup.add(rim);
+
+          const tHit = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.24, 0.96), hitMat);
+          tHit.position.set(wp.x, wp.y + 0.08, wp.z);
+          tHit.userData = { yardTile: [zx, zz], lotId: lot.lotId };
+          yardEditGroup.add(tHit);
+          yardHitTargets.push(tHit);
+        }
+      }
+      const center = yardTileToWorld(layout, lot, 1, 0);
+      return { center: new THREE.Vector3(center.x, center.y, center.z + 0.5) };
+    },
+    setYardGhost(g) {
+      clearGhost();
+      if (!g || activeEditPetId === null) return;
+      const lot = layout.lots.find((l) => l.petId === activeEditPetId && l.houseKind !== "empty");
+      if (!lot) return;
+      const wp = yardTileToWorld(layout, lot, g.x, g.z);
+      const tint = g.valid ? "#4cd97b" : "#f05a52";
+      const gMat = new THREE.MeshLambertMaterial({
+        color: tint,
+        emissive: tint,
+        emissiveIntensity: 0.35,
+        transparent: true,
+        opacity: 0.66,
+        depthWrite: false,
+      });
+      const preview = buildYardItemMesh(g.itemId, gMat, { forGhost: true });
+      preview.rotation.y = -(g.rotation * Math.PI) / 180;
+      ghostGroup.add(preview);
+      ghostGroup.position.set(wp.x, wp.y, wp.z);
+      if (!g.valid) ghostShake = 0.24;
+    },
+    setPlazaClash(state) {
+      clearClash();
+      if (!state || !boardPos) return;
+      const bx = boardPos.x;
+      const by = boardPos.y;
+      const bz = boardPos.z;
+      // Pennant pole on the notice board's right gable
+      const px = bx + 0.66;
+      const pz = bz + 0.04;
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.65, 0.05), yardMat("#7a5236"));
+      pole.position.set(px, by + 1.65, pz);
+      pole.castShadow = true;
+      clashGroup.add(pole);
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.09), yardMat("#ffd85a"));
+      tip.position.set(px, by + 1.99, pz);
+      clashGroup.add(tip);
+      const penKey: BuildTex = state.outcome === "ahead" ? "pennantAhead" : state.outcome === "tied" ? "pennantTied" : "pennantBehind";
+      const penMat = patchWorldMaterial(
+        new THREE.MeshLambertMaterial({ map: getBuildTexture(penKey), side: THREE.DoubleSide, alphaTest: 0.5 }),
+        uniforms,
+        { cloud: true }
+      );
+      const penMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.3).translate(0.24, 0, 0), penMat);
+      penMesh.position.set(px + 0.02, by + 1.84, pz);
+      penMesh.castShadow = true;
+      clashGroup.add(penMesh);
+      clashPennant = penMesh;
+
+      // Wooden stand + glass star jar beside notice board right post
+      const jx = bx + 0.84;
+      const jz = bz + 0.24;
+      const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.28, 8), yardMat("#9a724d"));
+      stump.position.set(jx, by + 0.14, jz);
+      stump.castShadow = true;
+      clashGroup.add(stump);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 8), yardMat("#6a4a32"));
+      rim.position.set(jx, by + 0.295, jz);
+      clashGroup.add(rim);
+      const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.34, 8), clashJarGlassMat);
+      jar.position.set(jx, by + 0.48, jz);
+      jar.renderOrder = 6;
+      clashGroup.add(jar);
+      const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.06, 8), yardMat("#b88b5a"));
+      cork.position.set(jx, by + 0.67, jz);
+      clashGroup.add(cork);
+
+      const gMat = new THREE.SpriteMaterial({
+        map: glowTex,
+        color: "#ffd85a",
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.45,
+      });
+      const gSp = new THREE.Sprite(gMat);
+      gSp.position.set(jx, by + 0.5, jz);
+      gSp.scale.set(0.95, 0.95, 1);
+      clashGroup.add(gSp);
+      clashGlowSprite = gSp;
+      clashLightPos = new THREE.Vector3(jx, by + 0.55, jz);
+
+      clashStarCount = clampStarCount(state.ownerTotal);
+      clashStars = new PixelQuadParticles(clashStarCount, { renderOrder: 8 });
+      clashStars.mesh.position.set(jx, by + 0.36, jz);
+      clashGroup.add(clashStars.mesh);
+      syncLights();
     },
     playBuild(lotId: number, reducedMotion: boolean): Promise<void> {
       finishBuild();
@@ -975,6 +1705,61 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
         if (sp.kind === "anemo") sp.obj.rotation.y += reducedMotion ? 0 : dt * (0.6 + wf * 9);
         else if (sp.kind === "vane") sp.obj.rotation.y = sp.base + (reducedMotion ? 0 : Math.sin(t * 0.35) * (0.25 + wf * 0.5) + Math.sin(t * 1.7) * 0.08 * wf);
         else sp.obj.rotation.z = -(1 - wf) * 1.15 + (reducedMotion ? 0 : Math.sin(t * (2 + wf * 6)) * 0.08 * wf);
+      }
+      for (const ys of yardSpinners) {
+        ys.obj.rotation.z -= reducedMotion ? 0 : dt * (1.1 + wf * 7.5);
+      }
+      for (let i = landingAnims.length - 1; i >= 0; i--) {
+        const la = landingAnims[i];
+        la.t += dt;
+        const k = Math.min(1, la.t / la.dur);
+        const sy =
+          k < 0.25
+            ? 1 - 0.32 * (k / 0.25)
+            : k < 0.65
+              ? 0.68 + 0.44 * ((k - 0.25) / 0.4)
+              : 1.12 - 0.12 * ((k - 0.65) / 0.35);
+        const sxz = 1 / Math.sqrt(Math.max(0.5, sy));
+        la.obj.scale.set(sxz, sy, sxz);
+        la.obj.position.y = la.baseY + (k < 0.5 ? Math.sin(k * Math.PI * 2) * 0.06 : 0);
+        if (k >= 1) {
+          la.obj.scale.set(1, 1, 1);
+          la.obj.position.y = la.baseY;
+          landingAnims.splice(i, 1);
+        }
+      }
+      if (ghostShake > 0) {
+        ghostShake = Math.max(0, ghostShake - dt);
+        const baseObj = ghostGroup.children[0];
+        if (baseObj) baseObj.position.x = Math.sin(ghostShake * 54) * 0.08 * (ghostShake / 0.24);
+      }
+      if (clashPennant) {
+        clashPennant.rotation.y = reducedMotion ? 0.2 : Math.sin(t * (2.2 + windPush * 4.2)) * (0.2 + windPush * 0.24) + 0.18;
+      }
+      if (clashGlowSprite) {
+        (clashGlowSprite.material as THREE.SpriteMaterial).opacity = 0.28 + Math.max(0, Math.min(1, (glow - 0.2) / 0.6)) * 0.55;
+      }
+      if (clashStars && clashStarCount > 0) {
+        clashElapsed += reducedMotion ? 0 : dt;
+        for (let i = 0; i < clashStarCount; i++) {
+          const ph = i * 1.37;
+          const ring = i < Math.ceil(clashStarCount * 0.6) ? 0.065 : 0.12;
+          const yOff = i < Math.ceil(clashStarCount * 0.6) ? 0.04 + (i % 4) * 0.055 : 0.36 + (i % 5) * 0.06;
+          const a = clashElapsed * (0.9 + (i % 3) * 0.3) + ph;
+          const tw = reducedMotion ? 0.9 : 0.55 + 0.45 * Math.sin(clashElapsed * 3.8 + ph * 2.1);
+          clashStars.setParticle(
+            i,
+            Math.cos(a) * ring,
+            yOff + (reducedMotion ? 0 : Math.sin(clashElapsed * 1.9 + ph) * 0.03),
+            Math.sin(a) * ring,
+            1.0,
+            i % 3 === 0 ? 0.96 : 0.85,
+            i % 3 === 0 ? 0.72 : 0.46,
+            (0.65 + 0.35 * night) * tw,
+            tw > 0.85 ? 1.5 : 1.0
+          );
+        }
+        clashStars.commit(px);
       }
       if (build) {
         const b = build;
@@ -1051,14 +1836,29 @@ export function buildProps(layout: VillageLayout, uniforms: WorldUniforms): Prop
     },
     dispose() {
       clearFestival();
+      clearLotYardsAndDynamic();
       group.traverse((o) => {
         if (o instanceof THREE.Mesh && o.name.startsWith("batch:")) {
           o.geometry.dispose();
           (o.material as THREE.Material).dispose();
+        } else if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          if (o.material !== hitMat && !Array.isArray(o.material) && !sharedMatSet.has(o.material)) {
+            o.material.dispose();
+          }
+        } else if (o instanceof THREE.Sprite) {
+          (o.material as THREE.Material).dispose();
         }
-        if (o instanceof THREE.Mesh && o.material === hitMat) o.geometry.dispose();
       });
       for (const d of disposables) d.dispose();
     },
   };
+
+  function clearLotYardsAndDynamic(): void {
+    clearYardEdit();
+    clearGhost();
+    clearClash();
+    for (const lid of [...yardGroups.keys()]) clearLotYard(lid);
+    yardGroups.clear();
+  }
 }
