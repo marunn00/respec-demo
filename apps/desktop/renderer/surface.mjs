@@ -1,3 +1,4 @@
+import { PIXEL_ICONS, pixelIconKey } from "./pixelIcons.mjs";
 /**
  * Plain DOM + pure model A2UI-lite renderer for the Mac desktop chat popover.
  * Supports all 18 catalog types (13 core + `DateField`, `TimeField`, `SearchSelect`,
@@ -286,7 +287,7 @@ export function extractBoardSummary(board) {
       }
     }
   }
-  return parts.slice(0, 2).join(" · ");
+  return parts.slice(0, 2).join(", ");
 }
 
 export function normalizeRoomHome(raw) {
@@ -575,6 +576,19 @@ export function findLastPetSuggestions(messages) {
 
 export function createSvgIcon(doc, name, size = 16) {
   const raw = String(name || "").trim();
+  // Prefer the shared pixel icon set (same as the web chat); fall back to the line icons.
+  const pk = pixelIconKey(raw) || pixelIconKey(ICON_ALIASES[raw.toLowerCase()] || "");
+  if (pk && typeof doc?.createElementNS === "function") {
+    const px = doc.createElementNS(SVG_NS, "svg");
+    px.setAttribute("viewBox", "0 0 24 24");
+    px.setAttribute("width", String(size));
+    px.setAttribute("height", String(size));
+    px.setAttribute("fill", "currentColor");
+    px.setAttribute("shape-rendering", "crispEdges");
+    px.setAttribute("aria-hidden", "true");
+    px.innerHTML = PIXEL_ICONS[pk];
+    return px;
+  }
   const key = ICON_ALIASES[raw.toLowerCase()] || ICON_ALIASES[raw] || raw;
   const pathMarkup = TIMELINE_PATHS[key];
   if (!pathMarkup || typeof doc?.createElementNS !== "function") return null;
@@ -629,6 +643,8 @@ export function renderSurfaceElement(
   };
 
   let textIdSeq = 0;
+  let cardTone = null;
+  const TONE_ICON = { saju: "crystal", weather: "umbrella", meal: "bowl" };
 
   /** Consecutive stats become one facts list; the first is the lead (same rule as the web renderer). */
   const groupStats = (parent) => {
@@ -662,6 +678,7 @@ export function renderSurfaceElement(
 
     switch (comp.type) {
       case "Card": {
+        cardTone = comp.tone || null;
         const renderedChildren = [];
         for (const cid of comp.children || []) {
           const child = buildNode(cid, nextVisited, depth + 1);
@@ -742,7 +759,13 @@ export function renderSurfaceElement(
         const variant = comp.style || "body";
         const el = doc.createElement(variant === "title" ? "h4" : "p");
         el.className = `a2ui-text style-${variant}`;
-        el.textContent = comp.text || "";
+        if (variant === "caption" && cardTone && TONE_ICON[cardTone]) {
+          const ic = createSvgIcon(doc, TONE_ICON[cardTone], 12);
+          if (ic) el.appendChild(ic);
+          el.appendChild(doc.createTextNode(comp.text || ""));
+        } else {
+          el.textContent = comp.text || "";
+        }
         return el;
       }
 
@@ -786,7 +809,7 @@ export function renderSurfaceElement(
         track.setAttribute("aria-valuenow", String(percent));
         const fill = doc.createElement("div");
         fill.className = "a2ui-meter-fill";
-        fill.style.width = `${percent}%`;
+        fill.style.transform = `scaleX(${percent / 100})`;
         track.appendChild(fill);
         el.append(head, track);
         return el;

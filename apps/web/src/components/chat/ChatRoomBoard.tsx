@@ -3,6 +3,7 @@
 import React from "react";
 import type { ChatActionDto, ChatSurfaceDto } from "@/lib/contracts";
 import { Icon } from "@/components/shell/Icon";
+import { PixelIcon } from "@/components/shell/PixelIcon";
 import { SurfaceRenderer, type SurfaceActionPayload } from "./surface/SurfaceRenderer";
 import { extractBoardSummary, type RoomThemeMeta } from "./surface/roomTheme";
 import styles from "./room.module.css";
@@ -41,11 +42,11 @@ export function ChatRoomBoard({
   const summary = extractBoardSummary(board);
   const badgeIcon =
     themeMeta.theme === "saju"
-      ? "sparkle"
+      ? "crystal"
       : themeMeta.theme === "weather"
         ? "umbrella"
         : themeMeta.theme === "meal"
-          ? "records"
+          ? "bowl"
           : "star";
 
   return (
@@ -62,7 +63,7 @@ export function ChatRoomBoard({
       >
         <span className={styles.boardTitleGroup}>
           <span className={styles.boardBadge}>
-            <Icon name={badgeIcon} size={13} stroke={2.1} />
+            <PixelIcon name={badgeIcon} size={12} />
             {themeMeta.boardTitle}
           </span>
           {collapsed && summary ? (
@@ -75,7 +76,7 @@ export function ChatRoomBoard({
       <div className={styles.boardCollapse} aria-hidden={collapsed || undefined}>
         <div className={styles.boardInner}>
           {loading && !board ? (
-            <div className={styles.boardSkeleton} aria-label="오늘 판 불러오는 중" />
+            <div className={styles.boardSkeleton} aria-label="오늘 소식 불러오는 중" />
           ) : error && !board ? (
             <div className={styles.boardError} role="alert">
               <span>오늘 판을 불러오지 못했어요</span>

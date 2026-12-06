@@ -3,6 +3,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChatActionDto, ChatComponentDto } from "@/lib/contracts";
 import { Icon } from "@/components/shell/Icon";
+import { PixelIcon } from "@/components/shell/PixelIcon";
 import { haptic } from "@/components/shell/haptics";
 import { searchFoodsApi, type FoodSearchItem } from "./roomHomeApi";
 import { WIRE_FOODS } from "./surfaceFixtures";
@@ -609,9 +610,9 @@ export function SlotsControl({
             <span className={styles.slotTop}>
               <span className={styles.slotLabel}>{item.label}</span>
               {item.state === "done" ? (
-                <Icon name="check" size={13} stroke={2.5} className={styles.slotCheck} />
+                <PixelIcon name="check" size={12} className={styles.slotCheck} />
               ) : item.state === "now" ? (
-                <span className={styles.slotNowDot} aria-hidden />
+                <span className={styles.slotNowTag}>지금</span>
               ) : null}
             </span>
             {item.caption ? <span className={styles.slotCaption}>{item.caption}</span> : null}

@@ -4,6 +4,7 @@ import React from "react";
 import type { ChatSuggestionDto } from "@/lib/contracts";
 import styles from "./surface.module.css";
 
+
 /** Contextual follow-up chips shown right below the last pet message. */
 export function SuggestionBar({
   suggestions,

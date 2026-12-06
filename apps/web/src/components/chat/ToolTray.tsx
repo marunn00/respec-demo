@@ -3,6 +3,8 @@
 import React from "react";
 import type { ChatRoomHomeDto } from "@/lib/contracts";
 import { Icon } from "@/components/shell/Icon";
+import { PixelIcon } from "@/components/shell/PixelIcon";
+import { pixelIconKey } from "@/components/shell/pixelIcons";
 import styles from "./room.module.css";
 
 export type RoomToolItem = ChatRoomHomeDto["tools"][number];
@@ -33,7 +35,7 @@ export function ToolTray({
             disabled={disabled}
             onClick={() => onSelect(tool)}
           >
-            {tool.icon ? <Icon name={tool.icon} size={16} /> : null}
+            {tool.icon ? (pixelIconKey(tool.icon) ? <PixelIcon name={tool.icon} size={16} /> : <Icon name={tool.icon} size={16} />) : null}
             <span>{tool.label}</span>
           </button>
         );

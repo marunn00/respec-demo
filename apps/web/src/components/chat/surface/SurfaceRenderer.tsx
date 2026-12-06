@@ -3,6 +3,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChatActionDto, ChatComponentDto, ChatSurfaceDto } from "@/lib/contracts";
 import { Icon } from "@/components/shell/Icon";
+import { PixelIcon } from "@/components/shell/PixelIcon";
+import { pixelIconKey } from "@/components/shell/pixelIcons";
 import { haptic } from "@/components/shell/haptics";
 import {
   buildComponentIndex,
@@ -383,7 +385,7 @@ export function SurfaceRenderer({
             {children}
             {surface.resolved ? (
               <div className={styles.resolvedFooter} role="status">
-                <Icon name="check" size={14} stroke={2.4} />
+                <PixelIcon name="check" size={12} />
                 <span>{surface.resolved.label}</span>
               </div>
             ) : null}
@@ -450,7 +452,7 @@ export function SurfaceRenderer({
               aria-valuemax={100}
               aria-valuenow={percent}
             >
-              <div className={styles.meterFill} style={{ width: `${percent}%` }} />
+              <div className={styles.meterFill} style={{ transform: `scaleX(${percent / 100})` }} />
             </div>
           </div>
         );
@@ -475,7 +477,13 @@ export function SurfaceRenderer({
                   <span className={styles.timelineTime}>{item.time}</span>
                   {iconName || fallbackText ? (
                     <span className={styles.timelineIcon} aria-hidden>
-                      {iconName ? <Icon name={iconName} size={18} stroke={1.9} /> : fallbackText}
+                      {iconName && pixelIconKey(iconName) ? (
+                        <PixelIcon name={iconName} size={18} />
+                      ) : iconName ? (
+                        <Icon name={iconName as never} size={18} stroke={1.9} />
+                      ) : (
+                        fallbackText
+                      )}
                     </span>
                   ) : null}
                   <span className={styles.timelineLabel}>{item.label}</span>
@@ -486,6 +494,8 @@ export function SurfaceRenderer({
         );
 
       case "Chips":
+        // Inside a reply card the chips repeat the suggestions shown under the message: drop them.
+        if (variant === "message" && depth > 0) return null;
         return (
           <div className={`${styles.chips} ${depth > 0 ? styles.chipsInCard : ""}`} role="group" aria-label="이어서 보기">
             {comp.options.map((opt, idx) => (
@@ -652,7 +662,7 @@ export function SurfaceRenderer({
       <div className={styles.card} data-resolved="true" data-surface-id={surface.surfaceId}>
         {tree}
         <div className={styles.resolvedFooter} role="status">
-          <Icon name="check" size={14} stroke={2.4} />
+          <PixelIcon name="check" size={12} />
           <span>{surface.resolved.label}</span>
         </div>
       </div>

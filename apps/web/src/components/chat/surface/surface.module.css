@@ -1,3 +1,4 @@
+/* chat surfaces — lead design pass (Hallmark floor, app scope; unslop copy) */
 /* A2UI-lite surface components attached cleanly to pet chat bubbles. */
 
 .msgColWide {
@@ -20,23 +21,17 @@
 }
 
 .card[data-tone="saju"] {
-  background:
-    radial-gradient(circle at 92% 10%, rgba(142, 162, 242, 0.22), transparent 46%),
-    var(--surface);
+  background: var(--surface);
   border-color: color-mix(in srgb, var(--saju) 26%, var(--line));
 }
 
 .card[data-tone="weather"] {
-  background:
-    radial-gradient(circle at 92% 10%, rgba(92, 200, 232, 0.2), transparent 46%),
-    var(--surface);
+  background: var(--surface);
   border-color: color-mix(in srgb, var(--weather) 28%, var(--line));
 }
 
 .card[data-tone="meal"] {
-  background:
-    radial-gradient(circle at 92% 10%, rgba(232, 96, 58, 0.14), transparent 46%),
-    var(--surface);
+  background: var(--surface);
   border-color: color-mix(in srgb, var(--meal) 24%, var(--line));
 }
 
@@ -197,7 +192,9 @@
   height: 100%;
   border-radius: var(--r-full);
   background: var(--brand);
-  transition: width 260ms var(--ease-out);
+  width: 100%;
+  transform-origin: left center;
+  transition: transform 260ms var(--ease-out);
 }
 
 .meter_calm .meterFill {
@@ -330,11 +327,11 @@
 .btnPrimary {
   border-color: transparent;
   background: var(--brand);
-  color: #ffffff;
+  color: var(--on-brand);
 }
 
 :global(.rs-root[data-time="night"]) .btnPrimary {
-  color: #0b2418;
+  color: var(--on-brand);
 }
 
 .btnSecondary {
@@ -737,11 +734,11 @@
 
 .pixelCalSelected {
   background: var(--room-accent, var(--brand)) !important;
-  color: #ffffff !important;
+  color: var(--on-brand) !important;
 }
 
 :global(.rs-root[data-time="night"]) .pixelCalSelected {
-  color: #0b2418 !important;
+  color: var(--on-brand) !important;
 }
 
 /* TimeField */
@@ -1086,7 +1083,7 @@
   padding: 14px 16px 12px 18px;
   background: var(--surface);
   border: 1px solid var(--line-2);
-  box-shadow: 0 1px 0 var(--line), 0 10px 24px -18px rgba(15, 30, 45, 0.45);
+  box-shadow: 0 1px 0 var(--line), var(--shadow-card);
 }
 .card::before {
   /* topic tab: tells you whose card this is at a glance */
@@ -1113,7 +1110,7 @@
   background: color-mix(in srgb, var(--tone-soft) 38%, var(--surface));
 }
 .cardBoard::before { display: none; }
-.cardTool { box-shadow: 0 12px 28px -16px rgba(15, 30, 45, 0.5); }
+.cardTool { box-shadow: var(--shadow-card-lift); }
 
 /* Card text: title = when/what (quiet), caption = topic tag in the tone colour */
 .card .text_title {
@@ -1291,3 +1288,55 @@
 }
 .slotCell { display: flex; flex: 1 0 68px; min-width: 0; }
 .slotCell > .slotItem { flex: 1 1 auto; width: 100%; }
+
+/* Pixel icons sit on whole pixels and follow the text colour */
+.card .text_caption { display: inline-flex; align-items: center; gap: 5px; }
+.suggestionBtn { display: inline-flex; align-items: center; gap: 6px; }
+.suggestionBtn svg { color: var(--room-accent, var(--brand)); flex: none; }
+.timelineIcon svg { image-rendering: pixelated; }
+
+.slotNowTag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--room-accent, var(--brand));
+}
+
+/* Every control shows focus at once (keyboard users on desktop and the Mac chat) */
+.chip:focus-visible,
+.btn:focus-visible,
+.choiceBtn:focus-visible,
+.stepBtn:focus-visible,
+.slotBtn:focus-visible,
+.cupBtn:focus-visible,
+.suggestionBtn:focus-visible,
+.searchOpt:focus-visible,
+.timePickBtn:focus-visible,
+.textInput:focus-visible,
+.timeline:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .pendingBar { animation: none; }
+  .chip, .btn, .choiceBtn, .slotBtn, .cupBtn, .suggestionBtn { transition: none; }
+}
+
+/* ───── Simplify (lead): one strong thing per screen ───── */
+/* caption is a quiet line in the pet's colour, not a pill */
+.card .text_caption {
+  padding: 0;
+  background: transparent;
+  font-size: var(--fs-12);
+  font-weight: 650;
+}
+/* next steps: two quiet outlined buttons under the last message */
+.suggestionBtn {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.suggestionsWrap { gap: 8px; }
+.card > .divider:last-child, .column > .divider:last-child, .card > .column:last-child > .divider:last-child { display: none; }

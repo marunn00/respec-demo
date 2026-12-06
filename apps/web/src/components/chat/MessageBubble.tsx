@@ -54,7 +54,7 @@ export function MessageBubble({
       <div className={`rs-msg__col ${showWideSurface ? surfaceStyles.msgColWide : ""}`}>
         {item.text ? (
           <div className={`rs-bubble rs-bubble--pet ${item.isProactive ? "is-proactive" : ""}`}>
-            <span className="rs-pixel">{item.text}</span>
+            <span className="rs-pixel">{showWideSurface ? firstSentence(item.text) : item.text}</span>
           </div>
         ) : null}
         {/* The card already says what it is; the badge only labels plain replies. */}
@@ -72,7 +72,7 @@ export function MessageBubble({
               style={{ background: item.reasonSource === "agent" && pet ? categoryColor(pet.category) : undefined }}
               aria-hidden
             />
-            왜? · {item.reason}
+            <b className="rs-msg__why-q">왜?</b> {item.reason}
             <span aria-hidden className="rs-msg__why-chev">›</span>
           </button>
         ) : null}
@@ -80,6 +80,12 @@ export function MessageBubble({
       </div>
     </div>
   );
+}
+
+/** A card already carries the details, so the bubble keeps only the pet's opening line. */
+function firstSentence(text: string): string {
+  const m = text.match(/^[\s\S]*?[.!?~](?=\s|$)/);
+  return (m ? m[0] : text).trim();
 }
 
 export function TypingBubble({ pet, slow }: { pet: PetSummary | null; slow?: boolean }) {

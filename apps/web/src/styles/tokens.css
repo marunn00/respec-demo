@@ -36,6 +36,9 @@
   --glass: rgba(250, 253, 252, 0.78);
   --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 0 1px rgba(21, 32, 27, 0.06);
   --focus: #2e7a57;
+  --on-brand: #fbfdfb;
+  --shadow-card: 0 10px 24px -18px rgba(15, 30, 45, 0.45);
+  --shadow-card-lift: 0 12px 28px -16px rgba(15, 30, 45, 0.5);
 
   /* type */
   --font-ui: var(--font-pretendard), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
@@ -101,6 +104,9 @@
   --line-2: rgba(232, 238, 246, 0.15);
   --brand: #6ccb9c;
   --brand-ink: #9be0bd;
+  --on-brand: #0b2418;
+  --shadow-card: 0 10px 24px -18px rgba(0, 0, 0, 0.6);
+  --shadow-card-lift: 0 12px 28px -16px rgba(0, 0, 0, 0.65);
   --brand-soft: rgba(108, 203, 156, 0.16);
   --accent: #ffc65c;
   --accent-ink: #ffd890;

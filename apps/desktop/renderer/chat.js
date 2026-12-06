@@ -66,6 +66,10 @@ const toolTrayEl = document.getElementById("tool-tray");
 const quickChipsEl = document.getElementById("quick-chips");
 const formEl = document.getElementById("chat-form");
 const inputEl = document.getElementById("chat-input");
+// Korean IME: Enter that confirms a syllable must not submit the form.
+inputEl?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.isComposing || e.keyCode === 229)) e.preventDefault();
+});
 const sendBtn = document.getElementById("send-btn");
 
 const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
@@ -453,7 +457,11 @@ function renderMessages() {
       if (reason) {
         const whyEl = document.createElement("span");
         whyEl.className = "msg-why";
-        whyEl.textContent = `왜? · ${reason}`;
+        whyEl.replaceChildren();
+        const q = document.createElement("b");
+        q.textContent = "왜?";
+        q.style.marginRight = "4px";
+        whyEl.append(q, document.createTextNode(reason));
         bubble.appendChild(whyEl);
       }
       row.appendChild(bubble);
@@ -529,7 +537,8 @@ async function handleRoomAction(action, payload = {}, sourceSurface = null) {
     await window.respecPet?.openSheet?.(action.context || {});
     return;
   }
-  if (action.name === "send_message") {
+  const isHomeSurface = typeof payload.surfaceId === "string" && payload.surfaceId.startsWith("home:") && !isPreview;
+  if (action.name === "send_message" && !isHomeSurface) {
     const text =
       typeof action.context?.text === "string" ? action.context.text.trim() : payload.label || "";
     if (text) await sendMessage(text);
