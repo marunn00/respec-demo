@@ -2,12 +2,14 @@ import * as THREE from "three";
 import { getCatalogItem } from "../lib/catalog";
 import type { LightingState } from "./clock";
 import type { FurnitureTexKind, TextureRegistry } from "./textures";
+import { patchRoomMaterial, type WorldUniforms } from "./village/worldShader";
 
 export interface LampHandle {
   light: THREE.PointLight;
   emissiveMaterial: THREE.MeshStandardMaterial;
   baseIntensity: number;
   baseEmissive: number;
+  colorHex?: string;
 }
 
 export interface BuiltFurniture {
@@ -29,9 +31,10 @@ function makeMat(
     transparent?: boolean;
     opacity?: number;
     side?: THREE.Side;
+    uniforms?: WorldUniforms;
   } = {}
 ): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     color: texKind ? "#ffffff" : colorHex,
     map: texKind ? textures.getMaterialTexture(texKind) : null,
     roughness: opts.roughness ?? 0.85,
@@ -42,6 +45,10 @@ function makeMat(
     opacity: opts.opacity ?? 1,
     side: opts.side ?? THREE.FrontSide,
   });
+  if (opts.uniforms) {
+    patchRoomMaterial(mat, opts.uniforms);
+  }
+  return mat;
 }
 
 function addBox(
@@ -104,6 +111,7 @@ function attachWarmLight(
     emissiveMaterial,
     baseIntensity,
     baseEmissive,
+    colorHex,
   });
 }
 
@@ -141,9 +149,11 @@ export function applyFurnitureLighting(
 export function buildFurnitureMesh(
   itemId: string,
   rotation: number,
-  textures: TextureRegistry
+  textures: TextureRegistry,
+  uniforms?: WorldUniforms
 ): BuiltFurniture {
   const group = new THREE.Group();
+  group.userData.itemId = itemId;
   const lamps: LampHandle[] = [];
   const animateTargets: BuiltFurniture["animateTargets"] = [];
   let isWalkableSurface = false;
@@ -151,16 +161,22 @@ export function buildFurnitureMesh(
   const deg = normalizeQuarterRotation(rotation);
   group.rotation.y = (deg * Math.PI) / 180;
 
+  const makeItemMat = (
+    texKind: FurnitureTexKind | null,
+    colorHex: string,
+    opts?: Omit<Parameters<typeof makeMat>[3], "uniforms">
+  ) => makeMat(textures, texKind, colorHex, { ...opts, uniforms });
+
   const matCache = new Map<string, THREE.MeshStandardMaterial>();
   const getMat = (
     key: string,
     texKind: FurnitureTexKind | null,
     colorHex: string,
-    opts?: Parameters<typeof makeMat>[3]
+    opts?: Omit<Parameters<typeof makeMat>[3], "uniforms">
   ): THREE.MeshStandardMaterial => {
     const existing = matCache.get(key);
     if (existing) return existing;
-    const created = makeMat(textures, texKind, colorHex, opts);
+    const created = makeItemMat(texKind, colorHex, opts);
     matCache.set(key, created);
     return created;
   };
@@ -189,7 +205,7 @@ export function buildFurnitureMesh(
       addBox(group, 0.28, 0.24, 0.48, 0.23, 0.38, 0, oakMat());
       addBox(group, 0.1, 0.03, 0.03, 0.23, 0.4, 0.25, brassMat(), false);
       // Open notebook & pencil on top
-      const pageMat = makeMat(textures, "fabric_cream", "#f4efe4");
+      const pageMat = makeItemMat("fabric_cream", "#f4efe4");
       addBox(group, 0.24, 0.025, 0.18, -0.14, 0.595, 0.04, pageMat, false);
       addBox(group, 0.02, 0.02, 0.14, 0.04, 0.59, 0.05, brassMat(), false);
       break;
@@ -200,13 +216,13 @@ export function buildFurnitureMesh(
       addCylinder(group, 0.14, 0.17, 0.05, 8, 0, 0.025, 0, brassMat());
       addBox(group, 0.05, 0.36, 0.05, 0, 0.22, -0.02, brassMat());
       addBox(group, 0.04, 0.04, 0.14, 0, 0.39, 0.03, brassMat());
-      const shadeMat = makeMat(textures, "lamp_shade", "#f3c15a", {
+      const shadeMat = makeItemMat("lamp_shade", "#f3c15a", {
         emissiveHex: "#f3c15a",
         emissiveIntensity: 0.05,
         roughness: 0.6,
       });
       addCylinder(group, 0.11, 0.2, 0.22, 8, 0, 0.49, 0.06, shadeMat);
-      const bulbMat = makeMat(textures, null, "#fff2bd", {
+      const bulbMat = makeItemMat(null, "#fff2bd", {
         emissiveHex: "#f3c15a",
         emissiveIntensity: 0.05,
       });
@@ -223,7 +239,7 @@ export function buildFurnitureMesh(
       for (const sy of [0.06, 0.46, 0.86, 1.28]) {
         addBox(group, 0.82, 0.05, 0.38, 0, sy, 0, oakMat());
       }
-      const booksMat = makeMat(textures, "books_row", "#8f6b4e");
+      const booksMat = makeItemMat("books_row", "#8f6b4e");
       addBox(group, 0.68, 0.3, 0.26, 0, 0.24, 0.01, booksMat);
       addBox(group, 0.56, 0.28, 0.26, -0.05, 0.63, 0.01, booksMat);
       addBox(group, 0.62, 0.26, 0.26, 0.03, 1.02, 0.01, booksMat);
@@ -237,7 +253,7 @@ export function buildFurnitureMesh(
         }
       }
       addBox(group, 0.44, 0.05, 0.44, 0, 0.34, 0, oakMat());
-      const padMat = makeMat(textures, "fabric_blue", "#7b8fa8");
+      const padMat = makeItemMat("fabric_blue", "#7b8fa8");
       addBox(group, 0.38, 0.04, 0.38, 0, 0.38, 0.01, padMat);
       // Slatted backrest
       addBox(group, 0.05, 0.4, 0.05, -0.18, 0.56, -0.19, darkWoodMat());
@@ -255,11 +271,11 @@ export function buildFurnitureMesh(
         [-0.02, 0.18, 0.01],
         [0.01, 0.26, 0],
       ];
-      const pageMat = makeMat(textures, "fabric_cream", "#f2eadb");
+      const pageMat = makeItemMat("fabric_cream", "#f2eadb");
       offsets.forEach(([ox, oy, oz], idx) => {
         const w = 0.42 - idx * 0.03;
         const d = 0.32 - idx * 0.02;
-        const coverMat = makeMat(textures, null, colors[idx % colors.length]);
+        const coverMat = makeItemMat(null, colors[idx % colors.length]);
         addBox(group, w, 0.075, d, ox, oy + 0.04, oz, coverMat);
         addBox(group, w - 0.03, 0.05, d - 0.03, ox + 0.01, oy + 0.04, oz + 0.01, pageMat, false);
       });
@@ -276,8 +292,8 @@ export function buildFurnitureMesh(
         }
       }
       // Mattress + duvet + pillow
-      const sheetMat = makeMat(textures, "fabric_cream", "#eee8da");
-      const duvetMat = makeMat(textures, "fabric_blue", "#8597b0");
+      const sheetMat = makeItemMat("fabric_cream", "#eee8da");
+      const duvetMat = makeItemMat("fabric_blue", "#8597b0");
       addBox(group, 0.76, 0.12, 0.82, 0, 0.26, 0.02, sheetMat);
       addBox(group, 0.78, 0.1, 0.56, 0, 0.3, 0.15, duvetMat);
       addBox(group, 0.44, 0.09, 0.2, 0, 0.35, -0.25, sheetMat);
@@ -286,8 +302,8 @@ export function buildFurnitureMesh(
 
     case "rug_woven": {
       isWalkableSurface = true;
-      const rugMat = makeMat(textures, "rug_check", "#c96f53", { roughness: 0.95 });
-      const fringeMat = makeMat(textures, "fabric_cream", "#eadcc4", { roughness: 0.95 });
+      const rugMat = makeItemMat("rug_check", "#c96f53", { roughness: 0.95 });
+      const fringeMat = makeItemMat("fabric_cream", "#eadcc4", { roughness: 0.95 });
       addBox(group, 0.9, 0.025, 0.82, 0, 0.013, 0, rugMat, false, true);
       addBox(group, 0.94, 0.015, 0.05, 0, 0.008, -0.43, fringeMat, false, true);
       addBox(group, 0.94, 0.015, 0.05, 0, 0.008, 0.43, fringeMat, false, true);
@@ -295,9 +311,9 @@ export function buildFurnitureMesh(
     }
 
     case "plant_monstera": {
-      const potMat = makeMat(textures, "terracotta", "#b86342");
-      const soilMat = makeMat(textures, null, "#3b2a1e");
-      const leafMat = makeMat(textures, "leaf_monstera", "#4e8f58", { side: THREE.DoubleSide });
+      const potMat = makeItemMat("terracotta", "#b86342");
+      const soilMat = makeItemMat(null, "#3b2a1e");
+      const leafMat = makeItemMat("leaf_monstera", "#4e8f58", { side: THREE.DoubleSide });
       addCylinder(group, 0.18, 0.14, 0.26, 8, 0, 0.13, 0, potMat);
       addCylinder(group, 0.2, 0.19, 0.05, 8, 0, 0.26, 0, potMat);
       addCylinder(group, 0.16, 0.16, 0.02, 8, 0, 0.25, 0, soilMat);
@@ -346,7 +362,7 @@ export function buildFurnitureMesh(
 
     case "yoga_mat": {
       isWalkableSurface = true;
-      const matMat = makeMat(textures, "yoga_teal", "#4ca393", { roughness: 0.9 });
+      const matMat = makeItemMat("yoga_teal", "#4ca393", { roughness: 0.9 });
       addBox(group, 0.54, 0.025, 0.88, 0, 0.013, 0.02, matMat, false, true);
       // Rolled cushion end
       const roll = new THREE.Mesh(
@@ -362,14 +378,14 @@ export function buildFurnitureMesh(
     }
 
     case "water_station": {
-      const bodyMat = makeMat(textures, "fabric_cream", "#e6edf2");
-      const jugMat = makeMat(textures, "water_cyan", "#68b5d6", {
+      const bodyMat = makeItemMat("fabric_cream", "#e6edf2");
+      const jugMat = makeItemMat("water_cyan", "#68b5d6", {
         transparent: true,
         opacity: 0.88,
         roughness: 0.25,
       });
-      const redTap = makeMat(textures, null, "#d9574a");
-      const blueTap = makeMat(textures, null, "#4a90d9");
+      const redTap = makeItemMat(null, "#d9574a");
+      const blueTap = makeItemMat(null, "#4a90d9");
       addBox(group, 0.42, 0.68, 0.4, 0, 0.34, 0, bodyMat);
       addBox(group, 0.32, 0.04, 0.14, 0, 0.44, 0.19, slateMat());
       addBox(group, 0.04, 0.05, 0.06, -0.08, 0.56, 0.21, redTap, false);
@@ -383,7 +399,7 @@ export function buildFurnitureMesh(
       addCylinder(group, 0.2, 0.24, 0.12, 6, 0, 0.06, 0, darkWoodMat());
       addCylinder(group, 0.16, 0.18, 0.36, 6, 0, 0.3, 0, slateMat());
       addCylinder(group, 0.2, 0.16, 0.06, 6, 0, 0.5, 0, brassMat());
-      const orbMat = makeMat(textures, "crystal_facet", "#7b9be6", {
+      const orbMat = makeItemMat("crystal_facet", "#7b9be6", {
         emissiveHex: "#7b9be6",
         emissiveIntensity: 0.1,
         roughness: 0.2,
@@ -392,6 +408,7 @@ export function buildFurnitureMesh(
       const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 1), orbMat);
       orb.position.set(0, 0.74, 0);
       orb.castShadow = true;
+      orb.userData.sajuCrystal = true;
       group.add(orb);
       animateTargets.push({ mesh: orb, baseY: 0.74, speed: 2.1, amp: 0.035 });
       attachWarmLight(group, 0, 0.78, 0.05, "#7b9be6", orbMat, lamps, 2.3, 1.35);
@@ -399,7 +416,7 @@ export function buildFurnitureMesh(
     }
 
     case "folding_screen": {
-      const artMat = makeMat(textures, "screen_art", "#d5c7a9");
+      const artMat = makeItemMat("screen_art", "#d5c7a9");
       // 4 angled traditional panels
       const panelXs = [-0.33, -0.11, 0.11, 0.33];
       panelXs.forEach((pxPos, idx) => {
@@ -421,8 +438,8 @@ export function buildFurnitureMesh(
         }
       }
       // Teapot + two ceramic teacups
-      const potMat = makeMat(textures, "terracotta", "#7d4f3d");
-      const cupMat = makeMat(textures, "fabric_cream", "#ece6d8");
+      const potMat = makeItemMat("terracotta", "#7d4f3d");
+      const cupMat = makeItemMat("fabric_cream", "#ece6d8");
       addCylinder(group, 0.08, 0.1, 0.12, 8, -0.1, 0.34, 0, potMat);
       addCylinder(group, 0.04, 0.03, 0.06, 6, 0.14, 0.31, -0.08, cupMat);
       addCylinder(group, 0.04, 0.03, 0.06, 6, 0.14, 0.31, 0.1, cupMat);
@@ -439,7 +456,7 @@ export function buildFurnitureMesh(
       addBox(group, 0.34, 0.05, 0.34, 0, 0.025, 0, darkWoodMat());
       addBox(group, 0.36, 0.05, 0.36, 0, 0.61, 0, darkWoodMat());
       addBox(group, 0.14, 0.06, 0.14, 0, 0.66, 0, darkWoodMat());
-      const hanjiMat = makeMat(textures, "paper_hanji", "#f0c975", {
+      const hanjiMat = makeItemMat("paper_hanji", "#f0c975", {
         emissiveHex: "#f0c975",
         emissiveIntensity: 0.06,
         roughness: 0.75,
@@ -450,8 +467,8 @@ export function buildFurnitureMesh(
     }
 
     case "coffee_machine": {
-      const redMat = makeMat(textures, "coffee_red", "#c95348", { roughness: 0.45 });
-      const cupMat = makeMat(textures, "fabric_cream", "#f4f1ea");
+      const redMat = makeItemMat("coffee_red", "#c95348", { roughness: 0.45 });
+      const cupMat = makeItemMat("fabric_cream", "#f4f1ea");
       addBox(group, 0.48, 0.08, 0.46, 0, 0.04, 0, steelMat());
       addBox(group, 0.46, 0.52, 0.34, 0, 0.34, -0.06, redMat);
       addBox(group, 0.38, 0.04, 0.18, 0, 0.42, 0.14, steelMat());
@@ -461,7 +478,7 @@ export function buildFurnitureMesh(
     }
 
     case "camp_chair": {
-      const canvasMat = makeMat(textures, "fabric_camp", "#c78f4a");
+      const canvasMat = makeItemMat("fabric_camp", "#c78f4a");
       // Crossed steel frame legs
       for (const lx of [-0.24, 0.24]) {
         const legA = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.44, 0.04), steelMat());
@@ -500,7 +517,7 @@ export function buildFurnitureMesh(
       ring.castShadow = true;
       group.add(ring);
 
-      const globeMat = makeMat(textures, "globe_map", "#5b89a6", { roughness: 0.6 });
+      const globeMat = makeItemMat("globe_map", "#5b89a6", { roughness: 0.6 });
       const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), globeMat);
       sphere.position.set(0, 0.52, 0);
       sphere.rotation.z = 0.22;
@@ -516,7 +533,7 @@ export function buildFurnitureMesh(
       addBox(group, 0.06, 0.26, 0.06, -0.16, 0.2, 0, slateMat());
       addBox(group, 0.06, 0.26, 0.06, 0.16, 0.2, 0, slateMat());
       addBox(group, 0.72, 0.46, 0.08, 0, 0.52, -0.02, slateMat());
-      const neonMat = makeMat(textures, "neon_face", "#62d2c8", {
+      const neonMat = makeItemMat("neon_face", "#62d2c8", {
         emissiveHex: "#62d2c8",
         emissiveIntensity: 0.1,
         roughness: 0.3,
@@ -527,7 +544,7 @@ export function buildFurnitureMesh(
     }
 
     case "cushion_cat": {
-      const roseMat = makeMat(textures, "fabric_rose", "#d47d8c", { roughness: 0.92 });
+      const roseMat = makeItemMat("fabric_rose", "#d47d8c", { roughness: 0.92 });
       addBox(group, 0.56, 0.16, 0.54, 0, 0.08, 0, roseMat);
       addBox(group, 0.46, 0.06, 0.44, 0, 0.17, 0, roseMat);
       // Cute cat ear tufts on corners
@@ -536,9 +553,161 @@ export function buildFurnitureMesh(
       break;
     }
 
+    case "herb_rack": {
+      for (const sx of [-0.34, 0.34]) {
+        addBox(group, 0.05, 0.92, 0.34, sx, 0.46, 0, cedarMat());
+      }
+      addBox(group, 0.72, 0.04, 0.32, 0, 0.34, 0, oakMat());
+      addBox(group, 0.72, 0.04, 0.32, 0, 0.72, 0, oakMat());
+      const potMat = makeItemMat("terracotta", "#b86342");
+      const herbMat = makeItemMat("leaf_monstera", "#5d9e64");
+      for (const [px, py] of [
+        [-0.18, 0.36],
+        [0.16, 0.36],
+        [-0.14, 0.74],
+        [0.14, 0.74],
+      ] as [number, number][]) {
+        addCylinder(group, 0.085, 0.065, 0.12, 8, px, py + 0.06, 0.02, potMat);
+        addBox(group, 0.16, 0.12, 0.16, px, py + 0.16, 0.02, herbMat);
+      }
+      break;
+    }
+
+    case "dining_table_wood": {
+      addBox(group, 0.92, 0.07, 0.68, 0, 0.48, 0, oakMat());
+      for (const lx of [-0.36, 0.36]) {
+        for (const lz of [-0.25, 0.25]) {
+          addBox(group, 0.07, 0.45, 0.07, lx, 0.225, lz, darkWoodMat());
+        }
+      }
+      const runnerMat = makeItemMat("fabric_cream", "#f4efe4");
+      addBox(group, 0.34, 0.015, 0.66, 0, 0.52, 0, runnerMat, false);
+      const dishMat = makeItemMat(null, "#f4f1ea");
+      addCylinder(group, 0.11, 0.08, 0.04, 8, -0.22, 0.54, 0.06, dishMat, false);
+      addCylinder(group, 0.09, 0.06, 0.05, 8, 0.22, 0.545, -0.06, dishMat, false);
+      break;
+    }
+
+    case "weather_vane": {
+      addCylinder(group, 0.18, 0.22, 0.08, 8, 0, 0.04, 0, slateMat());
+      addCylinder(group, 0.04, 0.04, 0.84, 8, 0, 0.46, 0, steelMat());
+      addBox(group, 0.38, 0.03, 0.03, 0, 0.68, 0, brassMat());
+      addBox(group, 0.03, 0.03, 0.38, 0, 0.68, 0, brassMat());
+      // Weather vane arrow & star fin
+      addBox(group, 0.46, 0.035, 0.035, 0, 0.86, 0, brassMat());
+      addBox(group, 0.12, 0.14, 0.03, -0.19, 0.91, 0, makeItemMat(null, "#6f98b8"));
+      addBox(group, 0.09, 0.08, 0.03, 0.21, 0.89, 0, brassMat());
+      break;
+    }
+
+    case "rain_gauge": {
+      addCylinder(group, 0.17, 0.2, 0.07, 8, 0, 0.035, 0, darkWoodMat());
+      addBox(group, 0.05, 0.68, 0.05, -0.12, 0.36, 0, oakMat());
+      const glassMat = makeItemMat("water_cyan", "#7abfe0", {
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.2,
+      });
+      addCylinder(group, 0.1, 0.1, 0.56, 10, 0.03, 0.36, 0, glassMat);
+      addCylinder(group, 0.12, 0.11, 0.04, 10, 0.03, 0.65, 0, brassMat());
+      addCylinder(group, 0.12, 0.12, 0.03, 10, 0.03, 0.22, 0, brassMat());
+      break;
+    }
+
+    case "shelf_keepsake": {
+      addBox(group, 0.84, 1.18, 0.05, 0, 0.59, -0.17, darkWoodMat());
+      addBox(group, 0.06, 1.18, 0.36, -0.39, 0.59, 0, cedarMat());
+      addBox(group, 0.06, 1.18, 0.36, 0.39, 0.59, 0, cedarMat());
+      for (const sy of [0.06, 0.44, 0.82, 1.16]) {
+        addBox(group, 0.78, 0.045, 0.34, 0, sy, 0, oakMat());
+      }
+      addBox(group, 0.18, 0.18, 0.16, -0.16, 0.55, 0.02, makeItemMat("crystal_facet", "#7b9be6"), false);
+      addBox(group, 0.16, 0.14, 0.14, 0.18, 0.53, 0.02, brassMat(), false);
+      addCylinder(group, 0.1, 0.1, 0.18, 8, -0.12, 0.93, 0.02, makeItemMat("globe_map", "#5b89a6"), false);
+      addBox(group, 0.18, 0.2, 0.14, 0.18, 0.94, 0.02, makeItemMat("terracotta", "#b86342"), false);
+      break;
+    }
+
+    case "yard_bench": {
+      for (const lx of [-0.36, 0.36]) {
+        for (const lz of [-0.17, 0.17]) {
+          addBox(group, 0.06, 0.3, 0.06, lx, 0.15, lz, slateMat());
+        }
+        addBox(group, 0.06, 0.42, 0.05, lx, 0.5, -0.19, slateMat());
+      }
+      addBox(group, 0.86, 0.05, 0.4, 0, 0.32, 0.01, oakMat());
+      addBox(group, 0.86, 0.08, 0.05, 0, 0.52, -0.19, oakMat());
+      addBox(group, 0.86, 0.08, 0.05, 0, 0.65, -0.19, oakMat());
+      break;
+    }
+
+    case "yard_lantern": {
+      addBox(group, 0.44, 0.1, 0.44, 0, 0.05, 0, slateMat());
+      addCylinder(group, 0.12, 0.15, 0.36, 6, 0, 0.28, 0, slateMat());
+      addBox(group, 0.32, 0.06, 0.32, 0, 0.49, 0, slateMat());
+      const glowMat = makeItemMat("paper_hanji", "#e6be6a", {
+        emissiveHex: "#f3c15a",
+        emissiveIntensity: 0.08,
+        roughness: 0.7,
+      });
+      addBox(group, 0.22, 0.24, 0.22, 0, 0.64, 0, glowMat);
+      addBox(group, 0.46, 0.08, 0.46, 0, 0.8, 0, slateMat());
+      addBox(group, 0.14, 0.08, 0.14, 0, 0.88, 0, slateMat());
+      attachWarmLight(group, 0, 0.66, 0.06, "#f3c15a", glowMat, lamps, 2.5, 1.3);
+      break;
+    }
+
+    case "yard_flower_arch": {
+      for (const sx of [-0.39, 0.39]) {
+        addBox(group, 0.08, 1.06, 0.08, sx, 0.53, -0.14, cedarMat());
+        addBox(group, 0.08, 1.06, 0.08, sx, 0.53, 0.14, cedarMat());
+      }
+      addBox(group, 0.9, 0.1, 0.38, 0, 1.08, 0, cedarMat());
+      const vineMat = makeItemMat("leaf_monstera", "#5da978");
+      const bloomMat = makeItemMat("fabric_rose", "#e0849c");
+      addBox(group, 0.14, 0.46, 0.24, -0.37, 0.72, 0, vineMat, false);
+      addBox(group, 0.14, 0.46, 0.24, 0.37, 0.72, 0, vineMat, false);
+      addBox(group, 0.72, 0.1, 0.32, 0, 1.15, 0, vineMat, false);
+      for (const [bx, by, bz] of [
+        [-0.24, 1.18, 0.14],
+        [0.05, 1.2, -0.1],
+        [0.28, 1.16, 0.12],
+        [-0.36, 0.82, 0.12],
+        [0.36, 0.76, -0.12],
+      ] as [number, number, number][]) {
+        addBox(group, 0.1, 0.08, 0.08, bx, by, bz, bloomMat, false);
+      }
+      break;
+    }
+
+    case "clover_star_globe": {
+      addCylinder(group, 0.22, 0.26, 0.1, 8, 0, 0.05, 0, darkWoodMat());
+      addCylinder(group, 0.14, 0.18, 0.32, 8, 0, 0.26, 0, slateMat());
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.025, 6, 18), brassMat());
+      ring.position.set(0, 0.74, 0);
+      ring.rotation.x = 0.42;
+      ring.castShadow = true;
+      group.add(ring);
+
+      const starMat = makeItemMat("crystal_facet", "#738ce8", {
+        emissiveHex: "#738ce8",
+        emissiveIntensity: 0.12,
+        roughness: 0.2,
+        metalness: 0.15,
+      });
+      const starCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 1), starMat);
+      starCore.position.set(0, 0.74, 0);
+      starCore.castShadow = true;
+      starCore.userData.sajuCrystal = true;
+      group.add(starCore);
+      animateTargets.push({ mesh: starCore, baseY: 0.74, speed: 2.3, amp: 0.04 });
+      attachWarmLight(group, 0, 0.78, 0.06, "#738ce8", starMat, lamps, 2.5, 1.4);
+      break;
+    }
+
     default: {
       const meta = getCatalogItem(itemId);
-      const fallbackMat = makeMat(textures, null, meta?.paletteHex ?? "#8d7b68");
+      const fallbackMat = makeItemMat(null, meta?.paletteHex ?? "#8d7b68");
       addBox(group, 0.52, 0.44, 0.52, 0, 0.22, 0, fallbackMat);
       break;
     }

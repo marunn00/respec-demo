@@ -9,19 +9,51 @@
  */
 import * as THREE from "three";
 import {
+  ATLAS_CELL_COUNT,
+  ATLAS_CELL_SIZE,
+  ATLAS_COLS,
+  ATLAS_FRAMES_PER_FACING,
+  ATLAS_H,
+  ATLAS_ROWS,
+  ATLAS_W,
+  atlasCellIndex,
+  atlasCellRect,
   buildLitSetFromSprites,
   composePetLitSprites,
   GRID_SIZE,
   litFrameKey,
+  packPetLitAtlasData,
   petFeatureColors,
   petInkColor,
   type AnimState,
   type Facing8,
+  type LitFacing,
   type LitFrame,
+  type PackedPetLitAtlas,
   type PetGenome,
   type PetLitSet,
   type PetWearables,
 } from "@respec/pixel-engine";
+import type {
+  PetLitWorkerError,
+  PetLitWorkerRequest,
+  PetLitWorkerResponse,
+} from "./village/petLitWorker";
+
+export {
+  ATLAS_CELL_COUNT,
+  ATLAS_CELL_SIZE,
+  ATLAS_COLS,
+  ATLAS_FRAMES_PER_FACING,
+  ATLAS_H,
+  ATLAS_ROWS,
+  ATLAS_W,
+  atlasCellIndex,
+  atlasCellRect,
+  packPetLitAtlasData,
+  type LitFacing,
+  type PackedPetLitAtlas,
+};
 
 export const KIND_SHADED = 0;
 export const KIND_FEATURE = 128;
@@ -148,4 +180,248 @@ export function getPetLitProvider(genome: PetGenome, wearables: PetWearables): P
     providers.set(key, p);
   }
   return p;
+}
+
+/* ───────────────────────── Single-upload per-pet GPU Atlas + Worker ───────────────────────── */
+
+export interface PetLitAtlas {
+  readonly lookKey: string;
+  readonly width: number;
+  readonly height: number;
+  readonly colorTexture: THREE.DataTexture;
+  readonly litATexture: THREE.DataTexture;
+  readonly litBTexture: THREE.DataTexture;
+  readonly rampTexture: THREE.DataTexture;
+  readonly rampRows: number;
+  readonly topRatios: Float32Array;
+  readonly widthRatios: Float32Array;
+  readonly bottomRatios: Float32Array;
+  dispose(): void;
+}
+
+export interface PetLitPerfStats {
+  atlasBuilds: number;
+  workerBuilds: number;
+  syncBuilds: number;
+  mainThreadBuildMs: number;
+  cachedAtlases: number;
+  inFlightJobs: number;
+  frameSwitches: number;
+  texUploads: number;
+}
+
+const atlasCache = new Map<string, PetLitAtlas>();
+const pendingJobs = new Map<
+  string,
+  {
+    jobId: number;
+    genome: PetGenome;
+    wearables: PetWearables;
+    callbacks: Array<(atlas: PetLitAtlas) => void>;
+  }
+>();
+
+const perfMetrics = {
+  atlasBuilds: 0,
+  workerBuilds: 0,
+  syncBuilds: 0,
+  mainThreadBuildMs: 0,
+  frameSwitches: 0,
+  texUploads: 0,
+};
+
+let nextJobId = 1;
+let sharedWorker: Worker | null = null;
+let workerDisabled = false;
+
+export function petLookKey(genome: PetGenome, wearables: PetWearables): string {
+  return JSON.stringify([genome, wearables]);
+}
+
+export function buildPetLitAtlasFromPacked(lookKey: string, packed: PackedPetLitAtlas): PetLitAtlas {
+  const colorTexture = nearestData(packed.color, packed.width, packed.height, true);
+  const litATexture = nearestData(packed.litA, packed.width, packed.height, false);
+  const litBTexture = nearestData(packed.litB, packed.width, packed.height, true);
+  const rampTexture = nearestData(packed.ramp, packed.rampWidth, packed.rampRows, true);
+
+  let disposed = false;
+  return {
+    lookKey,
+    width: packed.width,
+    height: packed.height,
+    colorTexture,
+    litATexture,
+    litBTexture,
+    rampTexture,
+    rampRows: packed.rampRows,
+    topRatios: packed.topRatios,
+    widthRatios: packed.widthRatios,
+    bottomRatios: packed.bottomRatios,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      colorTexture.dispose();
+      litATexture.dispose();
+      litBTexture.dispose();
+      rampTexture.dispose();
+    },
+  };
+}
+
+function cacheAtlas(lookKey: string, atlas: PetLitAtlas): PetLitAtlas {
+  const existing = atlasCache.get(lookKey);
+  if (existing) {
+    atlasCache.delete(lookKey);
+    atlasCache.set(lookKey, existing);
+    return existing;
+  }
+  if (atlasCache.size >= 24) {
+    const oldestKey = atlasCache.keys().next().value as string | undefined;
+    if (oldestKey) atlasCache.delete(oldestKey);
+  }
+  atlasCache.set(lookKey, atlas);
+  return atlas;
+}
+
+export function buildPetLitAtlasSync(genome: PetGenome, wearables: PetWearables): PetLitAtlas {
+  const key = petLookKey(genome, wearables);
+  const hit = atlasCache.get(key);
+  if (hit) return hit;
+
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const packed = packPetLitAtlasData(genome, wearables);
+  const dt = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+  perfMetrics.atlasBuilds++;
+  perfMetrics.syncBuilds++;
+  perfMetrics.mainThreadBuildMs += dt;
+
+  const atlas = cacheAtlas(key, buildPetLitAtlasFromPacked(key, packed));
+  return atlas;
+}
+
+function completePending(key: string, atlas: PetLitAtlas): void {
+  const job = pendingJobs.get(key);
+  if (!job) return;
+  pendingJobs.delete(key);
+  for (const cb of job.callbacks) cb(atlas);
+}
+
+function runFallbackAsync(key: string): void {
+  queueMicrotask(() => {
+    const job = pendingJobs.get(key);
+    if (!job) return;
+    const atlas = buildPetLitAtlasSync(job.genome, job.wearables);
+    completePending(key, atlas);
+  });
+}
+
+function ensureWorker(): Worker | null {
+  if (workerDisabled || typeof Worker === "undefined") return null;
+  if (sharedWorker) return sharedWorker;
+  try {
+    const worker = new Worker(new URL("./village/petLitWorker.ts", import.meta.url), {
+      type: "module",
+    });
+    worker.addEventListener("message", (ev: MessageEvent<PetLitWorkerResponse | PetLitWorkerError>) => {
+      const msg = ev.data;
+      if (!msg || typeof msg.lookKey !== "string") return;
+      if (!msg.ok) {
+        const job = pendingJobs.get(msg.lookKey);
+        if (job) {
+          const atlas = buildPetLitAtlasSync(job.genome, job.wearables);
+          completePending(msg.lookKey, atlas);
+        }
+        return;
+      }
+      perfMetrics.atlasBuilds++;
+      perfMetrics.workerBuilds++;
+      const atlas = cacheAtlas(msg.lookKey, buildPetLitAtlasFromPacked(msg.lookKey, msg.atlas));
+      completePending(msg.lookKey, atlas);
+    });
+    worker.addEventListener("error", () => {
+      workerDisabled = true;
+      sharedWorker = null;
+      for (const key of pendingJobs.keys()) runFallbackAsync(key);
+    });
+    sharedWorker = worker;
+    return worker;
+  } catch {
+    workerDisabled = true;
+    return null;
+  }
+}
+
+/**
+ * Returns the cached GPU atlas immediately if already built; otherwise queues an off-thread
+ * worker job (deduplicated per pet look) and invokes `onReady` when the atlas is uploaded.
+ */
+export function requestPetLitAtlas(
+  genome: PetGenome,
+  wearables: PetWearables,
+  onReady?: (atlas: PetLitAtlas) => void
+): PetLitAtlas | null {
+  const key = petLookKey(genome, wearables);
+  const cached = atlasCache.get(key);
+  if (cached) {
+    // refresh LRU position
+    atlasCache.delete(key);
+    atlasCache.set(key, cached);
+    return cached;
+  }
+
+  let job = pendingJobs.get(key);
+  if (job) {
+    if (onReady) job.callbacks.push(onReady);
+    return null;
+  }
+
+  const jobId = nextJobId++;
+  job = {
+    jobId,
+    genome,
+    wearables,
+    callbacks: onReady ? [onReady] : [],
+  };
+  pendingJobs.set(key, job);
+
+  const worker = ensureWorker();
+  if (worker) {
+    const req: PetLitWorkerRequest = { jobId, lookKey: key, genome, wearables };
+    worker.postMessage(req);
+  } else {
+    runFallbackAsync(key);
+  }
+  return null;
+}
+
+export function recordFrameSwitch(uploadedTexture: boolean): void {
+  perfMetrics.frameSwitches++;
+  if (uploadedTexture) perfMetrics.texUploads++;
+}
+
+export function getPetLitPerfStats(): PetLitPerfStats {
+  return {
+    ...perfMetrics,
+    mainThreadBuildMs: +perfMetrics.mainThreadBuildMs.toFixed(2),
+    cachedAtlases: atlasCache.size,
+    inFlightJobs: pendingJobs.size,
+  };
+}
+
+export function resetPetLitPerfStats(): void {
+  perfMetrics.atlasBuilds = 0;
+  perfMetrics.workerBuilds = 0;
+  perfMetrics.syncBuilds = 0;
+  perfMetrics.mainThreadBuildMs = 0;
+  perfMetrics.frameSwitches = 0;
+  perfMetrics.texUploads = 0;
+}
+
+if (typeof window !== "undefined") {
+  (window as unknown as Record<string, unknown>).__fe2aPerf = {
+    get stats() {
+      return getPetLitPerfStats();
+    },
+    reset: resetPetLitPerfStats,
+  };
 }

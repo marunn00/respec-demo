@@ -141,3 +141,55 @@ export function paintDrawers(): HTMLCanvasElement {
   return p.toCanvas();
 }
 
+/** 텃밭 부엌 (`theme_kitchen`): warm herb-wainscot + terracotta tile trim (32 px). */
+export function paintKitchenWall(): HTMLCanvasElement {
+  const p = new Painter(32, 32);
+  p.rect(0, 0, 32, 32, "#f5e9d2");
+  for (let ty = 0; ty < 4; ty++) {
+    for (let tx = 0; tx < 8; tx++) {
+      const tileCol = (tx + ty) % 3 === 0 ? "#eddcc0" : "#f9f1df";
+      p.rect(tx * 4, ty * 4, 3, 3, tileCol);
+    }
+  }
+  // hanging rosemary / basil herbs on wall pegs
+  p.rect(0, 16, 32, 1, "#b88a5a");
+  for (const hx of [5, 19]) {
+    p.rect(hx, 15, 2, 2, "#8c5c38");
+    p.rect(hx - 1, 18, 4, 5, "#68a862");
+    p.rect(hx, 19, 2, 4, "#85c278");
+    p.rect(hx - 2, 20, 1, 3, "#4e8a4a");
+  }
+  // warm wood dado band
+  p.rect(0, 26, 32, 6, "#c98b58");
+  p.rect(0, 26, 32, 1, "#9e6b43");
+  return p.toCanvas();
+}
+
+/** 유리 온실 관측실 (`theme_greenhouse`): airy glasshouse panes + sage lattice mullions (32 px). */
+export function paintGreenhouseWall(): HTMLCanvasElement {
+  const p = new Painter(32, 32);
+  p.rect(0, 0, 32, 32, "#d8f0ec");
+  // sunlit glass panes with diagonal glint
+  p.rect(1, 1, 14, 24, "#e6f7f5");
+  p.rect(17, 1, 14, 24, "#e6f7f5");
+  p.rect(4, 4, 3, 2, "#ffffff");
+  p.rect(20, 7, 4, 2, "#ffffff");
+  p.rect(8, 12, 2, 2, "#ffffff");
+  // dark sage metal mullion frame
+  p.rect(0, 0, 32, 1, "#5c8c7c");
+  p.rect(0, 25, 32, 7, "#6fa390");
+  p.rect(0, 25, 32, 1, "#4a7566");
+  p.rect(15, 0, 2, 25, "#5c8c7c");
+  p.rect(0, 0, 1, 25, "#5c8c7c");
+  p.rect(31, 0, 1, 25, "#5c8c7c");
+  // small hanging vine leaf clusters
+  p.rect(2, 2, 5, 3, "#5ea368");
+  p.rect(24, 3, 6, 3, "#72b876");
+  return p.toCanvas();
+}
+
+/** 온실 바닥 (`theme_greenhouse`): pale cedar planks with soft moss tile seam (16 px). */
+export function paintGreenhouseFloor(): HTMLCanvasElement {
+  return paintPlanksTinted(["#829c82", "#9bb597", "#b7ccb0", "#cfe0c8"]);
+}
+

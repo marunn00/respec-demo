@@ -92,7 +92,7 @@ export interface MotionDeform {
 
 export const NO_DEFORM: MotionDeform = { shear: 0, squash: 0, wobX: 0, wobY: 0 };
 
-export function motionDeform(o: {
+export interface MotionDeformInput {
   state: "idle" | "walk" | "talk" | "happy" | "rest";
   frameIndex: number;
   /** happy-hop phase (radians, |sin| = hop height) */
@@ -102,30 +102,58 @@ export function motionDeform(o: {
   /** seconds, for idle breathing lag */
   t: number;
   reducedMotion: boolean;
-}): MotionDeform {
-  if (o.reducedMotion) return NO_DEFORM;
+  /** eating/drinking nod amount (0..1); dips head & gently squashes in whole pixels */
+  nod?: number;
+  /** external squash override (-1..1), e.g. gentle bounce compression */
+  squash?: -1 | 0 | 1;
+}
+
+/** Mutates `out` with whole-pixel sprite deformations without allocating. */
+export function writeMotionDeform(o: MotionDeformInput, out: MotionDeform): MotionDeform {
+  out.shear = 0;
+  out.squash = 0;
+  out.wobX = 0;
+  out.wobY = 0;
+  if (o.reducedMotion) return out;
   if (o.state === "walk") {
     const side = Math.sin(o.rel);
     const lean = side > 0.35 ? 1 : side < -0.35 ? -1 : 0;
     // contact frames (0, 2) squash a pixel; passing frames (1, 3) are already bobbed up
     const contact = o.frameIndex % 2 === 0;
     // ears/top trail the body: one pixel behind the lean on contact frames
-    return { shear: lean, squash: contact ? -1 : 0, wobX: contact ? -lean : 0, wobY: 0 };
-  }
-  if (o.state === "happy") {
+    out.shear = lean;
+    out.squash = contact ? -1 : 0;
+    out.wobX = contact ? -lean : 0;
+    out.wobY = 0;
+  } else if (o.state === "happy") {
     const h = Math.abs(Math.sin(o.hopPhase));
     // anticipation & landing: squash near the ground; stretch through the apex
     const squash: -1 | 0 | 1 = h < 0.3 ? -1 : h > 0.75 ? 1 : 0;
     // top rows lag: still down while the body rises, still up while it falls
     const rising = Math.cos(o.hopPhase) * Math.sin(o.hopPhase) > 0;
-    return { shear: 0, squash, wobX: 0, wobY: h > 0.3 && h < 0.75 ? (rising ? -1 : 1) : 0 };
-  }
-  if (o.state === "idle") {
+    out.squash = squash;
+    out.wobY = h > 0.3 && h < 0.75 ? (rising ? -1 : 1) : 0;
+  } else if (o.state === "idle") {
     // breathing moves the body on the beat; the top follows half a beat (0.6 s) later
     const lag = breathOffset(o.t) - breathOffset(o.t - 0.6);
-    return { shear: 0, squash: 0, wobX: 0, wobY: -lag };
+    out.wobY = -lag;
   }
-  return NO_DEFORM;
+
+  if (o.nod && o.nod > 0.25) {
+    // nod pulls top rows down 1–2 px and lightly compresses torso by 1 px
+    const dip = o.nod > 0.65 ? -2 : -1;
+    out.wobY += dip;
+    out.squash = -1;
+  } else if (o.squash !== undefined && o.state !== "happy" && o.state !== "walk") {
+    out.squash = o.squash;
+  }
+  return out;
+}
+
+export function motionDeform(o: MotionDeformInput): MotionDeform {
+  if (o.reducedMotion) return NO_DEFORM;
+  const out: MotionDeform = { shear: 0, squash: 0, wobX: 0, wobY: 0 };
+  return writeMotionDeform(o, out);
 }
 
 /**
