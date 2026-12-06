@@ -2,10 +2,12 @@ import { afterAll, beforeAll, describe, it, expect } from "vitest";
 import type { VillagePetInput } from "@/lib/contracts";
 import {
   computeBubbleClampShift,
+  resolveBubbleOverlaps,
   resolveChatPairs,
   safeRoofAnchor,
   sanitizePetLine,
   selectActiveSpeaker,
+  type BubbleLayoutBox,
 } from "@/scene/village/activities";
 import {
   BUBBLE_FONT_PX,
@@ -250,5 +252,128 @@ describe("Galmuri11 pixel bubble text metrics & integer wrapping", () => {
       expect(Number.isInteger(c.x)).toBe(true);
       expect(Number.isInteger(c.y)).toBe(true);
     }
+  });
+});
+
+function applyLayout(
+  boxes: readonly BubbleLayoutBox[],
+  vp: { width: number; height: number },
+  insets: { top: number; right: number; bottom: number; left: number },
+  gap = 6
+) {
+  const shifts = resolveBubbleOverlaps(boxes, vp, insets, { margin: 8, gap });
+  return boxes.map((b, i) => ({
+    id: b.id,
+    left: b.left + shifts[i].dx,
+    right: b.right + shifts[i].dx,
+    top: b.top + shifts[i].dy,
+    bottom: b.bottom + shifts[i].dy,
+    dx: shifts[i].dx,
+    dy: shifts[i].dy,
+  }));
+}
+
+function assertNoOverlapAndInBounds(
+  rects: readonly { left: number; right: number; top: number; bottom: number }[],
+  vp: { width: number; height: number },
+  insets: { top: number; right: number; bottom: number; left: number },
+  gap = 6
+) {
+  for (const r of rects) {
+    expect(r.left).toBeGreaterThanOrEqual(insets.left + 8);
+    expect(r.right).toBeLessThanOrEqual(vp.width - insets.right - 8);
+    expect(r.top).toBeGreaterThanOrEqual(insets.top + 8);
+    expect(r.bottom).toBeLessThanOrEqual(vp.height - insets.bottom - 8);
+  }
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i];
+      const b = rects[j];
+      const hitX = a.left < b.right + gap && a.right + gap > b.left;
+      const hitY = a.top < b.bottom + gap && a.bottom + gap > b.top;
+      expect(hitX && hitY).toBe(false);
+    }
+  }
+}
+
+describe("plaza adjacent bubble de-overlap & stacking", () => {
+  it("keeps well-separated in-bounds boxes unmoved", () => {
+    const vp = { width: 390, height: 844 };
+    const insets = { top: 68, right: 12, bottom: 110, left: 12 };
+    const boxes: BubbleLayoutBox[] = [
+      { id: 1, left: 30, right: 160, top: 200, bottom: 230, priority: 1 },
+      { id: 2, left: 200, right: 340, top: 200, bottom: 230, priority: 2 },
+    ];
+    expect(resolveBubbleOverlaps(boxes, vp, insets)).toEqual([
+      { dx: 0, dy: 0 },
+      { dx: 0, dy: 0 },
+    ]);
+  });
+
+  it("stacks overlapping plaza thought above active dialogue bubble while keeping dialogue anchored", () => {
+    const vp = { width: 390, height: 844 };
+    const insets = { top: 68, right: 12, bottom: 110, left: 12 };
+    const boxes: BubbleLayoutBox[] = [
+      { id: 1, left: 30, right: 200, top: 270, bottom: 300, priority: 1 }, // solo thought overlapping dialogue top
+      { id: 2, left: 70, right: 230, top: 290, bottom: 320, priority: 2 }, // active chat_friend dialogue
+    ];
+    const placed = applyLayout(boxes, vp, insets, 6);
+    assertNoOverlapAndInBounds(placed, vp, insets, 6);
+    expect(placed[1]).toMatchObject({ dx: 0, dy: 0 });
+    expect(placed[0].bottom).toBeLessThanOrEqual(placed[1].top - 6);
+  });
+
+  it("separates 3 clustered plaza bubbles on both 390x844 mobile and 1440x900 desktop", () => {
+    for (const [vp, insets] of [
+      [
+        { width: 390, height: 844 },
+        { top: 72, right: 12, bottom: 180, left: 12 },
+      ],
+      [
+        { width: 1440, height: 900 },
+        { top: 16, right: 410, bottom: 16, left: 88 },
+      ],
+    ] as const) {
+      const boxes: BubbleLayoutBox[] = [
+        { id: 1, left: 140, right: 340, top: 240, bottom: 300, priority: 2 },
+        { id: 2, left: 110, right: 310, top: 230, bottom: 290, priority: 1 },
+        { id: 3, left: 170, right: 360, top: 220, bottom: 280, priority: 1 },
+      ];
+      const placed = applyLayout(boxes, vp, insets, 6);
+      assertNoOverlapAndInBounds(placed, vp, insets, 6);
+    }
+  });
+
+  it("offsets sideways or downward when top HUD inset prevents stacking upward", () => {
+    const vp = { width: 390, height: 844 };
+    const insets = { top: 70, right: 12, bottom: 120, left: 12 };
+    const boxes: BubbleLayoutBox[] = [
+      { id: 1, left: 40, right: 180, top: 90, bottom: 130, priority: 2 },
+      { id: 2, left: 50, right: 190, top: 82, bottom: 122, priority: 1 },
+    ];
+    const placed = applyLayout(boxes, vp, insets, 6);
+    assertNoOverlapAndInBounds(placed, vp, insets, 6);
+  });
+
+  it("maintains deterministic stacking across +/-2px sprite bobbing", () => {
+    const vp = { width: 390, height: 844 };
+    const insets = { top: 68, right: 12, bottom: 110, left: 12 };
+    const a = applyLayout(
+      [
+        { id: 1, left: 100, right: 240, top: 260, bottom: 292, priority: 1 },
+        { id: 2, left: 120, right: 260, top: 262, bottom: 294, priority: 1 },
+      ],
+      vp,
+      insets
+    );
+    const b = applyLayout(
+      [
+        { id: 1, left: 100, right: 240, top: 262, bottom: 294, priority: 1 },
+        { id: 2, left: 120, right: 260, top: 260, bottom: 292, priority: 1 },
+      ],
+      vp,
+      insets
+    );
+    expect(a[0].top < a[1].top).toBe(b[0].top < b[1].top);
   });
 });

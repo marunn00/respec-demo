@@ -121,6 +121,169 @@ export function computeBubbleClampShift(
   return { dx, dy };
 }
 
+export interface BubbleLayoutBox {
+  id: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  /** Higher priority stays closer to its pet anchor (e.g. active dialogue over solo thought). */
+  priority?: number;
+}
+
+/**
+ * Clamp and stack/offset overlapping screen-space bubble boxes inside the visible viewport + HUD insets.
+ * Active dialogue bubbles keep priority; foreground (lower) bubbles stay anchored while overlapping
+ * neighbors stack cleanly upward (or offset sideways/downward when near the top HUD ceiling).
+ */
+export function resolveBubbleOverlaps(
+  boxes: readonly BubbleLayoutBox[],
+  viewport: { width: number; height: number },
+  insets: { top: number; right: number; bottom: number; left: number },
+  opts: { margin?: number; gap?: number } = {}
+): { dx: number; dy: number }[] {
+  if (boxes.length === 0) return [];
+  const margin = opts.margin ?? 8;
+  const gap = opts.gap ?? 6;
+  const minX = insets.left + margin;
+  const maxX = Math.max(minX, viewport.width - insets.right - margin);
+  const minY = insets.top + margin;
+  const maxY = Math.max(minY, viewport.height - insets.bottom - margin);
+
+  type Rect = { left: number; right: number; top: number; bottom: number };
+  const clamped: Rect[] = boxes.map((b) => {
+    const s = computeBubbleClampShift(b, viewport, insets, margin);
+    return {
+      left: b.left + s.dx,
+      right: b.right + s.dx,
+      top: b.top + s.dy,
+      bottom: b.bottom + s.dy,
+    };
+  });
+
+  // Deterministic order: higher priority first, then foreground (larger bottom), left-to-right, then id.
+  // Coarse 8px buckets prevent +/-1px bobbing from swapping stacking order between frames.
+  const order = boxes.map((_, i) => i);
+  order.sort((ia, ib) => {
+    const a = boxes[ia];
+    const b = boxes[ib];
+    const priDiff = (b.priority ?? 0) - (a.priority ?? 0);
+    if (priDiff !== 0) return priDiff;
+    const botDiff = Math.round(b.bottom / 8) - Math.round(a.bottom / 8);
+    if (botDiff !== 0) return botDiff;
+    const leftDiff = Math.round(a.left / 8) - Math.round(b.left / 8);
+    if (leftDiff !== 0) return leftDiff;
+    return a.id - b.id;
+  });
+
+  const overlapsWithGap = (a: Rect, b: Rect): boolean =>
+    a.left < b.right + gap && a.right + gap > b.left && a.top < b.bottom + gap && a.bottom + gap > b.top;
+
+  const isFree = (r: Rect, placed: readonly Rect[]): boolean => !placed.some((p) => overlapsWithGap(r, p));
+
+  const overlapArea = (r: Rect, placed: readonly Rect[]): number => {
+    let area = 0;
+    for (const p of placed) {
+      const ox = Math.min(r.right + gap, p.right) - Math.max(r.left, p.left - gap);
+      const oy = Math.min(r.bottom + gap, p.bottom) - Math.max(r.top, p.top - gap);
+      if (ox > 0 && oy > 0) area += ox * oy;
+    }
+    return area;
+  };
+
+  const placed: Rect[] = [];
+  const shifts: { dx: number; dy: number }[] = boxes.map(() => ({ dx: 0, dy: 0 }));
+
+  for (const idx of order) {
+    const base = clamped[idx];
+    const orig = boxes[idx];
+    const w = base.right - base.left;
+    const h = base.bottom - base.top;
+    const clampX = (x: number) => Math.max(minX, Math.min(Math.max(minX, maxX - w), x));
+    const clampY = (y: number) => Math.max(minY, Math.min(Math.max(minY, maxY - h), y));
+
+    let chosen: Rect = base;
+    if (!isFree(base, placed)) {
+      let found: Rect | null = null;
+
+      // 1. Prefer stacking upward along the bubble's own x column (above obstructing boxes)
+      const upYs = placed
+        .map((p) => p.top - gap - h)
+        .filter((y) => y >= minY && y + h <= maxY)
+        .sort((a, b) => b - a);
+      for (const y of upYs) {
+        const cand: Rect = { left: base.left, right: base.left + w, top: y, bottom: y + h };
+        if (cand.left >= minX && cand.right <= maxX && isFree(cand, placed)) {
+          found = cand;
+          break;
+        }
+      }
+
+      // 2. If blocked by the top HUD ceiling, try offsetting horizontally at base.top
+      if (!found && base.top >= minY && base.bottom <= maxY) {
+        const horizXs = placed
+          .flatMap((p) => [p.right + gap, p.left - gap - w])
+          .filter((x) => x >= minX && x + w <= maxX)
+          .sort((a, b) => Math.abs(a - base.left) - Math.abs(b - base.left));
+        for (const x of horizXs) {
+          const cand: Rect = { left: x, right: x + w, top: base.top, bottom: base.bottom };
+          if (isFree(cand, placed)) {
+            found = cand;
+            break;
+          }
+        }
+      }
+
+      // 3. If both above and horizontal fail, try stacking downward along the same x column
+      if (!found) {
+        const downYs = placed
+          .map((p) => p.bottom + gap)
+          .filter((y) => y >= minY && y + h <= maxY)
+          .sort((a, b) => a - b);
+        for (const y of downYs) {
+          const cand: Rect = { left: base.left, right: base.left + w, top: y, bottom: y + h };
+          if (cand.left >= minX && cand.right <= maxX && isFree(cand, placed)) {
+            found = cand;
+            break;
+          }
+        }
+      }
+
+      // 4. Full candidate grid (handles cramped mobile / 3+ tall bubbles)
+      if (!found) {
+        const xs = new Set<number>([clampX(base.left), minX, Math.max(minX, maxX - w)]);
+        const ys = new Set<number>([clampY(base.top), minY, Math.max(minY, maxY - h)]);
+        for (const p of placed) {
+          xs.add(clampX(p.left - gap - w));
+          xs.add(clampX(p.right + gap));
+          ys.add(clampY(p.top - gap - h));
+          ys.add(clampY(p.bottom + gap));
+        }
+        let bestScore = Infinity;
+        for (const y of ys) {
+          for (const x of xs) {
+            const cand: Rect = { left: x, right: x + w, top: y, bottom: y + h };
+            const area = overlapArea(cand, placed);
+            const move = Math.abs(x - base.left) * 1.35 + (y <= base.top ? base.top - y : (y - base.top) * 1.25);
+            const score = area * 100_000 + move;
+            if (score < bestScore) {
+              bestScore = score;
+              found = cand;
+            }
+          }
+        }
+      }
+
+      if (found) chosen = found;
+    }
+
+    placed.push(chosen);
+    shifts[idx] = { dx: chosen.left - orig.left, dy: chosen.top - orig.top };
+  }
+
+  return shifts;
+}
+
 /** Roof anchor for indoor bubbles that keeps clear of chimneys & weather vanes. */
 export function safeRoofAnchor(center: { x: number; y: number; z: number }, houseKind: string | null): THREE.Vector3 {
   if (houseKind === "kitchen") {
@@ -248,11 +411,13 @@ function pixelSprite(t: THREE.Texture, unit: number, opts: { anchorBottom?: bool
   return s;
 }
 
+let nextBubbleGroupId = 1;
 const activeClampBubbles = new Set<EmoteBubble>();
-const activeDialogueBubbles = new Set<THREE.Sprite>();
+const activeDialogueBubbles = new Map<THREE.Sprite, number>();
 
 /** Emote bubble + optional thought line floating over a pet. */
 export class EmoteBubble {
+  readonly id = nextBubbleGroupId++;
   private emote: THREE.Sprite | null = null;
   private thought: THREE.Sprite | null = null;
   private emoteId: string | null = null;
@@ -624,8 +789,13 @@ export class DialogueCoordinator {
       // Suppress overlapping static emote/thought bubbles for both conversing friends
       const topA = actorA.getBodyWorld().top;
       const topB = actorB.getBodyWorld().top;
+      const matchesAnchor = (a: THREE.Vector3, b: THREE.Vector3) => {
+        const dx = a.x - b.x;
+        const dz = a.z - b.z;
+        return dx * dx + dz * dz < 0.09 && Math.abs(a.y - b.y) < 0.45;
+      };
       activeClampBubbles.forEach((b) => {
-        if (b.lastAnchor.distanceToSquared(topA) < 0.09 || b.lastAnchor.distanceToSquared(topB) < 0.09) {
+        if (matchesAnchor(b.lastAnchor, topA) || matchesAnchor(b.lastAnchor, topB)) {
           b.setSuppressed(true);
         }
       });
@@ -661,7 +831,7 @@ export class DialogueCoordinator {
         slot.sprite.center.set(0.5, 0);
         slot.sprite.renderOrder = 32;
         this.parent.add(slot.sprite);
-        activeDialogueBubbles.add(slot.sprite);
+        activeDialogueBubbles.set(slot.sprite, nextBubbleGroupId++);
         slot.text = line;
         slot.fontVer = fontVer;
       }
@@ -679,7 +849,7 @@ export class DialogueCoordinator {
       const top = speakerActor.getBodyWorld().top;
       const bob = reducedMotion ? 0 : Math.round(Math.sin(slot.elapsed * 3.0)) * this.unit;
       slot.sprite.visible = true;
-      slot.sprite.position.set(top.x, top.y + 6 * this.unit + bob, top.z);
+      slot.sprite.position.set(top.x, top.y + (speaker.hasUnread ? 20 : 8) * this.unit + bob, top.z);
     }
 
     // Dispose stale dialogue slots
@@ -714,7 +884,7 @@ const tmpAlign = new THREE.Vector3();
 const camRight = new THREE.Vector3();
 const camUp = new THREE.Vector3();
 
-/** Clamp all visible pixel emote/thought/dialogue bubbles inside the visible viewport & clear of chimneys. */
+/** Clamp and de-overlap all visible pixel emote/thought/dialogue bubbles inside the viewport & clear of chimneys. */
 export function clampBubblesToViewport(
   camera: THREE.Camera,
   pipe: PixelPipeline,
@@ -724,15 +894,15 @@ export function clampBubblesToViewport(
   dpr: number,
   chimneys: readonly THREE.Vector3[]
 ): void {
-  const groups: THREE.Sprite[][] = [];
+  const rawGroups: { id: number; priority: number; sprites: THREE.Sprite[] }[] = [];
   activeClampBubbles.forEach((b) => {
     const list = b.getClampSprites();
-    if (list.length) groups.push(list);
+    if (list.length) rawGroups.push({ id: b.id, priority: 1, sprites: list });
   });
-  activeDialogueBubbles.forEach((s) => {
-    if (s.visible) groups.push([s]);
+  activeDialogueBubbles.forEach((id, s) => {
+    if (s.visible) rawGroups.push({ id, priority: 2, sprites: [s] });
   });
-  if (!groups.length) return;
+  if (!rawGroups.length) return;
 
   const e = camera.matrixWorld.elements;
   camRight.set(e[0], e[1], e[2]).normalize();
@@ -748,13 +918,14 @@ export function clampBubblesToViewport(
 
   const clampInsets = insets.right > 0 ? { ...insets, right: insets.right + 14 } : insets;
 
-  for (const grp of groups) {
+  const projected: { vis: THREE.Sprite[]; box: BubbleLayoutBox }[] = [];
+  for (const grp of rawGroups) {
     let minL = Infinity;
     let maxR = -Infinity;
     let minT = Infinity;
     let maxB = -Infinity;
     const vis: THREE.Sprite[] = [];
-    for (const sp of grp) {
+    for (const sp of grp.sprites) {
       const img = sp.material.map?.image as { width?: number; height?: number } | undefined;
       if (img && img.width && img.height && pipe.texel > 0) {
         sp.scale.set(img.width * pipe.texel, img.height * pipe.texel, 1);
@@ -771,7 +942,7 @@ export function clampBubblesToViewport(
       vis.push(sp);
     }
     if (!vis.length) continue;
-    const box = { left: minL, right: maxR, top: minT, bottom: maxB };
+    const box: BubbleLayoutBox = { id: grp.id, priority: grp.priority, left: minL, right: maxR, top: minT, bottom: maxB };
     const cx = (box.left + box.right) / 2;
 
     // Push gently away from chimney smoke plumes (keep grouped stack intact)
@@ -786,7 +957,19 @@ export function clampBubblesToViewport(
       }
     }
 
-    const { dx, dy } = computeBubbleClampShift(box, { width, height }, clampInsets, 10);
+    projected.push({ vis, box });
+  }
+  if (!projected.length) return;
+
+  const shifts = resolveBubbleOverlaps(
+    projected.map((p) => p.box),
+    { width, height },
+    clampInsets,
+    { margin: 10, gap: 6 }
+  );
+  for (let i = 0; i < projected.length; i++) {
+    const { vis } = projected[i];
+    const { dx, dy } = shifts[i];
     for (const sp of vis) {
       if (dx !== 0) sp.position.addScaledVector(camRight, dx * worldPerCss);
       if (dy !== 0) sp.position.addScaledVector(camUp, -dy * worldPerCss);
