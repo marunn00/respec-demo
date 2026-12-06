@@ -22,8 +22,9 @@ import { quickMealSurface, weekSurface } from "./surfaces/room";
 import { buildReplySurface, sajuForUser, weatherFactsFor } from "./surfaces/reply";
 import { readSurface, surfaceFields, type StoredSurface } from "./surfaces/store";
 import { surfaceDate, surfaceKeyword } from "./surfaces/format";
+import { cityPickerSurface, compatibilitySurface, datePickerSurface } from "./surfaces/tools";
 
-const NEW_ACTIONS = ["log_meal_quick", "set_city", "show_date", "compat", "worry", "show_week", "log_slot"];
+const NEW_ACTIONS = ["log_meal_quick", "set_city", "show_date", "compat", "worry", "show_week", "log_slot", "open_date_picker", "open_city_picker"];
 const HOME_ACTIONS = [...NEW_ACTIONS, "send_message", "set_outing_time", "log_water", "open_sheet", "show_day"];
 function object(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 function requestAction(body: Record<string, unknown>) { return typeof body.action === "string" ? { name: body.action } : object(body.action); }
@@ -61,7 +62,7 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
   if (!stored) throw new ApiError(400, "invalid_surface");
   const data = { ...stored.surface.data, ...object(body.data), ...object(requested.context) };
   const at = now(); const prefix = `room_action:${petId}:${createHash("sha256").update(surfaceId).digest("hex").slice(0, 24)}:`;
-  const choice = name === "show_date" ? { date: data.date, mode: data.mode ?? "today" } : ["show_day", "worry", "log_slot", "send_message"].includes(name) ? data.offset ?? data.topic ?? data.slot ?? data.text : null;
+  const choice = name === "show_date" ? { date: data.date, mode: data.mode ?? "today" } : name === "set_city" ? data.city : ["show_day", "worry", "log_slot", "send_message"].includes(name) ? data.offset ?? data.topic ?? data.slot ?? data.text : null;
   const key = `${prefix}${name}:${createHash("sha256").update(JSON.stringify(choice) ?? "null").digest("hex").slice(0, 16)}`;
   const previous = await prisma.agentEvent.findUnique({ where: { dedupeKey: key } });
   if (previous?.result === "completed") return JSON.parse(previous.payloadJson!);
@@ -69,12 +70,24 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
   if (stored.surface.resolved) throw new ApiError(400, "surface_resolved");
   const sajuPet = ["saju", "compat", "love"].includes(pet.category);
   if (["log_water", "log_slot", "log_meal_quick"].includes(name) && pet.category !== "meal") throw new ApiError(400, "not_meal_pet");
-  if (["set_city", "set_outing_time"].includes(name) && pet.category !== "weather") throw new ApiError(400, "not_weather_pet");
-  if (["show_date", "show_day", "compat", "worry", "show_week"].includes(name) && !sajuPet) throw new ApiError(400, "not_saju_pet");
+  if (["set_city", "set_outing_time", "open_city_picker"].includes(name) && pet.category !== "weather") throw new ApiError(400, "not_weather_pet");
+  if (["show_date", "show_day", "compat", "worry", "show_week", "open_date_picker"].includes(name) && !sajuPet) throw new ApiError(400, "not_saju_pet");
   if (name === "show_date" && !validDate(data.date)) throw new ApiError(400, "invalid_day");
   if (name === "show_date" && data.mode !== undefined && !["today", "caution", "detail"].includes(String(data.mode))) throw new ApiError(400, "invalid_reading_mode");
   if (name === "show_day" && (!Number.isInteger(data.offset) || Math.abs(Number(data.offset)) > 31)) throw new ApiError(400, "invalid_day");
-  if (name === "compat" && (typeof data.name !== "string" || !data.name.trim() || data.name.trim().length > 40 || !validDate(data.birthDate) || data.birthDate > kstDateKey(at))) throw new ApiError(400, "invalid_compatibility");
+  let invalidBirthDate = false;
+  if (name === "compat") {
+    if (typeof data.name !== "string" || !data.name.trim() || data.name.trim().length > 40) throw new ApiError(400, "invalid_compatibility");
+    const supplied = { ...object(body.data), ...object(requested.context) };
+    const useParts = ["birth_year", "birth_month", "birth_day"].some(k => Object.hasOwn(supplied, k)) || !Object.hasOwn(supplied, "birthDate") && data.birthDate === undefined;
+    if (useParts) {
+      const year = Number(kstDateKey(at).slice(0, 4));
+      const parts = [data.birth_year, data.birth_month, data.birth_day];
+      const inRange = parts.every(v => typeof v === "number" && Number.isInteger(v)) && Number(parts[0]) >= 1940 && Number(parts[0]) <= year && Number(parts[1]) >= 1 && Number(parts[1]) <= 12 && Number(parts[2]) >= 1 && Number(parts[2]) <= 31;
+      data.birthDate = inRange ? `${parts[0]}-${String(parts[1]).padStart(2, "0")}-${String(parts[2]).padStart(2, "0")}` : "";
+    }
+    invalidBirthDate = !validDate(data.birthDate) || String(data.birthDate) > kstDateKey(at);
+  }
   if (name === "worry" && !["일", "공부", "관계", "돈"].includes(String(data.topic))) throw new ApiError(400, "invalid_topic");
   if (name === "log_slot" && !MEAL_SLOTS.includes(data.slot as MealSlot)) throw new ApiError(400, "invalid_slot");
   if (name === "set_city" && (typeof data.city !== "string" || !findCity(data.city))) throw new ApiError(400, "unknown_city");
@@ -131,6 +144,12 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
       } else if (name === "log_water") {
         const water = await addWater(userId, petId, undefined); userLine = "물 한 잔 기록"; reply = "물 한 잔 기록했어."; label = "물 한 잔 기록했어요";
         next = { surface: makeSurface(randomUUID(), "meal", [{ id: "total", type: "Stat", label: "오늘 마신 물", value: `${water.totalMl}mL` }]), suggestions: contextSuggestions(pet.category, name, petId) };
+      } else if (name === "open_date_picker") {
+        userLine = "다른 날 고르기"; reply = "궁금한 날짜를 골라줘."; label = "날짜를 고르고 있어요";
+        next = { surface: datePickerSurface(randomUUID(), at), suggestions: [] };
+      } else if (name === "open_city_picker") {
+        userLine = "다른 도시 고르기"; reply = "예보를 볼 도시를 골라줘."; label = "도시를 고르고 있어요";
+        next = { surface: cityPickerSurface(randomUUID(), pet.user.locationName), suggestions: [] };
       } else if (name === "set_city") {
         await updateUserLocation(userId, { city: data.city }); const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } }); await weatherForUser(user);
         userLine = `예보 도시 ${data.city}`; reply = `${data.city} 날씨를 챙겨볼게.`; label = `${data.city}으로 저장했어요`;
@@ -144,19 +163,24 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
       } else if (name === "show_date" || name === "show_day") {
         const offset = name === "show_day" ? Number(data.offset) : Math.round((Date.parse(`${data.date}T12:00:00Z`) - Date.parse(`${kstDateKey(at)}T12:00:00Z`)) / 864e5);
         const question = data.mode === "caution" ? "조심" : data.mode === "detail" ? "풀이" : "";
-        const { saju, fortune } = sajuForUser(pet.user, offset, at); userLine = `${surfaceDate(fortune.date)} ${question || "운세"}`; reply = sajuAnswer(saju, fortune, question, at, surfaceDate(fortune.date)); label = "그날의 기운을 봤어요";
+        const { saju, fortune } = sajuForUser(pet.user, offset, at); userLine = `${surfaceDate(fortune.date)} ${question || "운세"}`; reply = sajuAnswer(saju, { ...fortune, theme: surfaceKeyword(fortune.theme) }, question, at, surfaceDate(fortune.date)); label = "그날의 기운을 봤어요";
         next = await buildReplySurface(userId, petId, { intent: "generate_reading", offset, question, at });
       } else if (name === "compat") {
         const targetName = tamePetText(String(data.name).trim());
-        const reading = await createLifeReading(userId, petId, { kind: "compat", targetName, targetBirthDate: data.birthDate, skipReward: true, narrate: false });
-        const match = compatWords(reading.compatibility!.score);
-        userLine = `${targetName} 궁합 보기`; reply = `${targetName}와는 ${match}이야. 서로 편한 속도를 먼저 물어보자.`; label = "궁합을 봤어요";
-        next = { surface: makeSurface(randomUUID(), "saju", [{ id: "title", type: "Text", style: "title", text: `${targetName}와 나` }, { id: "match", type: "Stat", label: "둘의 기운", value: match.replace("서로 맞춰 가면 좋은 편", "맞춰 가면 좋은 편").replace("다른 점이 많아서 배려가 필요한 편", "배려가 필요한 편") }, ...(reading.compatibility!.details ?? []).slice(0, 2).map((text, i) => ({ id: `detail_${i}`, type: "Text" as const, text }))]), suggestions: contextSuggestions(pet.category, name, petId) };
+        if (invalidBirthDate) {
+          userLine = `${targetName} 궁합 보기`; reply = "생년월일이 맞지 않아. 다시 골라줘."; label = "생일을 다시 골라 주세요";
+          next = { surface: compatibilitySurface(randomUUID(), at, data), suggestions: [] };
+        } else {
+          const reading = await createLifeReading(userId, petId, { kind: "compat", targetName, targetBirthDate: data.birthDate, skipReward: true, narrate: false });
+          const match = compatWords(reading.compatibility!.score);
+          userLine = `${targetName} 궁합 보기`; reply = `${targetName}와는 ${match}이야. 서로 편한 속도를 먼저 물어보자.`; label = "궁합을 봤어요";
+          next = { surface: makeSurface(randomUUID(), "saju", [{ id: "title", type: "Text", style: "title", text: `${targetName}와 나` }, { id: "match", type: "Stat", label: "둘의 기운", value: match.replace("서로 맞춰 가면 좋은 편", "맞춰 가면 좋은 편").replace("다른 점이 많아서 배려가 필요한 편", "배려가 필요한 편") }, ...(reading.compatibility!.details ?? []).slice(0, 2).map((text, i) => ({ id: `detail_${i}`, type: "Text" as const, text }))]), suggestions: contextSuggestions(pet.category, name, petId) };
+        }
       } else if (name === "worry") {
         const { saju, fortune } = sajuForUser(pet.user, 0, at);
         const advice: Record<string, string> = { "일": "끝낼 일 하나를 골라 작은 단계부터 해 보자.", "공부": "복습할 부분 하나만 골라 차근차근 읽어 보자.", "관계": "상대가 어떤 마음인지 먼저 물어보자.", "돈": "큰 결정을 서두르기보다 오늘 쓴 돈부터 살펴보자." };
         const guidance = sajuSurfaceGuidance(saju, fortune, at); const caution = guidance.caution;
-        userLine = `${data.topic} 고민`; reply = `오늘 키워드는 ${fortune.theme}이야. ${advice[String(data.topic)]} ${caution}`; label = "오늘의 조언을 봤어요";
+        userLine = `${data.topic} 고민`; reply = `오늘 키워드는 ${surfaceKeyword(fortune.theme)}이야. ${advice[String(data.topic)]} ${caution}`; label = "오늘의 조언을 봤어요";
         next = { surface: makeSurface(randomUUID(), "saju", [{ id: "title", type: "Text", style: "title", text: `${data.topic} 고민` }, { id: "theme", type: "Stat", label: "키워드", value: surfaceKeyword(fortune.theme) }, { id: "focus", type: "Stat", label: "잘 맞는 일", value: guidance.focus }, { id: "caution", type: "Stat", label: "조심할 것", value: caution }, { id: "tip", type: "Text", text: advice[String(data.topic)] }]), suggestions: contextSuggestions(pet.category, name, petId) };
       } else if (name === "show_week") {
         const { saju } = sajuForUser(pet.user, 0, at); userLine = "이번 주 운세"; reply = "이번 주 흐름이야. 궁금한 날을 골라봐."; label = "이번 주를 펼쳤어요";
@@ -173,7 +197,7 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
           const answer = await tx.chatMessage.create({ data: { petId, role: "assistant", content: reply, surfaceJson: JSON.stringify(next), createdAt: at } }); return { owner, answer };
         }); ownerId = pair.owner.id; answerId = pair.answer.id;
       }
-      result = { ok: true, reply, replyParts: splitReplyParts(reply), factBadge: null, intent: name === "log_meal_quick" && data.stage !== "draft" ? "meal_saved" : name, source: "template", pet: await getUserPet(userId, petId), messageId: answerId, ...surfaceFields(next), ...(clientAction ? { clientAction } : {}) };
+      result = { ok: true, reply, replyParts: splitReplyParts(reply), factBadge: null, intent: invalidBirthDate ? "compat_invalid_date" : name === "log_meal_quick" && data.stage !== "draft" ? "meal_saved" : name, source: "template", pet: await getUserPet(userId, petId), messageId: answerId, ...surfaceFields(next), ...(clientAction ? { clientAction } : {}) };
     }
     // Preserve only scalar form values accepted by this operation; private payloads stay server-side.
     const chosen = Object.fromEntries(Object.entries(data).filter(([k, v]) => !["surfaceId", "stage"].includes(k) && (v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean" || Array.isArray(v) && v.every(i => typeof i === "string")))) as NonNullable<ChatSurfaceDto["data"]>;
