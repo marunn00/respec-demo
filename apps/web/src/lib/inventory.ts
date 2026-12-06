@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { getCatalogItem, getCatalogItemMeta, getDailyDeals } from "./catalog";
+import { getCatalogItem, getCatalogItemMeta, getDailyDeals, isHouseSkinId } from "./catalog";
 import { prisma, runSqliteTx } from "./db";
 import { publishUserEvent } from "./events";
 import { kstDateKey, now as clockNow } from "./life/clock";
@@ -323,6 +323,13 @@ export async function getInventoryWithUsage(
         petName: pet.name,
         locationType: "room",
       });
+      if (pet.room.houseSkinId && pet.room.houseSkinId !== "skin_default") {
+        recordUsage(pet.room.houseSkinId, {
+          petId: pet.id,
+          petName: pet.name,
+          locationType: "room",
+        });
+      }
       for (const f of pet.room.furniture) {
         recordUsage(f.itemId, {
           petId: pet.id,
@@ -331,6 +338,16 @@ export async function getInventoryWithUsage(
           placementId: f.id,
           x: f.x,
           y: f.y,
+        });
+      }
+      for (const y of pet.room.yardItems ?? []) {
+        recordUsage(y.itemId, {
+          petId: pet.id,
+          petName: pet.name,
+          locationType: "room",
+          placementId: y.id,
+          x: y.x,
+          y: y.z,
         });
       }
     }
@@ -577,7 +594,7 @@ async function handleRoomSetTheme(
   }
   const themeId = rawThemeId.trim();
   const catalogItem = getCatalogItem(themeId);
-  if (!catalogItem || catalogItem.type !== "room_theme") {
+  if (!catalogItem || catalogItem.type !== "room_theme" || isHouseSkinId(themeId)) {
     throw new ApiError(400, "invalid_room_theme");
   }
 
@@ -609,6 +626,9 @@ async function handleRoomPlace(
   if (!catalogItem || catalogItem.type !== "furniture") {
     throw new ApiError(400, "invalid_furniture_item");
   }
+  if (getCatalogItemMeta(itemId).zone === "yard") {
+    throw new ApiError(400, "yard_only_item");
+  }
 
   const x = validateGridCoordinate(input.x);
   const y = validateGridCoordinate(input.y);
@@ -628,9 +648,15 @@ async function handleRoomPlace(
     throw new ApiError(409, "tile_occupied");
   }
 
-  const usedQty = await tx.placedFurniture.count({
-    where: { itemId, room: { pet: { userId } } },
-  });
+  const [usedRoomQty, usedYardQty] = await Promise.all([
+    tx.placedFurniture.count({
+      where: { itemId, room: { pet: { userId } } },
+    }),
+    tx.placedYardItem.count({
+      where: { itemId, room: { pet: { userId } } },
+    }),
+  ]);
+  const usedQty = usedRoomQty + usedYardQty;
   if (usedQty >= ownedQty) {
     throw new ApiError(409, "insufficient_quantity");
   }
@@ -951,5 +977,222 @@ export async function mutatePetRoom(
   return {
     room: pet.room!,
     pet,
+  };
+}
+
+const YARD_MAX_X = 2;
+const YARD_MAX_Z = 1;
+const YARD_MAX_ITEMS = 6;
+
+export interface HouseYardItem {
+  id?: number;
+  itemId: string;
+  x: number;
+  z: number;
+  rotation: 0 | 90 | 180 | 270;
+}
+
+export interface HouseDecorDto {
+  skinId: string;
+  yard: HouseYardItem[];
+}
+
+function validateYardCoord(raw: unknown, max: number): number {
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw > max) {
+    throw new ApiError(400, "invalid_yard_coordinates");
+  }
+  return raw;
+}
+
+export async function getHouseDecor(
+  userId: number,
+  petId: number
+): Promise<HouseDecorDto> {
+  const pet = await prisma.pet.findFirst({
+    where: { id: petId, userId },
+    include: {
+      room: {
+        include: { yardItems: { orderBy: { id: "asc" } } },
+      },
+    },
+  });
+  if (!pet) throw new ApiError(404, "pet_not_found");
+  if (!pet.room) throw new ApiError(404, "room_not_found");
+
+  return {
+    skinId: pet.room.houseSkinId || "skin_default",
+    yard: pet.room.yardItems.map((y) => ({
+      id: y.id,
+      itemId: y.itemId,
+      x: y.x,
+      z: y.z,
+      rotation: (VALID_ROTATIONS.has(y.rotation) ? y.rotation : 0) as 0 | 90 | 180 | 270,
+    })),
+  };
+}
+
+/** Persists a pet's house skin and 3x2 yard item placements with ownership & quantity validation. */
+export async function updateHouseDecor(
+  userId: number,
+  petId: number,
+  input: { skinId?: unknown; yard?: unknown }
+): Promise<{ petId: number; houseDecor: HouseDecorDto; pet: PetSummary }> {
+  let nextSkinId: string | undefined;
+  if (input.skinId !== undefined) {
+    if (typeof input.skinId !== "string" || input.skinId.trim().length === 0) {
+      throw new ApiError(400, "invalid_house_skin");
+    }
+    const candidate = input.skinId.trim();
+    if (candidate !== "skin_default") {
+      const cat = getCatalogItem(candidate);
+      if (!cat || cat.type !== "room_theme" || !isHouseSkinId(candidate)) {
+        throw new ApiError(400, "invalid_house_skin");
+      }
+    }
+    nextSkinId = candidate;
+  }
+
+  let nextYard: Array<{ itemId: string; x: number; z: number; rotation: 0 | 90 | 180 | 270 }> | undefined;
+  if (input.yard !== undefined) {
+    if (!Array.isArray(input.yard) || input.yard.length > YARD_MAX_ITEMS) {
+      throw new ApiError(400, "invalid_yard_layout");
+    }
+    const seenTiles = new Set<string>();
+    nextYard = input.yard.map((raw) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        throw new ApiError(400, "invalid_yard_layout");
+      }
+      const row = raw as Record<string, unknown>;
+      if (typeof row.itemId !== "string" || row.itemId.trim().length === 0) {
+        throw new ApiError(400, "invalid_yard_item");
+      }
+      const itemId = row.itemId.trim();
+      const cat = getCatalogItem(itemId);
+      if (!cat || cat.type !== "furniture" || getCatalogItemMeta(itemId).zone !== "yard") {
+        throw new ApiError(400, "invalid_yard_item");
+      }
+      const x = validateYardCoord(row.x, YARD_MAX_X);
+      const z = validateYardCoord(row.z, YARD_MAX_Z);
+      const rotation = validateRotation(row.rotation, 0);
+      const tileKey = `${x},${z}`;
+      if (seenTiles.has(tileKey)) {
+        throw new ApiError(409, "tile_occupied");
+      }
+      seenTiles.add(tileKey);
+      return { itemId, x, z, rotation };
+    });
+  }
+
+  if (nextSkinId === undefined && nextYard === undefined) {
+    throw new ApiError(400, "nothing_to_update");
+  }
+
+  const txResult = await runSqliteTx(async (tx) => {
+    const pet = await tx.pet.findFirst({
+      where: { id: petId, userId },
+      include: {
+        user: { select: { nickname: true } },
+        room: { include: { yardItems: true } },
+      },
+    });
+    if (!pet) throw new ApiError(404, "pet_not_found");
+    if (!pet.room) throw new ApiError(404, "room_not_found");
+
+    if (nextSkinId !== undefined && nextSkinId !== "skin_default") {
+      const inv = await tx.inventoryItem.findUnique({
+        where: { userId_itemId: { userId, itemId: nextSkinId } },
+        select: { quantity: true },
+      });
+      if (!inv || inv.quantity < 1) {
+        throw new ApiError(403, "skin_not_owned");
+      }
+    }
+
+    if (nextYard !== undefined) {
+      const neededCounts = new Map<string, number>();
+      for (const item of nextYard) {
+        neededCounts.set(item.itemId, (neededCounts.get(item.itemId) ?? 0) + 1);
+      }
+      for (const [itemId, need] of neededCounts.entries()) {
+        const inv = await tx.inventoryItem.findUnique({
+          where: { userId_itemId: { userId, itemId } },
+          select: { quantity: true },
+        });
+        const ownedQty = inv?.quantity ?? 0;
+        if (ownedQty < 1) {
+          throw new ApiError(403, "item_not_owned");
+        }
+        const [usedInRooms, usedInOtherYards] = await Promise.all([
+          tx.placedFurniture.count({
+            where: { itemId, room: { pet: { userId } } },
+          }),
+          tx.placedYardItem.count({
+            where: { itemId, roomId: { not: pet.room.id }, room: { pet: { userId } } },
+          }),
+        ]);
+        if (usedInRooms + usedInOtherYards + need > ownedQty) {
+          throw new ApiError(409, "insufficient_quantity");
+        }
+      }
+
+      await tx.placedYardItem.deleteMany({ where: { roomId: pet.room.id } });
+      if (nextYard.length > 0) {
+        await tx.placedYardItem.createMany({
+          data: nextYard.map((y) => ({
+            roomId: pet.room!.id,
+            itemId: y.itemId,
+            x: y.x,
+            z: y.z,
+            rotation: y.rotation,
+          })),
+        });
+      }
+    }
+
+    if (nextSkinId !== undefined) {
+      await tx.petRoom.update({
+        where: { id: pet.room.id },
+        data: { houseSkinId: nextSkinId },
+      });
+    }
+
+    const refreshed = await tx.pet.findUniqueOrThrow({
+      where: { id: pet.id },
+      include: PET_WITH_ROOM_INCLUDE,
+    });
+    const serialized = serializePet(refreshed);
+    const houseDecor: HouseDecorDto = {
+      skinId: serialized.room?.houseSkinId ?? "skin_default",
+      yard: (serialized.room?.yard ?? []).map((y) => ({
+        id: y.id,
+        itemId: y.itemId,
+        x: y.x,
+        z: y.z,
+        rotation: (VALID_ROTATIONS.has(y.rotation) ? y.rotation : 0) as 0 | 90 | 180 | 270,
+      })),
+    };
+
+    return {
+      nickname: pet.user.nickname,
+      pet: serialized,
+      houseDecor,
+    };
+  });
+
+  publishMutationEvents({
+    type: "room_updated",
+    nickname: txResult.nickname,
+    targetPetId: petId,
+    targetPayload: {
+      action: "house_decor_updated",
+      skinId: txResult.houseDecor.skinId,
+      yard: txResult.houseDecor.yard,
+    },
+  });
+
+  return {
+    petId,
+    houseDecor: txResult.houseDecor,
+    pet: txResult.pet,
   };
 }
