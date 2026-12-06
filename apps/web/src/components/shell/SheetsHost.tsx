@@ -14,6 +14,7 @@ import { GoalSheet } from "@/components/growth/GoalSheet";
 import { MealSheet } from "@/components/meal/MealSheet";
 import { ShopSheet } from "@/components/room/ShopSheet";
 import { useGame } from "@/components/game/GameProvider";
+import { ClashSheet } from "@/components/game/ClashSheet";
 import { CollectionSheet } from "@/components/game/CollectionSheet";
 import { GiftClaimSheet } from "@/components/game/GiftClaimSheet";
 import { useVillage } from "@/components/home/VillageProvider";
@@ -52,7 +53,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
   activeRef.current = active;
   const gameActiveRef = useRef(gameActiveSheet);
   gameActiveRef.current = gameActiveSheet;
-  const prevGameKindRef = useRef<"collection" | "gift" | null>(gameActiveSheet?.kind ?? null);
+  const prevGameKindRef = useRef<"collection" | "gift" | "clash" | null>(gameActiveSheet?.kind ?? null);
   const [chat, setChat] = useState<{ petId: number | null; action: ChatAutoAction }>({ petId: null, action: null });
   const [quickPetId, setQuickPetId] = useState<number | null>(null);
   const [panel, setPanel] = useState<{ kind: LegacyPanelKind | null; petId: number | null; draft: MealDraftDto | null }>({
@@ -220,6 +221,8 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     if (activeRef.current === "collection" || activeRef.current === "gift") {
       close();
     }
+    // 별숲 한판 (clash) manages its own open state and ?clash=1 in GameProvider.
+    if (nextKind === "clash") village.selectPet(null);
   }, [gameActiveSheet, village, record, close]);
 
   useEffect(() => {
@@ -417,6 +420,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
 
       <GiftClaimSheet />
       <CollectionSheet />
+      <ClashSheet />
 
       <ConfirmDialog
         opts={confirmOpts}
