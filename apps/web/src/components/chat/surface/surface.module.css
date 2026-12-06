@@ -1351,3 +1351,82 @@
 /* No coloured edge stripes: the pet is already named by its avatar and colour of the caption */
 .card::before { display: none; }
 .card { padding-left: 16px; }
+
+/* ───────── v5 patterns (docs/v4/design-v5.md) ───────── */
+/* 7-day strip: equal columns, weekday char over a pixel number; never wraps */
+.strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.stripCell { display: flex; min-width: 0; }
+.stripDay {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.stripDay:hover:not(:disabled) { background: var(--surface-2); }
+.stripWd { font-size: var(--fs-12); color: var(--muted); }
+.stripNum { font-family: var(--font-pixel); font-size: 1rem; line-height: 1; color: var(--ink); }
+.stripIcon { color: var(--room-accent, var(--brand)); }
+.stripNow { background: color-mix(in srgb, var(--room-accent, var(--brand)) 16%, var(--surface)); }
+.stripNow .stripWd { color: var(--ink-2); font-weight: 700; }
+.stripDone .stripNum { color: var(--muted); }
+.stripDay:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Tiles: 2×2 big picks, icon over a short label */
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 84px;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 3px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-15);
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 110ms var(--ease-out), background-color 140ms ease;
+}
+.tile:hover:not(:disabled) { background: var(--surface-2); }
+.tile:active:not(:disabled) { transform: translateY(2px); border-bottom-width: 1px; }
+.tile:disabled { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
+.tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tileIcon { color: var(--room-accent, var(--brand)); }
+
+/* One button shape: rounded 12px with a 3px darker bottom edge (pressable). Secondary = quiet text. */
+.btnPrimary {
+  border: 0;
+  border-bottom: 3px solid color-mix(in srgb, var(--tone, var(--brand)) 62%, var(--ink));
+}
+.btnPrimary:active:not(:disabled) { transform: translateY(2px); border-bottom-width: 1px; }
+.btnSecondary {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 40px;
+}
+.cardTool .btnSecondary { width: auto; align-self: center; }
+@media (prefers-reduced-motion: reduce) { .tile, .btnPrimary { transition: none; } }
+
+/* 년·월·일 steppers in one row; each stacks its label over − value + */
+.stepperRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
+.stepperRow > .stepper { flex-direction: column; align-items: stretch; padding: 8px; gap: 6px; }
+.stepperRow > .stepper .stepperLabel { font-size: var(--fs-12); color: var(--muted); text-align: center; }
+.stepperRow > .stepper .stepperCtrl { justify-content: space-between; }

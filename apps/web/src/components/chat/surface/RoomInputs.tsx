@@ -596,6 +596,42 @@ export function SlotsControl({
   locked: boolean;
   onAction?: (action: ChatActionDto, label?: string) => void;
 }) {
+  // Strip = a 7-day row: equal columns, one weekday character over a number, never wraps.
+  if (comp.layout === "strip") {
+    return (
+      <div className={styles.strip} role="list" aria-label="날짜">
+        {comp.items.map((item, idx) => {
+          const cls = `${styles.stripDay} ${item.state === "now" ? styles.stripNow : ""} ${item.state === "done" ? styles.stripDone : ""}`;
+          const body = (
+            <>
+              <span className={styles.stripWd}>{item.label}</span>
+              <span className={styles.stripNum}>{item.caption ?? ""}</span>
+              {item.icon ? <PixelIcon name={item.icon} size={16} className={styles.stripIcon} /> : null}
+            </>
+          );
+          return (
+            <div key={`${item.label}-${idx}`} role="listitem" className={styles.stripCell}>
+              {item.action && onAction ? (
+                <button
+                  type="button"
+                  className={cls}
+                  disabled={locked}
+                  aria-current={item.state === "now" ? "date" : undefined}
+                  aria-label={`${item.label}요일 ${item.caption ?? ""}일`}
+                  onClick={() => onAction(item.action!, `${item.caption ?? ""}일`)}
+                >
+                  {body}
+                </button>
+              ) : (
+                <span className={cls}>{body}</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div className={styles.slots} role="list" aria-label="상태 띠">
       {comp.items.map((item, idx) => {

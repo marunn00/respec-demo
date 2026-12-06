@@ -438,3 +438,29 @@ html[data-vt="back"]::view-transition-new(root) {
     opacity: 0;
   }
 }
+
+/* ───── v5: pet tiles = one mood word, what it's doing, the next plan; no meters ───── */
+.rs-bento__pet { display: flex; align-items: center; gap: 8px; padding: 12px 12px 12px 14px; }
+.rs-bento__pet-main { flex: 1 1 auto; align-items: flex-start; }
+.rs-bento__pet-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rs-bento__pet-name { display: flex; align-items: baseline; gap: 8px; }
+.rs-bento__mood { color: var(--pet-color); font-weight: 650; }
+.rs-bento__pet-doing { color: var(--ink-2); font-size: var(--fs-13); }
+.rs-bento__left { font-style: normal; color: var(--muted); margin-left: 6px; }
+.rs-bento__next { font-size: var(--fs-12); color: var(--muted); }
+.rs-bento__talk {
+  flex: none;
+  align-self: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 650;
+  cursor: pointer;
+}
+.rs-bento__talk:hover { background: var(--surface-2); color: var(--ink); }
+.rs-bento__talk:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

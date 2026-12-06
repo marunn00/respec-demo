@@ -39,7 +39,8 @@ export function HomeHeader({ now, devClock, canAdopt }: { now: Date; devClock: b
         <Icon name={periodIcon(now, night)} size={15} stroke={2.2} />
         <span>{formatKstClock(now)}</span>
         <WeatherChip />
-        {devClock ? <em className="rs-dev-pill">개발 시각</em> : null}
+        {/* Only when the clock is really moved (demo time travel), not while it runs at real time. */}
+        {devClock && Math.abs(now.getTime() - Date.now()) > 10 * 60_000 ? <em className="rs-dev-pill">개발 시각</em> : null}
       </div>
       {canAdopt ? (
         <Link href="/adopt" className="rs-icon-btn rs-icon-btn--glass" aria-label="새 펫 입양" data-interactive>

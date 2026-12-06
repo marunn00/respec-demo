@@ -677,6 +677,22 @@ export function renderSurfaceElement(
       else flush();
     }
     flush();
+    // 년·월·일 steppers sit side by side
+    let steps = [];
+    const flushSteps = () => {
+      if (steps.length > 1) {
+        const rowEl = doc.createElement("div");
+        rowEl.className = "a2ui-stepper-row";
+        steps[0].before(rowEl);
+        steps.forEach((el) => rowEl.appendChild(el));
+      }
+      steps = [];
+    };
+    for (const k of [...parent.children]) {
+      if (k.classList && k.classList.contains("a2ui-stepper")) steps.push(k);
+      else flushSteps();
+    }
+    flushSteps();
   };
 
   const buildNode = (id, visited, depth) => {
@@ -858,6 +874,29 @@ export function renderSurfaceElement(
       }
 
       case "Chips": {
+        if (comp.layout === "tiles") {
+          // 2×2 big picks that act at once.
+          const grid = doc.createElement("div");
+          grid.className = "a2ui-tiles";
+          grid.setAttribute("role", "group");
+          grid.setAttribute("aria-label", "고르기");
+          for (const opt of comp.options || []) {
+            const t = doc.createElement("button");
+            t.type = "button";
+            t.className = "a2ui-tile";
+            t.disabled = locked;
+            if (opt.icon) {
+              const ic = createSvgIcon(doc, opt.icon, 24);
+              if (ic) t.appendChild(ic);
+            }
+            const lb = doc.createElement("span");
+            lb.textContent = opt.label;
+            t.appendChild(lb);
+            t.addEventListener("click", () => fireAction(opt.action, opt.label));
+            grid.appendChild(t);
+          }
+          return grid;
+        }
         // Same rule as the web: a reply card carries no chip row; the suggestions under the message do.
         if (variant === "message" && depth > 0) return null;
         const wrap = doc.createElement("div");
@@ -1586,6 +1625,37 @@ export function renderSurfaceElement(
       }
 
       case "Slots": {
+        if (comp.layout === "strip") {
+          // 7-day strip: equal columns, weekday char over a pixel number, never wraps.
+          const strip = doc.createElement("div");
+          strip.className = "a2ui-strip";
+          strip.setAttribute("role", "list");
+          strip.setAttribute("aria-label", "날짜");
+          for (const item of comp.items || []) {
+            const day = doc.createElement(item.action ? "button" : "span");
+            if (item.action) day.type = "button";
+            day.className = `a2ui-strip-day${item.state === "now" ? " is-now" : ""}${item.state === "done" ? " is-done" : ""}`;
+            day.setAttribute("role", "listitem");
+            const wd = doc.createElement("span");
+            wd.className = "a2ui-strip-wd";
+            wd.textContent = item.label || "";
+            const num = doc.createElement("span");
+            num.className = "a2ui-strip-num";
+            num.textContent = item.caption || "";
+            day.append(wd, num);
+            if (item.icon) {
+              const ic = createSvgIcon(doc, item.icon, 14);
+              if (ic) day.appendChild(ic);
+            }
+            if (item.action) {
+              day.disabled = locked;
+              day.setAttribute("aria-label", `${item.label}요일 ${item.caption || ""}일`);
+              day.addEventListener("click", () => fireAction(item.action, `${item.caption || ""}일`));
+            }
+            strip.appendChild(day);
+          }
+          return strip;
+        }
         const list = doc.createElement("div");
         list.className = "a2ui-slots";
         list.setAttribute("role", "list");

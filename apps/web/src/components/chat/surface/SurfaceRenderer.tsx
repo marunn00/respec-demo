@@ -359,7 +359,28 @@ export function SurfaceRenderer({
         }
         flushFacts();
         const rendered = renderNode(cid, nextVisited, depth + 1);
-        if (rendered) out.push(<React.Fragment key={cid}>{rendered}</React.Fragment>);
+        if (!rendered) continue;
+        // Consecutive steppers (년·월·일) sit side by side in one row.
+        if (c && c.type === "Stepper") {
+          const prev = out[out.length - 1];
+          if (prev && prev.key?.toString().startsWith("steps-")) {
+            const kids = React.Children.toArray((prev.props as { children: React.ReactNode }).children);
+            out[out.length - 1] = (
+              <div key={prev.key as string} className={styles.stepperRow}>
+                {kids}
+                <React.Fragment key={cid}>{rendered}</React.Fragment>
+              </div>
+            );
+          } else {
+            out.push(
+              <div key={`steps-${cid}`} className={styles.stepperRow}>
+                <React.Fragment key={cid}>{rendered}</React.Fragment>
+              </div>
+            );
+          }
+          continue;
+        }
+        out.push(<React.Fragment key={cid}>{rendered}</React.Fragment>);
       }
       flushFacts();
       return out;
@@ -494,6 +515,25 @@ export function SurfaceRenderer({
         );
 
       case "Chips":
+        // Tiles: 2×2 big picks that act at once (no confirm button).
+        if (comp.layout === "tiles") {
+          return (
+            <div className={styles.tiles} role="group" aria-label="고르기">
+              {comp.options.map((opt, idx) => (
+                <button
+                  key={`${opt.label}-${idx}`}
+                  type="button"
+                  className={styles.tile}
+                  disabled={isLocked}
+                  onClick={() => fireAction(opt.action, opt.label)}
+                >
+                  {opt.icon ? <PixelIcon name={opt.icon} size={32} className={styles.tileIcon} /> : null}
+                  <span className={styles.tileLabel}>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          );
+        }
         // Inside a reply card the chips repeat the suggestions shown under the message: drop them.
         if (variant === "message" && depth > 0) return null;
         return (

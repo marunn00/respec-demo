@@ -16,11 +16,24 @@ import { useLifeState } from "@/hooks/useLifeState";
 import type { PetSummary } from "@/lib/pets";
 import { formatKstClock } from "./HomeHeader";
 import { nextPlanLine, statusLine } from "./homeModel";
-import { NeedsBars } from "./LifeWidgets";
 import { activityLine } from "./lifeModel";
 import { categoryColor, categoryLabel } from "./petColors";
 
 const DOW = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
+
+/** One word for how the pet is, from its lowest need (games show one mood, not four meters). */
+function moodWord(needs: { hunger: number; energy: number; fun: number; social: number } | null | undefined): string | null {
+  if (!needs) return null;
+  const low = (
+    [
+      ["hunger", needs.hunger, "배고파요"],
+      ["energy", needs.energy, "졸려요"],
+      ["fun", needs.fun, "심심해요"],
+      ["social", needs.social, "보고 싶어요"],
+    ] as const
+  ).reduce((a, b) => (b[1] < a[1] ? b : a));
+  return low[1] < 35 ? low[2] : "기분 좋아요";
+}
 
 function PetTile({ pet }: { pet: PetSummary }) {
   const { now } = useSession();
@@ -28,6 +41,7 @@ function PetTile({ pet }: { pet: PetSummary }) {
   const life = useLifeState(pet.id);
   const doing = activityLine(life?.activity, now);
   const next = nextPlanLine(life, now);
+  const mood = moodWord(life?.needs);
   return (
     <article className="rs-bento__pet" style={{ "--pet-color": categoryColor(pet.category) } as React.CSSProperties}>
       <button type="button" className="rs-bento__pet-main" onClick={() => sheets.openPet(pet.id)} aria-label={`${pet.name} 빠른 보기`}>
@@ -35,34 +49,24 @@ function PetTile({ pet }: { pet: PetSummary }) {
         <span className="rs-bento__pet-text">
           <span className="rs-bento__pet-name">
             <strong className="rs-pixel">{pet.name}</strong>
-            <small>{categoryLabel(pet.category)}</small>
+            {mood ? <small className="rs-bento__mood">{mood}</small> : <small>{categoryLabel(pet.category)}</small>}
           </span>
           <span className="rs-bento__pet-doing">
             {doing ? (
               <>
-                <i className="rs-activity__pulse" aria-hidden />
                 {doing.label}
-                {doing.left ? <em> · {doing.left}</em> : null}
+                {doing.left ? <em className="rs-bento__left">{doing.left}</em> : null}
               </>
             ) : (
               statusLine(pet.name, life, now)
             )}
           </span>
+          {next ? <span className="rs-bento__next">{next}</span> : null}
         </span>
       </button>
-      {life?.needs ? <NeedsBars needs={life.needs} /> : null}
-      <div className="rs-bento__pet-foot">
-        {next ? (
-          <span className="rs-bento__next">
-            <Icon name="clock" size={14} stroke={2} /> {next}
-          </span>
-        ) : (
-          <span />
-        )}
-        <button type="button" className="rs-btn rs-btn--soft rs-btn--sm" onClick={() => sheets.openChat(pet.id)}>
-          대화
-        </button>
-      </div>
+      <button type="button" className="rs-bento__talk" onClick={() => sheets.openChat(pet.id)} aria-label={`${pet.name}와 대화`}>
+        대화
+      </button>
     </article>
   );
 }
@@ -88,7 +92,7 @@ export function HomePanel({ todayCard }: { todayCard: React.ReactNode }) {
             <Icon name={night ? "moon" : "sun"} size={15} stroke={2} /> {formatKstClock(now)}
             <WeatherChip />
             <SeasonBadge />
-            {devClock.overridden ? <em className="rs-dev-pill">개발 시각</em> : null}
+            {devClock.overridden && Math.abs(now.getTime() - Date.now()) > 10 * 60_000 ? <em className="rs-dev-pill">개발 시각</em> : null}
           </p>
         </div>
         {pets.length > 0 && pets.length < 4 ? (
