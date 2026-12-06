@@ -49,9 +49,6 @@ export function TodayFortuneCard({
           <h3 id="saju-today-title" className={s.title}>
             오늘의 총운 {grade(today.overall)}
           </h3>
-          <p className={s.muted}>
-            천간 {today.day.stemTenGod} · 지지 {today.day.branchTenGod} · 12운성 {today.day.twelveStage}
-          </p>
         </div>
       </div>
 
@@ -96,7 +93,7 @@ export function TodayFortuneCard({
       </div>
 
       <p className={s.petSay}>
-        <b>{petName ?? "사주 펫"}의 한 마디</b>
+        <b>{petName ?? "사주 펫"}</b>
         {petLine ?? today.advice}
       </p>
 
@@ -108,6 +105,9 @@ export function TodayFortuneCard({
               {f.label} {f.delta > 0 ? `+${f.delta}` : f.delta}
             </li>
           ))}
+          <li>
+            천간 {today.day.stemTenGod}, 지지 {today.day.branchTenGod}, 12운성 {today.day.twelveStage}
+          </li>
           <li>용신 {today.yongsin.method} 기준이에요. 재미와 자기이해용이에요.</li>
         </ul>
       </details>

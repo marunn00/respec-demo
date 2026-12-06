@@ -240,13 +240,13 @@ function buildLifeReadingReport(params: {
   if (kind === "saju") {
     const sections: SajuReportSection[] = [
       {
-        title: "타고난 성향 · 에너지 스타일",
-        badge: `${saju.dayPillar} · ${strengthLabel}`,
+        title: "타고난 성향",
+        badge: `${saju.dayPillar}, ${strengthLabel}`,
         body: `${saju.dayMasterProfile.title}(${saju.dayMasterProfile.keywords.join("·")}) 성향이에요. ${saju.dayMasterProfile.description} ${saju.strength.summary}`,
       },
       {
         title: "강한 힘 & 채우면 좋은 기운",
-        badge: `추천 기운: ${yongEasy} · ${heeEasy}`,
+        badge: `추천 기운 ${yongEasy}, ${heeEasy}`,
         body: `타고난 기질 중 '${domHint}(${domEasy})' 힘과 '${topGroupInfo.label}(${topGroupInfo.hint})' 감각이 가장 뚜렷해요. ${
           missingLabels.length > 0
             ? `반면 ${missingLabels.join("·")} 쪽 기운이 비어 있어서 바쁠수록 잠깐 숨 고르고 충전하는 시간이 꼭 필요해요.`
@@ -254,7 +254,7 @@ function buildLifeReadingReport(params: {
         } 나를 가장 잘 살려주는 건 ${yongEasy}(${ELEMENT_TRAIT_HINTS[saju.yongshin]})와 ${heeEasy}(${ELEMENT_TRAIT_HINTS[saju.heeshin]}) 기운이에요. 일상에서는 '${ELEMENT_ACTION_TIPS[saju.yongshin]}' 같은 습관이 큰 도움이 됩니다.`,
       },
       {
-        title: "내 안의 시너지 · 변화 포인트",
+        title: "시너지와 변화",
         badge:
           saju.interactions.length > 0
             ? `특징 ${saju.interactions.length}가지`
@@ -265,14 +265,14 @@ function buildLifeReadingReport(params: {
 
     if (dailyFortune) {
       sections.push({
-        title: `오늘의 운세 · 추천 행동 (${dailyFortune.date})`,
+        title: `${dailyFortune.date} 오늘의 운세`,
         badge: dailyFortune.theme,
         body: dailyFortune.advice,
       });
     }
 
     return {
-      headline: `${topic ? `[${topic}] ` : ""}${saju.dayMasterProfile.title} · ${strengthLabel}`,
+      headline: `${topic ? `[${topic}] ` : ""}${saju.dayMasterProfile.title}, ${strengthLabel}`,
       sections,
     };
   }
@@ -301,7 +301,7 @@ function buildLifeReadingReport(params: {
     if (targetSaju && compatibility) {
       sections.push({
         title: `${label}관계 케미 포인트`,
-        badge: `${score}점 · ${synergyText}`,
+        badge: `${score}점, ${synergyText}`,
         body:
           compatibility.details && compatibility.details.length > 0
             ? compatibility.details.join(" ")
@@ -310,7 +310,7 @@ function buildLifeReadingReport(params: {
     } else if (dailyFortune) {
       sections.push({
         title: "오늘의 인연 리듬",
-        badge: `${score}점 · ${dailyFortune.theme}`,
+        badge: `${score}점, ${dailyFortune.theme}`,
         body: dailyFortune.advice,
       });
     }
@@ -351,7 +351,7 @@ function buildLifeReadingReport(params: {
       body: `나는 '${saju.dayMasterProfile.title}' (${strengthLabel}) 스타일이고, ${label}은 '${targetTitle}' (${targetStrength}) 스타일로 서로 다른 매력을 지녔어요.`,
     },
     {
-      title: "잘 맞는 포인트 · 조율 팁",
+      title: "잘 맞는 점과 조율 팁",
       badge: `${score}점`,
       body:
         compatibility?.details && compatibility.details.length > 0
@@ -868,14 +868,14 @@ function buildV2Report(
   const sections: SajuReportSection[] = [
     {
       title: "타고난 바탕",
-      badge: `${c.dayMaster.stem} 일간 · ${c.strength.band}`,
+      badge: `${c.dayMaster.stem} 일간, ${c.strength.band}`,
       body: `${c.dayMaster.title} 타입이에요. 용신은 ${ELEMENT_EASY_LABELS[c.yongsin.yongsin]}(${c.yongsin.method}, 신뢰도 ${c.yongsin.confidenceLabel})로 봤어요.`,
     },
   ];
   let headline = V2_TITLES[kind];
   if (kind === "today" && v2.today) {
     const t = v2.today;
-    headline = `${t.date} 오늘의 운세 · 총운 ${t.overall}`;
+    headline = `${t.date} 오늘의 운세, 총운 ${t.overall}`;
     sections.push({
       title: "분야별 흐름",
       badge: `${t.day.pillar} 일진`,
@@ -888,21 +888,21 @@ function buildV2Report(
     headline = cur ? `지금은 ${cur.pillar} 대운 (${cur.startAge}~${cur.endAge}세)` : `대운수 ${d.daewoonsu}`;
     sections.push({
       title: "대운 타임라인",
-      badge: `대운수 ${d.daewoonsu} · ${d.direction === "forward" ? "순행" : "역행"}`,
+      badge: `대운수 ${d.daewoonsu}, ${d.direction === "forward" ? "순행" : "역행"}`,
       body: d.pillars.map((p) => `${p.startAge}세 ${p.pillar}`).join(" → "),
     });
   } else if (kind === "week" && v2.week) {
     const w = v2.week;
-    headline = `${w.startDate}~${w.endDate} 주간 운세 · ${w.overall}`;
+    headline = `${w.startDate}~${w.endDate} 주간 운세 ${w.overall}`;
     sections.push({ title: "가장 좋은 날", badge: w.bestDay.date, body: `${w.bestDay.pillar} 일진, ${FORTUNE_AREA_KO[w.bestDay.topArea]} 흐름이 좋아요.` });
   } else if (kind === "month" && v2.month) {
     const m = v2.month;
-    headline = `${m.year}년 ${m.month}월 운세 · ${m.overall}`;
+    headline = `${m.year}년 ${m.month}월 운세 ${m.overall}`;
     sections.push({ title: "이달의 기운", badge: `${m.luck.pillar} 월운`, body: `천간 ${m.luck.stemTenGod}, 12운성 ${m.luck.twelveStage}` });
     sections.push({ title: "좋은 날", badge: "TOP 3", body: m.bestDays.map((d) => d.date).join(", ") });
   } else if (kind === "newyear" && v2.newyear) {
     const n = v2.newyear;
-    headline = `${n.year}년 신년 운세 · ${n.overall}`;
+    headline = `${n.year}년 신년 운세 ${n.overall}`;
     sections.push({ title: "올해의 기운", badge: `${n.luck.pillar} 세운`, body: `천간 ${n.luck.stemTenGod}, 12운성 ${n.luck.twelveStage}` });
   }
   return { headline: `${topic ? `[${topic}] ` : ""}${headline}`, sections };

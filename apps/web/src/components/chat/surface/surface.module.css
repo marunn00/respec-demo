@@ -1430,3 +1430,22 @@
 .stepperRow > .stepper { flex-direction: column; align-items: stretch; padding: 8px; gap: 6px; }
 .stepperRow > .stepper .stepperLabel { font-size: var(--fs-12); color: var(--muted); text-align: center; }
 .stepperRow > .stepper .stepperCtrl { justify-content: space-between; }
+
+/* v5: an older card folds to one quiet line under the pet's sentence */
+.fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  margin-top: 4px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+.fold:hover { color: var(--ink); }
+.fold:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 8px; }

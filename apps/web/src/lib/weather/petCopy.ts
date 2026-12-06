@@ -58,6 +58,14 @@ export function isWetNow(f: WeatherFacts): boolean {
   return WET_CONDITIONS.has(f.bundle.current.condition);
 }
 
+/** Highest rain chance from now to the end of today (KST); falls back to the daily max. */
+function remainingPop(b: WeatherFacts["bundle"], at: Date): number {
+  const today = todayOf(b, at);
+  const end = new Date(new Date(`${today?.date ?? ""}T00:00:00+09:00`).getTime() + 24 * 3600_000);
+  const hours = Number.isNaN(end.getTime()) ? [] : hoursBetween(b, at, end);
+  return r(hours.length ? Math.max(...hours.map((h) => h.precipitationProbability)) : (today?.precipitationProbabilityMax ?? 0));
+}
+
 export function weatherCard(f: WeatherFacts, at: Date): WeatherCard {
   const t = todayOf(f.bundle, at);
   const minC = r(t?.minC ?? f.bundle.current.temperatureC);
@@ -68,7 +76,8 @@ export function weatherCard(f: WeatherFacts, at: Date): WeatherCard {
     condition: f.bundle.current.condition,
     minC,
     maxC,
-    popMax: r(t?.precipitationProbabilityMax ?? 0),
+    // Same number the pet says: the rest of today, not hours that already passed.
+    popMax: remainingPop(f.bundle, at),
     airGrade: airGrade(f.bundle.air.pm10, f.bundle.air.pm25),
     outfit: outfitFor(minC, maxC),
   };
@@ -154,12 +163,10 @@ export function weatherAnswer(message: string, f: WeatherFacts | null, at: Date)
     return `지금 ${eunNeun(f.locationName)} 미세먼지 ${g}이야.${airIsBad(g) ? " 마스크 챙기자." : " 산책하기 괜찮아."}` + stale;
   }
   if (/(우산|비|눈)/.test(message)) {
-    const end = new Date(new Date(`${(today?.date ?? "")}T00:00:00+09:00`).getTime() + 24 * 3600_000);
-    const hours = hoursBetween(b, at, end);
-    const pop = hours.length ? Math.max(...hours.map((h) => h.precipitationProbability)) : r(today?.precipitationProbabilityMax ?? 0);
+    const pop = remainingPop(b, at);
     return pop >= 60
       ? `오늘 남은 시간에 비 올 확률이 최대 ${r(pop)}%야. 우산 챙겨.` + stale
-      : `오늘은 비 올 확률이 최대 ${r(pop)}%라 우산 없어도 될 것 같아.` + stale;
+      : `남은 시간엔 비 올 확률이 최대 ${r(pop)}%라 우산 없어도 될 것 같아.` + stale;
   }
   if (/(옷|입)/.test(message)) {
     const c = weatherCard(f, at);

@@ -530,3 +530,13 @@ export function openSheetFromContext(
       return false;
   }
 }
+
+/** One-line label for a folded (older) card: its title plus the lead value, then the resolved label. */
+export function surfaceSummary(surface: ChatSurfaceDto | null | undefined): string {
+  const comps = (surface?.components ?? []) as Array<{ type: string; style?: string; text?: string; value?: string }>;
+  const title = comps.find((c) => c.type === "Text" && (c.style === "title" || c.style === "emphasis"));
+  const lead = comps.find((c) => c.type === "Stat" && c.value);
+  const parts = [title?.text, lead?.value].filter(Boolean).map((t) => String(t).trim());
+  if (surface?.resolved?.label) parts.push(surface.resolved.label);
+  return parts.slice(0, 2).join(", ");
+}

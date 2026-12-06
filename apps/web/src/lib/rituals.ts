@@ -212,14 +212,14 @@ async function buildRitualDtoTx(
     lamps: [
       {
         id: "energy",
-        label: "오늘 기운 · 날씨",
+        label: "오늘 기운",
         done: Boolean(todayRow?.energyDone),
         petId: todayRow?.energyPetId ?? energyDefaultPet,
-        hint: "사주 기운이나 오늘 날씨를 확인해 봐요",
+        hint: "사주나 날씨 펫에게 오늘을 물어봐요",
       },
       {
         id: "meal",
-        label: "끼니 · 물 한 잔",
+        label: "끼니와 물",
         done: Boolean(todayRow?.mealDone),
         petId: todayRow?.mealPetId ?? mealDefaultPet,
         hint: "식사나 물 마시기를 기록해 봐요",

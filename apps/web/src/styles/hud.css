@@ -221,9 +221,11 @@
   gap: 12px;
 }
 .rs-today-sheet__pet {
-  padding: 10px 14px 12px;
-  border-radius: 20px;
-  background: var(--surface-2);
+  /* v5: sections split by a line, not boxed */
+  padding: 8px 0 16px;
+}
+.rs-today-sheet__pet + .rs-today-sheet__pet {
+  border-top: 1px solid var(--line);
 }
 .rs-today-sheet__head {
   display: flex;

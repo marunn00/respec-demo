@@ -4,7 +4,6 @@ import React from "react";
 import type { PetSummary } from "@/lib/pets";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { formatKstTime } from "@/components/home/homeModel";
-import { categoryColor } from "@/components/home/petColors";
 import type { ChatItem } from "./chatModel";
 import { hasVisibleSurfaceContent } from "./surface/surfaceModel";
 import surfaceStyles from "./surface/surface.module.css";
@@ -58,7 +57,7 @@ export function MessageBubble({
           </div>
         ) : null}
         {/* The card already says what it is; the badge only labels plain replies. */}
-        {item.factBadge && !showWideSurface ? <span className="rs-msg__fact">{item.factBadge}</span> : null}
+        {item.factBadge && !showWideSurface && !item.attachment ? <span className="rs-msg__fact">{item.factBadge}</span> : null}
         {children}
         {item.reason ? (
           <button
@@ -67,11 +66,6 @@ export function MessageBubble({
             onClick={() => onReason?.(item)}
             aria-label={`연락한 이유: ${item.reason}`}
           >
-            <i
-              className="rs-msg__why-dot"
-              style={{ background: item.reasonSource === "agent" && pet ? categoryColor(pet.category) : undefined }}
-              aria-hidden
-            />
             <b className="rs-msg__why-q">왜?</b> {item.reason}
             <span aria-hidden className="rs-msg__why-chev">›</span>
           </button>

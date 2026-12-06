@@ -219,7 +219,7 @@ export function buildChallengerDeck(opts: {
   ];
 
   return {
-    challengerName: `오늘의 일진 · ${opts.dayPillar} 별지기`,
+    challengerName: `${opts.dayPillar}일 별지기`,
     deck,
   };
 }

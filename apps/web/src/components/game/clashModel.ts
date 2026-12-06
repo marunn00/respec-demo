@@ -272,7 +272,7 @@ export function createMockClashToday(now: Date = new Date()): ClashTodayDto {
     alreadyPlayed: false,
     lastResult: null,
     challengerPreview: {
-      name: "오늘의 일진 · 갑자 별지기",
+      name: "갑자일 별지기",
       pillar: "갑자",
       element: "wood",
     },

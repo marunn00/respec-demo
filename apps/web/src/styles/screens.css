@@ -1657,12 +1657,11 @@
   padding-left: 4px;
 }
 .rs-msg__fact {
+  /* v5: a fact under the bubble is plain small text, not a pill */
   font-size: var(--fs-12);
-  font-weight: 650;
-  color: var(--brand-ink);
-  padding: 2px 8px;
-  border-radius: var(--r-full);
-  background: var(--brand-soft);
+  font-weight: 600;
+  color: var(--muted);
+  padding: 2px 4px;
 }
 .rs-msg__why {
   font-size: var(--fs-12);

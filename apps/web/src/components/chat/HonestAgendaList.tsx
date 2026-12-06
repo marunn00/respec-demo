@@ -71,7 +71,7 @@ export function HonestAgendaList({
                   {a.intent}
                   {a.why ? <small className="rs-agenda__why">왜? {a.why}</small> : null}
                 </span>
-                <span className={`${styles.agendaStatusTag} ${toneClass}`}>{meta.label}</span>
+                {st === "done" || st === "planned" ? null : <span className={`${styles.agendaStatusTag} ${toneClass}`}>{meta.label}</span>}
               </li>
             );
           })}
@@ -131,7 +131,7 @@ export function HonestTodaySheetBody({ onPick }: { onPick: (petId: number) => vo
                         {a.intent}
                         {a.why ? <small className="rs-agenda__why">{a.why}</small> : null}
                       </span>
-                      <span className={`${styles.agendaStatusTag} ${toneClass}`}>{meta.label}</span>
+                      {st === "done" || st === "planned" ? null : <span className={`${styles.agendaStatusTag} ${toneClass}`}>{meta.label}</span>}
                     </li>
                   );
                 })}

@@ -182,15 +182,13 @@
   color: var(--ink);
 }
 .warmthBadge {
+  /* v5: a count, not a badge */
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
-  border-radius: var(--r-full, 999px);
-  background: var(--lantern-soft, #fdf0db);
-  color: var(--ink);
   font-size: var(--fs-12, 0.75rem);
-  font-weight: 700;
+  font-weight: 650;
+  color: var(--muted);
 }
 .shieldCount {
   display: inline-flex;

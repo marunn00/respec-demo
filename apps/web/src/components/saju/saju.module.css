@@ -268,21 +268,22 @@
   font-variant-numeric: tabular-nums;
 }
 .lucky {
+  /* v5: three facts in one row, divided by space, not three boxes */
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--sj-line);
+  border-bottom: 1px solid var(--sj-line);
 }
 .luckyItem {
-  border-radius: 14px;
-  background: var(--sj-surface-2);
-  padding: 10px;
   display: grid;
   gap: 4px;
   font-size: 13px;
   min-width: 0;
 }
 .luckyItem strong {
-  font-size: 15px;
+  font-size: 16px;
   word-break: keep-all;
 }
 .swatch {
@@ -295,11 +296,9 @@
   margin-right: 4px;
 }
 .petSay {
-  border-radius: 16px;
-  padding: 12px 14px;
-  background: var(--sj-accent-soft);
-  border: 1px solid color-mix(in srgb, var(--sj-accent) 45%, transparent);
-  font-size: 14px;
+  /* v5: the pet's line reads as speech, not a tinted box */
+  padding: 0;
+  font-size: 15px;
   line-height: 1.6;
   margin: 0;
 }

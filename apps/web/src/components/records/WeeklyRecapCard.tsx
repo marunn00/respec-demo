@@ -55,24 +55,12 @@ export function WeeklyRecapCard({
       onClick={onOpen}
       aria-label="이번 주 펫들과의 기록 주간 엽서 열기"
     >
-      <span className={styles.airmailEdge} aria-hidden />
       <div className={styles.entryTop}>
         <div className={styles.entryMeta}>
-          <span className={`${styles.stamp} ${sundayEvening ? `${styles.stampSunday} rs-pixel` : "rs-pixel"}`}>
-            <Icon name={sundayEvening ? "sparkle" : "records"} size={12} />
-            {sundayEvening ? "일요일 저녁 엽서 도착" : "주간 엽서"}
-          </span>
-          <h2 className={`${styles.entryTitle} rs-pixel`}>이번 주 펫들과의 기록</h2>
+          <h2 className={`${styles.entryTitle} rs-pixel`}>{sundayEvening ? "이번 주 엽서가 왔어요" : "이번 주 펫들과의 기록"}</h2>
           <p className={styles.entrySub}>
-            {sundayEvening
-              ? `${weekLabel}, 한 주 동안 함께 모은 이야기를 펼쳐 보세요`
-              : `${weekLabel} 등불 ${activeDays}일. 지난 주 기록도 볼 수 있어요`}
+            {sundayEvening ? `${weekLabel}, 온기 ${warmth}일` : `${weekLabel}, 등불 ${activeDays}일`}
           </p>
-        </div>
-
-        <div className={styles.postmark} aria-hidden>
-          <strong className="rs-pixel">{warmth}</strong>
-          <small>온기</small>
         </div>
       </div>
 

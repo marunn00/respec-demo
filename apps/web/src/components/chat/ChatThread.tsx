@@ -58,6 +58,7 @@ import { ChatRoomBoard } from "./ChatRoomBoard";
 import { ToolTray, type RoomToolItem } from "./ToolTray";
 import { ToolSurfaceHost } from "./ToolSurfaceHost";
 import { WeatherCard } from "@/components/weather/WeatherCard";
+import { CONDITION_LABEL } from "@/components/weather/weatherModel";
 import { SurfaceRenderer } from "./surface/SurfaceRenderer";
 import { SuggestionBar } from "./surface/SuggestionBar";
 import surfaceStyles from "./surface/surface.module.css";
@@ -75,6 +76,7 @@ import {
   defaultResolvedLabel,
   deriveActionUserEcho,
   hasVisibleSurfaceContent,
+  surfaceSummary,
   isResolvingAction,
   openSheetFromContext,
   suggestionsFromServer,
@@ -124,6 +126,7 @@ export function ChatThread({
   const toast = useToast();
   const village = useVillage();
   const [items, setItems] = useState<ChatItem[]>([]);
+  const [openedCards, setOpenedCards] = useState<Set<string>>(() => new Set());
   const [loaded, setLoaded] = useState(false);
   const [sending, setSending] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -1022,6 +1025,7 @@ export function ChatThread({
   const defaultSlot = guessSlot(kstHour(now));
   const greeting = pet ? `${josa(pet.name, "와/과")} 이야기해 보세요` : "이야기해 보세요";
   const lastIdx = shown.length - 1;
+  const lastCardIdx = shown.reduce((acc, it, idx) => (cardKindOf(it, stageSurfaceOverride?.surfaceId) ? idx : acc), -1);
   const lastItemIsPet = lastIdx >= 0 && shown[lastIdx]?.role === "pet";
   // One clear next step or two, never a wall of options.
   const activeSuggestions = (
@@ -1070,6 +1074,25 @@ export function ChatThread({
           </div>
         ) : (
           shown.map((item, i) => {
+            // Only the newest card stays open; older cards fold into one line (tap to open again).
+            const cardKind = cardKindOf(item, stageSurfaceOverride?.surfaceId);
+            if (cardKind && i < lastCardIdx && !openedCards.has(item.key)) {
+              return (
+                <React.Fragment key={item.key}>
+                  {needsTimeSeparator(shown, i) ? <TimeSeparator iso={item.createdAt} now={now} /> : null}
+                  <MessageBubble item={item} pet={pet} groupEnd onRetry={() => undefined} onReason={setReasonItem}>
+                    <button
+                      type="button"
+                      className={surfaceStyles.fold}
+                      onClick={() => setOpenedCards((prev) => new Set(prev).add(item.key))}
+                    >
+                      <Icon name="chevron" size={14} />
+                      <span>{foldLabel(item) || "지난 카드"}</span>
+                    </button>
+                  </MessageBubble>
+                </React.Fragment>
+              );
+            }
             // While the quick-log draft is open in the tool area, don't show the same card twice in the thread.
             const shownInTool = Boolean(
               stageSurfaceOverride && item.surface && item.surface.surfaceId === stageSurfaceOverride.surfaceId
@@ -1288,3 +1311,19 @@ export function ChatThread({
   );
 }
 
+/** Cards that fold when a newer card arrives (forms that still need input stay open). */
+function cardKindOf(item: ChatItem, stagedSurfaceId?: string): "surface" | "weather" | "saju" | null {
+  if (item.role !== "pet") return null;
+  if (item.surface && item.surface.surfaceId !== stagedSurfaceId && hasVisibleSurfaceContent(item.surface)) return "surface";
+  if (item.attachment?.kind === "weather") return "weather";
+  if (item.attachment?.kind === "saju") return "saju";
+  return null;
+}
+
+function foldLabel(item: ChatItem): string {
+  if (item.surface) return surfaceSummary(item.surface);
+  const a = item.attachment;
+  if (a?.kind === "saju") return a.headline;
+  if (a?.kind === "weather") return `${a.data.locationName} 날씨, ${CONDITION_LABEL[a.data.condition] ?? ""}`.trim();
+  return "";
+}

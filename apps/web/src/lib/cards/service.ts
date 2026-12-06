@@ -112,7 +112,7 @@ async function buildTodayContext(userId: number, at: Date): Promise<{
     baseStars: fortune.overall >= 70 ? 3 : 2,
     source: "saju",
     synergyTag: "saju_harmony",
-    description: `${fortune.day.pillar} 일진 · 용신 조화`,
+    description: `${fortune.day.pillar} 일진과 용신이 어울려요`,
   };
 
   // 2. Meal balance card (minors < 19: balance & water ONLY, never reading or exposing calories)

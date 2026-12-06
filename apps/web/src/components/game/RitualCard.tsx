@@ -48,31 +48,16 @@ export function RitualCard({ compact = false }: { compact?: boolean }) {
           <h2 className={s.ritualTitle}>별숲 일과</h2>
           <span className={s.warmthBadge}>
             <Icon name="flame" size={13} stroke={2.1} />
-            온기 {ritual.warmth}일
+            온기 {ritual.warmth}일{ritual.shields > 0 ? `, 이불 ${ritual.shields}` : ""}
           </span>
-          {ritual.shields > 0 ? (
-            <span
-              className={s.shieldCount}
-              title="쉬는 날에도 온기를 지켜 주는 쉬어가기 이불"
-              aria-label={`쉬어가기 이불 ${ritual.shields}개`}
-            >
-              <Icon name="shield" size={13} stroke={2} />
-              이불 {ritual.shields}
-            </span>
-          ) : null}
         </div>
         <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
           {clash ? (
             <button
               type="button"
-              className="rs-btn rs-btn--soft rs-btn--sm"
+              className="rs-text-btn"
               onClick={() => openClash()}
-              style={{
-                minHeight: "44px",
-                background: clash.alreadyPlayed ? "var(--surface-2)" : "var(--lantern-soft, #fdf0db)",
-                color: "var(--ink)",
-                fontSize: "var(--fs-13)",
-              }}
+              style={{ fontSize: "var(--fs-13)", fontWeight: 700, padding: "0 4px", minHeight: "44px" }}
             >
               {clash.alreadyPlayed ? "한판 결과" : "오늘의 한판"}
             </button>
@@ -116,7 +101,7 @@ export function RitualCard({ compact = false }: { compact?: boolean }) {
             <span
               key={day.date}
               className={`${s.weekDot} ${day.lit > 0 ? s.isLit : day.shielded ? s.isShielded : ""}`}
-              title={`${day.date} · ${day.lit > 0 ? `등불 ${day.lit}개` : day.shielded ? "이불로 쉬었어요" : "쉬어감"}`}
+              title={`${day.date} ${day.lit > 0 ? `등불 ${day.lit}개` : day.shielded ? "이불로 쉬었어요" : "쉬어감"}`}
             >
               {DAY_LABELS[idx] ?? ""}
             </span>

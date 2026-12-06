@@ -127,7 +127,7 @@ export async function handleChatAction(userId: number, petId: number, body: Reco
       } else if (name === "commitment") {
         const commitment = await changeCommitment(userId, petId, Number(data.id), String(data.action), at);
         reply = data.action === "accept" ? `${commitment.title}, 같이 해 보자.` : data.action === "snooze" ? "하루 미뤘어. 네 속도로 하자." : "이 약속은 여기서 멈출게.";
-        userLine = `${commitment.title} · ${data.action === "accept" ? "할래" : data.action === "snooze" ? "조금 미루기" : "안 할래"}`;
+        userLine = `${commitment.title}, ${data.action === "accept" ? "할래" : data.action === "snooze" ? "조금 미루기" : "안 할래"}`;
         label = data.action === "accept" ? "약속했어요" : data.action === "snooze" ? "조금 미뤘어요" : "여기서 멈췄어요";
         next = await buildReplySurface(userId, petId, { intent: "commitment_updated", commitment, at });
       } else if (name === "open_sheet") {

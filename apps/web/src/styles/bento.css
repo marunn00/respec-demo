@@ -447,7 +447,21 @@ html[data-vt="back"]::view-transition-new(root) {
 }
 
 /* ───── v5: pet tiles = one mood word, what it's doing, the next plan; no meters ───── */
-.rs-bento__pet { display: flex; align-items: center; gap: 8px; padding: 12px 12px 12px 14px; }
+/* v5: pets are rows in one list (dividers), not a stack of cards */
+.rs-bento__pets { gap: 0; padding: 0 16px; border-radius: var(--r-md); background: var(--surface); }
+.rs-bento__pet,
+.rs-bento .rs-bento__pet {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+.rs-bento__pet + .rs-bento__pet { border-top: 1px solid var(--line); }
 .rs-bento__pet-main { flex: 1 1 auto; align-items: flex-start; }
 .rs-bento__pet-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rs-bento__pet-name { display: flex; align-items: baseline; gap: 8px; }

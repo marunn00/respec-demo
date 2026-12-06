@@ -53,10 +53,10 @@ export const COLLECTION_CATALOG: readonly CollectionCatalogItem[] = [
   { kind: "saju_card", itemKey: "element_earth", name: "황토(土) 중심의 부적", rarity: 1, hint: "일상 기록을 꾸준히 남기면 모아요", seasonal: null },
   { kind: "saju_card", itemKey: "element_metal", name: "백금(金) 결단의 부적", rarity: 2, hint: "할 일이나 루틴을 매듭지으면 얻어요", seasonal: null },
   { kind: "saju_card", itemKey: "element_water", name: "현수(水) 지혜의 부적", rarity: 2, hint: "밤에 사주 펫과 하루를 돌아보면 모아요", seasonal: null },
-  { kind: "saju_card", itemKey: "memory_ipchun_star", name: "기억 카드 · 첫 별의 약속", rarity: 3, hint: "별숲 한판에서 별을 모으면 주간 1회 발견해요", seasonal: null },
-  { kind: "saju_card", itemKey: "memory_rainy_tea", name: "기억 카드 · 빗소리 다실", rarity: 3, hint: "별숲 한판에서 맑은 호흡을 맞추면 발견해요", seasonal: null },
-  { kind: "saju_card", itemKey: "memory_autumn_lantern", name: "기억 카드 · 별빛 초롱", rarity: 3, hint: "별숲 한판 도전을 이어가면 드물게 열려요", seasonal: null },
-  { kind: "saju_card", itemKey: "memory_full_moon", name: "기억 카드 · 보름달 소원", rarity: 3, hint: "별숲 한판에서 빛나는 시너지를 내면 만날 수 있어요", seasonal: null },
+  { kind: "saju_card", itemKey: "memory_ipchun_star", name: "기억 카드: 첫 별의 약속", rarity: 3, hint: "별숲 한판에서 별을 모으면 주간 1회 발견해요", seasonal: null },
+  { kind: "saju_card", itemKey: "memory_rainy_tea", name: "기억 카드: 빗소리 다실", rarity: 3, hint: "별숲 한판에서 맑은 호흡을 맞추면 발견해요", seasonal: null },
+  { kind: "saju_card", itemKey: "memory_autumn_lantern", name: "기억 카드: 별빛 초롱", rarity: 3, hint: "별숲 한판 도전을 이어가면 드물게 열려요", seasonal: null },
+  { kind: "saju_card", itemKey: "memory_full_moon", name: "기억 카드: 보름달 소원", rarity: 3, hint: "별숲 한판에서 빛나는 시너지를 내면 만날 수 있어요", seasonal: null },
 ];
 
 const CATALOG_BY_KEY = new Map<string, CollectionCatalogItem>(
