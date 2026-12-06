@@ -33,7 +33,7 @@ import {
   type SheetsApi,
 } from "./sheetsContext";
 
-type Active = "none" | "chat" | "pet" | "today" | "panel" | "install" | "saju" | "weather" | "collection" | "gift";
+type Active = "none" | "chat" | "pet" | "today" | "panel" | "install" | "saju" | "weather" | "collection" | "gift" | "clash";
 
 /**
  * One sheet at a time (UX spec §5.1): opening another sheet swaps it. Confirm dialogs stack on top.
@@ -46,6 +46,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
     activeSheet: gameActiveSheet,
     openCollection: openGameCollection,
     openGift: openGameGift,
+    openClash: openGameClash,
     closeSheet: closeGameSheet,
   } = useGame();
   const [active, setActive] = useState<Active>("none");
@@ -157,6 +158,12 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         openGameGift(s.petId ?? null);
         return;
       }
+      if (s.kind === "clash") {
+        prevGameKindRef.current = "clash";
+        setActive("clash");
+        openGameClash();
+        return;
+      }
       closeGameIfOpen();
       if (s.kind === "chat" && s.petId) showChat(s.petId);
       else if (s.kind === "pet" && s.petId) {
@@ -178,7 +185,7 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         setActive("saju");
       }
     },
-    [showChat, closeGameIfOpen, openGameCollection, openGameGift]
+    [showChat, closeGameIfOpen, openGameCollection, openGameGift, openGameClash]
   );
 
   const deepLinked = useRef(false);
@@ -218,11 +225,19 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
       }
       return;
     }
-    if (activeRef.current === "collection" || activeRef.current === "gift") {
+    if (nextKind === "clash") {
+      if (activeRef.current !== "clash") {
+        village.selectPet(null);
+        setActive("clash");
+        const cur = parseSheetQuery(window.location.search);
+        if (cur?.kind === "clash") openedOn.current = window.location.pathname;
+        else record({ kind: "clash", petId: null });
+      }
+      return;
+    }
+    if (activeRef.current === "collection" || activeRef.current === "gift" || activeRef.current === "clash") {
       close();
     }
-    // 별숲 한판 (clash) manages its own open state and ?clash=1 in GameProvider.
-    if (nextKind === "clash") village.selectPet(null);
   }, [gameActiveSheet, village, record, close]);
 
   useEffect(() => {

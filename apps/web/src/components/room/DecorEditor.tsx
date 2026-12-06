@@ -354,7 +354,7 @@ export function DecorEditor({ pet, onExit }: { pet: PetSummary; onExit: () => vo
         fromPetId: other.petId,
       });
       await Promise.all([loadInventory(), refresh()]);
-      toast.show(`${it.name}을(를) 보관함으로 가져왔어요`, "success");
+      toast.show(`${josa(it.name, "을/를")} 보관함으로 가져왔어요`, "success");
       startPlacing(it.itemId);
     } catch (err) {
       toast.show(formatApiError(err), "error");

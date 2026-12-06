@@ -9,6 +9,7 @@ import type { AnimState } from "@/lib/types";
 import { BottomSheet } from "@/components/shell/BottomSheet";
 import { useSession } from "@/components/shell/AppSession";
 import { Icon } from "@/components/shell/Icon";
+import { josa } from "@/components/shell/josa";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { useToast } from "@/components/shell/Toast";
 import { useVillage } from "@/components/home/VillageProvider";
@@ -47,27 +48,37 @@ export function GrowthSheet({
   const petRef = useRef(pet);
   petRef.current = pet;
   const loadedPetIdRef = useRef<number | null>(null);
+  const reqSeqRef = useRef(0);
 
   const load = useCallback(async () => {
     const currentPet = petRef.current;
     if (!nickname || !currentPet || !resolvedPetId) return;
+    const seq = ++reqSeqRef.current;
     if (loadedPetIdRef.current !== resolvedPetId) {
       setLoading(true);
+      setProgression(null);
+      setEligibility(null);
+      setHistory([]);
     }
-    try {
-      const [prog, evo] = await Promise.all([
-        fetchPetProgression(nickname, currentPet),
-        getPetEvolution(nickname, resolvedPetId).catch(() => null),
-      ]);
-      loadedPetIdRef.current = resolvedPetId;
-      setProgression(prog);
-      if (evo) {
+    const evoPromise = getPetEvolution(nickname, resolvedPetId)
+      .then((evo) => {
+        if (reqSeqRef.current !== seq) return;
         setEligibility(evo.eligibility);
         setHistory(evo.evolutionHistory);
-      }
+      })
+      .catch(() => {});
+
+    try {
+      const prog = await fetchPetProgression(nickname, currentPet);
+      if (reqSeqRef.current !== seq) return;
+      loadedPetIdRef.current = resolvedPetId;
+      setProgression(prog);
     } finally {
-      setLoading(false);
+      if (reqSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
+    void evoPromise;
   }, [nickname, resolvedPetId]);
 
   useEffect(() => {
@@ -89,7 +100,9 @@ export function GrowthSheet({
       setHistory(res.evolutionHistory);
       setAnim("happy");
       village.playReaction(pet.id, "levelup");
-      toast.show(`Form ${res.evolutionLog.toStage} "${res.evolutionLog.archetype}"(으)로 진화했어요!`, "success");
+      const arch = res.evolutionLog.archetype;
+      const ro = josa(arch, "으로/로").slice(arch.length);
+      toast.show(`Form ${res.evolutionLog.toStage} "${arch}"${ro} 진화했어요!`, "success");
       await Promise.all([load(), refresh()]);
     } catch (err) {
       toast.show(formatApiError(err), "error");
@@ -160,25 +173,36 @@ export function GrowthSheet({
             <>
               {/* Level & Bond */}
               <div className={styles.card}>
-                <div className={styles.rowBetween}>
-                  <span className={styles.eyebrow}>경험치 · 레벨</span>
-                  <strong className={styles.valStrong}>
-                    Lv.{progression?.level ?? pet.level} ({progression?.xp ?? pet.xp} XP · 다음까지 {progression?.xpToNext ?? 50})
-                  </strong>
-                </div>
-                <div className={styles.track} aria-label="레벨 진행도">
-                  <div className={styles.fillBrand} style={{ width: `${levelPct}%` }} />
+                <div className={styles.meterGroup}>
+                  <div className={styles.rowBetween}>
+                    <span className={styles.eyebrow}>경험치 · 레벨</span>
+                    <strong className={styles.valStrong}>Lv.{progression?.level ?? pet.level}</strong>
+                  </div>
+                  <div className={styles.track} aria-label="레벨 진행도">
+                    <div className={styles.fillBrand} style={{ width: `${levelPct}%` }} />
+                  </div>
+                  <div className={styles.meterFoot}>
+                    <span>{progression?.xp ?? pet.xp} XP</span>
+                    <span>다음 레벨까지 {progression?.xpToNext ?? 50} XP</span>
+                  </div>
                 </div>
 
-                <div className={styles.rowBetween} style={{ marginTop: 6 }}>
-                  <span className={styles.eyebrow}>유대감 · {bondStageTitle(progression?.bondLevel ?? 1)}</span>
-                  <strong className={styles.valStrong}>
-                    유대 Lv.{progression?.bondLevel ?? 1}/10
-                    {progression ? ` (${progression.bondXp} · 다음까지 ${progression.bondToNext})` : ""}
-                  </strong>
-                </div>
-                <div className={styles.track} aria-label="유대감 진행도">
-                  <div className={styles.fillAccent} style={{ width: `${bondPct}%` }} />
+                <div className={styles.meterGroup}>
+                  <div className={styles.rowBetween}>
+                    <span className={styles.eyebrow}>유대감 · {bondStageTitle(progression?.bondLevel ?? 1)}</span>
+                    <strong className={styles.valStrong}>Lv.{progression?.bondLevel ?? 1} / 10</strong>
+                  </div>
+                  <div className={styles.track} aria-label="유대감 진행도">
+                    <div className={styles.fillAccent} style={{ width: `${bondPct}%` }} />
+                  </div>
+                  {progression ? (
+                    <div className={styles.meterFoot}>
+                      <span>유대 {progression.bondXp}</span>
+                      <span>
+                        {progression.bondToNext > 0 ? `다음 단계까지 ${progression.bondToNext}` : "최고 유대 단계"}
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -219,7 +243,7 @@ export function GrowthSheet({
                     disabled={evolving}
                     onClick={() => void handleEvolve()}
                   >
-                    {evolving ? "모습이 변하는 중…" : `Form ${eligibility.nextStage}(으)로 진화하기`}
+                    {evolving ? "모습이 변하는 중…" : `Form ${josa(String(eligibility.nextStage), "으로/로")} 진화하기`}
                   </button>
                 ) : null}
               </div>

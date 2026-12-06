@@ -105,15 +105,39 @@
 
 .rowBetween {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+}
+
+.meterGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.meterGroup + .meterGroup {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.meterFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-12);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .eyebrow {
   font-size: var(--fs-12);
   font-weight: 700;
   color: var(--muted);
+  word-break: keep-all;
 }
 
 .valStrong {
@@ -121,6 +145,7 @@
   font-weight: 720;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .track {

@@ -6,6 +6,7 @@ import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { useToast } from "@/components/shell/Toast";
 import { Icon } from "@/components/shell/Icon";
+import { josa } from "@/components/shell/josa";
 import { currentPushState, enablePush } from "@/lib/pwa/push";
 import { isIos, isStandalone } from "@/lib/pwa/installPrompt";
 import { fetchPetPreferences, patchPetPreferences } from "@/components/chat/v4AgentApi";
@@ -133,7 +134,7 @@ export function NotificationSettings() {
       await Promise.all(
         pets.map((p) => patchPetPreferences(nickname, p.id, { quietStartHour: start, quietEndHour: end }))
       );
-      toast.show(`조용한 시간을 ${formatHourKo(start)} ~ ${formatHourKo(end)}(으)로 바꿨어요`, "success");
+      toast.show(`조용한 시간을 ${formatHourKo(start)} ~ ${josa(formatHourKo(end), "으로/로")} 바꿨어요`, "success");
     } catch (err) {
       setQuietStart(prevStart);
       setQuietEnd(prevEnd);
