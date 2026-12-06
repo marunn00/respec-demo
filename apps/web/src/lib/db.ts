@@ -5,35 +5,92 @@ import { isDevClockOverridden, now as clockNow } from "./life/clock";
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 /**
- * One clock (QA P0-3): while the dev clock is overridden, every new row's `createdAt`
- * defaults to the dev-clock time instead of the DB's real `now()`, so chat, meal, reading,
- * task and diary timestamps all agree with the simulated day. Explicit createdAt wins.
+ * One clock (QA P0-3): while the dev clock is overridden, every new/updated row's
+ * `createdAt` / `updatedAt` defaults to the dev-clock time instead of the DB's real `now()`,
+ * so chat, meal, reading, task, agenda and diary timestamps all agree with the simulated day.
+ * Explicit createdAt / updatedAt wins.
  */
-function stampCreatedAt(data: unknown): void {
+function stampField(data: unknown, field: "createdAt" | "updatedAt"): void {
   if (!data || typeof data !== "object") return;
   if (Array.isArray(data)) {
-    for (const d of data) stampCreatedAt(d);
+    for (const d of data) stampField(d, field);
     return;
   }
   const row = data as Record<string, unknown>;
-  if (row.createdAt === undefined) row.createdAt = clockNow();
+  if (row[field] === undefined) row[field] = clockNow();
 }
 
 function createClient(): PrismaClient {
   const base = new PrismaClient();
+  let pragmasDone = false;
+  let pragmasPromise: Promise<void> | null = null;
+
+  const ensureSqlitePragmas = async () => {
+    if (pragmasDone) return;
+    if (!pragmasPromise) {
+      pragmasPromise = (async () => {
+        try {
+          if (!process.env.VITEST) {
+            await base.$queryRawUnsafe("PRAGMA journal_mode = WAL;");
+          }
+          await base.$executeRawUnsafe("PRAGMA busy_timeout = 5000;");
+          await base.$executeRawUnsafe("PRAGMA foreign_keys = ON;");
+        } catch {
+          // Ignore on non-SQLite or restricted targets
+        } finally {
+          pragmasDone = true;
+        }
+      })();
+    }
+    await pragmasPromise;
+  };
+
   const extended = base.$extends({
     query: {
       $allModels: {
+        async $allOperations({ args, query }) {
+          await ensureSqlitePragmas();
+          return query(args);
+        },
         async create({ model, args, query }) {
-          if (isDevClockOverridden() && hasCreatedAt(model)) stampCreatedAt(args.data);
+          await ensureSqlitePragmas();
+          if (isDevClockOverridden()) {
+            if (hasCreatedAt(model)) stampField(args.data, "createdAt");
+            if (hasUpdatedAt(model)) stampField(args.data, "updatedAt");
+          }
           return query(args);
         },
         async createMany({ model, args, query }) {
-          if (isDevClockOverridden() && hasCreatedAt(model)) stampCreatedAt(args.data);
+          await ensureSqlitePragmas();
+          if (isDevClockOverridden()) {
+            if (hasCreatedAt(model)) stampField(args.data, "createdAt");
+            if (hasUpdatedAt(model)) stampField(args.data, "updatedAt");
+          }
           return query(args);
         },
         async upsert({ model, args, query }) {
-          if (isDevClockOverridden() && hasCreatedAt(model)) stampCreatedAt(args.create);
+          await ensureSqlitePragmas();
+          if (isDevClockOverridden()) {
+            if (hasCreatedAt(model)) stampField(args.create, "createdAt");
+            if (hasUpdatedAt(model)) {
+              stampField(args.create, "updatedAt");
+              stampField(args.update, "updatedAt");
+            }
+          }
+          return query(args);
+        },
+        async update({ model, args, query }) {
+          await ensureSqlitePragmas();
+          if (isDevClockOverridden() && hasUpdatedAt(model)) {
+            stampField(args.data, "updatedAt");
+          }
+          return query(args);
+        },
+        async updateMany({ model, args, query }) {
+          await ensureSqlitePragmas();
+          if (isDevClockOverridden() && hasUpdatedAt(model)) {
+            stampField(args.data, "updatedAt");
+          }
           return query(args);
         },
       },
@@ -46,9 +103,16 @@ function createClient(): PrismaClient {
 const MODELS_WITH_CREATED_AT = new Set(
   Prisma.dmmf.datamodel.models.filter((m) => m.fields.some((f) => f.name === "createdAt")).map((m) => m.name)
 );
+const MODELS_WITH_UPDATED_AT = new Set(
+  Prisma.dmmf.datamodel.models.filter((m) => m.fields.some((f) => f.name === "updatedAt")).map((m) => m.name)
+);
 
 function hasCreatedAt(model: string): boolean {
   return MODELS_WITH_CREATED_AT.has(model);
+}
+
+function hasUpdatedAt(model: string): boolean {
+  return MODELS_WITH_UPDATED_AT.has(model);
 }
 
 export const prisma = globalForPrisma.prisma ?? createClient();
