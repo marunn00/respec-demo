@@ -704,6 +704,7 @@ function keepsakes() {
 // Camera X, height, depth, look-at height, screen anchor, anchor Y, model scale.
 const poses = [
   [4.12, 5.18, 8.7, 0.83, 0.747, 0.5, 1.02], // opening
+  [3.82, 3.88, 8.85, 0.87, 0.822, 0.5, 0.92], // position
   [3.53, 4.08, 9.2, 0.95, 0.81, 0.5, 0.86], // problem
   [3.57, 3.87, 8.45, 1.05, 0.81, 0.5, 0.92], // lineup (evolution exhibit)
   [3.9, 4.45, 8.9, 0.98, 0.8, 0.5, 0.8], // pet-life
@@ -753,6 +754,7 @@ export function createStage(canvas: HTMLCanvasElement) {
     plan = planner();
   const models = [
     hub, // opening
+    sign, // position
     plan, // problem
     exhibit, // lineup (evolution exhibit)
     roomSet, // pet-life
@@ -762,8 +764,8 @@ export function createStage(canvas: HTMLCanvasElement) {
   const LIT_ROOM = -1,
     DIAGRAM_HUB = -1,
     FINALE_HUB = -1,
-    DIAGRAM_FIRST = 4,
-    DIAGRAM_LAST = 4;
+    DIAGRAM_FIRST = 5,
+    DIAGRAM_LAST = 5;
   const unique = [...new Set(models)];
   unique.forEach((m) => {
     m.visible = false;

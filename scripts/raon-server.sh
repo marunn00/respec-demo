@@ -42,10 +42,17 @@ fi
 default_mtp=0
 [[ "$(basename "$RAON_GGUF")" == *_MTP* ]] && default_mtp=1
 RAON_MTP="${RAON_MTP:-$default_mtp}"
+RAON_THINKING="${RAON_THINKING:-0}"
+RAON_REASONING_BUDGET="${RAON_REASONING_BUDGET:-512}"
 
 extra=()
 if [[ "$RAON_MTP" == "1" ]]; then
   extra+=(--spec-type draft-mtp --spec-draft-n-max 2)
+fi
+if [[ "$RAON_THINKING" == "1" ]]; then
+  extra+=(--reasoning on --reasoning-budget "$RAON_REASONING_BUDGET" --chat-template-kwargs '{"enable_thinking": true}')
+else
+  extra+=(--reasoning off --chat-template-kwargs '{"enable_thinking": false}')
 fi
 
 exec "$SERVER_BIN" \
@@ -57,6 +64,4 @@ exec "$SERVER_BIN" \
   --parallel 2 \
   --temp 0.1 \
   --presence-penalty 1.5 \
-  --reasoning off \
-  --chat-template-kwargs '{"enable_thinking": false}' \
   ${extra[@]+"${extra[@]}"}

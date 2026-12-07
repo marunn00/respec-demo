@@ -7,7 +7,7 @@
     <title>re:spec · 목표마다 함께 자라는 AI 펫 마을</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="styles.css?v=4" />
-    <script defer src="deck-3d.bundle.js?v=4"></script>
+    <script defer src="deck-3d.bundle.js?v=5"></script>
     <script defer src="deck.js?v=4"></script>
   </head>
   <body>
@@ -48,12 +48,83 @@
           </template>
         </article>
         <article
+          id="position"
+          class="chapter wide"
+          data-nav="포지션 맵"
+          data-section="데스크 리서치"
+          data-caption="방향 표지 · 목표 설계와 동반"
+          aria-label="2장 포지션 맵"
+          inert
+          aria-hidden="true"
+        >
+          <div class="copy">
+            <h2>분량 도구는 차갑고,<br />펫 앱은 가볍다.</h2>
+            <figure class="map">
+              <svg viewBox="0 0 650 325" role="img" aria-labelledby="map-title">
+                <title id="map-title">
+                  스토리보드의 정성적 포지션 맵. 왼쪽 위 Todait, 오른쪽 위 re:spec. 아래에는 챌린저스,
+                  열품타, Forest, Finch, Habitica.
+                </title>
+                <g class="axis"><path d="M19 151H633m-6 -4 6 4-6 4 M322 303V32m-4 6 4-6 4 6" /></g>
+                <g class="axis-text">
+                  <text x="322" y="21" text-anchor="middle">목표를 함께 설계</text>
+                  <text x="322" y="323" text-anchor="middle">직접 기록·관리</text>
+                  <text x="15" y="143">기록·측정 도구</text>
+                  <text x="635" y="143" text-anchor="end">캐릭터와 동반</text>
+                </g>
+                <g transform="translate(86 79)">
+                  <circle r="4" />
+                  <text x="10" y="5">Todait</text>
+                  <text class="map-detail" x="10" y="24">공부 분량 분배</text>
+                </g>
+                <g transform="translate(70 205)">
+                  <circle r="4" />
+                  <text x="10" y="5">챌린저스</text>
+                  <text class="map-detail" x="10" y="24">사진 인증</text>
+                </g>
+                <g transform="translate(112 265)">
+                  <circle r="4" />
+                  <text x="10" y="5">열품타</text>
+                  <text class="map-detail" x="10" y="24">타이머·랭킹</text>
+                </g>
+                <g transform="translate(311 237)">
+                  <circle r="4" />
+                  <text x="10" y="5">Forest</text>
+                  <text class="map-detail" x="10" y="24">집중 시간</text>
+                </g>
+                <g transform="translate(458 175)">
+                  <circle r="4" />
+                  <text x="10" y="5">Finch</text>
+                  <text class="map-detail" x="10" y="24">자기돌봄</text>
+                </g>
+                <g transform="translate(492 265)">
+                  <circle r="4" />
+                  <text x="10" y="5">Habitica</text>
+                  <text class="map-detail" x="10" y="24">할 일을 RPG로</text>
+                </g>
+                <g class="special" transform="translate(438 68)">
+                  <circle r="7" />
+                  <circle r="13" class="ring" />
+                  <text x="21" y="8">re:spec</text>
+                  <text x="21" y="33" class="map-detail">목표별 AI 펫 + 현실 인증</text>
+                </g>
+              </svg>
+              <figcaption>
+                각 앱의 스토어 소개(2026.12 확인) 기준 · 팀 스토리보드의 정성적 분류
+              </figcaption>
+            </figure>
+          </div>
+          <template class="notes">
+            분량 관리 앱은 정확하지만 차갑고, 펫 앱은 따뜻하지만 목표를 함께 설계하지 않습니다. 저희는 그 둘이 겹치는 오른쪽 위, 목표를 나눠 주는 펫과 실제 인증을 노립니다.
+          </template>
+        </article>
+        <article
           id="problem"
           class="chapter wide"
           data-nav="문제와 해결"
           data-section="문제 → 해결"
           data-caption="빠진 날이 보이는 플래너"
-          aria-label="2장 문제와 해결"
+          aria-label="3장 문제와 해결"
           inert
           aria-hidden="true"
         >
@@ -79,7 +150,7 @@
           data-nav="사주·식단·날씨 펫"
           data-section="펫 라인업 · 성장"
           data-caption="진화 전시대 · 공용 픽셀 엔진의 실제 스프라이트"
-          aria-label="3장 사주·식단·날씨 펫"
+          aria-label="4장 사주·식단·날씨 펫"
           inert
           aria-hidden="true"
         >
@@ -111,7 +182,7 @@
           data-nav="스스로 사는 펫"
           data-section="자율 에이전트 · 생활"
           data-caption="펫의 방 · 일과대로 움직이는 펫"
-          aria-label="4장 스스로 사는 펫"
+          aria-label="5장 스스로 사는 펫"
           inert
           aria-hidden="true"
         >
@@ -135,7 +206,7 @@
           data-nav="시스템 구성"
           data-section="시스템 아키텍처"
           data-caption="LLM 계층 · 이 맥북에서 도는 Raon-1 nano"
-          aria-label="5장 시스템 구성"
+          aria-label="6장 시스템 구성"
           inert
           aria-hidden="true"
         >
@@ -200,7 +271,7 @@
     </main>
     <footer class="foot">
       <div class="page-label">
-        <b id="current">01</b><span>/ <span id="total">5</span></span><strong id="current-name">시작</strong>
+        <b id="current">01</b><span>/ <span id="total">6</span></span><strong id="current-name">시작</strong>
       </div>
       <nav id="rail" aria-label="장 바로가기"></nav>
       <div class="arrows">

@@ -23,6 +23,8 @@ export interface LlmCallConfig {
   skipLocal?: boolean;
   /** Skip the Ollama text tier (also via LLM_SKIP_OLLAMA=1). */
   skipOllama?: boolean;
+  /** Enable reasoning/thinking tokens for local Raon (also via LOCAL_LLM_THINKING=1). */
+  enableThinking?: boolean;
 }
 
 export interface CallLlmJsonOptions<T> {
@@ -268,6 +270,7 @@ export interface SparkRequestParams {
   timeoutMs: number;
   temperature?: number;
   maxTokens?: number;
+  enableThinking?: boolean;
 }
 
 /**
@@ -300,7 +303,7 @@ export async function requestSparkJson(
         messages: [{ role: "system", content: params.system }, ...params.messages],
         temperature: params.temperature ?? 0.25,
         max_tokens: params.maxTokens ?? 900,
-        chat_template_kwargs: { enable_thinking: false },
+        chat_template_kwargs: { enable_thinking: params.enableThinking ?? false },
         response_format: {
           type: "json_schema",
           json_schema: {
@@ -393,7 +396,12 @@ export async function requestOllamaJson(
 /** Local text generation only. Remote Spark configuration is ignored. */
 export async function callLlmJson<T>(opts: CallLlmJsonOptions<T>): Promise<CallLlmJsonResult<T>> {
   const startedAt = Date.now();
-  const timeoutMs = readTimeoutMs(opts.kind, opts.config?.timeoutMs);
+  const enableThinking = opts.config?.enableThinking ?? process.env.LOCAL_LLM_THINKING === "1";
+  const baseTimeoutMs = readTimeoutMs(opts.kind, opts.config?.timeoutMs);
+  const timeoutMs =
+    enableThinking && opts.kind === "chat" && !opts.config?.timeoutMs && !process.env.LLM_CHAT_TIMEOUT_MS
+      ? Math.max(baseTimeoutMs, 20_000)
+      : baseTimeoutMs;
   const localBaseUrl = opts.config?.skipLocal ? "" : (opts.config?.localBaseUrl ?? process.env.LOCAL_LLM_BASE_URL ?? "").trim();
   const skipOllama = opts.config?.skipOllama ?? process.env.LLM_SKIP_OLLAMA === "1";
   const ollamaUrl = opts.config?.ollamaUrl ?? process.env.OLLAMA_URL ?? DEFAULT_OLLAMA_URL;
@@ -409,11 +417,16 @@ export async function callLlmJson<T>(opts: CallLlmJsonOptions<T>): Promise<CallL
       await semaphore.acquire(timeoutMs);
       acquired = true;
       const remaining = Math.max(1, timeoutMs - (Date.now() - startedAt));
+      const defaultMaxTokens = enableThinking
+        ? opts.kind === "chat" ? 1024 : 1536
+        : opts.kind === "chat" ? 256 : 600;
       const raw = localBaseUrl
         ? await requestSparkJson({ baseUrl: localBaseUrl, apiKey: "local", omitAuth: true,
           model: opts.config?.localModel ?? process.env.LOCAL_LLM_MODEL ?? DEFAULT_LOCAL_MODEL,
           system: opts.system, messages: opts.messages, schema: opts.schema, schemaName: `${opts.kind}_response`,
-          timeoutMs: remaining, temperature: Math.min(temperature, 0.2), maxTokens: opts.config?.maxTokens ?? (opts.kind === "chat" ? 256 : 600) })
+          timeoutMs: remaining, temperature: Math.min(temperature, 0.2),
+          maxTokens: opts.config?.maxTokens ?? defaultMaxTokens,
+          enableThinking })
         : await requestOllamaJson({ ollamaUrl, model: opts.config?.ollamaModel ?? process.env.OLLAMA_MODEL ?? DEFAULT_OLLAMA_MODEL,
           system: opts.system, messages: opts.messages, schema: opts.schema, timeoutMs: Math.min(remaining, opts.config?.ollamaTimeoutMs ?? remaining), temperature });
       return { data: opts.validate ? opts.validate(raw) : raw as T, source: localBaseUrl ? "raon" : "ollama", latencyMs: Date.now() - startedAt };
