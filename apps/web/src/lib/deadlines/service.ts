@@ -1,6 +1,7 @@
 import type { Task } from "@prisma/client";
 import { prisma, runSqliteTx } from "../db";
-import { kstDateKey, kstHHMM, kstInstant, now, shiftKstDate } from "../life/clock";
+import { kstDateKey, kstHHMM, kstInstant, kstTime, now, shiftKstDate } from "../life/clock";
+import { loadStudyProfile, SLOT_HOURS, summarizeStudyProfile } from "../study/profile";
 import { ensureLifeState, parseFired, pruneFired } from "../life/state";
 import { busyIntervalsOf } from "../meeting/service";
 import { freeSlotsOf, gridSlots, TASK_BLOCK_MIN } from "../meeting/slots";
@@ -114,8 +115,23 @@ export async function suggestStartSlots(userId: number, taskId: number, at: Date
   const task = await requireOpenTask(userId, taskId);
   const horizon = new Date(at.getTime() + START_SLOT_HORIZON_DAYS * 86400_000);
   const rangeEnd = task.dueDate && task.dueDate.getTime() < horizon.getTime() ? task.dueDate : horizon;
-  const grid = gridSlots({ rangeStart: new Date(at.getTime() + 30 * 60_000), rangeEnd, durationMin: TASK_BLOCK_MIN });
-  const free = freeSlotsOf(grid, TASK_BLOCK_MIN, await busyIntervalsOf(userId, { excludeTaskId: taskId }));
+  const profile = await loadStudyProfile(task.petId);
+  const blockMin = profile ? Math.min(90, Math.max(30, summarizeStudyProfile(profile, at).recommendedMinutes)) : TASK_BLOCK_MIN;
+  const grid = gridSlots({
+    rangeStart: new Date(at.getTime() + 30 * 60_000),
+    rangeEnd,
+    durationMin: blockMin,
+    ...(profile ? { dayEndHour: 23 } : {}),
+  });
+  let free = freeSlotsOf(grid, blockMin, await busyIntervalsOf(userId, { excludeTaskId: taskId }));
+  if (profile) {
+    const [from, to] = SLOT_HOURS[profile.preferredSlot];
+    const preferred = free.filter(s => {
+      const h = kstTime(new Date(s)).hour;
+      return h >= from && h < to;
+    });
+    if (preferred.length > 0) free = preferred;
+  }
   const idx = [...new Set([0, Math.floor(free.length / 3), Math.floor((2 * free.length) / 3)])].filter(i => i < free.length);
   return idx.slice(0, START_SLOT_COUNT).map(i => free[i]);
 }

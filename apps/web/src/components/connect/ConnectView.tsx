@@ -8,6 +8,10 @@ import { Icon } from "@/components/shell/Icon";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { DraftCard } from "./DraftCard";
 import { ContactList } from "./ContactList";
+import { TimetableSection } from "./TimetableSection";
+import { CalendarSubscribeSection } from "./CalendarSubscribeSection";
+import { SmartCaptureSection } from "./SmartCaptureSection";
+import { StudyProfileSection } from "./StudyProfileSection";
 import {
   addFeed,
   formatApiError,
@@ -41,6 +45,7 @@ export function ConnectView() {
   const [mailText, setMailText] = useState("");
   const [mailFrom, setMailFrom] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [timetableVersion, setTimetableVersion] = useState(0);
   const icsRef = useRef<HTMLInputElement | null>(null);
   const kakaoRef = useRef<HTMLInputElement | null>(null);
 
@@ -173,6 +178,17 @@ export function ConnectView() {
         </div>
       ) : null}
 
+      {nickname ? (
+        <SmartCaptureSection
+          nickname={nickname}
+          petId={activePet}
+          onChanged={async () => {
+            setTimetableVersion((v) => v + 1);
+            await load();
+          }}
+        />
+      ) : null}
+
       <section className="rs-card rs-connect__sec" aria-label="승인 대기">
         <h2>확인할 마감 {drafts ? drafts.length : ""}</h2>
         {drafts === null ? (
@@ -256,6 +272,12 @@ export function ConnectView() {
           {busy === "mail" ? "읽는 중…" : "마감 찾기"}
         </button>
       </section>
+
+      {nickname ? <StudyProfileSection nickname={nickname} petId={activePet} /> : null}
+
+      {nickname ? <TimetableSection nickname={nickname} refreshKey={timetableVersion} onChanged={load} /> : null}
+
+      {nickname ? <CalendarSubscribeSection nickname={nickname} /> : null}
 
       <section className="rs-card rs-connect__sec" aria-label="연락 상대">
         <h2>연락 상대</h2>

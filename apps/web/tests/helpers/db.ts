@@ -44,6 +44,8 @@ export async function resetDb(): Promise<void> {
   await prisma.meetingPoll.deleteMany();
   await prisma.ingestionDraft.deleteMany();
   await prisma.calendarFeed.deleteMany();
+  await prisma.classBlock.deleteMany();
+  await prisma.calendarExport.deleteMany();
   await prisma.contact.deleteMany();
   await prisma.task.deleteMany();
   await prisma.goalPlan.deleteMany();

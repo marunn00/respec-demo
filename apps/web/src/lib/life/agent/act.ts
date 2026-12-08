@@ -106,7 +106,7 @@ export async function act(
     } else if (action.tool === "create_task" && action.title) {
       await tx.task.create({ data: { petId: obs.petId, title: action.title, difficulty: 1, createdAt: at } });
       fired.push(`create_task:${action.title}:${obs.date}`);
-    } else if (action.tool === "save_memory" && action.key && action.content) {
+    } else if (action.tool === "save_memory" && action.key && action.key !== "study_profile" && action.content) {
       const memory = await tx.petMemory.upsert({ where: { petId_key: { petId: obs.petId, key: action.key } }, create: { petId: obs.petId, key: action.key, content: action.content, importance: 2, createdAt: at }, update: { content: action.content } });
       const fact = obs.newUserMessage ? extractMemoryFact(obs.newUserMessage.content, at) : null;
       const verified = fact?.key === action.key && fact?.content === action.content;

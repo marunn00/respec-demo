@@ -8,9 +8,11 @@ import { Icon } from "@/components/shell/Icon";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { MeetingSheet } from "@/components/meeting/MeetingSheet";
-import { createMailDraft, formatApiError, getStartSlots, type DeadlineDto } from "@/lib/apiClient";
+import { createMailDraft, formatApiError, getStartSlots, startFocusSession, type DeadlineDto } from "@/lib/apiClient";
 import { deadlineHeadline, formatKstDayTime, isMailRole, roleLabel, timeLeftLabel } from "./deadlineModel";
 import type { DeadlinesState } from "./useDeadlines";
+
+const FOCUS_MINUTES = 45;
 
 function DeadlineRow({ d, state }: { d: DeadlineDto; state: DeadlinesState }) {
   const { nickname, pets } = useSession();
@@ -37,6 +39,13 @@ function DeadlineRow({ d, state }: { d: DeadlineDto; state: DeadlinesState }) {
     run(async () => {
       if (!picking && !slots && nickname) setSlots((await getStartSlots(nickname, d.taskId)).slots);
       setPicking((v) => !v);
+    });
+
+  const focusDone = () =>
+    run(async () => {
+      if (!nickname) return;
+      const { reward } = await startFocusSession(nickname, d.taskId, FOCUS_MINUTES);
+      toast.show(`집중 완료! +${reward.points}P · XP +${reward.xp}${reward.warmup ? " (첫 집중 보너스)" : ""}${reward.leveledUp ? " · 레벨 업!" : ""}`, "success");
     });
 
   const mail = () =>
@@ -78,6 +87,9 @@ function DeadlineRow({ d, state }: { d: DeadlineDto; state: DeadlinesState }) {
             )}
             <button type="button" className="rs-btn rs-btn--soft rs-btn--sm" disabled={busy} aria-expanded={picking} onClick={togglePick}>
               시작 시간
+            </button>
+            <button type="button" className="rs-btn rs-btn--ghost rs-btn--sm" disabled={busy} onClick={focusDone}>
+              45분 집중 기록
             </button>
           </>
         )}
