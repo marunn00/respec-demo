@@ -6,6 +6,35 @@
 
 ---
 
+## 🗓️ v5 추가 기능: 마감을 대신 챙기는 펫
+
+이 저장소는 [YeByeol/respecDev](https://github.com/YeByeol/respecDev) `main`(`e0ad5bc`)을 그대로 두고, v5 기능을 새 폴더로 붙인 구조입니다. API 규칙은 `docs/CONTRACT-v5.md`에 있습니다.
+
+| 기능 | 새 폴더 |
+| :--- | :--- |
+| LMS 캘린더 피드·`.ics`·카톡 대화·메일에서 마감 가져오기, 승인 카드 | `apps/web/src/lib/ingest/`, `apps/web/src/app/api/ingest/`, `apps/web/src/components/connect/`, `apps/web/src/app/(app)/connect/` |
+| 연락 상대(교수·조교·팀원) 캐릭터 | `apps/web/src/lib/contacts/`, `apps/web/src/app/api/contacts/` |
+| 마감 알림·아침 브리핑·시작 시각·미루기·메일 초안 | `apps/web/src/lib/deadlines/`, `apps/web/src/app/api/{deadlines,brief}/`, `apps/web/src/app/api/tasks/[id]/{start-slots,start-at,snooze}/`, `apps/web/src/components/deadlines/` |
+| 팀 회의 시간 잡기(펫끼리 바쁨/빔만 교환) | `apps/web/src/lib/meeting/`, `apps/web/src/app/api/{meetings,meet}/`, `apps/web/src/components/meeting/`, `apps/web/src/app/meet/` |
+| 원클릭 실행·Render 배포 | `deploy/`, `render.yaml` |
+
+기존 파일은 연결에 필요한 곳만 고쳤습니다: `prisma/schema.prisma`(새 모델과 `Task` 선택 필드), 홈 화면(`components/home/*`), 에이전트 루프(`lib/life/*`), `lib/tasks.ts`, `lib/apiClient.ts`.
+
+### 원클릭 실행
+
+```bash
+npm run start:demo        # macOS: deploy/start-demo.command 더블클릭, Windows: deploy/start-demo.bat
+npm run reset:db          # 데모 데이터 초기화
+```
+
+### Render 무료 호스팅
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/marunn00/respec-demo)
+
+Render 로그인 후 **Apply**를 누르면 빌드와 데모 시드(`demo`/`jisu`/`minsu`)가 자동으로 진행됩니다. 무료 플랜은 15분간 접속이 없으면 절전되고, 다시 접속하면 첫 로딩에 약 30초가 걸립니다.
+
+---
+
 ## 🖼️ 프리뷰 (v2 반응형 UI)
 
 | 모바일 마인드 허브 (390px) | 낮 펫방 (390px) | 밤 무드등 펫방 (390px) | 데스크톱 마인드 허브 (1440px) |
