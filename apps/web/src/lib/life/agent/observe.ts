@@ -28,6 +28,7 @@ import { getActivityView } from "../activity/engine";
 import { getSeasonNow } from "../../calendar/solarTerms";
 import { countLitLamps } from "../../rituals";
 import type { SeasonDto } from "../../contracts";
+import type { DeadlineFact } from "../../deadlines/schedule";
 
 export interface AgendaItem {
   at: string; // "HH:MM" KST
@@ -102,6 +103,11 @@ export interface Observation {
   season?: SeasonDto;
   ritual?: { litLamps: number; nudgedToday: boolean; nudgedYesterday: boolean };
   seasonalGreeted?: boolean;
+  /** Open tasks of this pet due within the reminder horizon. */
+  deadlines?: DeadlineFact[];
+  /** Owner-wide morning brief facts (tasks due today/tomorrow, confirmed meetings). */
+  brief?: { dueCount: number; meetingCount: number; sentToday: boolean };
+  onDesktop?: boolean;
 }
 
 export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
@@ -254,6 +260,15 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     prisma.agentEvent.findMany({ where: { userId: pet.userId, kind: "decision", intent: "ritual_gentle_nudge", result: { in: ["sent", "inbox_only"] }, at: { gte: kstInstant(yesterday, "00:00"), lte: at } }, select: { at: true } }),
     prisma.agentEvent.count({ where: { userId: pet.userId, kind: "decision", intent: "seasonal_term", result: { in: ["sent", "inbox_only"] }, at: { gte: dayStart, lte: at } } }),
   ]);
+  const [deadlineRows, dueSoon, meetingsSoon, briefSent] = await Promise.all([
+    prisma.task.findMany({ where: { petId, status: "todo", OR: [{ dueDate: { gte: new Date(at.getTime() - 86400_000), lte: new Date(at.getTime() + 4 * 86400_000) } }, { startAt: { gte: new Date(at.getTime() - 2 * 3600_000), lte: at } }] }, orderBy: { id: "asc" } }),
+    prisma.task.count({ where: { pet: { userId: pet.userId }, status: "todo", dueDate: { gte: dayStart, lt: kstInstant(shiftKstDate(date, 2), "00:00") } } }),
+    prisma.meetingPoll.count({ where: { userId: pet.userId, status: "confirmed", confirmedStart: { gte: dayStart, lt: kstInstant(shiftKstDate(date, 2), "00:00") } } }),
+    prisma.agentEvent.count({ where: { userId: pet.userId, kind: "decision", intent: "deadline_brief", result: { in: ["sent", "inbox_only"] }, at: { gte: dayStart, lte: at } } }),
+  ]);
+  const contactIds = [...new Set(deadlineRows.map(t => t.contactId).filter((id): id is number => id !== null))];
+  const contacts = contactIds.length ? await prisma.contact.findMany({ where: { id: { in: contactIds }, userId: pet.userId }, select: { id: true, name: true } }) : [];
+  const deadlines: DeadlineFact[] = deadlineRows.map(t => ({ taskId: t.id, title: t.title, dueAt: t.dueDate?.toISOString() ?? null, startAt: t.startAt?.toISOString() ?? null, contactName: contacts.find(c => c.id === t.contactId)?.name ?? null }));
   const memories = recalled.map(m => ({ key: m.key, content: m.content }));
   const reflections = reflectionRows.map(m => m.content);
   const todayMemories = todayRows.map(m => ({ key: m.key, content: m.content }));
@@ -316,6 +331,9 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     daysAway,
     newUserMessage,
     triggers: [],
+    deadlines,
+    brief: { dueCount: dueSoon, meetingCount: meetingsSoon, sentToday: briefSent > 0 },
+    onDesktop: pet.isOnDesktop,
   };
   obs.triggers = collectTriggers(obs);
   return obs;

@@ -12,6 +12,7 @@ import { weatherCard } from "../../weather/petCopy";
 import { kstDateKey, kstInstant, shiftKstDate } from "../clock";
 import { contactsTodayOf, parseFired, pruneFired, type LastAction } from "../state";
 import { consideredKey, intentOf, type Trigger } from "../rules";
+import { isDeadlineRule } from "../../deadlines/schedule";
 import { parseAgendaItems, type Observation } from "./observe";
 import { CONTACT_TOOLS, type ActionSource, type AgentAction } from "./tools";
 import { chooseInitiative } from "../initiative";
@@ -56,9 +57,11 @@ export async function act(
     }
     if (contact && trigger?.rule === "seasonal_term" && await tx.agentEvent.count({ where: { userId: obs.userId, kind: "decision", intent: "seasonal_term", result: { in: ["sent", "inbox_only"] }, at: { gte: kstInstant(obs.date, "00:00"), lte: at } } })) return;
 
+    if (contact && trigger?.rule === "deadline_brief" && await tx.agentEvent.count({ where: { userId: obs.userId, kind: "decision", intent: "deadline_brief", result: { in: ["sent", "inbox_only"] }, at: { gte: kstInstant(obs.date, "00:00"), lte: at } } })) return;
+
     const latest = contact ? await tx.chatMessage.findFirst({ where: { pet: { userId: obs.userId }, isProactive: true, createdAt: { lte: at } }, orderBy: { createdAt: "desc" } }) : null;
     const duplicate = contact && trigger?.kind === "rule" ? await tx.chatMessage.findFirst({ where: { pet: { userId: obs.userId }, petId: { not: obs.petId }, isProactive: true, agentIntent: intentOf(trigger!), readAt: null, createdAt: { gte: new Date(at.getTime() - 90 * 60_000), lte: at } } }) : null;
-    const initiative = chooseInitiative({ quiet: obs.quiet || !opts.push, autonomy: obs.preferences?.autonomyLevel ?? "balanced", petContacts: petCount, userContacts: userCount, petCap: obs.caps.pet, userCap: obs.caps.user, lastOwnerContact: latest?.createdAt ?? null, sameIntentUnread: !!duplicate, safety: trigger?.rule === "safety_checkin", timeSensitive: !!trigger?.commitmentId || trigger?.rule === "umbrella_alert" || trigger?.rule === "rain_soon" }, at);
+    const initiative = chooseInitiative({ quiet: obs.quiet || !opts.push, autonomy: obs.preferences?.autonomyLevel ?? "balanced", petContacts: petCount, userContacts: userCount, petCap: obs.caps.pet, userCap: obs.caps.user, lastOwnerContact: latest?.createdAt ?? null, sameIntentUnread: !!duplicate, safety: trigger?.rule === "safety_checkin", timeSensitive: !!trigger?.commitmentId || trigger?.rule === "umbrella_alert" || trigger?.rule === "rain_soon", urgent: isDeadlineRule(trigger?.rule) && trigger?.rule !== "deadline_brief" }, at);
     if (contact && ["coalesce", "defer", "drop"].includes(initiative.result)) {
       const dedupeKey = initiative.result === "defer" ? `${key}:defer:${Math.floor(at.getTime() / 1800000)}` : key;
       await tx.agentEvent.upsert({ where: { dedupeKey }, update: {}, create: { userId: obs.userId, petId: obs.petId, dedupeKey, at, createdAt: at, intent: intentOf(trigger!), reason: initiative.result === "coalesce" ? "같은 소식을 이미 전해서 묶었어요" : "연락이 겹치지 않도록 기다려요", source, evidenceJson: JSON.stringify([{ kind: "owner_contact", label: "최근에 다른 소식을 전했어요", observedAt: latest?.createdAt.toISOString() }]), policyChecksJson: JSON.stringify(["주인 단위 연락 간격"]), result: initiative.result === "coalesce" ? "coalesced" : initiative.result === "defer" ? "deferred" : "dropped", nextCheckAt: initiative.nextCheckAt, commitmentId: trigger?.commitmentId } });
@@ -93,7 +96,7 @@ export async function act(
       if (trigger!.followupId) await tx.petFollowup.update({ where: { id: trigger!.followupId }, data: { status: "done" } });
       if (trigger!.commitmentId) await tx.petCommitment.update({ where: { id: trigger!.commitmentId }, data: { nextCheckAt: new Date(at.getTime() + 86400_000) } });
       await markAgendaDone(obs.petId, obs.date, trigger, tx);
-      const event = { type: "proactive_message" as const, nickname: obs.nickname, petId: obs.petId, payload: { messageId: msg.id, ...surfaceFields(stored), content: msg.content, replyParts: splitReplyParts(msg.content), tool: action.tool, reason: action.reason, source, intent: intentOf(trigger!), cta: action.tool === "request_photo" ? { kind: "meal_photo", mealSlot: action.mealSlot ?? "lunch" } : action.tool === "send_saju_card" ? { kind: "saju_card", card } : null }, ts: at.toISOString() };
+      const event = { type: "proactive_message" as const, nickname: obs.nickname, petId: obs.petId, payload: { messageId: msg.id, ...surfaceFields(stored), content: msg.content, replyParts: splitReplyParts(msg.content), tool: action.tool, reason: action.reason, source, intent: intentOf(trigger!), cta: trigger!.taskId ? { kind: "deadline", taskId: trigger!.taskId, desktop: trigger!.rule === "deadline_start_late" && !!obs.onDesktop } : action.tool === "request_photo" ? { kind: "meal_photo", mealSlot: action.mealSlot ?? "lunch" } : action.tool === "send_saju_card" ? { kind: "saju_card", card } : null }, ts: at.toISOString() };
       await queueDelivery(tx, { userId: obs.userId, petId: obs.petId, key: `${key}:sse`, kind: "sse", payload: event, at });
       const unread = await tx.chatMessage.count({ where: { petId: obs.petId, isProactive: true, readAt: null } });
       await queueDelivery(tx, { userId: obs.userId, petId: obs.petId, key: `${key}:inbox`, kind: "sse", payload: { type: "inbox_updated", nickname: obs.nickname, petId: obs.petId, payload: { unread }, ts: at.toISOString() }, at });

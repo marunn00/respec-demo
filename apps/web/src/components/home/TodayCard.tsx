@@ -15,12 +15,16 @@ export function TodayCard({
   onOpen,
   onInstall,
   onInstallLater,
+  onStartDeadline,
+  onSnoozeDeadline,
 }: {
   card: TodayCardState;
   pet: PetSummary | null;
   onOpen: () => void;
   onInstall: () => void;
   onInstallLater: () => void;
+  onStartDeadline?: (taskId: number) => void;
+  onSnoozeDeadline?: (taskId: number) => void;
 }) {
   let node: React.ReactNode;
   if (card.kind === "adopt") {
@@ -33,6 +37,30 @@ export function TodayCard({
         <Link href="/adopt" className="rs-btn rs-btn--primary rs-btn--sm">
           입양하기
         </Link>
+      </div>
+    );
+  } else if (card.kind === "deadline" && card.taskId !== undefined) {
+    const taskId = card.taskId;
+    node = (
+      <div className="rs-todaycard is-deadline" data-interactive key={`deadline-${taskId}`}>
+        {pet ? (
+          <span className="rs-todaycard__avatar">
+            <PetAvatar genome={pet.genome} wearables={pet.wearables} category={pet.category} size={40} />
+          </span>
+        ) : (
+          <span className="rs-todaycard__icon">
+            <Icon name="clock" size={20} />
+          </span>
+        )}
+        <span className="rs-todaycard__text is-strong">{card.text}</span>
+        <div className="rs-todaycard__actions">
+          <button type="button" className="rs-btn rs-btn--primary rs-btn--sm" onClick={() => onStartDeadline?.(taskId)}>
+            시작
+          </button>
+          <button type="button" className="rs-text-btn" onClick={() => onSnoozeDeadline?.(taskId)}>
+            30분 뒤
+          </button>
+        </div>
       </div>
     );
   } else if (card.kind === "install") {
