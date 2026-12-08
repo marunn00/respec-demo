@@ -10,6 +10,8 @@ import { kstDateKey } from "./clock";
 import type { AgentMealSlot, AgentTool } from "./agent/tools";
 import { makeAction, type AgentAction } from "./agent/tools";
 import type { AgendaItem, Observation } from "./agent/observe";
+import { deadlineText, type DeadlineRuleId } from "../deadlines/schedule";
+import { deadlineTriggers } from "../deadlines/triggers";
 import {
   eveningPreviewLine,
   isWetNow,
@@ -35,11 +37,18 @@ export type RuleId =
   | "weather_morning_brief"
   | "weather_evening_preview"
   | "seasonal_term"
-  | "ritual_gentle_nudge";
+  | "ritual_gentle_nudge"
+  | DeadlineRuleId;
 
 /** Priority order for the fallback planner. */
 export const RULE_PRIORITY: RuleId[] = [
   "safety_checkin",
+  "deadline_start",
+  "deadline_start_late",
+  "deadline_eve",
+  "deadline_overdue",
+  "deadline_d3",
+  "deadline_brief",
   "umbrella_alert",
   "rain_soon",
   "weather_morning_brief",
@@ -67,6 +76,7 @@ export interface Trigger {
   agendaIndex?: number;
   followupId?: number;
   commitmentId?: number;
+  taskId?: number;
 }
 
 export const CONSIDER_COOLDOWN_MS = 30 * 60_000;
@@ -216,6 +226,8 @@ export function ruleTriggers(obs: Observation): Trigger[] {
   if (m >= 19 * 60 && m < 21 * 60 && obs.ritual?.litLamps === 0 && !obs.ritual.nudgedToday && !obs.ritual.nudgedYesterday) {
     add({ id: "rule:ritual_gentle_nudge", kind: "rule", rule: "ritual_gentle_nudge", dedupeKey: `ritual_gentle_nudge:${d}`, label: "저녁에 잠깐 같이 쉴 시간", suggested: "send_message" });
   }
+
+  for (const t of deadlineTriggers(obs)) add(t);
 
   if (m >= 8 * 60 && m < 21 * 60) {
     for (const mem of obs.todayMemories) {
@@ -399,6 +411,13 @@ export function ruleTemplateText(trigger: Trigger, obs: Observation): string {
       return rainSoonLine(Number(trigger.detail ?? 70));
     case "weather_evening_preview":
       return (obs.weather && eveningPreviewLine(obs.weather, new Date(obs.at))) || "내일 날씨는 아침에 다시 알려 줄게.";
+    case "deadline_brief":
+    case "deadline_d3":
+    case "deadline_start":
+    case "deadline_start_late":
+    case "deadline_eve":
+    case "deadline_overdue":
+      return deadlineText(trigger.rule, obs.deadlines?.find(d => d.taskId === trigger.taskId), new Date(obs.at));
     default:
       if (trigger.kind === "followup") return `아까 말한 ${trigger.detail ?? "일"}, 어떻게 됐어?`;
       return "";
@@ -419,6 +438,12 @@ export const RULE_REASONS: Record<RuleId, string> = {
   umbrella_alert: "나갈 때 비 맞을까 봐",
   rain_soon: "곧 비가 올 것 같아서",
   weather_evening_preview: "내일 날씨를 미리 알려 주고 싶어서",
+  deadline_brief: "오늘 챙길 일정을 같이 보고 싶어서",
+  deadline_d3: "마감 전에 여유 있게 시작하도록 돕고 싶어서",
+  deadline_start: "정해 둔 시작 시간이라서",
+  deadline_start_late: "시작이 조금 늦어져서 도와주고 싶어서",
+  deadline_eve: "마감 전날 저녁이라 챙겨 주고 싶어서",
+  deadline_overdue: "마감이 지나서 같이 정리하고 싶어서",
 };
 
 /** Reasons shown to the user must be warm, blame-free and number-free (QA P1-12). */

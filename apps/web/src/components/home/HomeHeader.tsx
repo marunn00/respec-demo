@@ -4,7 +4,6 @@ import React from "react";
 import Link from "next/link";
 import { Icon } from "@/components/shell/Icon";
 import { useSession } from "@/components/shell/AppSession";
-import { WeatherChip } from "@/components/weather/WeatherChip";
 import { isNightAt } from "@/components/weather/weatherModel";
 import { kstHour } from "./homeModel";
 
@@ -28,7 +27,7 @@ function periodIcon(now: Date, night: boolean): string {
   return "sun";
 }
 
-/** Village header (UX spec §6.3): date · period icon · time, weather & season, and `+` when an empty lot exists. */
+/** Village header (UX spec §6.3): date · period icon · time, and `+` when an empty lot exists. */
 export function HomeHeader({ now, devClock, canAdopt }: { now: Date; devClock: boolean; canAdopt: boolean }) {
   const { weather } = useSession();
   const night = isNightAt(now, weather?.now);
@@ -38,7 +37,6 @@ export function HomeHeader({ now, devClock, canAdopt }: { now: Date; devClock: b
         <span>{formatKstDate(now)}</span>
         <Icon name={periodIcon(now, night)} size={15} stroke={2.2} />
         <span>{formatKstClock(now)}</span>
-        <WeatherChip />
         {/* Only when the clock is really moved (demo time travel), not while it runs at real time. */}
         {devClock && Math.abs(now.getTime() - Date.now()) > 10 * 60_000 ? <em className="rs-dev-pill">개발 시각</em> : null}
       </div>

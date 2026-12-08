@@ -32,6 +32,7 @@ import { reflectDay } from "./agent/reflect";
 import { DO_NOTHING, type ActionSource, type AgentAction } from "./agent/tools";
 import { commitmentAgenda, extractCommitment, refreshCommitments } from "./commitments";
 import { flushOutbox } from "./outbox";
+import { syncFeedRow } from "../ingest/feeds";
 
 export interface LifeTickOptions {
   llmConfig?: LlmCallConfig;
@@ -220,8 +221,29 @@ export async function runLifeTick(at: Date = now(), opts: LifeTickOptions & { us
   return next;
 }
 
+export const FEED_RESYNC_MS = 6 * 3600_000;
+
+/** Re-syncs calendar feeds not synced for 6 h; a failing feed is retried only after the same interval. */
+async function resyncStaleFeeds(at: Date, userId?: number): Promise<void> {
+  const feeds = await prisma.calendarFeed.findMany({
+    where: { ...(userId ? { userId } : {}), OR: [{ lastSyncAt: null }, { lastSyncAt: { lt: new Date(at.getTime() - FEED_RESYNC_MS) } }] },
+  });
+  const users = feeds.length ? await prisma.user.findMany({ where: { id: { in: feeds.map(f => f.userId) } }, select: { id: true, nickname: true } }) : [];
+  for (const feed of feeds) {
+    try {
+      const nickname = users.find(u => u.id === feed.userId)?.nickname;
+      if (!nickname) continue;
+      await syncFeedRow(nickname, feed);
+    } catch (err) {
+      console.warn(`[life] feed ${feed.id} resync failed:`, err instanceof Error ? err.message : String(err));
+      await prisma.calendarFeed.update({ where: { id: feed.id }, data: { lastSyncAt: at } }).catch(() => undefined);
+    }
+  }
+}
+
 async function runLifeTickNow(at: Date, opts: LifeTickOptions & { userId?: number }): Promise<number> {
   await flushOutbox();
+  await resyncStaleFeeds(at, opts.userId).catch(err => console.warn("[life] feed resync failed:", err instanceof Error ? err.message : String(err)));
   const pets = await prisma.pet.findMany({
     where: opts.userId ? { userId: opts.userId } : {},
     select: { id: true },

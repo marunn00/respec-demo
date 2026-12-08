@@ -7,6 +7,7 @@ import { checkRisk, sanitizeReply } from "../../safety";
 import { stillFormal, tamePetText, toBanmal } from "../../llm/voice";
 import { numbersFromWeather } from "../../weather/petCopy";
 import { kstDateKey, kstInstant, shiftKstDate } from "../clock";
+import { INBOX_ONLY_RULES, isDeadlineRule } from "../../deadlines/schedule";
 import { GUILT_WORDS_RE, isMuted, ruleTemplateText, SAFETY_CHECKIN_COPY, warmReason, type Trigger } from "../rules";
 import type { Observation } from "./observe";
 import { CONTACT_TOOLS, type AgentAction } from "./tools";
@@ -47,7 +48,7 @@ export function checkPetText(
   const cleaned = stripReplyOpener(cleanPetText(text));
   // Bubbles carry no numbers (quantities, times, scores live on cards) — QA P1-14.
   // Weather pets may say numbers, but only ones that come from the weather data.
-  if (/\d/.test(cleaned) && !(obs.category === "weather" && obs.weather && numbersFromWeather(cleaned, obs.weather))) {
+  if (/\d/.test(cleaned) && !isDeadlineRule(trigger?.rule) && !(obs.category === "weather" && obs.weather && numbersFromWeather(cleaned, obs.weather))) {
     return { ok: false, reason: "numbers_in_bubble" };
   }
   if (stillFormal(cleaned)) return { ok: false, reason: "formal_voice" };
@@ -56,7 +57,7 @@ export function checkPetText(
   if (cleaned.length > 220) return { ok: false, reason: "too_long" };
   if (checkRisk(cleaned).risk) return { ok: false, reason: "risky_text" };
   if (obs.minor && MINOR_DIET_RE.test(cleaned)) return { ok: false, reason: "minor_diet" };
-  if ((trigger?.rule === "absence_hello" || trigger?.rule === "ritual_gentle_nudge") && GUILT_WORDS_RE.test(cleaned)) return { ok: false, reason: "guilt_words" };
+  if ((trigger?.rule === "absence_hello" || trigger?.rule === "ritual_gentle_nudge" || isDeadlineRule(trigger?.rule)) && GUILT_WORDS_RE.test(cleaned)) return { ok: false, reason: "guilt_words" };
   return { ok: true, text: cleaned };
 }
 
@@ -126,7 +127,7 @@ export function checkAction(action: AgentAction, obs: Observation): PolicyResult
       ok: true,
       action: { ...base, text: checked.text, mealSlot: action.tool === "request_photo" ? (action.mealSlot ?? trigger.mealSlot ?? "lunch") : null },
       trigger,
-      push: !obs.quiet,
+      push: !obs.quiet && !INBOX_ONLY_RULES.has(trigger.rule ?? ""),
     };
   }
 

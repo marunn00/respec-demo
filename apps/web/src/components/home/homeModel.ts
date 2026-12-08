@@ -8,6 +8,8 @@ import type {
 import type { PetSummary } from "@/lib/pets";
 import type { PetCategory } from "@/lib/types";
 import { josa } from "@/components/shell/josa";
+import type { DeadlineDto } from "@/lib/apiClient";
+import { timeLeftLabel } from "@/components/deadlines/deadlineModel";
 import { activityForEngine } from "./lifeModel";
 
 /** Optional agent fields W4 adds to PetLifeStateDto (spec §10.3). Absent on older servers. */
@@ -301,12 +303,13 @@ export function buildHomeModel(input: {
   };
 }
 
-export type TodayCardKind = "adopt" | "unread" | "install" | "reunion" | "next" | "rest" | "diary";
+export type TodayCardKind = "adopt" | "unread" | "install" | "reunion" | "next" | "rest" | "diary" | "deadline";
 
 export interface TodayCardState {
   kind: TodayCardKind;
   petId: number | null;
   text: string;
+  taskId?: number;
 }
 
 /** One card above the tab bar; first matching rule wins (UX spec §7.3). */
@@ -317,9 +320,15 @@ export function buildTodayCard(input: {
   now: Date;
   showInstall: boolean;
   reunion: boolean;
+  deadline?: DeadlineDto | null;
 }): TodayCardState {
   const { pets, lifeStates, threads, now } = input;
   if (pets.length === 0) return { kind: "adopt", petId: null, text: "첫 펫을 데려와 볼까요?" };
+
+  if (input.deadline) {
+    const d = input.deadline;
+    return { kind: "deadline", petId: d.petId, taskId: d.taskId, text: `${d.title} · ${timeLeftLabel(d.hoursLeft)}` };
+  }
 
   const unread = [...threads]
     .filter((t) => t.unread > 0 && t.lastMessage?.isProactive && pets.some((p) => p.id === t.petId))

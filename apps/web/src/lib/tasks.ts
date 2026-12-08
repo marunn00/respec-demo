@@ -138,6 +138,9 @@ export async function createPetTask(
     difficulty?: number;
     dueDate?: string | null;
     phase?: number;
+    sourceKind?: string | null;
+    sourceKey?: string | null;
+    contactId?: number | null;
   }
 ): Promise<TaskSummary> {
   const pet = await prisma.pet.findFirst({
@@ -165,6 +168,9 @@ export async function createPetTask(
       phase,
       dueDate: dueDate ?? null,
       status: "todo",
+      sourceKind: input.sourceKind ?? null,
+      sourceKey: input.sourceKey ?? null,
+      contactId: input.contactId ?? null,
     },
   });
   return serializeTask(task);

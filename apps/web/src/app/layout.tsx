@@ -13,6 +13,7 @@ import "../styles/bento.css";
 import "../styles/qa.css";
 import "../styles/weather.css";
 import "../styles/layout.css";
+import "../styles/deadlines.css";
 
 export const metadata: Metadata = {
   title: "re:spec",

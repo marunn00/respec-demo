@@ -151,6 +151,12 @@ model Task {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   pointLog       PointLog?
+  /// v5: "manual" | "ics_feed" | "ics_file" | "kakao" | "mail"
+  sourceKind     String?
+  /// v5: re-import dedupe key (feed UID, message hash)
+  sourceKey      String?   @unique
+  contactId      Int?
+  startAt        DateTime?
 }
 
 model LifeReading {
@@ -720,4 +726,89 @@ model PetSocialPlan {
   @@index([userId, status])
   @@index([requesterId, startedAt])
   @@index([helperId, startedAt])
+}
+
+// ── v5: deadline agent ──
+// Scalar links only, so these models never touch other workstreams' relations.
+
+/// The person who gives the user work (professor, TA, teammate) shown as a character.
+model Contact {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  name         String
+  /// "professor" | "ta" | "teammate" | "other"
+  role         String
+  /// JSON string[]: course names, mail addresses, KakaoTalk display names
+  cluesJson    String   @default("[]")
+  linkedUserId Int?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model CalendarFeed {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  petId      Int
+  url        String
+  label      String?
+  lastSyncAt DateTime?
+  lastError  String?
+  createdAt  DateTime  @default(now())
+
+  @@unique([userId, url])
+}
+
+/// A deadline candidate read from KakaoTalk or mail; becomes a Task only after the user accepts it.
+model IngestionDraft {
+  id          Int       @id @default(autoincrement())
+  userId      Int
+  petId       Int
+  /// "kakao" | "mail"
+  source      String
+  sourceKey   String    @unique
+  title       String
+  dueAt       DateTime?
+  /// Verbatim span of the source text this candidate came from
+  quote       String
+  contactName String?
+  contactId   Int?
+  /// "pending" | "accepted" | "dismissed"
+  status      String    @default("pending")
+  taskId      Int?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, status])
+}
+
+model MeetingPoll {
+  id             Int       @id @default(autoincrement())
+  userId         Int
+  taskId         Int?
+  title          String
+  token          String    @unique
+  durationMin    Int       @default(60)
+  rangeStart     DateTime
+  rangeEnd       DateTime
+  dayStartHour   Int       @default(9)
+  dayEndHour     Int       @default(22)
+  /// "open" | "confirmed"
+  status         String    @default("open")
+  confirmedStart DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+model MeetingResponse {
+  id            Int      @id @default(autoincrement())
+  pollId        Int
+  name          String
+  userId        Int?
+  contactId     Int?
+  /// JSON ISO slot-start strings the person is free for
+  freeSlotsJson String   @default("[]")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([pollId, name])
 }

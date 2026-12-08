@@ -139,6 +139,24 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   weekly_check_not_ready: "점검에 필요한 기록이 아직 부족해요.",
   weekly_check_changed: "기록이 바뀌어 제안이 달라졌어요. 다시 확인해 주세요.",
   not_meal_pet: "식단 펫에서만 쓸 수 있는 기능이에요.",
+  poll_not_found: "투표를 찾을 수 없어요. 링크를 다시 확인해 주세요.",
+  poll_closed: "이미 마감된 투표예요.",
+  poll_full: "응답 인원이 가득 찼어요.",
+  name_reserved: "이미 쓰고 있는 이름이에요. 다른 이름으로 적어 주세요.",
+  responder_locked: "이 이름으로는 이미 응답이 있어요. 처음 응답한 기기에서만 고칠 수 있어요.",
+  already_confirmed: "이미 회의 시간이 정해졌어요.",
+  invalid_start: "고를 수 없는 시간이에요.",
+  snooze_limit: "오늘은 더 미룰 수 없어요.",
+  start_after_due: "마감이 지난 일은 시작 시간을 정할 수 없어요.",
+  task_not_open: "이미 끝났거나 닫힌 할 일이에요.",
+  draft_not_pending: "이미 처리된 후보예요.",
+  draft_not_found: "후보를 찾을 수 없어요.",
+  feed_exists: "이미 연결된 캘린더 주소예요.",
+  feed_sync_failed: "캘린더를 불러오지 못했어요. 주소를 확인해 주세요.",
+  invalid_feed_url: "올바른 캘린더 주소가 아니에요.",
+  file_too_large: "파일이 너무 커요.",
+  invalid_purpose: "메일 목적을 다시 골라 주세요.",
+  contact_not_found: "연락 상대를 찾을 수 없어요.",
 };
 
 export function formatApiError(err: unknown): string {
@@ -1140,4 +1158,175 @@ export async function saveUserLocation(
     if (isMissingRoute(err)) return false;
     throw err;
   }
+}
+
+/* ---------- v5: deadlines, ingestion, contacts, meetings (docs/CONTRACT-v5.md) ---------- */
+
+export type ContactRole = "professor" | "ta" | "teammate" | "other";
+export type ContactDto = { id: number; name: string; role: ContactRole; clues: string[]; linkedUserId: number | null };
+export type FeedDto = { id: number; petId: number; url: string; label: string | null; lastSyncAt: string | null; lastError: string | null };
+export type SyncResult = {
+  created: number;
+  updated: number;
+  unchanged: number;
+  contactsCreated: number;
+  changes: { taskId: number; title: string; kind: "new" | "moved"; dueAt: string }[];
+};
+export type DraftDto = {
+  id: number;
+  petId: number;
+  source: "kakao" | "mail";
+  title: string;
+  dueAt: string | null;
+  quote: string;
+  contactName: string | null;
+  contactId: number | null;
+  status: "pending" | "accepted" | "dismissed";
+  taskId: number | null;
+};
+export type DeadlineDto = {
+  taskId: number;
+  petId: number;
+  title: string;
+  dueAt: string;
+  startAt: string | null;
+  contact: { id: number; name: string; role: string } | null;
+  sourceKind: string | null;
+  hoursLeft: number;
+};
+export type BriefDto = {
+  date: string;
+  lines: string[];
+  deadlines: DeadlineDto[];
+  meetings: { id: number; title: string; start: string }[];
+};
+export type PollDto = {
+  id: number;
+  title: string;
+  token: string;
+  shareUrl: string;
+  durationMin: number;
+  status: "open" | "confirmed";
+  confirmedStart: string | null;
+  responders: string[];
+};
+export type CandidateDto = { start: string; free: string[]; busy: string[]; line: string };
+export type PublicPollDto = {
+  title: string;
+  slots: string[];
+  durationMin: number;
+  responders: string[];
+  appUsers: number;
+  status: "open" | "confirmed";
+};
+
+export function getDeadlines(nickname: string, days = 7) {
+  return requestJson<{ deadlines: DeadlineDto[] }>(`/api/deadlines?${q(nickname)}&days=${days}`);
+}
+export function getStartSlots(nickname: string, taskId: number) {
+  return requestJson<{ slots: string[] }>(`/api/tasks/${taskId}/start-slots?${q(nickname)}`);
+}
+export function setTaskStartAt(nickname: string, taskId: number, startAt: string | null) {
+  return requestJson<{ task: unknown }>(`/api/tasks/${taskId}/start-at`, jsonPost({ nickname, startAt }));
+}
+export function snoozeTask(nickname: string, taskId: number) {
+  return requestJson<{ task: unknown; remainingToday: number }>(`/api/tasks/${taskId}/snooze`, jsonPost({ nickname }));
+}
+export function getBrief(nickname: string) {
+  return requestJson<{ brief: BriefDto }>(`/api/brief?${q(nickname)}`);
+}
+
+export function listContacts(nickname: string) {
+  return requestJson<{ contacts: ContactDto[] }>(`/api/contacts?${q(nickname)}`);
+}
+export function createContact(nickname: string, input: { name: string; role: ContactRole; clues?: string[] }) {
+  return requestJson<{ contact: ContactDto }>("/api/contacts", jsonPost({ nickname, ...input }));
+}
+export function updateContact(nickname: string, id: number, patch: { name?: string; role?: ContactRole; clues?: string[] }) {
+  return requestJson<{ contact: ContactDto }>(`/api/contacts/${id}`, jsonPost({ nickname, ...patch }, "PATCH"));
+}
+export function deleteContact(nickname: string, id: number) {
+  return requestJson<{ ok: true }>(`/api/contacts/${id}`, jsonPost({ nickname }, "DELETE"));
+}
+export function createMailDraft(nickname: string, contactId: number, input: { taskId?: number; purpose: "extension" | "question" | "absence" | "submission" }) {
+  return requestJson<{ subject: string; body: string; mailto: string }>(
+    `/api/contacts/${contactId}/mail-draft`,
+    jsonPost({ nickname, ...input })
+  );
+}
+
+export function listFeeds(nickname: string) {
+  return requestJson<{ feeds: FeedDto[] }>(`/api/ingest/feeds?${q(nickname)}`);
+}
+export function addFeed(nickname: string, input: { petId: number; url: string; label?: string }) {
+  return requestJson<{ feed: FeedDto; sync: SyncResult }>("/api/ingest/feeds", jsonPost({ nickname, ...input }));
+}
+export function syncFeed(nickname: string, feedId: number) {
+  return requestJson<{ sync: SyncResult }>(`/api/ingest/feeds/${feedId}/sync`, jsonPost({ nickname }));
+}
+function uploadForm(nickname: string, petId: number, file: File): RequestInit {
+  const form = new FormData();
+  form.set("nickname", nickname);
+  form.set("petId", String(petId));
+  form.set("file", file);
+  return { method: "POST", body: form };
+}
+export function uploadIcs(nickname: string, petId: number, file: File) {
+  return requestJson<{ sync: SyncResult }>("/api/ingest/ics", uploadForm(nickname, petId, file));
+}
+export function uploadKakao(nickname: string, petId: number, file: File) {
+  return requestJson<{ drafts: DraftDto[] }>("/api/ingest/kakao", uploadForm(nickname, petId, file));
+}
+export function ingestMail(nickname: string, input: { petId: number; text: string; from?: string }) {
+  return requestJson<{ drafts: DraftDto[] }>("/api/ingest/mail", jsonPost({ nickname, ...input }));
+}
+export function listDrafts(nickname: string) {
+  return requestJson<{ drafts: DraftDto[] }>(`/api/ingest/drafts?${q(nickname)}&status=pending`);
+}
+export function acceptDraft(nickname: string, id: number, edit: { title?: string; dueAt?: string; contactId?: number }) {
+  return requestJson<{ draft: DraftDto; task: unknown }>(`/api/ingest/drafts/${id}/accept`, jsonPost({ nickname, ...edit }));
+}
+export function dismissDraft(nickname: string, id: number) {
+  return requestJson<{ draft: DraftDto }>(`/api/ingest/drafts/${id}/dismiss`, jsonPost({ nickname }));
+}
+
+export function createMeeting(
+  nickname: string,
+  input: { title: string; taskId?: number; durationMin?: number; days?: number; participants: string[] }
+) {
+  return requestJson<{ poll: PollDto }>("/api/meetings", jsonPost({ nickname, ...input }));
+}
+export function getMeeting(nickname: string, id: number) {
+  return requestJson<{ poll: PollDto; candidates: CandidateDto[] }>(`/api/meetings/${id}?${q(nickname)}`);
+}
+export function confirmMeeting(nickname: string, id: number, start: string) {
+  return requestJson<{ poll: PollDto; ics: string }>(`/api/meetings/${id}/confirm`, jsonPost({ nickname, start }));
+}
+export function getPublicPoll(token: string) {
+  return requestJson<PublicPollDto>(`/api/meet/${encodeURIComponent(token)}`);
+}
+export function submitPublicPoll(token: string, name: string, freeSlots: string[], editSecret?: string) {
+  return requestJson<{ ok: true; editSecret: string }>(
+    `/api/meet/${encodeURIComponent(token)}`,
+    jsonPost({ name, freeSlots, editSecret })
+  );
+}
+export async function getMeetingIcs(nickname: string, id: number): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/meetings/${id}/ics?${q(nickname)}`, { cache: "no-store" });
+  } catch {
+    throw new ApiClientError(0, "network_error");
+  }
+  if (!response.ok) {
+    let code = `http_${response.status}`;
+    try {
+      const data = (await response.json()) as { error?: unknown };
+      if (typeof data.error === "string") code = data.error;
+    } catch {
+      // keep the status code
+    }
+    throw new ApiClientError(response.status, code);
+  }
+  return response.text();
 }

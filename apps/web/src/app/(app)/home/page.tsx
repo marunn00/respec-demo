@@ -16,6 +16,10 @@ import { getPetDiary } from "@/lib/apiClient";
 import type { PetDiaryEntryDto } from "@/lib/contracts";
 import { useVillage } from "@/components/home/VillageProvider";
 import { PushSoftAsk } from "@/components/home/PushSoftAsk";
+import { useDeadlines } from "@/components/deadlines/useDeadlines";
+import { DeadlineBlock, BriefCard } from "@/components/deadlines/DeadlineBlock";
+import { nearestDeadline } from "@/components/deadlines/deadlineModel";
+import { formatApiError } from "@/lib/apiClient";
 import { HomePanel } from "@/components/home/HomePanel";
 import { consumeFirstValue, markFirstValue } from "@/components/home/firstValue";
 import { triggerProactiveGreeting } from "@/lib/apiClient";
@@ -60,6 +64,8 @@ export default function HomePage() {
   const [installEligible, setInstallEligible] = useState(false);
   const [reunion, setReunion] = useState(false);
   const handledQuery = useRef(false);
+  const dl = useDeadlines(nickname);
+  const nearest = useMemo(() => nearestDeadline(dl.deadlines), [dl.deadlines]);
 
   useEffect(() => {
     setInstallEligible(readInstallEligible());
@@ -109,8 +115,8 @@ export default function HomePage() {
   }, [loading, pets, village, sheets, toast, router]);
 
   const baseCard = useMemo(
-    () => buildTodayCard({ pets, lifeStates, threads, now, showInstall: installEligible, reunion }),
-    [pets, lifeStates, threads, now, installEligible, reunion]
+    () => buildTodayCard({ pets, lifeStates, threads, now, showInstall: installEligible, reunion, deadline: nearest }),
+    [pets, lifeStates, threads, now, installEligible, reunion, nearest]
   );
 
   // Newest diary lines across pets (hidden until the diary endpoint exists).
@@ -158,6 +164,18 @@ export default function HomePage() {
           else if (card.kind === "reunion") router.push("/inbox");
           else sheets.openToday();
         }}
+        onStartDeadline={(taskId) =>
+          void dl.start(taskId).then(
+            () => toast.show("시작했어요. 알림으로 챙길게요", "success"),
+            (err) => toast.show(formatApiError(err), "error")
+          )
+        }
+        onSnoozeDeadline={(taskId) =>
+          void dl.snooze(taskId).then(
+            (left) => toast.show(`30분 뒤에 다시 알려 드려요 (오늘 ${left}번 남음)`, "success"),
+            (err) => toast.show(formatApiError(err), "error")
+          )
+        }
         onInstall={() => {
           try {
             window.localStorage.setItem(INSTALL_SEEN, String(Number(window.localStorage.getItem(INSTALL_SEEN) ?? "0") + 1));
@@ -184,11 +202,15 @@ export default function HomePage() {
     <div className="rs-home">
       <div className="rs-home__hud">
         <HomeHeader now={now} devClock={devClock.overridden} canAdopt={!loading && pets.length > 0 && pets.length < MAX_LOTS} />
+        <div className="rs-home__deadlines">
+          <DeadlineBlock state={dl} limit={3} />
+          <BriefCard state={dl} />
+        </div>
         <div className="rs-home__spacer" />
         <div className="rs-home__dock">{todayCard}</div>
       </div>
       <div className="rs-home__panel">
-        <HomePanel todayCard={todayCard} />
+        <HomePanel todayCard={todayCard} deadlines={dl} />
       </div>
       <PushSoftAsk />
     </div>
