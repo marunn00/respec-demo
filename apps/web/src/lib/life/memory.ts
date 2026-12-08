@@ -12,9 +12,14 @@ function clean(content: unknown): string {
   if (checkRisk(content).risk) throw new ApiError(400, "risky_memory");
   return content.trim();
 }
+const SYSTEM_MEMORY_KEYS = ["study_profile"];
+
 export async function listMemories(userId: number, petId: number): Promise<PetMemoryDto[]> {
   await requirePet(userId, petId);
-  const [rows, details] = await Promise.all([prisma.petMemory.findMany({ where: { petId }, orderBy: { updatedAt: "desc" } }), prisma.petMemoryDetail.findMany({ where: { petId } })]);
+  const [rows, details] = await Promise.all([
+    prisma.petMemory.findMany({ where: { petId, key: { notIn: SYSTEM_MEMORY_KEYS } }, orderBy: { updatedAt: "desc" } }),
+    prisma.petMemoryDetail.findMany({ where: { petId } }),
+  ]);
   const meta = new Map(details.map(m => [m.memoryId, m]));
   return rows.map(row => ({ id: row.id, content: row.content, kind: meta.get(row.id)?.kind as PetMemoryDto["kind"] ?? kindOf(row.key), source: meta.get(row.id)?.source === "owner" ? "owner" : "pet", createdAt: row.createdAt.toISOString(), editable: true }));
 }
@@ -32,7 +37,7 @@ export async function writeMemory(userId: number, petId: number, input: { conten
 export async function editMemory(userId: number, petId: number, id: number, content: unknown): Promise<void> {
   await requirePet(userId, petId);
   const row = await prisma.petMemory.findFirst({ where: { id, petId } });
-  if (!row) throw new ApiError(404, "memory_not_found");
+  if (!row || SYSTEM_MEMORY_KEYS.includes(row.key)) throw new ApiError(404, "memory_not_found");
   await runSqliteTx(async tx => {
     await tx.petMemory.update({ where: { id }, data: { content: clean(content) } });
     await tx.petMemoryDetail.upsert({ where: { memoryId: id }, create: { petId, memoryId: id, kind: "fact", source: "owner" }, update: { source: "owner" } });
@@ -40,6 +45,8 @@ export async function editMemory(userId: number, petId: number, id: number, cont
 }
 export async function deleteMemory(userId: number, petId: number, id: number): Promise<void> {
   await requirePet(userId, petId);
+  const row = await prisma.petMemory.findFirst({ where: { id, petId } });
+  if (!row || SYSTEM_MEMORY_KEYS.includes(row.key)) return;
   await runSqliteTx(async tx => {
     await tx.petMemoryDetail.deleteMany({ where: { memoryId: id, petId } });
     await tx.petMemory.deleteMany({ where: { id, petId } });

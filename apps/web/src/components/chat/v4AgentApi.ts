@@ -50,6 +50,31 @@ async function parseJsonOrThrow<T>(res: Response, fallbackCode: string): Promise
   return data;
 }
 
+export interface ChatPhotoResultDto {
+  ok: true;
+  reply: string;
+  replyParts: string[];
+  draftsCreated: number;
+  visionUsed: boolean;
+  suggestions?: unknown;
+  surface?: unknown;
+  messageId?: number;
+}
+
+export async function uploadChatPhoto(
+  nickname: string,
+  petId: number,
+  file: File,
+  caption?: string
+): Promise<ChatPhotoResultDto> {
+  const form = new FormData();
+  form.append("nickname", nickname);
+  form.append("file", file);
+  if (caption?.trim()) form.append("caption", caption.trim());
+  const res = await fetch(`/api/pets/${petId}/chat/photo`, { method: "POST", body: form });
+  return parseJsonOrThrow<ChatPhotoResultDto>(res, "chat_photo_failed");
+}
+
 // ---------------------------------------------------------------------------
 // 1. Decision receipts (ReasonSheet v2)
 // ---------------------------------------------------------------------------

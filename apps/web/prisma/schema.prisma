@@ -799,6 +799,30 @@ model MeetingPoll {
   createdAt      DateTime  @default(now())
 }
 
+/// Weekly class time from an uploaded timetable; used only as busy time and course names.
+model ClassBlock {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  /// 0 = Sunday … 6 = Saturday (KST)
+  weekday   Int
+  startMin  Int
+  endMin    Int
+  subject   String
+  location  String?
+  /// "ics" | "text" | "image" | "manual"
+  source    String
+  createdAt DateTime @default(now())
+
+  @@index([userId, weekday])
+}
+
+/// Secret subscription URL for the user's deadlines, start times and confirmed meetings.
+model CalendarExport {
+  userId    Int      @id
+  token     String   @unique
+  createdAt DateTime @default(now())
+}
+
 model MeetingResponse {
   id            Int      @id @default(autoincrement())
   pollId        Int

@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { prisma, runSqliteTx } from "../db";
-import { now as clockNow, kstDateKey, shiftKstDate } from "../life/clock";
+import { now as clockNow, kstDateKey, kstHHMM, shiftKstDate } from "../life/clock";
 import { computeDailyFortune } from "../saju";
 import { persistDialogue } from "../chat/messages";
 import { buildReplySurface } from "../chat/surfaces/reply";
+import { buildDeadlineSuggestions } from "../chat/deadlineSuggestions";
 import { readSurface, surfaceFields } from "../chat/surfaces/store";
 import { recallMemories } from "../life/memory";
 import { publishUserEvent } from "../events";
@@ -493,6 +494,15 @@ function normalizeGoalPlanDraft(
   };
 }
 
+const KO_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+/** "12/10(목) 23:59" in KST, computed in code so the model never does date math. */
+function kstDueLabel(due: Date): string {
+  const key = kstDateKey(due);
+  const wd = KO_WEEKDAYS[new Date(`${key}T12:00:00+09:00`).getUTCDay()];
+  return `${key.slice(5, 7)}/${key.slice(8, 10)}(${wd}) ${kstHHMM(due)}`;
+}
+
 export function buildDialogueSystemPrompt(params: {
   pet: {
     name: string;
@@ -506,9 +516,10 @@ export function buildDialogueSystemPrompt(params: {
     streak: number;
   };
   memories: { key: string; content: string }[];
-  todoTasks: { title: string; difficulty: number; phase: number }[];
+  todoTasks: { title: string; difficulty: number; phase: number; dueDate?: Date | null }[];
   activePlanTitle: string | null;
   latestReadingSummary: string | null;
+  studyProfile?: string | null;
   user?: {
     nickname: string;
     birthYear: number;
@@ -521,6 +532,7 @@ export function buildDialogueSystemPrompt(params: {
   const memoryBlock =
     params.memories.length > 0
       ? params.memories
+          .filter((m) => m.key !== "study_profile")
           .slice(0, 12)
           .map((m) => `- [${m.key}] ${m.content}`)
           .join("\n")
@@ -532,7 +544,7 @@ export function buildDialogueSystemPrompt(params: {
       ? params.todoTasks
           .map(
             (t, idx) =>
-              `${idx + 1}. [단계${t.phase} · 난이도${t.difficulty}] ${t.title}`
+              `${idx + 1}. [단계${t.phase} · 난이도${t.difficulty}] ${t.title}${t.dueDate ? ` (마감 ${kstDueLabel(t.dueDate)})` : ""}`
           )
           .join("\n")
       : "- 현재 남은 할 일 없음";
@@ -555,6 +567,7 @@ ${params.activePlanTitle ? `목표: ${params.activePlanTitle}` : ""}
 ${memoryBlock}
 할 일(1부터 시작하는 순번만):
 ${taskBlock}
+${params.studyProfile ? `공부 리듬(공부 조언은 이에 맞춰): ${params.studyProfile}` : ""}
 ${params.latestReadingSummary ? readingBlock : ""}
 JSON: intent, taskIndex, reply는 필수. 완료가 아니면 taskIndex=null. 다른 해당 없는 필드는 생략해.
 - complete_task: 명확한 완료 보고만, taskIndex=할 일 순번. 제목의 수량·띄어쓰기가 달라도 같은 일을 가리키면 골라. 끝냈다/마쳤다/다 외웠다/다 썼다는 완료야. 절마다 따로 판단해.
@@ -1012,12 +1025,14 @@ export async function runPetDialogue(
     pet.goalPlans.find((p) => p.status === "active") ?? pet.goalPlans[0] ?? null;
 
   const recalled = await recallMemories(petId, message, clockNow(), 15);
+  const studyProfile = await prisma.petMemory.findUnique({ where: { petId_key: { petId, key: "study_profile" } } });
   const systemPrompt = buildDialogueSystemPrompt({
     pet,
     memories: recalled,
     todoTasks: pet.tasks,
     activePlanTitle: activePlan?.goalTitle ?? null,
     latestReadingSummary: formatLatestReadingForPrompt(pet.lifeReadings[0]),
+    studyProfile: studyProfile?.content ?? null,
     user: pet.user,
   });
 
@@ -1078,6 +1093,7 @@ export async function runPetDialogue(
   if (
     ai.memoryNote &&
     ai.memoryNote.key.length > 0 &&
+    ai.memoryNote.key !== "study_profile" &&
     ai.memoryNote.content.length > 0 &&
     !checkRisk(ai.memoryNote.content).risk
   ) {
@@ -1111,6 +1127,7 @@ export async function runPetDialogue(
   const sent = await persistDialogue(userId, petId, message, cleanReply, factBadge, card, { intent: effectiveIntent });
 
   const updatedPet = await getUserPet(userId, petId);
+  const suggestions = await buildDeadlineSuggestions({ userId, petId, category: pet.category, lastUserMessage: message });
 
   return {
     ok: true,
@@ -1118,6 +1135,7 @@ export async function runPetDialogue(
     replyParts,
     factBadge,
     ...sent,
+    suggestions,
     intent: effectiveIntent,
     source: llmResult.source,
     pet: updatedPet,

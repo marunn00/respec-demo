@@ -157,6 +157,19 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   file_too_large: "파일이 너무 커요.",
   invalid_purpose: "메일 목적을 다시 골라 주세요.",
   contact_not_found: "연락 상대를 찾을 수 없어요.",
+  invalid_class_block: "수업 시간을 다시 확인해 주세요. 요일, 시작·종료 시각(같은 날), 과목명이 필요해요.",
+  invalid_class_source: "시간표 출처가 올바르지 않아요.",
+  too_many_class_blocks: "수업을 너무 많이 등록했어요. 안 쓰는 수업을 지워 주세요.",
+  class_block_not_found: "이미 지워진 수업이에요.",
+  unsupported_timetable_file: "시간표는 .ics, .txt, .csv 파일이나 이미지로 올려 주세요.",
+  empty_upload: "빈 파일이에요.",
+  file_required: "파일을 골라 주세요.",
+  calendar_not_found: "구독 주소가 바뀌었거나 없어요. 새 주소를 받아 주세요.",
+  invalid_text: "붙여 넣은 내용을 다시 확인해 주세요.",
+  invalid_study_profile: "공부 리듬 설정을 다시 확인해 주세요. 시험일은 YYYY-MM-DD 형식으로 최대 10개예요.",
+  invalid_duration: "집중 시간은 15~180분 사이여야 해요.",
+  focus_daily_cap: "오늘 집중 보상은 모두 받았어요. 내일 또 만나요.",
+  focus_duplicate: "방금 같은 일로 집중 보상을 받았어요. 10분 뒤에 다시 눌러 주세요.",
 };
 
 export function formatApiError(err: unknown): string {
@@ -1277,9 +1290,78 @@ export function uploadIcs(nickname: string, petId: number, file: File) {
 export function uploadKakao(nickname: string, petId: number, file: File) {
   return requestJson<{ drafts: DraftDto[] }>("/api/ingest/kakao", uploadForm(nickname, petId, file));
 }
+export interface ClassBlockInput {
+  weekday: number;
+  startMin: number;
+  endMin: number;
+  subject: string;
+  location?: string | null;
+}
+export interface ClassBlockDto extends ClassBlockInput {
+  id: number;
+  location: string | null;
+  source: string;
+}
+export type TimetableSource = "ics" | "text" | "image";
+export interface TimetableParseResult {
+  source: TimetableSource;
+  blocks: (ClassBlockInput & { location: string | null })[];
+  rejected: string[];
+  needsManualEntry: boolean;
+}
+export function listClassBlocks(nickname: string) {
+  return requestJson<{ blocks: ClassBlockDto[] }>(`/api/timetable?${q(nickname)}`);
+}
+export function parseTimetableFile(nickname: string, file: File) {
+  const form = new FormData();
+  form.set("nickname", nickname);
+  form.set("file", file);
+  return requestJson<TimetableParseResult>("/api/timetable/parse", { method: "POST", body: form });
+}
+export function saveClassBlocks(nickname: string, blocks: ClassBlockInput[], source: TimetableSource | "manual") {
+  return requestJson<{ blocks: ClassBlockDto[] }>("/api/timetable", jsonPost({ nickname, blocks, source }, "PUT"));
+}
+export function addClassBlock(nickname: string, block: ClassBlockInput) {
+  return requestJson<{ block: ClassBlockDto }>("/api/timetable/blocks", jsonPost({ nickname, ...block }));
+}
+export function deleteClassBlock(nickname: string, id: number) {
+  return requestJson<{ ok: true }>(`/api/timetable/blocks/${id}`, jsonPost({ nickname }, "DELETE"));
+}
+export function getCalendarExport(nickname: string) {
+  return requestJson<{ url: string | null }>(`/api/calendar/export?${q(nickname)}`);
+}
+export function rotateCalendarExport(nickname: string) {
+  return requestJson<{ url: string }>("/api/calendar/export", jsonPost({ nickname }));
+}
 export function ingestMail(nickname: string, input: { petId: number; text: string; from?: string }) {
   return requestJson<{ drafts: DraftDto[] }>("/api/ingest/mail", jsonPost({ nickname, ...input }));
 }
+export type ConnectorStatusDto = import("./connectors/hub").ConnectorStatus;
+export type CaptureResultDto = import("./connectors/hub").CaptureResult;
+export type StudyProfileDto = import("./study/profile").StudyProfile;
+export type StudyProfileViewDto = {
+  profile: StudyProfileDto | null;
+  mode: import("./study/profile").StudyMode;
+  recommendedMinutes: number;
+};
+export type FocusRewardDto = import("./study/session").FocusReward;
+
+export function getConnectorStatus(nickname: string) {
+  return requestJson<{ status: ConnectorStatusDto }>(`/api/connectors/status?${q(nickname)}`);
+}
+export function captureText(nickname: string, petId: number, text: string) {
+  return requestJson<{ capture: CaptureResultDto }>("/api/connectors/capture", jsonPost({ nickname, petId, text }));
+}
+export function getStudyProfile(nickname: string, petId: number) {
+  return requestJson<StudyProfileViewDto>(`/api/study/profile?${q(nickname)}&petId=${petId}`);
+}
+export function saveStudyProfile(nickname: string, petId: number, profile: StudyProfileDto) {
+  return requestJson<StudyProfileViewDto>("/api/study/profile", jsonPost({ nickname, petId, profile }, "PUT"));
+}
+export function startFocusSession(nickname: string, taskId: number, durationMin: number) {
+  return requestJson<{ reward: FocusRewardDto }>("/api/study/session", jsonPost({ nickname, taskId, durationMin }));
+}
+
 export function listDrafts(nickname: string) {
   return requestJson<{ drafts: DraftDto[] }>(`/api/ingest/drafts?${q(nickname)}&status=pending`);
 }

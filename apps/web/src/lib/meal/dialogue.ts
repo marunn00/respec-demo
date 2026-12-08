@@ -218,7 +218,7 @@ export async function runMealDialogueTurn(params: {
     if (answer) return { intent: "meal_info", reply: answer, factBadge: "음식 정보", source: "template" };
   }
   const note = chat.data.memoryNote;
-  if (note && !checkRisk(note.content).risk && !BODY_TALK_RE.test(note.content)) {
+  if (note && note.key !== "study_profile" && !checkRisk(note.content).risk && !BODY_TALK_RE.test(note.content)) {
     await prisma.petMemory.upsert({
       where: { petId_key: { petId, key: note.key } },
       create: { petId, key: note.key, content: note.content, importance: 1 },

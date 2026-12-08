@@ -6,6 +6,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { MeetingPoll, MeetingResponse } from "@prisma/client";
 import { prisma } from "../db";
 import { now } from "../life/clock";
+import { classBlockIntervals } from "../timetable/busy";
 import { ApiError } from "../users";
 import {
   candidateLine,
@@ -37,7 +38,7 @@ const PENDING = "null";
 const MAX_PARTICIPANTS = 20;
 const MAX_RESPONDERS = 30;
 
-/** Busy time of an app user: startAt blocks of open tasks and confirmed meetings (never titles). */
+/** Busy time of an app user: class blocks, startAt blocks of open tasks and confirmed meetings (never titles). */
 export async function busyIntervalsOf(userId: number, opts: { excludeTaskId?: number } = {}): Promise<Interval[]> {
   const [tasks, owned, joined] = await Promise.all([
     prisma.task.findMany({ where: { pet: { userId }, status: "todo", startAt: { not: null }, ...(opts.excludeTaskId ? { id: { not: opts.excludeTaskId } } : {}) }, select: { startAt: true } }),
@@ -47,6 +48,7 @@ export async function busyIntervalsOf(userId: number, opts: { excludeTaskId?: nu
   const joinedIds = joined.map(j => j.pollId);
   const others = joinedIds.length ? await prisma.meetingPoll.findMany({ where: { id: { in: joinedIds }, status: "confirmed", confirmedStart: { not: null }, NOT: { userId } } }) : [];
   const out: Interval[] = tasks.map(t => ({ start: t.startAt!, end: new Date(t.startAt!.getTime() + TASK_BLOCK_MIN * 60_000) }));
+  out.push(...(await classBlockIntervals(userId, now())));
   for (const p of [...owned, ...others]) out.push({ start: p.confirmedStart!, end: new Date(p.confirmedStart!.getTime() + p.durationMin * 60_000) });
   return out;
 }

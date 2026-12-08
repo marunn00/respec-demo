@@ -51,7 +51,7 @@ import { guessSlot, MealDraftCard, type MealDraftSubmit } from "./MealDraftCard"
 import { BirthdayCard, MealProfileCard } from "./InlineCards";
 import { QuickChips, type QuickChip } from "./QuickChips";
 import { ReasonSheet } from "./ReasonSheet";
-import { actOnCommitment, fetchPetCommitments } from "./v4AgentApi";
+import { actOnCommitment, fetchPetCommitments, uploadChatPhoto } from "./v4AgentApi";
 import styles from "./agentUi.module.css";
 import roomStyles from "./room.module.css";
 import { ChatRoomBoard } from "./ChatRoomBoard";
@@ -165,6 +165,7 @@ export function ChatThread({
   );
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const chatPhotoRef = useRef<HTMLInputElement | null>(null);
   const photos = useRef<Record<string, File>>({});
   const stickToBottom = useRef(true);
   const autoDone = useRef(false);
@@ -886,6 +887,31 @@ export function ChatThread({
     }
   };
 
+  const onChatPhoto = async (picked: File | null) => {
+    if (!picked || !nickname || sending) return;
+    stickToBottom.current = true;
+    const caption = input.trim();
+    setInput("");
+    setLiveSuggestions([]);
+    const file = await shrinkPhoto(picked);
+    const t = new Date();
+    setItems((prev) => [
+      ...prev,
+      { key: `cp${t.getTime()}`, role: "user", text: caption, photoUrl: URL.createObjectURL(file), createdAt: t.toISOString(), isProactive: false },
+    ]);
+    setSending(true);
+    try {
+      const res = await uploadChatPhoto(nickname, petId, file, caption);
+      setItems((prev) => appendDialogueResult(prev, res));
+      setLiveSuggestions(suggestionsFromServer(res.suggestions));
+      void session.refreshInbox();
+    } catch (err) {
+      toast.show(formatApiError(err), "error");
+    } finally {
+      setSending(false);
+    }
+  };
+
   const saveDraft = async (key: string, submit: MealDraftSubmit) => {
     if (!nickname) return;
     try {
@@ -985,6 +1011,9 @@ export function ChatThread({
     chips.push({ key: "outfit", label: "뭐 입을까", icon: "shirt", onClick: () => void send("오늘 뭐 입고 나가면 좋을까?") });
   } else {
     chips.push({ key: "goal", label: "오늘 할 일", icon: "list", onClick: () => sheets.openPanel("goal", petId) });
+  }
+  if (pet && !meal) {
+    chips.push({ key: "chatPhoto", label: "사진 올리기", icon: "camera", onClick: () => chatPhotoRef.current?.click(), disabled: sending || !online });
   }
   if (pet) {
     chips.push({ key: "growth", label: "성장", icon: "star", onClick: () => sheets.openPanel("evolution", petId) });
@@ -1304,6 +1333,17 @@ export function ChatThread({
             const f = e.target.files?.[0] ?? null;
             e.target.value = "";
             void onPhoto(f);
+          }}
+        />
+        <input
+          ref={chatPhotoRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0] ?? null;
+            e.target.value = "";
+            void onChatPhoto(f);
           }}
         />
       </div>
