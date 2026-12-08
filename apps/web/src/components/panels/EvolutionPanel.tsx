@@ -16,6 +16,7 @@ import type {
 import type { PetSummary } from "@/lib/pets";
 import type { AnimState, Rarity } from "@/lib/types";
 import type { VfxKind } from "@/scene/petBillboard";
+import { josa } from "@/components/shell/josa";
 import { PixelIcon } from "../hud/PixelIcon";
 
 export function computeEvolutionProgressPercent(
@@ -237,10 +238,13 @@ export function EvolutionPanel({
       setHistory(res.evolutionHistory);
       setPreviewAnim("happy");
       onTriggerVfx(pet.id, "evolve");
+      const arch = res.evolutionLog.archetype;
+      const trimmedArch = arch.trim();
+      const ro = trimmedArch ? josa(trimmedArch, "으로/로").slice(trimmedArch.length) : "로";
       onShowBubble({
         petId: pet.id,
         petName: res.pet.name,
-        text: `Form ${res.evolutionLog.toStage} "${res.evolutionLog.archetype}"(으)로 진화했어! 앞으로도 함께 성장하자!`,
+        text: `Form ${res.evolutionLog.toStage} "${arch}"${ro} 진화했어! 앞으로도 함께 성장하자!`,
         factBadge: `${RARITY_LABELS[res.evolutionLog.rarity]} 진화!`,
         isThinking: false,
         isProactive: false,

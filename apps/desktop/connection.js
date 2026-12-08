@@ -1,5 +1,8 @@
-const DEFAULT_SERVER_URL = "http://localhost:3000";
+// Demo origin (tailnet only, served via `tailscale serve`). Overridable on the
+// connect screen (persisted in config.json) or with RESPEC_SERVER_URL for dev.
+const DEFAULT_SERVER_URL = "https://macbookair-1.tail0934b6.ts.net";
 const CHAT_TIMEOUT_MS = 10500;
+const ROUTINE_SLOTS = ["sleep", "wake", "morning", "meal", "rest", "evening"];
 
 function normalizeServerUrl(rawUrl) {
   const trimmed = typeof rawUrl === "string" ? rawUrl.trim() : "";
@@ -152,7 +155,7 @@ function createSseClient(opts = {}) {
     activeController = controller;
     const streamUrl = `${serverUrl}/api/events/stream?nickname=${encodeURIComponent(
       nickname
-    )}`;
+    )}&client=desktop`;
 
     try {
       const response = await fetchImpl(streamUrl, {
@@ -257,28 +260,16 @@ function shouldRestorePetOnConnect(cfg, target) {
   );
 }
 
-/**
- * Sends a quick chat message to `/api/pets/${petId}/chat` with a timeout budget
- * aligned to the web client, distinguishing AbortError timeouts from failures.
- */
-async function sendPetChatRequest({
-  serverUrl,
-  petId,
-  nickname,
-  message,
-  fetchImpl = globalThis.fetch,
-  timeoutMs = CHAT_TIMEOUT_MS,
-}) {
-  const base = normalizeServerUrl(serverUrl);
+async function postChatJson({ url, body, fetchImpl, timeoutMs }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const res = await fetchImpl(`${base}/api/pets/${petId}/chat`, {
+    const res = await fetchImpl(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
-      body: JSON.stringify({ nickname, message }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
     let data = null;
@@ -311,7 +302,7 @@ async function sendPetChatRequest({
       return {
         ok: true,
         timedOut: true,
-        reply: "응답이 조금 늦네! 천천히 같이 하자 💪",
+        reply: "응답이 조금 늦네! 천천히 같이 하자.",
       };
     }
     return {
@@ -325,12 +316,272 @@ async function sendPetChatRequest({
   }
 }
 
+/**
+ * Sends a quick chat message to `/api/pets/${petId}/chat` with a timeout budget
+ * aligned to the web client, distinguishing AbortError timeouts from failures.
+ */
+async function sendPetChatRequest({
+  serverUrl,
+  petId,
+  nickname,
+  message,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = CHAT_TIMEOUT_MS,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  return postChatJson({
+    url: `${base}/api/pets/${petId}/chat`,
+    body: { nickname, message },
+    fetchImpl,
+    timeoutMs,
+  });
+}
+
+/**
+ * Sends an A2UI card, home board/tool, or plain-reply chip action to `/api/pets/${petId}/chat/action`.
+ * Home board/tool actions include `surfaceId` and omit `messageId`; plain-reply chips include `messageId` and omit `surfaceId`.
+ */
+async function sendPetChatActionRequest({
+  serverUrl,
+  petId,
+  nickname,
+  messageId,
+  surfaceId,
+  action,
+  data,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = CHAT_TIMEOUT_MS,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const sid = typeof surfaceId === "string" ? surfaceId.trim() : "";
+  const mid = Number(messageId);
+  const body = { nickname, action };
+  if (Number.isInteger(mid) && mid > 0) {
+    body.messageId = mid;
+  }
+  if (sid) {
+    body.surfaceId = sid;
+  }
+  if (data && typeof data === "object") {
+    body.data = data;
+  }
+  return postChatJson({
+    url: `${base}/api/pets/${petId}/chat/action`,
+    body,
+    fetchImpl,
+    timeoutMs,
+  });
+}
+
+/** Fetches the pet-specific v4.3 room board & tool tray via `GET /api/pets/[id]/chat/home`. */
+async function fetchChatRoomHome({
+  serverUrl,
+  petId,
+  nickname,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(
+      `${base}/api/pets/${petId}/chat/home?nickname=${encodeURIComponent(nickname || "")}`,
+      { cache: "no-store", signal: controller.signal }
+    );
+    const data = res ? await res.json().catch(() => null) : null;
+    if (!res || !res.ok || !data || data.ok === false || !data.home) {
+      return { ok: false, home: null, status: res ? res.status : 0, error: (data && data.error) || `http_${res ? res.status : 0}` };
+    }
+    return { ok: true, home: data.home };
+  } catch (err) {
+    return { ok: false, home: null, status: 0, error: err && err.message ? err.message : "network_error" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Searches foods via `GET /api/foods/search` (falling back to `/api/pets/[id]/meal/foods` on 404). */
+async function searchFoodsRequest({
+  serverUrl,
+  petId,
+  nickname,
+  query = "",
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const normalizeRows = (rows) =>
+    Array.isArray(rows)
+      ? rows
+          .filter((r) => r && typeof r.code === "string" && typeof r.name === "string")
+          .map((r) => ({
+            code: r.code,
+            name: r.name,
+            servingLabel:
+              typeof r.servingLabel === "string" && r.servingLabel
+                ? r.servingLabel
+                : typeof r.servingG === "number"
+                  ? `1인분 ${r.servingG}g`
+                  : "1인분",
+          }))
+      : [];
+  try {
+    const res = await fetchImpl(
+      `${base}/api/foods/search?nickname=${encodeURIComponent(nickname || "")}&q=${encodeURIComponent(query)}`,
+      { cache: "no-store", signal: controller.signal }
+    );
+    if (res && res.status === 404 && Number(petId) > 0) {
+      const legacy = await fetchImpl(
+        `${base}/api/pets/${petId}/meal/foods?nickname=${encodeURIComponent(nickname || "")}&q=${encodeURIComponent(query)}`,
+        { cache: "no-store", signal: controller.signal }
+      );
+      const legacyData = legacy ? await legacy.json().catch(() => null) : null;
+      if (legacy && legacy.ok && legacyData) {
+        return { ok: true, items: normalizeRows(legacyData.foods || legacyData.items) };
+      }
+      return { ok: false, items: [], error: `http_${legacy ? legacy.status : 0}` };
+    }
+    const data = res ? await res.json().catch(() => null) : null;
+    if (!res || !res.ok || !data || data.ok === false) {
+      return { ok: false, items: [], error: (data && data.error) || `http_${res ? res.status : 0}` };
+    }
+    return { ok: true, items: normalizeRows(data.items || data.foods) };
+  } catch (err) {
+    return { ok: false, items: [], error: err && err.message ? err.message : "network_error" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const VALID_SAJU_TABS = new Set(["today", "chart", "daewoon", "period", "compat"]);
+
+/** Builds the target web URL for `open_sheet` actions triggered from the Mac chat popover. */
+function buildSheetQueryUrl(serverUrl, context, defaultPetId) {
+  const base = normalizeServerUrl(serverUrl);
+  const ctx = context && typeof context === "object" ? context : {};
+  const sheet = typeof ctx.sheet === "string" ? ctx.sheet.trim().toLowerCase() : "";
+  const rawPetId = Number(ctx.petId);
+  const petId =
+    Number.isInteger(rawPetId) && rawPetId > 0
+      ? rawPetId
+      : Number.isInteger(Number(defaultPetId)) && Number(defaultPetId) > 0
+        ? Number(defaultPetId)
+        : null;
+
+  switch (sheet) {
+    case "saju":
+    case "life": {
+      const tab = VALID_SAJU_TABS.has(String(ctx.tab || "today")) ? String(ctx.tab) : "today";
+      return `${base}/home?saju=${encodeURIComponent(tab)}${petId ? `&pet=${petId}` : ""}`;
+    }
+    case "weather":
+      return `${base}/home?weather=1`;
+    case "meal":
+    case "goal":
+    case "evolution":
+    case "shop":
+      return `${base}/home?panel=${encodeURIComponent(sheet)}${petId ? `&pet=${petId}` : ""}${ctx.mode ? `&mode=${encodeURIComponent(String(ctx.mode))}` : ""}`;
+    case "growth":
+      return `${base}/home?panel=evolution${petId ? `&pet=${petId}` : ""}`;
+    case "today":
+      return `${base}/home?today=1`;
+    case "pet":
+      return petId ? `${base}/home?pet=${petId}` : `${base}/home`;
+    case "chat":
+      return petId ? `${base}/home?chat=${petId}` : `${base}/home`;
+    case "collection":
+      return `${base}/home?collection=1`;
+    case "gift": {
+      const giftId = Number(ctx.giftId);
+      return `${base}/home?gift=${Number.isInteger(giftId) && giftId > 0 ? giftId : 1}`;
+    }
+    case "records":
+      return `${base}/records${petId ? `?pet=${petId}` : ""}`;
+    default:
+      return `${base}/home`;
+  }
+}
+
+/**
+ * Startup server URL: RESPEC_SERVER_URL (dev/testing, not persisted) wins over
+ * the URL saved from the connect screen, which wins over the demo default.
+ */
+function resolveInitialServerUrl({ envUrl, savedUrl } = {}) {
+  if (typeof envUrl === "string" && envUrl.trim()) return normalizeServerUrl(envUrl);
+  return normalizeServerUrl(savedUrl);
+}
+
+/**
+ * Loads chat history via GET /api/pets/[id]/chat and keeps the last `limit`
+ * messages (server returns oldest-first).
+ */
+async function fetchChatHistory({
+  serverUrl,
+  petId,
+  nickname,
+  limit = 5,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+}) {
+  const base = normalizeServerUrl(serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(
+      `${base}/api/pets/${petId}/chat?nickname=${encodeURIComponent(nickname || "")}`,
+      { cache: "no-store", signal: controller.signal }
+    );
+    const data = res ? await res.json().catch(() => null) : null;
+    if (!res || !res.ok || !data || data.ok === false || !Array.isArray(data.messages)) {
+      return { ok: false, messages: [], error: (data && data.error) || `http_${res ? res.status : 0}` };
+    }
+    const n = Math.max(1, Number(limit) || 5);
+    return {
+      ok: true,
+      messages: data.messages.slice(-n),
+      ...(Array.isArray(data.suggestions) ? { suggestions: data.suggestions } : {}),
+    };
+  } catch (err) {
+    return { ok: false, messages: [], error: err && err.message ? err.message : "network_error" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Pulls routineSlot out of a life_state_changed event (flat payload, nested
+ * PetLifeStateDto under payload.state, or a bare `{ state }`).
+ */
+function extractRoutineSlot(event) {
+  if (!event || typeof event !== "object") return null;
+  const payload = event.payload && typeof event.payload === "object" ? event.payload : event;
+  const candidates = [
+    payload.routineSlot,
+    payload.state && payload.state.routineSlot,
+    event.state && event.state.routineSlot,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && ROUTINE_SLOTS.includes(c)) return c;
+  }
+  return null;
+}
+
 module.exports = {
   DEFAULT_SERVER_URL,
   CHAT_TIMEOUT_MS,
   normalizeServerUrl,
+  resolveInitialServerUrl,
+  fetchChatHistory,
+  fetchChatRoomHome,
+  searchFoodsRequest,
+  extractRoutineSlot,
   resolveStartupTarget,
   createSseClient,
   shouldRestorePetOnConnect,
   sendPetChatRequest,
+  sendPetChatActionRequest,
+  buildSheetQueryUrl,
 };

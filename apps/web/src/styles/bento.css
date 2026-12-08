@@ -1,0 +1,524 @@
+/* Sea-glass chrome polish, desktop bento, two-column inbox, view transitions. */
+
+/* ---------- glass surfaces over the world ---------- */
+.rs-tabbar,
+.rs-todaycard,
+.rs-icon-btn--glass,
+.rs-pill-btn,
+.rs-room__title,
+.rs-room__mood,
+.rs-room__plan,
+.rs-room__dock,
+.rs-notice {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: var(--glass-edge), var(--shadow-2);
+}
+.rs-tabbar {
+  box-shadow: var(--glass-edge);
+}
+.rs-icon-btn--soft {
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+/* active tab: ink icon + a small lantern light under it (the one bold accent) */
+.rs-tab__icon::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 8px 2px color-mix(in srgb, var(--accent) 60%, transparent);
+  transform: translateX(-50%) scale(0);
+  transition: transform 220ms var(--ease-out);
+}
+.rs-tab.is-active .rs-tab__icon::after {
+  transform: translateX(-50%) scale(1);
+}
+.rs-tab {
+  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+.rs-tab__label {
+  margin-top: 7px;
+}
+.rs-tab__icon::after {
+  bottom: -6px;
+}
+.rs-split__list .rs-prompt-card {
+  flex-wrap: wrap;
+}
+.rs-split__list .rs-prompt-card__text {
+  flex: 1 1 160px;
+}
+.rs-prompt-card__text {
+  min-width: 0;
+}
+
+/* type: balanced headings, tabular numbers */
+.rs-root h1,
+.rs-root h2,
+.rs-root h3 {
+  text-wrap: balance;
+}
+.rs-root p {
+  text-wrap: pretty;
+}
+.rs-page-head h1 {
+  font-size: var(--fs-28);
+  font-weight: 760;
+  letter-spacing: -0.04em;
+}
+.rs-root time,
+.rs-badge,
+.rs-dm__time,
+.rs-meter__num {
+  font-variant-numeric: tabular-nums;
+}
+.rs-root {
+  touch-action: manipulation;
+}
+
+/* buttons: crisper hierarchy */
+.rs-btn {
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) ease, filter var(--dur-fast) ease,
+    opacity var(--dur-fast) ease;
+}
+.rs-btn--primary {
+  /* v5: one button shape, a 2px darker bottom edge instead of a glow */
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--ink) 28%, transparent);
+}
+.rs-root[data-time="night"] .rs-btn--primary {
+  color: var(--on-brand);
+}
+.rs-btn--primary:disabled,
+.rs-root[data-time="night"] .rs-btn--primary:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+  box-shadow: none;
+}
+.rs-badge--amber,
+.rs-tab__badge {
+  background: var(--accent);
+  color: #3a2602;
+}
+
+/* cards & radii hierarchy: chips 10, cards 16, panels 22, sheets 28 */
+.rs-chip {
+  border-radius: var(--r-xs);
+}
+.rs-today,
+.rs-todaycard,
+.rs-meal,
+.rs-type-card {
+  border-radius: var(--r-sm);
+}
+.rs-todaycard {
+  border-radius: 20px;
+}
+.rs-group,
+.rs-card,
+.rs-profile,
+.rs-ring-card {
+  border-radius: var(--r-md);
+}
+
+/* ---------- desktop bento (home panel) ---------- */
+.rs-bento {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 18px 22px;
+}
+.rs-bento__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+}
+.rs-bento__head h1 {
+  margin: 0;
+  font-size: var(--fs-24);
+  font-weight: 760;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+.rs-bento__head p {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 0;
+  font-size: var(--fs-13);
+  color: var(--muted);
+  font-weight: 550;
+}
+.rs-bento__today .rs-todaycard {
+  box-shadow: var(--shadow-1);
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.rs-bento__pets {
+  display: grid;
+  gap: 10px;
+}
+.rs-bento__pet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  position: relative;
+  overflow: hidden;
+}
+.rs-bento__pet-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  min-width: 0;
+}
+.rs-bento__pet-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.rs-bento__pet-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.rs-bento__pet-name strong {
+  font-size: 16px;
+  font-weight: 400;
+}
+.rs-bento__pet-name small {
+  font-size: var(--fs-12);
+  color: var(--muted);
+  font-weight: 600;
+}
+.rs-bento__pet-doing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+  font-weight: 550;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rs-bento__pet-doing em {
+  font-style: normal;
+  color: var(--muted);
+  font-weight: 500;
+}
+.rs-bento__pet-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rs-bento__next {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  color: var(--accent-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rs-bento__news {
+  padding: 12px 6px 6px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.rs-bento__section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 8px 4px;
+}
+.rs-bento__section-head h2 {
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 720;
+}
+.rs-bento__news ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rs-bento__news-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 14px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--dur-fast) ease;
+}
+.rs-bento__news-row:hover {
+  background: var(--surface-2);
+}
+.rs-bento__news-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rs-bento__news-text strong {
+  font-size: 13px;
+  font-weight: 400;
+}
+.rs-bento__news-text span {
+  font-size: var(--fs-13);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rs-bento__news-row.is-unread .rs-bento__news-text span {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rs-bento__news-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: var(--fs-12);
+  color: var(--faint);
+  font-style: normal;
+}
+.rs-bento__news-meta i {
+  font-style: normal;
+}
+
+/* ---------- two-column inbox ---------- */
+.rs-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 300px 1fr;
+}
+.rs-split__list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+.rs-split__list > .rs-scroll {
+  padding-left: 14px;
+  padding-right: 14px;
+}
+.rs-split__list .rs-dm-list {
+  margin: 0 -6px;
+}
+.rs-split__list .rs-dm {
+  padding: 10px 8px;
+}
+.rs-split__thread {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rs-split__thread .rs-thread-page {
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+}
+.rs-split__empty {
+  margin: auto;
+}
+.rs-dm.is-active {
+  background: var(--brand-soft);
+}
+.rs-dm.is-active:hover {
+  background: var(--brand-soft);
+}
+
+/* ---------- view transitions (tab / list → thread) ---------- */
+.rs-shell[data-vt] .rs-page {
+  animation: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+::view-transition-old(root) {
+  animation-name: rs-vt-out;
+}
+::view-transition-new(root) {
+  animation-name: rs-vt-in;
+}
+html[data-vt="back"]::view-transition-new(root) {
+  animation-name: rs-vt-in-back;
+}
+@keyframes rs-vt-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes rs-vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes rs-vt-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+::view-transition-group(*) {
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+.rs-day.is-selected {
+  color: color-mix(in srgb, var(--surface) 72%, var(--ink));
+}
+.rs-ring__track {
+  stroke: var(--line-2);
+}
+.rs-todaycard__text {
+  text-wrap: balance;
+}
+
+/* skip link (a11y) */
+.rs-skip {
+  position: fixed;
+  left: 12px;
+  top: -60px;
+  z-index: 200;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 650;
+  text-decoration: none;
+  transition: top 160ms var(--ease-out);
+}
+.rs-skip:focus-visible {
+  top: 12px;
+}
+#rs-main:focus {
+  outline: none;
+}
+
+/* A side sheet opened over the world sits exactly on top of the home bento panel; the glass is
+   translucent, so hide the bento underneath while any sheet is open (no "토요일 / +" bleed-through). */
+@media (min-width: 1024px) {
+  .rs-shell[data-route="home"]:has(.rs-overlay:not(:empty)) .rs-bento {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
+
+/* ───── v5: pet tiles = one mood word, what it's doing, the next plan; no meters ───── */
+/* v5.1: one status card per pet: who / doing / thought, a pip gauge line, the next plan */
+.rs-bento__pets { gap: 8px; }
+.rs-bento__pet,
+.rs-bento .rs-bento__pet {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.rs-bento__pet-top { display: flex; align-items: flex-start; gap: 8px; }
+.rs-bento__pet-top .rs-bento__pet-main { flex: 1 1 auto; align-items: center; }
+.rs-bento__pet-name small { color: var(--muted); }
+.rs-bento__pet-name .rs-bento__mood { margin-left: auto; color: var(--pet-color); }
+.rs-bento__pet-doing { display: inline-flex; align-items: center; gap: 6px; }
+.rs-bento__thought { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-bento__needs { padding-top: 12px; border-top: 1px solid var(--line); }
+.rs-bento__pet-main { flex: 1 1 auto; align-items: flex-start; }
+.rs-bento__pet-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rs-bento__pet-name { display: flex; align-items: baseline; gap: 8px; }
+.rs-bento__mood { color: var(--pet-color); font-weight: 650; }
+.rs-bento__pet-doing { color: var(--ink-2); font-size: var(--fs-13); }
+.rs-bento__left { font-style: normal; color: var(--muted); margin-left: 6px; }
+.rs-bento__next { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--muted); }
+.rs-bento__talk {
+  flex: none;
+  align-self: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 650;
+  cursor: pointer;
+}
+.rs-bento__talk:hover { background: var(--surface-2); color: var(--ink); }
+.rs-bento__talk:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rs-bento__desktop {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+}
+.rs-bento__desktop:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+.rs-bento__desktop.is-on {
+  border-color: color-mix(in srgb, var(--pet-color) 48%, transparent);
+  background: color-mix(in srgb, var(--pet-color) 14%, transparent);
+  color: var(--pet-color);
+}
+.rs-bento__desktop:disabled { opacity: 0.55; cursor: progress; }
+.rs-bento__desktop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rs-bento__pet-top .rs-bento__pet-text { flex: 1 1 auto; }
+.rs-bento__pet .rs-activity__pulse { background: var(--pet-color); }
+
+/* While decorating, the home column, its handle and pill step aside so nothing peeks behind the drawer. */
+.rs-root:has([aria-label="꾸미기 스튜디오"]:not([data-hidden="true"])) .rs-column,
+.rs-root:has([aria-label="꾸미기 스튜디오"]:not([data-hidden="true"])) .rs-panel-handle,
+.rs-root:has([aria-label="꾸미기 스튜디오"]:not([data-hidden="true"])) .rs-panel-pill {
+  visibility: hidden;
+}

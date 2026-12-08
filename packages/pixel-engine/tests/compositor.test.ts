@@ -9,7 +9,7 @@ import {
   type PetWearables,
 } from "../src";
 
-const SPECIES = ["fox", "cat", "owl", "dragon", "shiba", "spirit", "lumi"] as const;
+const SPECIES = ["fox", "cat", "owl", "dragon", "shiba", "spirit"] as const;
 const FORMS = [1, 2, 3] as const;
 const RARITIES = ["common", "rare", "epic", "shiny"] as const;
 const ANIM_STATES: Record<AnimState, number> = {
@@ -218,15 +218,18 @@ describe("pixel-engine compositor", () => {
       expect(countByteDiffs(base, buf)).toBeGreaterThan(12);
     }
 
+    // v4 chibi bodies fully occlude tail extras from the front; they read from the side.
+    const sideBase = composePetFrame(baseGenome, NO_WEARABLES, "idle", 0, "right");
     for (const tailBack of ["tail_2", "tail_3", "ribbon_1", "ribbon_2", "ribbon_3"]) {
       const buf = composePetFrame(
         { ...baseGenome, traits: { ...baseGenome.traits, tailBack } },
         NO_WEARABLES,
         "idle",
-        0
+        0,
+        "right"
       );
       assertBinaryAlphaAndNonEmpty(buf);
-      expect(countByteDiffs(base, buf)).toBeGreaterThan(8);
+      expect(countByteDiffs(sideBase, buf)).toBeGreaterThan(8);
     }
 
     for (const auraWing of ["wing_1", "wing_2", "wing_3"]) {
@@ -424,5 +427,62 @@ describe("pixel-engine compositor", () => {
     const urlBack = createPetSpriteDataUrl(foxGenome, NO_WEARABLES, "idle", 0, 1, "back");
     const urlLeft = createPetSpriteDataUrl(foxGenome, NO_WEARABLES, "idle", 0, 1, "left");
     expect(urlBack).not.toBe(urlLeft);
+  });
+});
+
+const ALL_SPECIES = [
+  "panda",
+  "deer",
+  "penguin",
+  "koala",
+  "axolotl",
+  "fox",
+  "cat",
+  "redpanda",
+  "tiger",
+  "puppy",
+  "spirit",
+  "owl",
+  "dragon",
+  "shiba",
+] as const;
+
+describe("pixel-engine v4 species", () => {
+  it.each(ALL_SPECIES)("renders %s forms 1-3 in 4 facings with binary alpha", (species) => {
+    const facings = ["front", "back", "left", "right"] as const;
+    const states: AnimState[] = ["idle", "walk", "talk", "happy", "rest"];
+    for (const formStage of FORMS) {
+      for (const facing of facings) {
+        for (const state of states) {
+          const buf = composePetFrame(
+            {
+              species: species as PetGenome["species"],
+              formStage,
+              paletteId: "default",
+              rarity: "common",
+              traits: {
+                headGear: "none",
+                tailBack: "tail_1",
+                auraWing: "none",
+                eyes: "default",
+                effect: "none",
+              },
+              archetype: "기본",
+            },
+            NO_WEARABLES,
+            state,
+            0,
+            facing
+          );
+          expect(buf.length).toBe(64 * 64 * 4);
+          let opaque = 0;
+          for (let i = 3; i < buf.length; i += 4) {
+            if (buf[i] !== 0 && buf[i] !== 255) throw new Error(`non-binary alpha ${buf[i]}`);
+            if (buf[i] === 255) opaque++;
+          }
+          expect(opaque).toBeGreaterThanOrEqual(300);
+        }
+      }
+    }
   });
 });

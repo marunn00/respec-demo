@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { prisma, runSqliteTx } from "../db";
+import { now as clockNow, kstDateKey, shiftKstDate } from "../life/clock";
+import { computeDailyFortune } from "../saju";
+import { persistDialogue } from "../chat/messages";
+import { buildReplySurface } from "../chat/surfaces/reply";
+import { readSurface, surfaceFields } from "../chat/surfaces/store";
+import { recallMemories } from "../life/memory";
 import { publishUserEvent } from "../events";
 import { createLifeReading, type LifeReadingOutcome } from "../life";
 import { getUserPet, serializePet, type PetSummary } from "../pets";
@@ -11,18 +17,6 @@ import {
   type DailyFortuneSummary,
   type SajuProfile,
 } from "../sajuMeta";
-import {
-  evaluateReward as evaluatePetCareReward,
-  preSafetyCheck as detectPetEmergency,
-} from "@respec/domain-pet-care";
-import {
-  buildEmergencyVetMapUrl,
-  DEFAULT_SEOUL_COORDS,
-} from "@respec/open-connectors";
-import type { DomainEvent } from "@respec/feature-contract";
-import { pickCompanionOpening } from "../ambient";
-import { encodeChatPhotoContent } from "../chatPhoto";
-import { computeLevelFromXp } from "../pets";
 import { checkRisk, fixedSafetyMessage, sanitizeReply, validateDietSafety } from "../safety";
 import {
   completeTaskWithProof,
@@ -30,10 +24,19 @@ import {
   serializeTask,
   type TaskSummary,
 } from "../tasks";
-import type { DialogueChip, TimePeriod } from "../types";
+import type { TimePeriod } from "../types";
 import { ApiError } from "../users";
+import type { AgentReasonFields, ChatSurfaceDto, ChatSuggestionDto } from "../contracts";
 import { callLlmJson, type ChatTurn, type LlmCallConfig, type LlmSource } from "./client";
-import { buildDomainChatContext } from "./domainContext";
+import { extractMemoryFact, judgeCompletion, type CompletionJudgment, type MemoryFact } from "./judge";
+import { PET_VOICE_RULE, PET_VOICE_RULE_SHORT, tamePetText, toBanmal } from "./voice";
+import { cellOf, readCachedWeather } from "../weather/service";
+import { isWeatherQuestion, weatherAnswer, weatherCard } from "../weather/petCopy";
+import { futureWeatherReply } from "../chat/surfaces/room";
+import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../life/sajuVoice";
+import type { MealDraft } from "../meal/ai";
+import { runMealDialogueTurn } from "../meal/dialogue";
+import { recordMealSignal } from "../meal/service";
 import {
   adjustTemplateGoalPlan,
   buildTemplateDialogueReply,
@@ -61,55 +64,37 @@ function stripBubbleEmojis(raw: string): string {
 }
 
 function sanitizePetBubbleReply(raw: string): string {
-  return sanitizeReply(stripBubbleEmojis(raw));
+  return tamePetText(sanitizeReply(toBanmal(stripBubbleEmojis(raw))));
 }
 
+
 /**
- * Formats a verified server-computed Saju/Love reading into a warm, everyday-language pet reply
- * without technical jargon while keeping exact facts and opening guidance to the [라이프] report.
+ * Pet-voice answer from a verified, server-computed reading (QA P1-4): answers the question
+ * directly in short 반말 — no jargon, no score numbers, no pointer to another screen.
  */
 export function formatDialogueLifeReadingReply(
-  reading: LifeReadingOutcome
+  reading: LifeReadingOutcome,
+  question = ""
 ): string {
   const { saju, dailyFortune, compatibility } = reading;
-  const yongTip = ELEMENT_ACTION_TIPS[saju.yongshin];
-  const yongEasy = ELEMENT_EASY_LABELS[saju.yongshin];
-  const yongHint = ELEMENT_TRAIT_HINTS[saju.yongshin];
-
   if (reading.reading.kind === "saju") {
-    const todayPart = dailyFortune
-      ? ` 오늘은 '${dailyFortune.theme}' 기운이 잘 맞으니 ${yongTip} 같은 루틴부터 챙겨보면 어때?`
-      : ` 오늘은 나를 도와주는 ${yongHint}(${yongEasy}) 기운으로 ${yongTip}를 해보면 컨디션이 살아나!`;
-    return `${saju.dayPillar} 기운을 타고난 너는 '${saju.dayMasterProfile.title}' 타입이야!${todayPart} 자세한 풀이랑 추천 행동은 [라이프] 리포트 창에 보기 쉽게 정리해 뒀어!`;
+    // "내일/모레 운세" answers for that day, computed by the same engine (not today's reading).
+    const ahead = /모레/.test(question) ? 2 : /(내일|낼)/.test(question) ? 1 : 0;
+    if (ahead > 0) {
+      const day = shiftKstDate(kstDateKey(clockNow()), ahead);
+      const f = computeDailyFortune(saju as Parameters<typeof computeDailyFortune>[0], day);
+      return sajuAnswer(saju, f, question, clockNow(), ahead === 2 ? "모레" : "내일");
+    }
+    return sajuAnswer(saju, dailyFortune, question, clockNow());
   }
-
-  const score = compatibility?.score ?? 72;
-  const label = reading.reading.targetName
-    ? `${reading.reading.targetName}님과의 `
-    : "";
+  const who = reading.reading.targetName ? `${reading.reading.targetName}랑은 ` : "";
   const synergyEasy =
     compatibility && compatibility.synergyElements.length > 0
       ? compatibility.synergyElements.map((e) => ELEMENT_EASY_LABELS[e]).join("·")
       : ELEMENT_EASY_LABELS[saju.dominant];
-
-  return `${saju.dayPillar} 흐름 기준으로 보면 ${label}인연 리듬은 ${score}점이야! ${synergyEasy} 기운이 잘 통하는 편이니 ${yongTip}처럼 가볍게 여유를 나누면 더 좋아져. 자세한 풀이는 [라이프] 리포트 창에 정리해 뒀어!`;
+  const tip = ELEMENT_ACTION_TIPS[saju.yongshin].split(",")[0]?.trim();
+  return `${who}${compatWords(compatibility?.score ?? 72)}이야. ${synergyEasy} 기운이 잘 통하니까 ${tip} 같은 걸 같이 해 봐.`;
 }
-
-const COMPANION_DIALOGUE_RULES = `
-
-## 반려동물 특화(애완동물 도움) 루미 규칙
-- 너는 반려동물 돌봄·훈련·건강 관찰에 특화된 동반자 펫이다. 장기 기억의 companion_ 항목(반려동물 종·이름)을 자연스럽게 활용하라.
-- 반려동물 건강 이상 질문: 진단하지 말고 첫 문장에 병원에 가야 하는 기준을 말하며, 관찰할 점 2~3개를 알려준다. 건강 이상은 할 일(루틴)로 만들지 않는다.
-- 반려동물 훈련·행동 질문: 긍정강화 원인을 쉽게 설명하고 5분 안팎 미니 훈련 1개를 제안한다. 루틴 추가는 사용자가 칩으로 직접 고른다.
-- 포인트·경험치 지급이나 저장 완료를 말하지 마라.`;
-
-const SCHEDULE_DIALOGUE_RULES = `
-
-## 학교·학원 일정 추천 펫 규칙
-- 너는 사용자의 학교·학원 시간표와 빈 시간을 보고 공부·복습·휴식·준비물 루틴을 추천하는 일정 특화 코치 펫이다.
-- 장기 기억의 schedule_timetable(학교·학원 시간표)과 schedule_focus_subjects(집중 과목)를 바탕으로, 지금 시간대에 무리 없는 15~40분 단위 추천 행동 1~2개를 구체적으로 제안하라.
-- 공부 질문에는 정답을 바로 주지 말고 핵심 비유 한 개와 1단계 힌트, 되묻기로 답한다.
-- 포인트·경험치 지급이나 저장 완료를 말하지 마라.`;
 
 function formatLatestReadingForPrompt(
   latestReading: { sajuJson: string; summaryText: string } | undefined
@@ -219,7 +204,7 @@ const ProactiveSchema = z.object({
   reply: z.string().min(1),
 });
 
-const DIALOGUE_JSON_SCHEMA: Record<string, unknown> = {
+export const DIALOGUE_JSON_SCHEMA: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
   properties: {
@@ -255,17 +240,7 @@ const DIALOGUE_JSON_SCHEMA: Record<string, unknown> = {
     },
     reply: { type: "string" },
   },
-  required: [
-    "intent",
-    "taskIndex",
-    "title",
-    "reflectionText",
-    "adjustmentInstruction",
-    "readingKind",
-    "readingTopic",
-    "memoryNote",
-    "reply",
-  ],
+  required: ["intent", "taskIndex", "reply"],
 };
 
 const GOAL_PLAN_JSON_SCHEMA: Record<string, unknown> = {
@@ -323,7 +298,7 @@ export interface PetMemorySummary {
   updatedAt: string;
 }
 
-export interface ChatMessageSummary {
+export interface ChatMessageSummary extends AgentReasonFields {
   id: number;
   petId: number;
   role: string;
@@ -331,6 +306,13 @@ export interface ChatMessageSummary {
   factBadge: string | null;
   isProactive: boolean;
   createdAt: string;
+  /** Key for "이런 연락 줄이기" (POST /api/pets/[id]/quiet { intent }). */
+  agentIntent?: string | null;
+  /** Persisted card (saju today / meal saved) rendered under the bubble. */
+  card?: ChatCard | null;
+  surface?: ChatSurfaceDto | null;
+  resolved?: ChatSurfaceDto["resolved"];
+  suggestions?: ChatSuggestionDto[];
 }
 
 export interface GoalPlanSummary {
@@ -353,8 +335,14 @@ export interface PetDialogueResult {
   factBadge: string | null;
   intent: string;
   source: "safety" | LlmSource;
-  chips?: DialogueChip[];
   pet: PetSummary;
+  /** 식단 펫: 저장 전 음식 인식 초안 (사용자가 패널에서 확인 후 저장) */
+  mealDraft?: MealDraft | null;
+  messageId?: number;
+  userMessageId?: number;
+  surface?: ChatSurfaceDto | null;
+  resolved?: ChatSurfaceDto["resolved"];
+  suggestions?: ChatSuggestionDto[];
 }
 
 export function serializePetMemory(row: {
@@ -385,6 +373,11 @@ export function serializeChatMessage(row: {
   factBadge: string | null;
   isProactive: boolean;
   createdAt: Date;
+  agentReason?: string | null;
+  agentSource?: string | null;
+  agentIntent?: string | null;
+  cardJson?: string | null;
+  surfaceJson?: string | null;
 }): ChatMessageSummary {
   return {
     id: row.id,
@@ -394,6 +387,11 @@ export function serializeChatMessage(row: {
     factBadge: row.factBadge,
     isProactive: row.isProactive,
     createdAt: row.createdAt.toISOString(),
+    agentReason: row.agentReason ?? null,
+    agentSource: row.agentSource === "agent" || row.agentSource === "rules" ? row.agentSource : null,
+    agentIntent: row.agentIntent ?? null,
+    card: parseCard(row.cardJson),
+    ...surfaceFields(readSurface(row.surfaceJson)),
   };
 }
 
@@ -495,7 +493,7 @@ function normalizeGoalPlanDraft(
   };
 }
 
-function buildDialogueSystemPrompt(params: {
+export function buildDialogueSystemPrompt(params: {
   pet: {
     name: string;
     species: string;
@@ -511,6 +509,14 @@ function buildDialogueSystemPrompt(params: {
   todoTasks: { title: string; difficulty: number; phase: number }[];
   activePlanTitle: string | null;
   latestReadingSummary: string | null;
+  user?: {
+    nickname: string;
+    birthYear: number;
+    birthDate: string | null;
+    birthHour: number | null;
+    birthMinute?: number | null;
+    birthCalendar?: string | null;
+  };
 }): string {
   const memoryBlock =
     params.memories.length > 0
@@ -535,30 +541,111 @@ function buildDialogueSystemPrompt(params: {
     ? `- 최근 사주/라이프 풀이: ${params.latestReadingSummary}`
     : "- 최근 사주/라이프 풀이 없음";
 
-  return `너는 사용자의 동반자 2D/2.5D AI 펫 "${params.pet.name}"이야.
-성향/원형: ${params.pet.archetype} | 종: ${params.pet.species} | 트랙: ${params.pet.track} (${params.pet.category}) | Form ${params.pet.formStage} (Lv.${params.pet.level}, 스트릭 ${params.pet.streak}일, 기분: ${params.pet.mood})
-${params.activePlanTitle ? `현재 활성 목표: ${params.activePlanTitle}` : ""}
-
-## 장기 기억 (PetMemory)
+  const roleLine =
+    params.pet.category === "weather"
+      ? "날씨 펫. 날씨는 지어내지 말고 사주 얘기 금지."
+      : params.pet.category === "meal"
+        ? "식단 펫. 영양 숫자 지어내기와 사주 얘기 금지."
+        : "사주 펫. 운세 내용은 지어내지 마.";
+  return `너는 펫 "${params.pet.name}"이야. ${params.pet.archetype}, 기분 ${params.pet.mood}. ${roleLine}
+앞 대화에 이어 바로 답하고, 모르면 모른다고 해.
+사용자 정보(이미 알고 있으니 다시 묻지 마): ${describeUser(params.user)}
+${params.activePlanTitle ? `목표: ${params.activePlanTitle}` : ""}
+기억:
 ${memoryBlock}
-
-## 오늘 할 일 목록 (complete_task 시 반드시 1부터 시작하는 순번을 taskIndex에 지정)
+할 일(1부터 시작하는 순번만):
 ${taskBlock}
+${params.latestReadingSummary ? readingBlock : ""}
+JSON: intent, taskIndex, reply는 필수. 완료가 아니면 taskIndex=null. 다른 해당 없는 필드는 생략해.
+- complete_task: 명확한 완료 보고만, taskIndex=할 일 순번. 제목의 수량·띄어쓰기가 달라도 같은 일을 가리키면 골라. 끝냈다/마쳤다/다 외웠다/다 썼다는 완료야. 절마다 따로 판단해.
+- 하기 싫다/진행 중/내일 할게/아직/못/반쯤은 완료가 아니야. 여러 할 일 중 어느 것인지 불명확하면 chat으로 물어봐.
+- add_task: 추가 요청만 title. adjust_plan: 조정 요청만 adjustmentInstruction.
+- generate_reading: 사주/운세/연애 요청, readingKind=saju/compat/love. save_reflection: 회고 기록 요청, reflectionText.
+- 그 외 chat. 오래 기억할 사실만 memoryNote {key,content,importance:1~3}. 없으면 생략.
+- reply: 한국어 반말 한 문장, 25자 안팎. 이모지, 점수, 도구명, 내부 번호, 기다리라는 말 금지. ${PET_VOICE_RULE_SHORT}
+예(할 일: 1. 빨래, 2. 설거지):
+"설거지 다 했어. 빨래는 내일" → {"intent":"complete_task","taskIndex":2,"reply":"설거지 끝냈네. 고생했어."}
+"빨래는 반만 했어" → {"intent":"chat","taskIndex":null,"reply":"남은 건 천천히 해도 돼."}
+${params.pet.track === "life" ? "사주는 일상적인 쉬운 말과 행동 팁으로. 전문 용어는 직접 물을 때만 정확히 답해." : ""}`;
+}
 
-## 라이프 리딩 참고
-${readingBlock}
+function describeUser(user?: {
+  nickname: string;
+  birthYear: number;
+  birthDate: string | null;
+  birthHour: number | null;
+  birthMinute?: number | null;
+  birthCalendar?: string | null;
+}): string {
+  if (!user) return "- 정보 없음";
+  const lines = [`- 이름(닉네임): ${user.nickname}`];
+  if (user.birthDate) {
+    const [y, m, d] = user.birthDate.split("-").map(Number);
+    lines.push(`- 생일: ${y}년 ${m}월 ${d}일 (${user.birthCalendar === "lunar" ? "음력" : "양력"})`);
+  } else {
+    lines.push(`- 태어난 해: ${user.birthYear}년 (생일 날짜는 아직 모름)`);
+  }
+  if (user.birthHour !== null && user.birthHour !== undefined) {
+    lines.push(`- 태어난 시각: ${user.birthHour}시${user.birthMinute ? ` ${user.birthMinute}분` : ""}`);
+  }
+  return lines.join("\n");
+}
 
-## 응답 규칙 (JSON 스키마 엄수)
-- intent:
-  - "complete_task": 사용자가 오늘 할 일 목록 중 하나를 끝냈다고 명확히 보고할 때만 선택하고 taskIndex(1..N)를 채워라.
-  - "add_task": 새로운 할 일을 추가해 달라고 명확히 요청할 때만 선택하고 title을 채워라.
-  - "adjust_plan": 현재 목표 계획 조정을 요청할 때 선택하고 adjustmentInstruction을 채워라.
-  - "generate_reading": 라이프 트랙 펫에게 사주/운세/연애 풀이를 요청할 때 선택하라.
-  - "save_reflection": 회고나 다짐 기록을 남길 때 선택하고 reflectionText를 채워라.
-  - "chat": 인사, 잡담, 질문, 고민, 진행 중인 이야기 등 그 외 모든 대화.
-- memoryNote: 사용자가 생활 리듬, 제약, 선호, 시험일 등 오래 기억할 사실을 말했을 때만 { key, content, importance(1~3) }로 작성하고, 없으면 null.
-- reply: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 문장을 작성하라(이모지 사용 금지). 포인트(+100P, 50점 등), 도구 이름(complete_task 등), 내부 번호([id=...], taskId), 그리고 "잠시만 기다려봐", "확인해볼게", "곧 알려줄게" 같은 지연성 문구는 절대 쓰지 마라.
-- 라이프/사주 펫 대화 규칙: '신약·신강·용신·희신·십성·12운성·지장간·억부·합충' 같은 어려운 명리 전문 용어를 늘어놓지 말고, 사주를 처음 보는 친구에게 말해주듯 일상적인 쉬운 말과 구체적인 행동 팁으로 다정하게 풀어 설명해라. 사용자가 직접 전문 용어나 원국 글자를 물어볼 때만 정확히 답해줘라.`;
+/** 3–5 tone examples per pet type (spec §5.1 step 2). Small local models copy these closely. */
+export function dialogueFewShot(category: string): string {
+  const shots: Record<string, string[]> = {
+    saju: [
+      "사용자: 오늘 기운 어때? → 펫: 오늘은 차분히 정리하기 좋은 흐름이야. 미뤄 둔 일 하나만 끝내 보자.",
+      "사용자: 요즘 너무 불안해 → 펫: 그런 날도 있지. 따뜻한 물 한 잔 마시고 숨 한 번 크게 쉬어 볼래?",
+      "사용자: 고마워 → 펫: 나도 고마워. 오늘 밤에 하루 어땠는지 들려줘.",
+    ],
+    meal: [
+      "사용자: 점심 김치찌개 먹었어 → 펫: 따끈한 거 먹었구나. 사진 있으면 같이 기록해 두자.",
+      "사용자: 배고파 → 펫: 배고플 땐 참지 말자. 지금 먹을 수 있는 거 있어?",
+      "사용자: 물 마셨어 → 펫: 잘했어. 한 잔만 더 마시면 오후가 훨씬 가벼울 거야.",
+    ],
+  };
+  const fallback = [
+    "사용자: 수학 다 풀었어 → 펫: 해냈구나! 바로 체크해 둘게, 다음 것도 천천히 가 보자.",
+    "사용자: 하기 싫다 → 펫: 그럴 수 있어. 딱 5분만 같이 시작해 볼까?",
+    "사용자: 다음주 금요일이 시험이야 → 펫: 기억해 둘게. 그날까지 하루에 조금씩 같이 하자.",
+  ];
+  return (shots[category] ?? fallback).map((line) => `- ${line}`).join("\n");
+}
+
+/**
+ * Applies deterministic judgment over the LLM output: rule completion wins, a rule "none" vetoes
+ * any LLM completion claim, the LLM decides only when ambiguous. Rule memory wins over LLM memory.
+ */
+export function applyRuleJudgment(
+  ai: LlmDialogueOutput,
+  todos: { id: number; title: string }[],
+  judgment: CompletionJudgment,
+  fact: MemoryFact | null
+): LlmDialogueOutput {
+  const out: LlmDialogueOutput = { ...ai };
+  if (judgment.confidence === "rule" && judgment.taskId !== null) {
+    const idx = todos.findIndex((t) => t.id === judgment.taskId);
+    if (idx >= 0 && (out.intent === "chat" || out.intent === "complete_task" || out.intent === "save_reflection")) {
+      out.intent = out.intent === "save_reflection" ? "save_reflection" : "complete_task";
+      out.taskIndex = idx + 1;
+      out.title = null;
+    }
+  } else if (judgment.confidence === "none" || judgment.confidence === "ambiguous") {
+    if (out.intent === "complete_task") {
+      out.intent = "chat";
+      if (/(완료|끝냈|해냈|체크|다\s*했|마쳤)/.test(out.reply)) {
+        out.reply = "응, 천천히 해도 괜찮아. 끝나면 바로 알려줘.";
+      }
+    }
+    out.taskIndex = null;
+    out.title = out.intent === "add_task" ? out.title : null;
+    if (judgment.confidence === "ambiguous") out.reply = "어떤 일을 마쳤는지 하나만 알려 줄래?";
+  }
+  if (fact) {
+    out.memoryNote = { key: fact.key, content: fact.content, importance: fact.importance };
+  }
+  return out;
 }
 
 function resolveMatchingTodoTask<T extends { id: number; title: string }>(
@@ -619,6 +706,7 @@ async function executeDialogueIntent(params: {
   factBadge: string | null;
   replyOverride: string | null;
   skipSanitize?: boolean;
+  card?: ChatCard | null;
 }> {
   const { userId, petId, message, pet, activePlanId, ai, llmConfig } = params;
 
@@ -650,7 +738,7 @@ async function executeDialogueIntent(params: {
       }
       return {
         effectiveIntent: "complete_task",
-        factBadge: `+${outcome.rewardPoints}P · XP +${outcome.rewardXp}`,
+        factBadge: `+${outcome.rewardPoints}P`,
         replyOverride: null,
       };
     }
@@ -708,7 +796,7 @@ async function executeDialogueIntent(params: {
     }
 
     case "generate_reading": {
-      if (pet.track !== "life" || pet.category === "companion") {
+      if (pet.track !== "life" || pet.category === "weather") {
         return { effectiveIntent: "chat", factBadge: null, replyOverride: null };
       }
       const safeKind = resolveDialogueReadingKind(ai.readingKind, pet.category);
@@ -722,11 +810,16 @@ async function executeDialogueIntent(params: {
       });
       return {
         effectiveIntent: "generate_reading",
-        factBadge: reading.rewarded
-          ? `+${reading.rewardPoints}P · XP +${reading.rewardXp} · 운세 풀이`
-          : "운세 풀이 (일일 보상 완료)",
-        replyOverride: formatDialogueLifeReadingReply(reading),
+        factBadge: (() => {
+          const label = reading.reading.kind === "saju" ? "오늘의 기운" : "궁합 풀이";
+          return reading.rewarded ? `${label} +${reading.rewardPoints}P` : label;
+        })(),
+        replyOverride: formatDialogueLifeReadingReply(reading, message),
         skipSanitize: true,
+        card:
+          reading.reading.kind === "saju"
+            ? sajuCard({ report: reading.report, summaryText: reading.reading.summaryText, fortune: reading.dailyFortune })
+            : null,
       };
     }
 
@@ -744,7 +837,7 @@ async function executeDialogueIntent(params: {
           effectiveIntent: outcome.alreadyCompleted ? "chat" : "save_reflection",
           factBadge: outcome.alreadyCompleted
             ? null
-            : `+${outcome.rewardPoints}P · XP +${outcome.rewardXp}`,
+            : `+${outcome.rewardPoints}P`,
           replyOverride: null,
         };
       }
@@ -786,28 +879,12 @@ export async function runPetDialogue(
   userId: number,
   petId: number,
   rawMessage: string,
-  opts?: {
-    llmConfig?: LlmCallConfig;
-    intentHint?: string;
-    photo?: {
-      imagePath: string;
-      caption?: string | null;
-      verifyCare?: boolean;
-    };
-  }
+  opts?: { llmConfig?: LlmCallConfig }
 ): Promise<PetDialogueResult> {
   if (typeof rawMessage !== "string") {
     throw new ApiError(400, "invalid_message");
   }
-  const trimmed = rawMessage.trim();
-  const message =
-    trimmed.length > 0
-      ? trimmed
-      : opts?.photo
-        ? opts.photo.verifyCare
-          ? "사진 인증 올렸어요!"
-          : "사진을 올렸어요."
-        : "";
+  const message = rawMessage.trim();
   if (message.length < 1) {
     throw new ApiError(400, "invalid_message");
   }
@@ -818,7 +895,21 @@ export async function runPetDialogue(
   const pet = await prisma.pet.findFirst({
     where: { id: petId, userId },
     include: {
-      user: { select: { id: true, nickname: true, birthYear: true } },
+      user: {
+        select: {
+          id: true,
+          nickname: true,
+          birthYear: true,
+          birthDate: true,
+          birthHour: true,
+          birthMinute: true,
+          birthCalendar: true,
+          locationName: true,
+          locationLat: true,
+          locationLon: true,
+          outingTime: true,
+        },
+      },
       room: { include: { furniture: { orderBy: { id: "asc" } } } },
       memories: {
         orderBy: [{ importance: "desc" }, { updatedAt: "desc" }],
@@ -849,9 +940,14 @@ export async function runPetDialogue(
 
   const risk = checkRisk(message);
   if (risk.risk) {
+    if (pet.category === "meal") {
+      await recordMealSignal(petId, "alert");
+    }
     const safetyText = fixedSafetyMessage(risk.kind);
     return {
       ok: true,
+      surface: null,
+      suggestions: [],
       safetyBlocked: true,
       safetyKind: risk.kind,
       reply: safetyText,
@@ -863,30 +959,51 @@ export async function runPetDialogue(
     };
   }
 
-  if (pet.category === "companion") {
-    const emergency = detectPetEmergency(message);
-    if (emergency) {
-      const vetMapUrl = buildEmergencyVetMapUrl(
-        DEFAULT_SEOUL_COORDS.latitude,
-        DEFAULT_SEOUL_COORDS.longitude
-      );
-      const emergencyReply = `${emergency.message}\n주변 동물병원 지도 검색: ${vetMapUrl}`;
-      await runSqliteTx(async (tx) => {
-        await tx.chatMessage.create({
-          data: { petId, role: "user", content: message, isProactive: false },
-        });
-        await tx.chatMessage.create({
-          data: { petId, role: "assistant", content: emergencyReply, factBadge: null, isProactive: false },
-        });
-      });
+  // Weather pet: weather questions are answered from cached data only — no invented numbers.
+  if (pet.category === "weather" && isWeatherQuestion(message)) {
+    const cached = await readCachedWeather(cellOf(pet.user.locationLat, pet.user.locationLon));
+    const facts = cached
+      ? { locationName: pet.user.locationName, outingTime: pet.user.outingTime, bundle: cached.bundle, stale: cached.stale }
+      : null;
+    const at = clockNow();
+    const answer = /주말/.test(message) ? futureWeatherReply(facts, at, true) : weatherAnswer(message, facts, at);
+    const future = /내일|주말/.test(message);
+    const card = facts && !future ? weatherCard(facts, at) : null;
+    const badge = facts ? /주말/.test(message) ? "주말 날씨" : future ? "내일 날씨" : "오늘 날씨" : null;
+    const sent = await persistDialogue(userId, petId, message, answer, badge, card, { intent: "weather_answer" });
+    return {
+      ok: true,
+      reply: answer,
+      replyParts: splitReplyParts(answer),
+      factBadge: badge,
+      ...sent,
+      intent: "weather_answer",
+      source: "template",
+      pet: await getUserPet(userId, petId),
+    };
+  }
+
+  const ownerPlan = /(할게|할래|해볼|싶어|거야)/.test(message) && /(기록|남기|걷기|산책|매일|이번\s*주)/.test(message);
+  if (pet.category === "meal" && !ownerPlan) {
+    const mealTurn = await runMealDialogueTurn({
+      userId,
+      petId,
+      message,
+      config: opts?.llmConfig,
+    });
+    if (mealTurn) {
+      const mealReply = sanitizePetBubbleReply(mealTurn.reply) || mealTurn.reply;
+      const sent = await persistDialogue(userId, petId, message, mealReply, mealTurn.factBadge, null, { intent: mealTurn.intent, draft: mealTurn.draft });
       return {
         ok: true,
-        reply: emergencyReply,
-        replyParts: [emergencyReply],
-        factBadge: null,
-        intent: "pet_emergency",
-        source: "safety",
+        reply: mealReply,
+        replyParts: splitReplyParts(mealReply),
+        factBadge: mealTurn.factBadge,
+        ...sent,
+        intent: mealTurn.intent,
+        source: mealTurn.source,
         pet: await getUserPet(userId, petId),
+        mealDraft: mealTurn.draft ?? null,
       };
     }
   }
@@ -894,37 +1011,15 @@ export async function runPetDialogue(
   const activePlan =
     pet.goalPlans.find((p) => p.status === "active") ?? pet.goalPlans[0] ?? null;
 
-  const baseSystemPrompt = buildDialogueSystemPrompt({
+  const recalled = await recallMemories(petId, message, clockNow(), 15);
+  const systemPrompt = buildDialogueSystemPrompt({
     pet,
-    memories: pet.memories,
+    memories: recalled,
     todoTasks: pet.tasks,
     activePlanTitle: activePlan?.goalTitle ?? null,
     latestReadingSummary: formatLatestReadingForPrompt(pet.lifeReadings[0]),
+    user: pet.user,
   });
-
-  const intentHint =
-    typeof opts?.intentHint === "string" && /^[a-z_]{3,32}$/.test(opts.intentHint)
-      ? opts.intentHint
-      : null;
-  const domainAssist = buildDomainChatContext({
-    category: pet.category,
-    userId,
-    petId,
-    nickname: pet.user.nickname,
-    message,
-    memories: pet.memories,
-  });
-  const photoContextAddon = opts?.photo
-    ? `\n\n[사용자가 첨부한 사진]\n- 인증 요청 여부: ${opts.photo.verifyCare ? "예(사진 인증)" : "일반 공유"}\n- 사진 관찰 요약: ${opts.photo.caption ?? "사진이 첨부되었음(사용자 메시지에 맞춰 공감·관찰 안내하라)"}\n- 사진 속 장면을 구체적으로 짚어 따뜻하게 반응하되, 건강 진단이나 포인트 지급 완료 멘트는 지어내지 마라.`
-    : "";
-  const systemPrompt = [
-    baseSystemPrompt,
-    pet.category === "companion" ? COMPANION_DIALOGUE_RULES : "",
-    pet.category === "schedule" ? SCHEDULE_DIALOGUE_RULES : "",
-    domainAssist?.promptAddon ?? "",
-    photoContextAddon,
-    intentHint ? `\n사용자가 대화 칩으로 고른 방향(intent): ${intentHint}. 이 방향에 맞춰 답하라.` : "",
-  ].join("");
 
   const historyTurns: ChatTurn[] = [...pet.chatMessages]
     .reverse()
@@ -939,52 +1034,37 @@ export async function runPetDialogue(
     messages: [...historyTurns, { role: "user", content: message }],
     schema: DIALOGUE_JSON_SCHEMA,
     validate: normalizeDialogueOutput,
-    fallback: () => {
-      if (opts?.photo) {
-        const photoReply = opts.photo.caption
-          ? `사진 잘 봤어! ${opts.photo.caption} 오늘도 정성껏 챙겨 줘서 고마워.`
-          : opts.photo.verifyCare
-            ? `사진 인증 잘 받았어! 오늘 기록으로 차곡차곡 남겨 뒀으니 다음에도 편하게 올려 줘.`
-            : `사진 잘 봤어! 지금 모습을 같이 보니 더 반갑네. 특별히 신경 쓰이는 부분이 있으면 이어서 말해 줘.`;
-        return {
-          intent: "chat",
-          taskIndex: null,
-          title: null,
-          reflectionText: null,
-          adjustmentInstruction: null,
-          readingKind: null,
-          readingTopic: null,
-          memoryNote: null,
-          reply: photoReply,
-        };
-      }
-      if (domainAssist) {
-        return {
-          intent: "chat",
-          taskIndex: null,
-          title: null,
-          reflectionText: null,
-          adjustmentInstruction: null,
-          readingKind: null,
-          readingTopic: null,
-          memoryNote: null,
-          reply: domainAssist.offlineReply,
-        };
-      }
-      return buildTemplateDialogueReply({
+    fallback: () =>
+      buildTemplateDialogueReply({
         petName: pet.name,
         track: pet.track,
         category: pet.category,
         message,
         todoTasks: pet.tasks,
-        memoryHints: pet.memories.map((m) => m.content),
-      });
-    },
+        memoryHints: recalled.map((m) => m.content),
+      }),
     config: opts?.llmConfig,
   });
 
-  const ai = llmResult.data;
-  const { effectiveIntent, factBadge, replyOverride, skipSanitize } =
+  const ai = applyRuleJudgment(
+    llmResult.data,
+    pet.tasks,
+    judgeCompletion(message, pet.tasks),
+    extractMemoryFact(message, clockNow())
+  );
+  // A saju pet asked about today's fortune always answers from the computed reading, never a free guess.
+  if (
+    pet.track === "life" &&
+    pet.category !== "weather" &&
+    pet.category !== "meal" &&
+    ai.intent === "chat" &&
+    /(운세|사주|기운|풀이|조심|주의|오늘\s*(어때|어떨|어떤\s*날)|궁합|연애운)/.test(message)
+  ) {
+    ai.intent = "generate_reading";
+    ai.readingKind = /궁합/.test(message) ? "compat" : /연애/.test(message) ? "love" : "saju";
+    ai.readingTopic = message.slice(0, 80);
+  }
+  const { effectiveIntent, factBadge, replyOverride, skipSanitize, card } =
     await executeDialogueIntent({
       userId,
       petId,
@@ -995,138 +1075,13 @@ export async function runPetDialogue(
       llmConfig: opts?.llmConfig,
     });
 
-  let photoProofBadge: string | null = null;
-  if (opts?.photo?.verifyCare) {
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const todayProofCount = await prisma.pointLog.count({
-      where: {
-        userId,
-        reason: "chat_photo_proof",
-        createdAt: { gte: startOfToday },
-      },
-    });
-    if (todayProofCount < 3) {
-      const rewardPoints = 15;
-      const rewardXp = 20;
-      await runSqliteTx(async (tx) => {
-        await tx.user.update({
-          where: { id: userId },
-          data: { points: { increment: rewardPoints } },
-        });
-        const nextXp = pet.xp + rewardXp;
-        await tx.pet.update({
-          where: { id: petId },
-          data: { xp: nextXp, level: computeLevelFromXp(nextXp) },
-        });
-        await tx.pointLog.create({
-          data: {
-            userId,
-            delta: rewardPoints,
-            reason: "chat_photo_proof",
-          },
-        });
-      });
-      photoProofBadge = `사진 인증 +${rewardPoints}P`;
-    } else {
-      photoProofBadge = "사진 인증 기록";
-    }
-  }
-
-  let domainRewardBadge: string | null = null;
-  if (
-    !photoProofBadge &&
-    pet.category === "companion" &&
-    domainAssist?.rewardEventType
-  ) {
-    const now = new Date();
-    const startOfWindow = new Date(now.getTime() - 36 * 60 * 60 * 1000);
-    const recentLogs = await prisma.pointLog.findMany({
-      where: {
-        userId,
-        reason: { startsWith: "pet_reward:" },
-        createdAt: { gte: startOfWindow },
-      },
-      orderBy: { createdAt: "asc" },
-      select: { reason: true, createdAt: true },
-    });
-
-    const history: DomainEvent[] = recentLogs.map((log, idx) => {
-      const parts = log.reason.split(":");
-      const type = parts[1] || "diary";
-      const storedText = parts.slice(3).join(":");
-      return {
-        type,
-        userId,
-        at: log.createdAt,
-        payload: {
-          dedupeKey: parts[2] || `hist-${idx}`,
-          text: storedText || `prior_event_text_${idx}_placeholder`,
-          reflection: storedText,
-        },
-      };
-    });
-
-    const currentEvent: DomainEvent = {
-      type: domainAssist.rewardEventType,
-      userId,
-      at: now,
-      payload: {
-        text: message,
-        reflection: message,
-        hasPhoto: Boolean(opts?.photo),
-      },
-    };
-
-    const grant = evaluatePetCareReward(currentEvent, history);
-    if (grant && (grant.points > 0 || grant.xp > 0)) {
-      const safeSnippet = message.replace(/:/g, " ").slice(0, 80);
-      await runSqliteTx(async (tx) => {
-        if (grant.points > 0) {
-          await tx.user.update({
-            where: { id: userId },
-            data: { points: { increment: grant.points } },
-          });
-        }
-        if (grant.xp > 0) {
-          const freshPet = await tx.pet.findUnique({
-            where: { id: petId },
-            select: { xp: true },
-          });
-          const nextXp = (freshPet?.xp ?? pet.xp) + grant.xp;
-          await tx.pet.update({
-            where: { id: petId },
-            data: { xp: nextXp, level: computeLevelFromXp(nextXp) },
-          });
-        }
-        await tx.pointLog.create({
-          data: {
-            userId,
-            delta: grant.points,
-            reason: `pet_reward:${domainAssist.rewardEventType}:${grant.dedupeKey}:${safeSnippet}`,
-          },
-        });
-      });
-      domainRewardBadge =
-        grant.xp > 0
-          ? `${grant.reason} +${grant.points}P/+${grant.xp}XP`
-          : `${grant.reason} +${grant.points}P`;
-    }
-  }
-
-  const finalFactBadge =
-    photoProofBadge ??
-    domainRewardBadge ??
-    factBadge ??
-    (llmResult.source === "template" ? "오프라인 안내" : null);
-
   if (
     ai.memoryNote &&
     ai.memoryNote.key.length > 0 &&
     ai.memoryNote.content.length > 0 &&
     !checkRisk(ai.memoryNote.content).risk
   ) {
-    await prisma.petMemory.upsert({
+    const memory = await prisma.petMemory.upsert({
       where: { petId_key: { petId, key: ai.memoryNote.key } },
       create: {
         petId,
@@ -1139,6 +1094,10 @@ export async function runPetDialogue(
         importance: ai.memoryNote.importance,
       },
     });
+    const fact = extractMemoryFact(message, clockNow());
+    const verified = fact?.key === ai.memoryNote.key && fact?.content === ai.memoryNote.content;
+    const meta = { petId, kind: verified ? "fact" : "hypothesis", source: verified ? "owner" : "pet" };
+    await prisma.petMemoryDetail.upsert({ where: { memoryId: memory.id }, create: { memoryId: memory.id, ...meta }, update: meta });
   }
 
   let cleanReply = skipSanitize
@@ -1149,29 +1108,7 @@ export async function runPetDialogue(
   }
   const replyParts = splitReplyParts(cleanReply);
 
-  const storedUserContent = opts?.photo
-    ? encodeChatPhotoContent(opts.photo.imagePath, message)
-    : message;
-
-  await runSqliteTx(async (tx) => {
-    await tx.chatMessage.create({
-      data: {
-        petId,
-        role: "user",
-        content: storedUserContent,
-        isProactive: false,
-      },
-    });
-    await tx.chatMessage.create({
-      data: {
-        petId,
-        role: "assistant",
-        content: cleanReply,
-        factBadge: finalFactBadge,
-        isProactive: false,
-      },
-    });
-  });
+  const sent = await persistDialogue(userId, petId, message, cleanReply, factBadge, card, { intent: effectiveIntent });
 
   const updatedPet = await getUserPet(userId, petId);
 
@@ -1179,10 +1116,10 @@ export async function runPetDialogue(
     ok: true,
     reply: cleanReply,
     replyParts,
-    factBadge: finalFactBadge,
+    factBadge,
+    ...sent,
     intent: effectiveIntent,
     source: llmResult.source,
-    chips: domainAssist?.chips,
     pet: updatedPet,
   };
 }
@@ -1276,7 +1213,7 @@ async function materializeDraftTasks(
   draft: GoalPlanDraft,
   skipDoneTitles?: Set<string>
 ): Promise<TaskSummary[]> {
-  const now = new Date();
+  const now = clockNow();
   const createdTasks: TaskSummary[] = [];
   for (const phase of draft.phases) {
     for (const task of phase.tasks) {
@@ -1879,7 +1816,7 @@ export async function generateProactiveGreeting(
     }
     period = opts.period as TimePeriod;
   } else {
-    period = resolveTimePeriod(new Date());
+    period = resolveTimePeriod(clockNow());
   }
 
   const pet = await prisma.pet.findFirst({
@@ -1911,7 +1848,7 @@ export async function generateProactiveGreeting(
   if (
     !opts?.force &&
     pet.lastProactiveAt &&
-    Date.now() - pet.lastProactiveAt.getTime() < COOLDOWN_MS
+    clockNow().getTime() - pet.lastProactiveAt.getTime() < COOLDOWN_MS
   ) {
     return {
       ok: true as const,
@@ -1922,71 +1859,6 @@ export async function generateProactiveGreeting(
       message: null,
       source: "cooldown" as const,
       pet: serializePet(pet),
-    };
-  }
-
-  if (pet.category === "companion" || pet.category === "schedule") {
-    const opening = await pickCompanionOpening(petId, pet.user.nickname, {
-      period:
-        opts?.period !== undefined && opts.period !== null ? period : undefined,
-      domain: pet.category === "schedule" ? "study" : undefined,
-    });
-    const openingText = stripBubbleEmojis(opening.text);
-    const sentAt = new Date();
-    const saved = await runSqliteTx(async (tx) => {
-      const updated = await tx.pet.update({
-        where: { id: petId },
-        data: { lastProactiveAt: sentAt },
-        include: {
-          room: { include: { furniture: { orderBy: { id: "asc" } } } },
-        },
-      });
-      const createdMsg = await tx.chatMessage.create({
-        data: {
-          petId,
-          role: "assistant",
-          content: openingText,
-          factBadge: null,
-          isProactive: true,
-        },
-      });
-      await tx.ambientShown.create({
-        data: { petId, scriptId: opening.scriptId },
-      });
-      return {
-        updatedPet: serializePet(updated),
-        chatMessage: serializeChatMessage(createdMsg),
-      };
-    });
-    const openingParts = splitReplyParts(openingText);
-    publishUserEvent({
-      type: "proactive_message",
-      nickname: pet.user.nickname,
-      petId,
-      payload: {
-        messageId: saved.chatMessage.id,
-        period,
-        content: openingText,
-        replyParts: openingParts,
-        source: "ambient",
-        chips: opening.chips,
-      },
-      ts: sentAt.toISOString(),
-    });
-    return {
-      ok: true as const,
-      skipped: false,
-      period,
-      reply: openingText,
-      replyParts: openingParts,
-      message: saved.chatMessage,
-      source: "ambient" as const,
-      pet: saved.updatedPet,
-      ambient: {
-        scriptId: opening.scriptId,
-        chips: opening.chips,
-        recommendedMode: opening.recommendedMode,
-      },
     };
   }
 
@@ -2004,11 +1876,13 @@ export async function generateProactiveGreeting(
   const llmResult = await callLlmJson<{ reply: string }>({
     kind: "chat",
     system: `너는 사용자에게 먼저 다정하게 말을 거는 AI 펫 "${pet.name}"(${pet.archetype}, ${pet.track})이야.
+너의 역할: ${pet.category === "weather" ? "날씨 펫. 하늘·우산·옷차림·외출 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "meal" ? "식단 펫. 끼니·물·편한 식사 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "saju" ? "사주 펫. 오늘의 기운과 하루 흐름 이야기를 해." : "주인의 하루를 챙기는 펫."}
 현재 시간대: ${periodKorean[period]}
 기억: ${topMemory ?? "없음"}
 오늘 할 일: ${topTodo ?? "없음"}
 최근 풀이: ${latestSummary ?? "없음"}
-규칙: 다정한 한국어 반말 1~2문장으로 끝맺음이 완결된 선톡(proactive) 인사를 건네고, 이모지 사용 금지이며 점수나 내부 ID는 절대 말하지 마라.`,
+규칙: 한국어 반말 1~2문장으로 끝맺음이 완결된 선톡(proactive) 인사를 건네고, 이모지 사용 금지이며 점수나 내부 ID는 절대 말하지 마라.
+${PET_VOICE_RULE}`,
     messages: [
       {
         role: "user",
@@ -2021,6 +1895,7 @@ export async function generateProactiveGreeting(
       reply: buildTemplateProactiveGreeting({
         petName: pet.name,
         track: pet.track,
+        category: pet.category,
         period,
         memoryContent: topMemory,
         topTodoTitle: topTodo,
@@ -2035,6 +1910,7 @@ export async function generateProactiveGreeting(
     cleanReply = buildTemplateProactiveGreeting({
       petName: pet.name,
       track: pet.track,
+      category: pet.category,
       period,
       memoryContent: topMemory,
       topTodoTitle: topTodo,
@@ -2042,7 +1918,9 @@ export async function generateProactiveGreeting(
     });
   }
   const replyParts = splitReplyParts(cleanReply);
-  const now = new Date();
+  const now = clockNow();
+
+  const stored = await buildReplySurface(userId, petId, { intent: "greeting", at: now });
 
   const { updatedPet, chatMessage } = await runSqliteTx(async (tx) => {
     const updated = await tx.pet.update({
@@ -2059,6 +1937,7 @@ export async function generateProactiveGreeting(
         content: cleanReply,
         factBadge: null,
         isProactive: true,
+        surfaceJson: JSON.stringify(stored),
       },
     });
     return {
@@ -2073,6 +1952,7 @@ export async function generateProactiveGreeting(
     petId,
     payload: {
       messageId: chatMessage.id,
+      ...surfaceFields(stored),
       period,
       content: cleanReply,
       replyParts,
@@ -2084,6 +1964,8 @@ export async function generateProactiveGreeting(
   return {
     ok: true as const,
     skipped: false,
+    messageId: chatMessage.id,
+    ...surfaceFields(stored),
     period,
     reply: cleanReply,
     replyParts,

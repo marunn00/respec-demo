@@ -2,24 +2,15 @@
   "name": "respec",
   "version": "0.1.0",
   "private": true,
-  "engines": {
-    "node": ">=20"
-  },
   "workspaces": [
     "packages/*",
     "apps/*"
   ],
   "scripts": {
-    "setup": "bash scripts/quickstart.sh --setup-only",
-    "start:demo": "bash scripts/quickstart.sh",
-    "build:render": "bash scripts/render-build.sh",
-    "start:render": "bash scripts/render-start.sh",
-    "reset:db": "bash scripts/quickstart.sh --reset --setup-only",
     "seed": "npm --prefix apps/web run seed",
     "dev:web": "npm --prefix apps/web run dev",
     "dev:desktop": "npm --prefix apps/desktop run dev",
     "build:desktop:mac": "npm --prefix apps/desktop run build:mac",
-    "typecheck": "npx --prefix apps/web tsc --noEmit",
     "test": "npm --prefix apps/web run test",
     "check": "bash scripts/demo-check-v2.sh"
   }

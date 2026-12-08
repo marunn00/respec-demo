@@ -1,0 +1,214 @@
+/* Onboarding / adoption per UX spec §3, §7.1–7.2 (overrides the first pass in screens.css). */
+
+.rs-backdrop__canvas {
+  position: absolute;
+  inset: -16px;
+  width: calc(100% + 32px);
+  height: calc(100% + 32px);
+  filter: blur(8px) saturate(1.05);
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+.rs-backdrop.is-shown .rs-backdrop__canvas {
+  opacity: 1;
+}
+.rs-backdrop__veil {
+  background: linear-gradient(180deg, rgba(238, 243, 241, 0) 0%, rgba(238, 243, 241, 0.2) 50%, rgba(238, 243, 241, 0.7) 100%);
+}
+@media (min-width: 560px) {
+  .rs-backdrop__veil {
+    background: rgba(238, 243, 241, 0.12);
+  }
+}
+/* Welcome: the island stays visible on top, the question sits in a card above the CTA. */
+.rs-entry .rs-step:not(.is-wide) .rs-step__body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 16px;
+}
+.rs-entry .rs-step:not(.is-wide) .rs-step__card {
+  padding: 24px 20px 20px;
+  border-radius: 28px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: blur(18px) saturate(1.3);
+  box-shadow: var(--shadow-2);
+}
+.rs-entry .rs-step__head h1 {
+  font-size: 24px;
+}
+.rs-entry .rs-step__head {
+  margin-bottom: 20px;
+}
+.rs-entry .rs-step.is-wide {
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.rs-carousel__item:not(.is-current) .rs-carousel__shadow {
+  display: none;
+}
+.rs-carousel__shadow {
+  bottom: 10px;
+}
+.rs-entry .rs-step__cta {
+  background: none;
+  padding-top: 4px;
+}
+.rs-entry__logo {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-1);
+  font-size: 13px;
+}
+.rs-entry .rs-step__top {
+  margin-top: calc(var(--safe-top) + 44px);
+}
+.rs-root h1,
+.rs-root h2,
+.rs-root h3,
+.rs-root p {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.rs-name-pet {
+  padding-top: 40px;
+}
+.rs-name-pet__bubble {
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 14px;
+}
+.rs-name-pet__bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 2px;
+}
+.rs-btn-spinner {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  animation: rs-spin 700ms linear infinite;
+}
+.rs-btn-spinner.is-lg {
+  width: 32px;
+  height: 32px;
+  color: var(--brand);
+}
+@keyframes rs-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.rs-flow__done {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+.rs-center {
+  text-align: center;
+}
+.rs-type-card__have {
+  font-style: normal;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  color: var(--muted);
+}
+.rs-type-card {
+  min-height: 120px;
+}
+.rs-carousel__info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 0 24px;
+  text-align: center;
+}
+.rs-carousel__info strong {
+  font-size: 20px;
+  font-weight: 400;
+}
+.rs-carousel__info > span:last-child {
+  font-size: var(--fs-15);
+  color: var(--muted);
+}
+.rs-carousel__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.rs-carousel__item {
+  opacity: 0.5;
+  transform: none;
+}
+.rs-carousel__stage {
+  width: 160px;
+  height: 172px;
+}
+.rs-carousel__item:not(.is-current) .rs-carousel__stage {
+  width: 96px;
+}
+.rs-carousel__stage.is-hop {
+  animation: rs-hop 420ms var(--ease-out);
+}
+@keyframes rs-hop {
+  40% {
+    transform: translateY(-14px);
+  }
+}
+.rs-carousel__nav {
+  top: auto;
+  bottom: -46px;
+  width: 44px;
+  height: 44px;
+}
+.rs-carousel__dots i.is-rec:not(.is-on) {
+  background: var(--faint);
+}
+.rs-time-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.rs-page:has(.rs-adopt) {
+  background: transparent !important;
+}
+.rs-adopt {
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.rs-root[data-time="night"] .rs-adopt {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+.rs-root[data-time="night"] .rs-backdrop__veil {
+  background: linear-gradient(180deg, rgba(8, 17, 31, 0.14) 0%, rgba(11, 22, 38, 0.56) 55%, rgba(11, 22, 38, 0.9) 100%);
+}
+@media (min-width: 560px) {
+  .rs-adopt .rs-step {
+    width: min(480px, 100%);
+    margin: 0 auto;
+  }
+}
+
+.rs-root .rs-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

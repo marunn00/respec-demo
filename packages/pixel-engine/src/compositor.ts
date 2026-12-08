@@ -2,6 +2,7 @@ import {
   ANIMATION_FRAME_COUNTS,
   GRID_SIZE,
   type AnimState,
+  type Facing8,
   type FacingDirection,
   type FacingView,
   type PetGenome,
@@ -20,7 +21,12 @@ import {
   drawTailBackTrait,
   resolveFrameMotion,
 } from "./parts";
-import { drawSpeciesLayers, isHoveringSpecies } from "./speciesSprites";
+import { drawSpeciesLayers, isHoveringSpecies, supportsDiagonalFacings } from "./speciesSprites";
+
+export interface ComposeOptions {
+  /** close the eyes for this frame (idle blink) */
+  blink?: boolean;
+}
 
 export function getAnimationFrameCount(state: AnimState): number {
   return ANIMATION_FRAME_COUNTS[state] ?? 2;
@@ -36,46 +42,49 @@ export function composePetFrame(
   wearables: PetWearables,
   state: AnimState,
   frameIndex: number,
-  facing: FacingDirection = "front"
+  facing: Facing8 = "front",
+  opts: ComposeOptions = {}
 ): Uint8ClampedArray {
   const palette = resolvePetPalette(genome);
   const hovering = isHoveringSpecies(genome.species);
-  const motion = resolveFrameMotion(state, frameIndex, hovering);
-  const view: FacingView =
-    facing === "left" || facing === "right" ? "side" : facing;
+  const baseMotion = resolveFrameMotion(state, frameIndex, hovering);
+  const motion = opts.blink && baseMotion.eyeMode === "open" ? { ...baseMotion, eyeMode: "blink" as const } : baseMotion;
+  // Diagonals: 3/4 views for species that have them (drawn turned right, mirrored for left);
+  // other species fall back to the nearest side view.
+  const diagonal = facing === "front_left" || facing === "front_right" || facing === "back_left" || facing === "back_right";
+  const hasQ = diagonal && supportsDiagonalFacings(genome.species);
+  const mirrored = facing === "left" || facing === "front_left" || facing === "back_left";
+  const view: FacingView = hasQ
+    ? facing.startsWith("back")
+      ? "back"
+      : "front"
+    : facing === "left" || facing === "right" || diagonal
+      ? "side"
+      : (facing as FacingView);
 
   const layers = drawSpeciesLayers(
     genome.species,
     genome.formStage,
     view,
     palette,
-    motion
+    motion,
+    hasQ ? 1 : 0
   );
   const { anchors } = layers;
 
   // Add traits & wearables into proper directional depth layers
   const backTarget = view === "back" ? layers.frontOver : layers.behindBody;
-  const capeUnderTailLayer = view === "back" ? new PixelGrid(GRID_SIZE) : null;
+  const capeUnderTailLayer = view === "back" && wearables.back === "cape_star" ? new PixelGrid() : null;
+  const shoulderGear = wearables.back && (view === "side" || (view === "front" &&
+    (wearables.back === "back_backpack" || wearables.back === "back_charm"))) ? new PixelGrid() : null;
 
-  drawAuraWingTrait(
-    backTarget,
-    genome.traits.auraWing,
-    anchors,
-    palette,
-    motion.bodyDx,
-    motion.bodyDy,
-    view
-  );
+  drawAuraWingTrait(backTarget, genome.traits.auraWing, anchors, palette, 0, 0, view);
   drawBackWearable(
-    view === "back" && wearables.back === "cape_star" && capeUnderTailLayer
-      ? capeUnderTailLayer
-      : wearables.back === "back_backpack" && view === "front"
-        ? layers.frontOver
-        : backTarget,
+    shoulderGear ?? capeUnderTailLayer ?? backTarget,
     wearables.back,
     anchors,
-    motion.bodyDx,
-    motion.bodyDy,
+    0,
+    0,
     view,
     palette.outline
   );
@@ -84,22 +93,23 @@ export function composePetFrame(
     genome.traits.tailBack,
     anchors,
     palette,
-    motion.bodyDx + motion.tailDx,
-    motion.bodyDy + motion.tailDy,
+    motion.tailDx,
+    motion.tailDy,
     view
   );
 
   // Outline each anatomical depth layer cleanly
   layers.behindBody.applyOutline(palette.outline);
   layers.torso.applyOutline(palette.outline);
+  shoulderGear?.applyOutline(palette.outline);
   layers.head.applyOutline(palette.outline);
   layers.frontOver.applyOutline(palette.outline);
 
-  // Assemble base composite in strict z-order:
-  // behindBody -> torso -> head -> cape (back view) -> face & face wearables -> frontOver
+  // Side-mounted gear rides between the near shoulder and the head.
   const finalGrid = new PixelGrid(GRID_SIZE);
   finalGrid.blitFrom(layers.behindBody);
   finalGrid.blitFrom(layers.torso);
+  if (shoulderGear) finalGrid.blitFrom(shoulderGear);
   finalGrid.blitFrom(layers.head);
   if (capeUnderTailLayer) {
     finalGrid.blitFrom(capeUnderTailLayer);
@@ -131,8 +141,7 @@ export function composePetFrame(
     frameIndex
   );
 
-  const oriented =
-    facing === "left" ? finalGrid.mirrorHorizontal() : finalGrid;
+  const oriented = mirrored ? finalGrid.mirrorHorizontal() : finalGrid;
   return oriented.data;
 }
 

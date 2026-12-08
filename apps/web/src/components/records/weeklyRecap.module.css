@@ -1,0 +1,555 @@
+/* Pixel-postcard weekly recap tuned for Sea-Glass light & dark (no red on missed items) */
+
+.entryCard {
+  /* v5: one flat card; no airmail stripes, stamps or glow washes */
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.entryCard:active {
+  transform: scale(0.985);
+}
+
+.entryCardSunday {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line-2));
+}
+
+.entryTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 2px;
+}
+
+.entryMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1px dashed color-mix(in srgb, var(--brand) 60%, var(--line-2));
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.stampSunday {
+  border-color: color-mix(in srgb, var(--accent) 75%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.entryTitle {
+  margin: 0;
+  font-size: var(--fs-17);
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  word-break: keep-all;
+}
+
+.entrySub {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--muted);
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.postmark {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--line-2);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: var(--ink-2);
+}
+
+.postmark strong {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--brand-ink);
+}
+
+.postmark small {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.entryBottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.avatarRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.avatarRing {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.openCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--brand-ink);
+}
+
+/* Recap BottomSheet content */
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 16px;
+}
+
+.postcardHero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 16px 14px;
+  border-radius: 22px;
+  border: 1.5px solid var(--line-2);
+  background:
+    radial-gradient(circle at 95% 0%, color-mix(in srgb, var(--accent-soft) 72%, transparent) 0%, transparent 50%),
+    var(--surface-2);
+  overflow: hidden;
+}
+
+.weekNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.navBtn {
+  min-height: 44px;
+  min-width: 44px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 9px;
+  border-radius: 14px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.navBtn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.weekTitleWrap {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.weekRange {
+  font-size: var(--fs-14);
+  font-weight: 750;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.weekTag {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px;
+  border-radius: 20px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cardHead h4 {
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 730;
+  color: var(--ink);
+}
+
+.headBadge {
+  padding: 3px 9px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* 7-day lamp grid */
+.lampGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lampDay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.lampDayLit {
+  border-color: color-mix(in srgb, var(--brand) 48%, var(--line));
+}
+
+.lampDayShield {
+  border-color: color-mix(in srgb, var(--water) 52%, var(--line));
+  background: color-mix(in srgb, var(--water-soft) 45%, var(--surface));
+}
+
+.dayDow {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.dayNum {
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.lampPips {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 12px;
+}
+
+.pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 3px;
+}
+
+.pipLit {
+  background: var(--brand);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent);
+}
+
+.pipEmpty {
+  background: var(--line-2);
+}
+
+.shieldNote {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--water);
+}
+
+.lampTotals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+
+/* Warmth SVG chart */
+.chartWrap {
+  padding: 10px 8px 6px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.chartSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* Per-pet warm summary */
+.petList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.petRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.petBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.petTitleRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.petTitleRow strong {
+  font-size: var(--fs-14);
+  color: var(--ink);
+}
+
+.petTitleRow span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.petLine {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 1.48;
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+
+/* Top 3 diary moments */
+.momentList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.momentRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.momentIdx {
+  flex: none;
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.momentBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.momentBody p {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 1.48;
+  color: var(--ink);
+  word-break: keep-all;
+}
+
+.momentMeta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Stats bento */
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.statTile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.statLabel {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.statVal {
+  font-size: var(--fs-15);
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.statSub {
+  font-size: 11.5px;
+  color: var(--muted);
+  word-break: keep-all;
+}
+
+/* Commitments (kept vs missed: gentle neutral styling, zero red) */
+.commitHeadline {
+  margin: 0;
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--ink);
+  word-break: keep-all;
+}
+
+.commitNote {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--muted);
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.commitPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.commitPillKept {
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.commitPillMissed {
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.commitPillActive {
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Next week suggestion postcard footer */
+.suggestCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 22px;
+  border: 1.5px solid color-mix(in srgb, var(--brand) 48%, var(--line));
+  background:
+    radial-gradient(circle at 88% 12%, color-mix(in srgb, var(--brand-soft) 75%, transparent) 0%, transparent 55%),
+    var(--surface);
+}
+
+.suggestText {
+  margin: 0;
+  font-size: var(--fs-14);
+  line-height: 1.5;
+  color: var(--ink);
+  word-break: keep-all;
+}
+
+.emptyNote {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--muted);
+  word-break: keep-all;
+}

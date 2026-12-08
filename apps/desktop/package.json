@@ -34,6 +34,8 @@
       "preload-pet.js",
       "fsm.js",
       "connection.js",
+      "desktopPetSet.js",
+      "popover.js",
       "renderer/**/*",
       "package.json",
       "!**/*.db",

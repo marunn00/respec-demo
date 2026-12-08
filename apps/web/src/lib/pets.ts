@@ -1,16 +1,10 @@
+import { MAX_DESKTOP_PETS } from "./contracts";
 import { prisma } from "./db";
-import { STARTER_ROOM_BY_CATEGORY } from "./catalog";
+import { SPECIES_IDS, STARTER_ROOM_BY_CATEGORY } from "./catalog";
 import { publishUserEvent } from "./events";
-import {
-  getIslandTierSpec,
-  ISLAND_EXPANSION_ITEM_TYPE,
-  resolveIslandLevelFromOwnedIds,
-} from "./island";
 import { checkRisk, fixedSafetyMessage, validateDietSafety } from "./safety";
 import { ApiError } from "./users";
 import type {
-  CompanionPetSpecies,
-  CompanionProfile,
   FormStage,
   GoalCategory,
   LifeCategory,
@@ -19,7 +13,6 @@ import type {
   PetTrack,
   PetWearables,
   Rarity,
-  ScheduleProfile,
   SpeciesId,
 } from "./types";
 
@@ -27,76 +20,20 @@ export const MAX_ACTIVE_PETS = 8;
 
 const GOAL_CATEGORIES: readonly GoalCategory[] = [
   "study",
-  "schedule",
   "cert",
   "diet",
+  "meal",
   "travel",
   "bucket",
   "custom",
 ];
 const LIFE_CATEGORIES: readonly LifeCategory[] = [
-  "companion",
   "saju",
   "compat",
   "love",
+  "weather",
   "custom_life",
 ];
-const SPECIES_IDS: readonly SpeciesId[] = [
-  "fox",
-  "cat",
-  "owl",
-  "dragon",
-  "shiba",
-  "spirit",
-  "lumi",
-];
-
-export const COMPANION_MEMORY_KEYS = {
-  petSpecies: "companion_pet_species",
-  petName: "companion_pet_name",
-  favoriteSubject: "companion_favorite_subject",
-} as const;
-
-export const SCHEDULE_MEMORY_KEYS = {
-  timetableSummary: "schedule_timetable",
-  focusSubjects: "schedule_focus_subjects",
-  fileName: "schedule_file_name",
-  filePath: "schedule_file_path",
-  studyType: "schedule_study_type",
-  examDates: "schedule_exam_dates",
-  isVacation: "schedule_is_vacation",
-  pdfSnapshot: "schedule_pdf_snapshot",
-} as const;
-
-function parseCompanionProfile(raw: unknown): CompanionProfile {
-  const src = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
-  const petSpecies: CompanionPetSpecies =
-    src.petSpecies === "dog" || src.petSpecies === "cat" ? src.petSpecies : "none";
-  const clean = (v: unknown, max: number) =>
-    typeof v === "string" && v.trim().length > 0 ? v.trim().slice(0, max) : undefined;
-  return {
-    petSpecies,
-    petName: clean(src.petName, 20),
-    favoriteSubject: clean(src.favoriteSubject, 20),
-  };
-}
-
-function parseScheduleProfile(raw: unknown): ScheduleProfile | undefined {
-  if (typeof raw !== "object" || raw === null) return undefined;
-  const src = raw as Record<string, unknown>;
-  const clean = (v: unknown, max: number) =>
-    typeof v === "string" && v.trim().length > 0 ? v.trim().slice(0, max) : undefined;
-  const timetableSummary = clean(src.timetableSummary, 1500);
-  const focusSubjects = clean(src.focusSubjects, 80);
-  const fileName = clean(src.fileName, 120);
-  const rawFilePath = clean(src.filePath, 240);
-  const filePath =
-    rawFilePath && rawFilePath.startsWith("/uploads/timetables/")
-      ? rawFilePath
-      : undefined;
-  if (!timetableSummary && !focusSubjects && !fileName && !filePath) return undefined;
-  return { timetableSummary, focusSubjects, fileName, filePath };
-}
 
 export function computeLevelFromXp(xp: number): number {
   return Math.floor(Math.max(0, xp) / 50) + 1;
@@ -110,10 +47,20 @@ export interface PlacedFurnitureItem {
   rotation: number;
 }
 
+export interface PlacedYardItemSummary {
+  id: number;
+  itemId: string;
+  x: number;
+  z: number;
+  rotation: number;
+}
+
 export interface PetRoomSummary {
   id: number;
   themeId: string;
+  houseSkinId?: string;
   furniture: PlacedFurnitureItem[];
+  yard?: PlacedYardItemSummary[];
 }
 
 export interface PetSummary {
@@ -130,6 +77,8 @@ export interface PetSummary {
   wearables: PetWearables;
   xp: number;
   level: number;
+  bondXp?: number;
+  bondLevel?: number;
   streak: number;
   mood: string;
   isOnDesktop: boolean;
@@ -170,6 +119,7 @@ export const PET_WITH_ROOM_INCLUDE = {
   room: {
     include: {
       furniture: { orderBy: { id: "asc" as const } },
+      yardItems: { orderBy: { id: "asc" as const } },
     },
   },
 } as const;
@@ -201,6 +151,8 @@ export function serializePet(pet: {
   wearablesJson: string;
   xp: number;
   level: number;
+  bondXp?: number;
+  bondLevel?: number;
   streak: number;
   mood: string;
   isOnDesktop: boolean;
@@ -210,11 +162,19 @@ export function serializePet(pet: {
   room?: {
     id: number;
     themeId: string;
+    houseSkinId?: string;
     furniture: {
       id: number;
       itemId: string;
       x: number;
       y: number;
+      rotation: number;
+    }[];
+    yardItems?: {
+      id: number;
+      itemId: string;
+      x: number;
+      z: number;
       rotation: number;
     }[];
   } | null;
@@ -243,6 +203,8 @@ export function serializePet(pet: {
     wearables: parseWearablesJson(pet.wearablesJson),
     xp: pet.xp,
     level: pet.level,
+    bondXp: pet.bondXp ?? 0,
+    bondLevel: pet.bondLevel ?? 1,
     streak: pet.streak,
     mood: pet.mood,
     isOnDesktop: pet.isOnDesktop,
@@ -251,12 +213,20 @@ export function serializePet(pet: {
       ? {
           id: pet.room.id,
           themeId: pet.room.themeId,
+          houseSkinId: pet.room.houseSkinId ?? "skin_default",
           furniture: pet.room.furniture.map((f) => ({
             id: f.id,
             itemId: f.itemId,
             x: f.x,
             y: f.y,
             rotation: f.rotation,
+          })),
+          yard: (pet.room.yardItems ?? []).map((y) => ({
+            id: y.id,
+            itemId: y.itemId,
+            x: y.x,
+            z: y.z,
+            rotation: y.rotation,
           })),
         }
       : null,
@@ -306,8 +276,6 @@ function validatePetInput(input: {
   name: unknown;
   species: unknown;
   goalTitle?: unknown;
-  companion?: unknown;
-  schedule?: unknown;
 }): {
   track: PetTrack;
   category: PetCategory;
@@ -315,8 +283,6 @@ function validatePetInput(input: {
   species: SpeciesId;
   goalTitle?: string;
   rawGoalTitle?: string;
-  companion?: CompanionProfile;
-  schedule?: ScheduleProfile;
 } {
   if (input.track !== "goal" && input.track !== "life") {
     throw new ApiError(400, "invalid_track");
@@ -347,9 +313,7 @@ function validatePetInput(input: {
   ) {
     throw new ApiError(400, "invalid_species");
   }
-  const isCompanion = category === "companion";
-  const isSchedule = category === "schedule";
-  const species: SpeciesId = input.species as SpeciesId;
+  const species = input.species as SpeciesId;
 
   const rawGoalTitle =
     typeof input.goalTitle === "string" && input.goalTitle.trim().length > 0
@@ -357,16 +321,7 @@ function validatePetInput(input: {
       : undefined;
   const goalTitle = rawGoalTitle ? rawGoalTitle.slice(0, 120) : undefined;
 
-  return {
-    track,
-    category,
-    name,
-    species,
-    goalTitle,
-    rawGoalTitle,
-    companion: isCompanion ? parseCompanionProfile(input.companion) : undefined,
-    schedule: isSchedule ? parseScheduleProfile(input.schedule) : undefined,
-  };
+  return { track, category, name, species, goalTitle, rawGoalTitle };
 }
 
 function validateAdoptionGoalSafety(
@@ -413,20 +368,11 @@ export async function createPet(
     name: string;
     species: SpeciesId;
     goalTitle?: string;
-    companion?: unknown;
-    schedule?: unknown;
   }
 ): Promise<PetSummary> {
   const input = validatePetInput(rawInput);
   const starter = STARTER_ROOM_BY_CATEGORY[input.category];
-  const archetype =
-    input.category === "companion"
-      ? "반려동물 돌봄 동반자"
-      : input.category === "schedule"
-        ? "시간표 맞춤 코치"
-        : input.track === "life"
-          ? "운명의 길잡이"
-          : "균형 잡힌 동반자";
+  const archetype = input.track === "life" ? "운명의 길잡이" : "균형 잡힌 동반자";
   const defaultGenome: PetGenome = {
     species: input.species,
     formStage: 1,
@@ -448,18 +394,8 @@ export async function createPet(
   };
 
   const { pet, nickname } = await prisma.$transaction(async (tx) => {
-    const [activeCount, expRows] = await Promise.all([
-      tx.pet.count({ where: { userId } }),
-      tx.inventoryItem.findMany({
-        where: { userId, type: ISLAND_EXPANSION_ITEM_TYPE, quantity: { gte: 1 } },
-        select: { itemId: true },
-      }),
-    ]);
-    const islandCap = Math.max(
-      MAX_ACTIVE_PETS,
-      getIslandTierSpec(resolveIslandLevelFromOwnedIds(expRows.map((r) => r.itemId))).residentCap
-    );
-    if (activeCount >= islandCap) {
+    const activeCount = await tx.pet.count({ where: { userId } });
+    if (activeCount >= MAX_ACTIVE_PETS) {
       throw new ApiError(400, "pet_limit_reached");
     }
 
@@ -511,35 +447,6 @@ export async function createPet(
       },
     });
 
-    if (input.companion) {
-      const entries: Array<[string, string | undefined]> = [
-        [COMPANION_MEMORY_KEYS.petSpecies, input.companion.petSpecies],
-        [COMPANION_MEMORY_KEYS.petName, input.companion.petName],
-        [COMPANION_MEMORY_KEYS.favoriteSubject, input.companion.favoriteSubject],
-      ];
-      for (const [key, content] of entries) {
-        if (!content) continue;
-        await tx.petMemory.create({
-          data: { petId: created.id, key, content, importance: 3 },
-        });
-      }
-    }
-
-    if (input.schedule) {
-      const entries: Array<[string, string | undefined]> = [
-        [SCHEDULE_MEMORY_KEYS.timetableSummary, input.schedule.timetableSummary],
-        [SCHEDULE_MEMORY_KEYS.focusSubjects, input.schedule.focusSubjects],
-        [SCHEDULE_MEMORY_KEYS.fileName, input.schedule.fileName],
-        [SCHEDULE_MEMORY_KEYS.filePath, input.schedule.filePath],
-      ];
-      for (const [key, content] of entries) {
-        if (!content) continue;
-        await tx.petMemory.create({
-          data: { petId: created.id, key, content, importance: 3 },
-        });
-      }
-    }
-
     if (input.track === "goal" && input.goalTitle) {
       await tx.goalPlan.create({
         data: {
@@ -560,8 +467,12 @@ export async function createPet(
         itemId: starter.themeId,
         type: "room_theme",
         quantity: 1,
+        starterQty: 1,
+        purchasedQty: 0,
       },
-      update: {},
+      update: {
+        starterQty: { increment: 1 },
+      },
     });
 
     for (const item of starter.furniture) {
@@ -574,9 +485,12 @@ export async function createPet(
           itemId: item.itemId,
           type: "furniture",
           quantity: 1,
+          starterQty: 1,
+          purchasedQty: 0,
         },
         update: {
           quantity: { increment: 1 },
+          starterQty: { increment: 1 },
         },
       });
     }
@@ -609,13 +523,71 @@ export async function deleteUserPet(
   const { nickname } = await prisma.$transaction(async (tx) => {
     const existing = await tx.pet.findFirst({
       where: { id: petId, userId },
-      select: { id: true },
+      select: { id: true, category: true },
     });
     if (!existing) {
       throw new ApiError(404, "pet_not_found");
     }
 
     await tx.pet.delete({ where: { id: petId } });
+
+    // Claw back starter inventory provisioned by createPet so delete/re-adopt cannot farm free items.
+    const starter = STARTER_ROOM_BY_CATEGORY[existing.category as PetCategory];
+    if (starter) {
+      const themeInv = await tx.inventoryItem.findUnique({
+        where: { userId_itemId: { userId, itemId: starter.themeId } },
+      });
+      if (themeInv && themeInv.starterQty > 0) {
+        const nextStarter = themeInv.starterQty - 1;
+        if (nextStarter <= 0 && themeInv.purchasedQty <= 0) {
+          await tx.inventoryItem.delete({ where: { id: themeInv.id } });
+          const remainingPets = await tx.pet.findMany({
+            where: { userId },
+            include: { room: { select: { id: true, themeId: true } } },
+          });
+          for (const rem of remainingPets) {
+            if (rem.room?.themeId === starter.themeId) {
+              const fallbackTheme = STARTER_ROOM_BY_CATEGORY[rem.category as PetCategory]?.themeId ?? "theme_cozy_loft";
+              await tx.petRoom.update({
+                where: { id: rem.room.id },
+                data: { themeId: fallbackTheme },
+              });
+            }
+          }
+        } else {
+          await tx.inventoryItem.update({
+            where: { id: themeInv.id },
+            data: { starterQty: nextStarter },
+          });
+        }
+      }
+
+      for (const f of starter.furniture) {
+        const inv = await tx.inventoryItem.findUnique({
+          where: { userId_itemId: { userId, itemId: f.itemId } },
+        });
+        if (!inv || inv.starterQty <= 0) continue;
+        const nextStarter = inv.starterQty - 1;
+        const nextQty = Math.max(inv.purchasedQty, inv.quantity - 1);
+        const placedRows = await tx.placedFurniture.findMany({
+          where: { itemId: f.itemId, room: { pet: { userId } } },
+          orderBy: { id: "desc" },
+          select: { id: true },
+        });
+        if (placedRows.length > nextQty) {
+          const trimIds = placedRows.slice(0, placedRows.length - nextQty).map((r) => r.id);
+          await tx.placedFurniture.deleteMany({ where: { id: { in: trimIds } } });
+        }
+        if (nextQty <= 0) {
+          await tx.inventoryItem.delete({ where: { id: inv.id } });
+        } else {
+          await tx.inventoryItem.update({
+            where: { id: inv.id },
+            data: { quantity: nextQty, starterQty: nextStarter },
+          });
+        }
+      }
+    }
 
     const user = await tx.user.findUnique({
       where: { id: userId },
@@ -668,10 +640,19 @@ export async function togglePetDesktop(
     }
 
     if (isOnDesktop) {
-      await tx.pet.updateMany({
+      // Spec §10.2: at most MAX_DESKTOP_PETS pets on the desktop; evict the least recently updated.
+      const others = await tx.pet.findMany({
         where: { userId, id: { not: petId }, isOnDesktop: true },
-        data: { isOnDesktop: false },
+        orderBy: { updatedAt: "desc" },
+        select: { id: true },
       });
+      const evict = others.slice(MAX_DESKTOP_PETS - 1).map((p) => p.id);
+      if (evict.length > 0) {
+        await tx.pet.updateMany({
+          where: { id: { in: evict } },
+          data: { isOnDesktop: false },
+        });
+      }
     }
 
     const updated = await tx.pet.update({

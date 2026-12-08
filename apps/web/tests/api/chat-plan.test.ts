@@ -145,11 +145,11 @@ describe("chat, plan, proactive, and memories API routes", () => {
   beforeEach(async () => {
     await resetDb();
     await seedDatabase();
-    for (const key of ["LLM_BASE_URL", "LLM_API_KEY", "OLLAMA_URL"]) {
+    for (const key of ["LLM_BASE_URL", "LLM_API_KEY", "LOCAL_LLM_BASE_URL", "OLLAMA_URL"]) {
       prevEnv[key] = process.env[key];
     }
     spark = await startMockPlanAndChatSpark();
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-route-test";
     process.env.OLLAMA_URL = "http://127.0.0.1:1";
   });
@@ -451,7 +451,7 @@ describe("chat, plan, proactive, and memories API routes", () => {
     );
 
     try {
-      process.env.LLM_BASE_URL = unsafeSpark.url;
+      process.env.LOCAL_LLM_BASE_URL = unsafeSpark.url;
       const dietPetRes = await petsPost(
         createJsonRequest("http://localhost/api/pets", {
           nickname: "demo",
@@ -505,7 +505,7 @@ describe("chat, plan, proactive, and memories API routes", () => {
     }
 
     // 2. Active plan adjust & plan replacement keep Task rows synchronized
-    process.env.LLM_BASE_URL = spark!.url;
+    process.env.LOCAL_LLM_BASE_URL = spark!.url;
     const studyPetRes = await petsPost(
       createJsonRequest("http://localhost/api/pets", {
         nickname: "demo",
@@ -672,7 +672,7 @@ describe("chat, plan, proactive, and memories API routes", () => {
     );
 
     try {
-      process.env.LLM_BASE_URL = maskedSpark.url;
+      process.env.LOCAL_LLM_BASE_URL = maskedSpark.url;
       const petRes = await petsPost(
         createJsonRequest("http://localhost/api/pets", {
           nickname: "demo",

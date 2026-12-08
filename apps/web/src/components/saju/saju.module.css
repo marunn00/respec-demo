@@ -1,0 +1,536 @@
+/* 사주 카드 — design tokens from the app theme with safe fallbacks (works on old + v3 shells). */
+.root {
+  /* v3 sea-glass tokens (styles/tokens.css, day/night via data-time) with legacy /hub fallbacks */
+  --sj-surface: var(--surface, var(--bg-surface, #141b29));
+  --sj-surface-2: var(--surface-2, var(--bg-surface-2, #1c2538));
+  --sj-ink: var(--ink, var(--text-main, #eef3fb));
+  --sj-muted: var(--muted, var(--text-muted, #98a8c6));
+  --sj-line: var(--line-2, var(--border-pixel, #2e3e5c));
+  --sj-accent: var(--saju, #8b8cf0);
+  --sj-accent-soft: var(--saju-soft, rgba(139, 140, 240, 0.18));
+  --sj-on-accent: var(--surface, #ffffff);
+  --sj-good: var(--brand, #62d2c8);
+  --sj-care: var(--accent-ink, var(--accent-amber, #f3c15a));
+  --sj-shadow: var(--shadow-1, none);
+  --sj-radius: var(--r-sm, 20px);
+  --sj-radius-chip: var(--r-xs, 999px);
+  font-family: var(--font-ui, var(--font-sans-ko, "Pretendard", system-ui, sans-serif));
+  color: var(--sj-ink);
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.card {
+  background: var(--sj-surface);
+  border: 1px solid var(--sj-line);
+  border-radius: var(--sj-radius);
+  box-shadow: var(--sj-shadow);
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eyebrow {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--sj-muted);
+  margin: 0;
+}
+
+.title {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.muted {
+  color: var(--sj-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+.tab {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--sj-line);
+  background: transparent;
+  color: var(--sj-muted);
+  font-size: var(--fs-13, 0.875rem);
+  font-weight: 600;
+}
+.tab[aria-selected="true"] {
+  background: var(--sj-accent);
+  border-color: var(--sj-accent);
+  color: var(--sj-on-accent);
+}
+.tab:focus-visible,
+.btn:focus-visible,
+.input:focus-visible {
+  outline: 2px solid var(--sj-accent);
+  outline-offset: 2px;
+}
+
+/* 원국 표 */
+.pillarTable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 4px;
+  table-layout: fixed;
+  text-align: center;
+}
+.pillarTable th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sj-muted);
+  padding: 2px 0;
+}
+.pillarTable th[scope="row"] {
+  width: 52px;
+  text-align: left;
+}
+.glyph {
+  border-radius: 14px;
+  padding: 8px 2px 6px;
+  border: 1px solid var(--sj-line);
+  background: var(--sj-surface-2);
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+}
+.glyph b {
+  font-size: 26px;
+  line-height: 1.1;
+  font-weight: 700;
+}
+.glyph small {
+  font-size: 11px;
+  color: var(--sj-muted);
+}
+.glyphDay {
+  border-color: var(--sj-accent);
+  box-shadow: inset 0 0 0 1px var(--sj-accent);
+}
+.cell {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--sj-ink);
+  word-break: keep-all;
+}
+.unknown {
+  border-style: dashed;
+  color: var(--sj-muted);
+}
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 3px;
+  vertical-align: middle;
+}
+
+/* 오행 막대 */
+.bars {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.barRow {
+  display: grid;
+  grid-template-columns: 64px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.barTrack {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--sj-surface-2);
+  overflow: hidden;
+  border: 1px solid var(--sj-line);
+}
+.barFill {
+  height: 100%;
+  border-radius: 999px;
+}
+.barValue {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* 게이지 */
+.gauge {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6cb4ee 0%, #9aa7c7 50%, #e0965e 100%);
+}
+.gaugeMark {
+  position: absolute;
+  top: -5px;
+  width: 4px;
+  height: 24px;
+  border-radius: 2px;
+  background: var(--sj-ink);
+  transform: translateX(-50%);
+}
+.gaugeScale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--sj-muted);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: var(--sj-radius-chip);
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--sj-line);
+  background: var(--sj-surface-2);
+}
+.chipAccent {
+  background: var(--sj-accent-soft);
+  border-color: var(--sj-accent);
+}
+.chipGood::before {
+  content: "+";
+  font-weight: 800;
+  color: var(--sj-good);
+}
+.chipCare::before {
+  content: "!";
+  font-weight: 800;
+  color: var(--sj-care);
+}
+
+/* 오늘의 운세 */
+.scoreHero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.ring {
+  --v: 0;
+  width: 84px;
+  height: 84px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: conic-gradient(var(--sj-accent) calc(var(--v) * 1%), var(--sj-surface-2) 0);
+  display: grid;
+  place-items: center;
+}
+.ring span {
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  background: var(--sj-surface);
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.lucky {
+  /* v5: three facts in one row, divided by space, not three boxes */
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--sj-line);
+  border-bottom: 1px solid var(--sj-line);
+}
+.luckyItem {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  min-width: 0;
+}
+.luckyItem strong {
+  font-size: 16px;
+  word-break: keep-all;
+}
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid var(--sj-line);
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+.petSay {
+  /* v5: the pet's line reads as speech, not a tinted box */
+  padding: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 0;
+}
+.petSay b {
+  display: block;
+  font-size: 12px;
+  color: var(--sj-muted);
+  margin-bottom: 2px;
+}
+.factors {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--sj-muted);
+  line-height: 1.6;
+}
+
+/* 대운 타임라인 */
+.timeline {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 4px 2px 8px;
+  margin: 0;
+  list-style: none;
+}
+.dwItem {
+  scroll-snap-align: center;
+  flex: 0 0 84px;
+  border-radius: 16px;
+  border: 1px solid var(--sj-line);
+  background: var(--sj-surface-2);
+  padding: 10px 6px;
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  text-align: center;
+  font-size: 12px;
+}
+.dwItem b {
+  font-size: 22px;
+  letter-spacing: 0.02em;
+}
+.dwCurrent {
+  border: 2px solid var(--sj-accent);
+  background: var(--sj-accent-soft);
+}
+.nowTag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--sj-on-accent);
+  background: var(--sj-accent);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+/* 궁합 */
+.axis {
+  display: grid;
+  gap: 4px;
+}
+.axisHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.list li {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 4px;
+}
+
+.form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.form label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--sj-muted);
+}
+.input {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--sj-line);
+  background: var(--sj-surface-2);
+  color: var(--sj-ink);
+  padding: 0 12px;
+  font-size: 15px;
+  width: 100%;
+}
+.btn {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--sj-accent);
+  color: var(--sj-on-accent);
+  font-weight: 700;
+  font-size: 15px;
+  padding: 0 16px;
+}
+.btn:disabled {
+  opacity: 0.6;
+}
+.btnGhost {
+  background: transparent;
+  color: var(--sj-ink);
+  border: 1px solid var(--sj-line);
+}
+.full {
+  grid-column: 1 / -1;
+}
+.segment {
+  display: inline-flex;
+  border: 1px solid var(--sj-line);
+  border-radius: 999px;
+  padding: 2px;
+}
+.segment button {
+  min-height: 44px;
+  min-width: 56px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sj-muted);
+  font-size: var(--fs-13, 0.875rem);
+  font-weight: 600;
+}
+.segment button[aria-pressed="true"] {
+  background: var(--sj-accent);
+  color: var(--sj-on-accent);
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.skeleton {
+  height: 120px;
+  border-radius: var(--sj-radius);
+  background: linear-gradient(90deg, var(--sj-surface) 0%, var(--sj-surface-2) 50%, var(--sj-surface) 100%);
+  background-size: 200% 100%;
+  animation: sjShimmer 1.2s linear infinite;
+}
+@keyframes sjShimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* inside the v3 shell sheet the cards sit on --surface, so lift inner tiles one step */
+.shell .card {
+  background: var(--sj-surface);
+}
+.shell .glyph,
+.shell .dwItem {
+  background: var(--sj-surface-2);
+}
+.shell .tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sj-surface);
+  padding: 4px 0 8px;
+}
+.shell .tab {
+  font-size: var(--fs-13, 13px);
+}
+.summary {
+  display: grid;
+  gap: 10px;
+}
+.summaryRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.miniAreas {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.miniAreas li {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  font-size: 12px;
+  color: var(--sj-muted);
+}
+.miniAreas b {
+  font-size: 15px;
+  color: var(--sj-ink);
+  font-variant-numeric: tabular-nums;
+}
+.ringSm {
+  width: 64px;
+  height: 64px;
+}
+.ringSm span {
+  width: 50px;
+  height: 50px;
+  font-size: 19px;
+}
+.linkBtn {
+  border: 0;
+  background: transparent;
+  color: var(--sj-accent);
+  font-weight: 700;
+  font-size: 14px;
+  min-height: 44px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}

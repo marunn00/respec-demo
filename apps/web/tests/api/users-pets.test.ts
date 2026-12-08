@@ -16,19 +16,10 @@ describe("users, age gate, and two-track pets API", () => {
     await resetDb();
   });
 
-  it("health endpoint returns ok, v2 version, and llm runtime status", async () => {
+  it("health endpoint returns ok and v2 version", async () => {
     const res = await healthGet();
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body).toMatchObject({
-      ok: true,
-      version: "2.0.0",
-      llm: {
-        ollamaHost: expect.any(String),
-        ollamaLocation: expect.stringMatching(/^(external_server|local_loopback)$/),
-        ollamaModel: expect.any(String),
-      },
-    });
+    expect(await res.json()).toEqual({ ok: true, version: "2.0.0" });
   });
 
   it("rejects_missing_birthYear_for_new_user", async () => {
@@ -301,10 +292,36 @@ describe("users, age gate, and two-track pets API", () => {
 
     expect(events).toEqual(["desktop_toggled", "desktop_toggled"]);
 
+    // Up to 2 desktop pets (spec §10.2): both stay on.
+    expect((await prisma.pet.findUnique({ where: { id: p1.id } }))?.isOnDesktop).toBe(true);
+    expect((await prisma.pet.findUnique({ where: { id: p2.id } }))?.isOnDesktop).toBe(true);
+
+    // A third summon evicts the least recently updated one (p1).
+    const p3Res = await petsPost(
+      createJsonRequest("http://localhost/api/pets", {
+        nickname: "mina",
+        track: "life",
+        category: "saju",
+        name: "셋째",
+        species: "owl",
+      })
+    );
+    const { pet: p3 } = await p3Res.json();
+    await new Promise((r) => setTimeout(r, 5));
+    await prisma.pet.update({ where: { id: p2.id }, data: { name: "둘째" } });
+    const d3 = await desktopPost(
+      createJsonRequest(`http://localhost/api/pets/${p3.id}/desktop`, {
+        nickname: "mina",
+        isOnDesktop: true,
+      }),
+      { params: Promise.resolve({ id: String(p3.id) }) }
+    );
+    expect(d3.status).toBe(200);
     const dbP1 = await prisma.pet.findUnique({ where: { id: p1.id } });
     const dbP2 = await prisma.pet.findUnique({ where: { id: p2.id } });
     expect(dbP1?.isOnDesktop).toBe(false);
     expect(dbP2?.isOnDesktop).toBe(true);
+    expect((await prisma.pet.findUnique({ where: { id: p3.id } }))?.isOnDesktop).toBe(true);
 
     // Delete p1 (the activePetId) -> activePetId reassigns to p2
     const delRes = await petDelete(

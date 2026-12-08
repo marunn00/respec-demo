@@ -1,0 +1,405 @@
+/* chat room — lead design pass (Hallmark floor, app scope; unslop copy) */
+/* v4.3 Pet-specific 3-part chat room themes, pinned board, and tool tray */
+
+.roomShell {
+  --room-accent: var(--brand);
+  --room-accent-soft: var(--brand-soft);
+  --room-accent-ink: var(--brand-ink);
+}
+
+.roomShell[data-room-theme="saju"] {
+  --room-accent: var(--saju);
+  --room-accent-soft: var(--saju-soft);
+  --room-accent-ink: var(--saju);
+}
+
+.roomShell[data-room-theme="weather"] {
+  --room-accent: var(--weather);
+  --room-accent-soft: var(--weather-soft);
+  --room-accent-ink: var(--weather);
+}
+
+.roomShell[data-room-theme="meal"] {
+  --room-accent: var(--meal);
+  --room-accent-soft: var(--meal-soft);
+  --room-accent-ink: var(--meal);
+}
+
+/* Header wrapper & subtle room motifs */
+.headerThemed {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Room headers: one flat tint of the pet's own hue (no gradients); the pixel motif carries the mood. */
+.headerThemed[data-room-theme="saju"] { background: color-mix(in srgb, var(--saju) 9%, var(--surface)); }
+.headerThemed[data-room-theme="meal"] { background: color-mix(in srgb, var(--meal) 8%, var(--surface)); }
+.headerThemed[data-room-theme="weather"] { background: color-mix(in srgb, var(--weather) 9%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="clear-day"] { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="cloudy"] { background: color-mix(in srgb, var(--muted) 12%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="rain"] { background: color-mix(in srgb, var(--water) 13%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="snow"] { background: color-mix(in srgb, var(--weather-soft) 60%, var(--surface)); }
+.headerThemed[data-room-theme="weather"][data-weather-sky="clear-night"] { background: color-mix(in srgb, var(--saju) 12%, var(--surface)); }
+
+.motifLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.motifStar {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--saju);
+  opacity: 0.48;
+}
+
+.motifStar:nth-child(1) {
+  right: 26%;
+  top: 24%;
+}
+
+.motifStar:nth-child(2) {
+  right: 34%;
+  top: 62%;
+  opacity: 0.32;
+}
+
+.motifStar:nth-child(3) {
+  right: 19%;
+  top: 52%;
+}
+
+/* Part 1: Pinned collapsible "오늘" dashboard tile */
+.boardDock {
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+
+.boardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.boardTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.boardBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--r-full);
+  background: var(--room-accent-soft, var(--brand-soft));
+  color: var(--room-accent-ink, var(--brand-ink));
+  font-size: 11.5px;
+  font-weight: 740;
+  flex: none;
+}
+
+.boardSummary {
+  font-size: var(--fs-12);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.boardChevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 200ms var(--ease-out);
+  transform: rotate(90deg);
+}
+
+.boardDock[data-collapsed="true"] .boardChevron {
+  transform: rotate(-90deg);
+}
+
+.boardCollapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 220ms var(--ease-out), opacity 180ms ease;
+}
+
+.boardDock[data-collapsed="true"] .boardCollapse {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boardInner {
+  overflow: hidden;
+  padding-top: 4px;
+}
+
+.boardSkeleton {
+  height: 68px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.boardError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+.boardRetry {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Part 3: Pet tool tray + inline/sheet tool card above composer */
+.toolTray {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 12px 8px;
+  margin: 0 -12px;
+  scroll-padding: 12px;
+}
+
+.toolTray::-webkit-scrollbar {
+  display: none;
+}
+
+.toolBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 660;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 110ms var(--ease-out), background-color 140ms ease, border-color 140ms ease;
+}
+
+.toolBtn:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--room-accent, var(--brand));
+  color: var(--ink);
+}
+
+.toolBtnActive {
+  border-color: var(--room-accent, var(--brand));
+  background: var(--room-accent-soft, var(--brand-soft));
+  color: var(--room-accent-ink, var(--brand-ink));
+}
+
+.toolBtn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.toolBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.inlineToolWrap {
+  padding: 0 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: toolSlideIn 190ms var(--ease-out) both;
+}
+
+.inlineToolHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+}
+
+.inlineToolTitle {
+  font-size: var(--fs-12);
+  font-weight: 740;
+  color: var(--room-accent-ink, var(--brand-ink));
+}
+
+.inlineToolClose {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.inlineToolClose:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+/* Mobile sheet fallback for tall tools (<= 640px) */
+.toolSheetScrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--scrim);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.toolSheetScrim[data-room-theme="saju"] {
+  --room-accent: var(--saju);
+  --room-accent-soft: var(--saju-soft);
+  --room-accent-ink: var(--saju);
+}
+
+.toolSheetScrim[data-room-theme="weather"] {
+  --room-accent: var(--weather);
+  --room-accent-soft: var(--weather-soft);
+  --room-accent-ink: var(--weather);
+}
+
+.toolSheetScrim[data-room-theme="meal"] {
+  --room-accent: var(--meal);
+  --room-accent-soft: var(--meal-soft);
+  --room-accent-ink: var(--meal);
+}
+
+.toolSheet {
+  width: 100%;
+  max-width: 480px;
+  min-height: 54dvh;
+  max-height: 84dvh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 24px 24px 0 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  padding: 10px 14px calc(16px + var(--safe-bottom));
+  animation: toolSlideIn 200ms var(--ease-out) both;
+}
+
+.toolSheetHandle {
+  width: 38px;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--line-2);
+  margin: 0 auto 6px;
+}
+
+.toolSheetBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 0 4px;
+}
+
+@media (max-width: 640px) {
+  .boardDock {
+    padding: 4px 10px 4px;
+  }
+
+  .boardInner {
+    max-height: 28dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .roomShell[data-tool-open="true"] .boardCollapse {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .inlineToolWrap {
+    flex: 0 1 auto;
+    max-height: 46dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    gap: 2px;
+    padding: 0 10px 4px;
+  }
+
+  .inlineToolHead {
+    margin: -4px 0;
+  }
+}
+
+@keyframes toolSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boardCollapse,
+  .boardChevron,
+  .inlineToolWrap,
+  .toolSheet {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.toolBtn svg { color: var(--room-accent, var(--brand)); flex: none; }
+.toolBtn:focus-visible, .boardHeader:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* tools are a quiet row: icon + label, no chip borders; the active one gets the pet colour */
+.toolBtn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  padding: 0 8px;
+  font-weight: 600;
+}
+.toolBtn:hover:not(:disabled) { background: var(--surface-2); }
+.toolBtnActive { background: color-mix(in srgb, var(--room-accent, var(--brand)) 12%, transparent); color: var(--ink); }
+.toolTray { gap: 4px; }

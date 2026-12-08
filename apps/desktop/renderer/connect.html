@@ -128,6 +128,28 @@
         cursor: wait;
       }
 
+      .link-btn {
+        margin: -4px 0 14px;
+        padding: 0;
+        border: none;
+        background: none;
+        box-shadow: none;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: underline;
+      }
+
+      .link-btn:hover {
+        background: none;
+        color: var(--ink);
+      }
+
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+      }
+
       .status {
         min-height: 22px;
         font-size: 13px;
@@ -167,10 +189,10 @@
   <body>
     <main class="panel">
       <span class="badge">re:spec DESKTOP</span>
-      <h1>웹 서버에 연결할 수 없어요</h1>
+      <h1 id="title">서버 연결 설정</h1>
       <p class="desc">
-        데스크톱 클라이언트는 실행 중인 <strong>re:spec</strong> 웹 서버와 동기화됩니다.
-        서버 주소를 확인하거나, 아래 명령어로 로컬 웹 서버를 실행한 뒤 다시 연결해 주세요.
+        데스크톱 앱은 실행 중인 <strong>re:spec</strong> 웹 서버와 동기화돼요.
+        기본 주소는 데모 서버(tailnet)이고, 다른 주소를 입력하면 저장되어 다음 실행에도 쓰여요.
       </p>
 
       <form id="connect-form">
@@ -180,18 +202,18 @@
             id="server-url"
             type="url"
             required
-            placeholder="http://localhost:3000"
-            value="http://localhost:3000"
+            placeholder="https://macbookair-1.tail0934b6.ts.net"
           />
           <button id="retry-btn" type="submit">연결하기</button>
         </div>
+        <button id="default-btn" type="button" class="link-btn">기본 주소로 되돌리기</button>
       </form>
 
       <div id="status" class="status" role="status"></div>
 
       <section class="guide">
-        <strong>로컬 웹 서버 실행 방법</strong>
-        프로젝트 루트 터미널에서 다음 명령을 실행하세요:
+        <strong>로컬 웹 서버로 테스트하려면</strong>
+        프로젝트 루트 터미널에서 다음 명령을 실행한 뒤 <code>http://localhost:3000</code>을 입력하세요:
         <pre>npm run dev:web</pre>
       </section>
     </main>
@@ -202,16 +224,27 @@
       const statusEl = document.getElementById("status");
       const form = document.getElementById("connect-form");
 
+      const defaultBtn = document.getElementById("default-btn");
+      let defaultServerUrl = "https://macbookair-1.tail0934b6.ts.net";
+
       async function init() {
         if (!window.respecDesktop || !window.respecDesktop.getConnectionInfo) return;
         const info = await window.respecDesktop.getConnectionInfo();
-        if (info && info.serverUrl) {
-          urlInput.value = info.serverUrl;
+        if (info && info.defaultServerUrl) {
+          defaultServerUrl = info.defaultServerUrl;
+          urlInput.placeholder = defaultServerUrl;
         }
+        urlInput.value = (info && info.serverUrl) || defaultServerUrl;
         if (info && info.reason) {
-          statusEl.textContent = `연결 실패 (${info.reason}) — 서버가 켜져 있는지 확인해 주세요.`;
+          document.getElementById("title").textContent = "웹 서버에 연결할 수 없어요";
+          statusEl.textContent = `연결 실패 (${info.reason}) — 서버가 켜져 있는지, 주소가 맞는지 확인해 주세요.`;
         }
       }
+
+      defaultBtn.addEventListener("click", () => {
+        urlInput.value = defaultServerUrl;
+        urlInput.focus();
+      });
 
       form.addEventListener("submit", async (e) => {
         e.preventDefault();

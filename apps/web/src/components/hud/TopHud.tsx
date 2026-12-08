@@ -24,19 +24,11 @@ export interface TopHudProps {
   hasDesktopBridge: boolean;
   desktopActivePetId: number | null;
   sseConnected: boolean;
-  creatorOpen?: boolean;
-  islandOpen?: boolean;
-  connectorsOpen?: boolean;
-  islandLevel?: number;
-  residentCap?: number;
   onEnterHub: () => void;
   onSelectPet: (petId: number) => void;
   onOpenCreateModal: () => void;
   onChangeTimeOverride: (mode: TimeOverrideMode) => void;
   onTriggerProactive: () => void;
-  onToggleCreator?: () => void;
-  onToggleIsland?: () => void;
-  onToggleConnectors?: () => void;
   onToggleDesktop: (petId: number) => void;
   onSwitchAccount: () => void;
 }
@@ -80,19 +72,11 @@ export function TopHud({
   hasDesktopBridge,
   desktopActivePetId,
   sseConnected,
-  creatorOpen = false,
-  islandOpen = false,
-  connectorsOpen = false,
-  islandLevel = 1,
-  residentCap = 8,
   onEnterHub,
   onSelectPet,
   onOpenCreateModal,
   onChangeTimeOverride,
   onTriggerProactive,
-  onToggleCreator,
-  onToggleIsland,
-  onToggleConnectors,
   onToggleDesktop,
   onSwitchAccount,
 }: TopHudProps) {
@@ -110,10 +94,10 @@ export function TopHud({
               type="button"
               className="pixel-btn pixel-btn--ghost top-hud__hub-btn font-pixel"
               onClick={onEnterHub}
-              title="동화 마을 섬으로 나가기"
+              title="마인드 허브로 돌아가기"
             >
               <PixelIcon name="hub" size={14} />
-              <span>마을 섬</span>
+              <span>허브</span>
             </button>
           ) : (
             <button
@@ -161,12 +145,12 @@ export function TopHud({
               );
             })}
 
-            {pets.length < residentCap ? (
+            {pets.length < 8 ? (
               <button
                 type="button"
                 className="top-hud__add-btn"
                 aria-label="새 AI 펫 입양하기"
-                title={`새 주민 입양하기 (${pets.length}/${residentCap})`}
+                title="새 AI 펫 입양하기"
                 onClick={onOpenCreateModal}
               >
                 <PixelIcon name="plus" size={14} />
@@ -234,50 +218,6 @@ export function TopHud({
         </div>
 
         <div className="top-hud__actions">
-          {onToggleIsland ? (
-            <button
-              type="button"
-              className={`top-hud__action-btn font-pixel ${
-                islandOpen ? "is-desktop-on" : ""
-              }`}
-              onClick={onToggleIsland}
-              title="보상으로 섬 확장 및 새 주민 초대"
-            >
-              <PixelIcon name="hub" size={12} />
-              <span>
-                섬 확장 Lv.{islandLevel} ({pets.length}/{residentCap})
-              </span>
-            </button>
-          ) : null}
-
-          {onToggleConnectors ? (
-            <button
-              type="button"
-              className={`top-hud__action-btn font-pixel ${
-                connectorsOpen ? "is-desktop-on" : ""
-              }`}
-              onClick={onToggleConnectors}
-              title="외부 연동 · 산책 안전 지수 · 병원 문진표 · 학습 성향 · PDF 인증"
-            >
-              <PixelIcon name="sparkle" size={12} />
-              <span>외부연동</span>
-            </button>
-          ) : null}
-
-          {onToggleCreator ? (
-            <button
-              type="button"
-              className={`top-hud__action-btn font-pixel ${
-                creatorOpen ? "is-desktop-on" : ""
-              }`}
-              onClick={onToggleCreator}
-              title="제작자 툴 (3D · 치이카와 낙서 · 24시간 파스텔 배경)"
-            >
-              <PixelIcon name="edit" size={12} />
-              <span>제작자 툴</span>
-            </button>
-          ) : null}
-
           {targetPet ? (
             <button
               type="button"

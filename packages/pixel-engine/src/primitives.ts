@@ -232,6 +232,45 @@ export class PixelGrid {
     }
   }
 
+  /**
+   * Sticker-style soft fill: mostly the main tone, a thin shadow rim on the
+   * lower right and a small highlight crescent on the upper left. No dithering.
+   */
+  fillSoftEllipse(
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    ramp: ShadeRamp,
+    _opts?: unknown
+  ): void {
+    if (rx <= 0 || ry <= 0) return;
+    // highlight is a half step between main and light so the coat stays matte
+    const soft: Rgba = [
+      Math.round((ramp.main[0] + ramp.light[0]) / 2),
+      Math.round((ramp.main[1] + ramp.light[1]) / 2),
+      Math.round((ramp.main[2] + ramp.light[2]) / 2),
+      255,
+    ];
+    const minX = Math.max(0, Math.floor(cx - rx - 1));
+    const maxX = Math.min(this.size - 1, Math.ceil(cx + rx + 1));
+    const minY = Math.max(0, Math.floor(cy - ry - 1));
+    const maxY = Math.min(this.size - 1, Math.ceil(cy + ry + 1));
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const nx = (x - cx) / rx;
+        const ny = (y - cy) / ry;
+        const d = nx * nx + ny * ny;
+        if (d > 1.03) continue;
+        const dot = nx * LIGHT_X + ny * LIGHT_Y;
+        let color = ramp.main;
+        if (d > 0.52 && dot < -0.4) color = ramp.shadow;
+        else if (d > 0.36 && d < 0.66 && dot > 0.56) color = soft;
+        this.setPixel(x, y, color);
+      }
+    }
+  }
+
   fillShadedPolygon(
     points: ReadonlyArray<readonly [number, number]>,
     ramp: ShadeRamp,

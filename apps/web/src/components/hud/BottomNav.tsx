@@ -1,12 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { PanelKey } from "@/hooks/useGameState";
-import { getPetChat } from "@/lib/apiClient";
-import {
-  buildRecommendedQuestions,
-  type ChatQuestionSuggestion,
-} from "@/lib/chatSuggestions";
 import type { PetSummary } from "@/lib/pets";
 import { PixelIcon } from "./PixelIcon";
 
@@ -18,31 +13,22 @@ export function resolveChatComposerOpen(
   return chatOpen && hasActivePet;
 }
 
-export interface ChatSendOptions {
-  photo?: File | null;
-  verifyCare?: boolean;
-}
-
 export interface BottomNavProps {
-  nickname?: string | null;
   activePet: PetSummary | null;
   activePanel: PanelKey | null;
   todoCount: number;
   submittingChat: boolean;
-  chatRefreshKey?: number;
   onChatOpenChange?: (open: boolean) => void;
   onOpenChatHistory?: () => void;
   onTogglePanel: (panel: PanelKey) => void;
-  onSendChat: (message: string, opts?: ChatSendOptions) => Promise<boolean>;
+  onSendChat: (message: string) => Promise<boolean>;
 }
 
 export function BottomNav({
-  nickname,
   activePet,
   activePanel,
   todoCount,
   submittingChat,
-  chatRefreshKey = 0,
   onChatOpenChange,
   onOpenChatHistory,
   onTogglePanel,
@@ -50,15 +36,6 @@ export function BottomNav({
 }: BottomNavProps) {
   const [chatOpen, setChatOpen] = useState(false);
   const [draft, setDraft] = useState("");
-  const [attachedPhoto, setAttachedPhoto] = useState<File | null>(null);
-  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [verifyCare, setVerifyCare] = useState(true);
-  const [dragOver, setDragOver] = useState(false);
-  const [suggestionsOpen, setSuggestionsOpen] = useState(true);
-  const [recentMessages, setRecentMessages] = useState<
-    Array<{ role: string; content: string }>
-  >([]);
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const hasActivePet = Boolean(activePet);
 
   useEffect(() => {
@@ -71,257 +48,70 @@ export function BottomNav({
     onChatOpenChange?.(resolveChatComposerOpen(chatOpen, hasActivePet));
   }, [chatOpen, hasActivePet, onChatOpenChange]);
 
-  useEffect(() => {
-    if (!chatOpen || !activePet || !nickname) return;
-    let cancelled = false;
-    void getPetChat(nickname, activePet.id)
-      .then((res) => {
-        if (!cancelled) {
-          setRecentMessages(
-            res.messages.map((m) => ({ role: m.role, content: m.content }))
-          );
-        }
-      })
-      .catch(() => {
-        // Fallback silently to default domain suggestions
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [chatOpen, activePet?.id, nickname, chatRefreshKey]);
-
-  const recommendedQuestions = useMemo(() => {
-    if (!activePet) return [];
-    return buildRecommendedQuestions({
-      category: activePet.category,
-      track: activePet.track,
-      messages: recentMessages,
-      limit: 3,
-    });
-  }, [activePet, recentMessages]);
-
-  const hasPersonalizedSuggestions = recommendedQuestions.some(
-    (item) => item.reason !== "popular"
-  );
-
-  useEffect(() => {
-    if (!attachedPhoto) {
-      setPhotoPreviewUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(attachedPhoto);
-    setPhotoPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [attachedPhoto]);
-
-  const attachImageFile = (file: File | null | undefined) => {
-    if (!file || !file.type.startsWith("image/")) return;
-    setAttachedPhoto(file);
-    setVerifyCare(true);
-  };
-
-  const handlePaste = (e: React.ClipboardEvent) => {
-    const items = Array.from(e.clipboardData?.items ?? []);
-    const imgItem = items.find((item) => item.type.startsWith("image/"));
-    if (imgItem) {
-      const file = imgItem.getAsFile();
-      if (file) {
-        e.preventDefault();
-        attachImageFile(file);
-      }
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    const file = Array.from(e.dataTransfer.files).find((f) =>
-      f.type.startsWith("image/")
-    );
-    if (file) attachImageFile(file);
-  };
-
-  const isLifeReadingPet =
-    activePet?.track === "life" && activePet?.category !== "companion";
-  const primaryTrackPanel: PanelKey = isLifeReadingPet ? "life" : "goal";
+  const isMealPet = activePet?.category === "meal";
+  const primaryTrackPanel: PanelKey =
+    activePet?.track === "life" ? "life" : isMealPet ? "meal" : "goal";
   const primaryTrackLabel =
-    activePet?.category === "companion"
-      ? "루틴"
-      : isLifeReadingPet
-        ? "라이프"
-        : "오늘";
+    activePet?.track === "life" ? "라이프" : isMealPet ? "식단" : "오늘";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = draft.trim();
-    if ((!trimmed && !attachedPhoto) || submittingChat) return;
-    const ok = await onSendChat(trimmed, {
-      photo: attachedPhoto,
-      verifyCare: Boolean(attachedPhoto && verifyCare),
-    });
+    if (!trimmed || submittingChat) return;
+    const ok = await onSendChat(trimmed);
     if (ok) {
-      if (trimmed) {
-        setRecentMessages((prev) => [...prev, { role: "user", content: trimmed }]);
-      }
       setDraft("");
-      setAttachedPhoto(null);
-      if (photoInputRef.current) photoInputRef.current.value = "";
     }
   };
-
-  const handleSelectSuggestion = async (questionText: string) => {
-    if (submittingChat) return;
-    const ok = await onSendChat(questionText, {
-      photo: attachedPhoto,
-      verifyCare: Boolean(attachedPhoto && verifyCare),
-    });
-    if (ok) {
-      setRecentMessages((prev) => [
-        ...prev,
-        { role: "user", content: questionText },
-      ]);
-      setAttachedPhoto(null);
-      if (photoInputRef.current) photoInputRef.current.value = "";
-    }
-  };
-
-  const photoPlaceholder =
-    activePet?.category === "companion"
-      ? "강아지·반려동물 사진 붙여넣기(Cmd+V) 또는 질문 입력..."
-      : activePet?.category === "schedule"
-        ? "시간표·공부 질문이나 인증 사진 붙여넣기(Cmd+V)..."
-        : "오늘 계획, 인증 사진(Cmd+V), 고민을 말해 봐...";
 
   return (
     <div className="bottom-hud pointer-none">
       {chatOpen && activePet ? (
-        <div
-          className={`chat-composer-shell pointer-auto ${dragOver ? "is-drag-over" : ""}`}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={handleDrop}
+        <form
+          className="chat-composer pointer-auto"
+          onSubmit={handleSubmit}
+          aria-label="펫 대화 입력"
         >
-          {recommendedQuestions.length > 0 ? (
-            suggestionsOpen ? (
-              <ChatSuggestionsBox
-                suggestions={recommendedQuestions}
-                personalized={hasPersonalizedSuggestions}
-                disabled={submittingChat}
-                onSelect={(q) => void handleSelectSuggestion(q)}
-                onCollapse={() => setSuggestionsOpen(false)}
-              />
-            ) : (
-              <button
-                type="button"
-                className="chat-suggestions-collapsed font-pixel"
-                onClick={() => setSuggestionsOpen(true)}
-              >
-                + 추천 질문 보기 ({recommendedQuestions.length})
-              </button>
-            )
-          ) : null}
-
-          {attachedPhoto && photoPreviewUrl ? (
-            <div className="chat-photo-tray">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={photoPreviewUrl}
-                alt="첨부 사진 미리보기"
-                className="chat-photo-tray__thumb"
-              />
-              <div className="chat-photo-tray__meta">
-                <span className="chat-photo-tray__name font-copy">
-                  {attachedPhoto.name || "붙여넣은 사진"}
-                </span>
-                <button
-                  type="button"
-                  className={`chat-photo-toggle font-pixel ${verifyCare ? "is-active" : ""}`}
-                  onClick={() => setVerifyCare((v) => !v)}
-                >
-                  {verifyCare ? "사진 인증 ON (+15P)" : "일반 사진 공유"}
-                </button>
-              </div>
-              <button
-                type="button"
-                className="pixel-btn pixel-btn--ghost icon-only-btn"
-                aria-label="사진 제거"
-                onClick={() => {
-                  setAttachedPhoto(null);
-                  if (photoInputRef.current) photoInputRef.current.value = "";
-                }}
-              >
-                <PixelIcon name="close" size={12} />
-              </button>
-            </div>
-          ) : null}
-
-          <form
-            className="chat-composer"
-            onSubmit={handleSubmit}
-            onPaste={handlePaste}
-            aria-label="펫 대화 입력"
+          <span className="chat-composer__target font-pixel">
+            {activePet.name}
+          </span>
+          <input
+            type="text"
+            className="chat-composer__input font-copy"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="오늘 계획, 인증, 고민을 말해 봐..."
+            maxLength={300}
+            autoFocus
+            disabled={submittingChat}
+          />
+          <button
+            type="submit"
+            className="pixel-btn pixel-btn--mint chat-composer__send font-pixel"
+            disabled={submittingChat || !draft.trim()}
+            aria-label="전송"
           >
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/*"
-              className="sr-only-input"
-              onChange={(e) => attachImageFile(e.target.files?.[0])}
-            />
-            <span className="chat-composer__target font-pixel">
-              {activePet.name}
-            </span>
+            <PixelIcon name="send" size={14} />
+          </button>
+          {onOpenChatHistory ? (
             <button
               type="button"
-              className={`pixel-btn pixel-btn--ghost chat-composer__photo font-pixel ${attachedPhoto ? "is-active" : ""}`}
-              onClick={() => photoInputRef.current?.click()}
-              disabled={submittingChat}
-              title="사진 첨부 또는 인증 (Cmd+V 붙여넣기 지원)"
-              aria-label="사진 올리기"
+              className="pixel-btn pixel-btn--ghost chat-composer__history font-pixel"
+              onClick={onOpenChatHistory}
+              aria-label="대화 기록 보기"
             >
-              <span>+ 사진</span>
+              기록
             </button>
-            <input
-              type="text"
-              className="chat-composer__input font-copy"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={photoPlaceholder}
-              maxLength={300}
-              autoFocus
-              disabled={submittingChat}
-            />
-            <button
-              type="submit"
-              className="pixel-btn pixel-btn--mint chat-composer__send font-pixel"
-              disabled={submittingChat || (!draft.trim() && !attachedPhoto)}
-              aria-label="전송"
-            >
-              <PixelIcon name="send" size={14} />
-            </button>
-            {onOpenChatHistory ? (
-              <button
-                type="button"
-                className="pixel-btn pixel-btn--ghost chat-composer__history font-pixel"
-                onClick={onOpenChatHistory}
-                aria-label="대화 기록 보기"
-              >
-                기록
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="pixel-btn pixel-btn--ghost chat-composer__close"
-              onClick={() => setChatOpen(false)}
-              aria-label="입력창 닫기"
-            >
-              <PixelIcon name="close" size={14} />
-            </button>
-          </form>
-        </div>
+          ) : null}
+          <button
+            type="button"
+            className="pixel-btn pixel-btn--ghost chat-composer__close"
+            onClick={() => setChatOpen(false)}
+            aria-label="입력창 닫기"
+          >
+            <PixelIcon name="close" size={14} />
+          </button>
+        </form>
       ) : null}
 
       <nav className="bottom-nav pointer-auto" aria-label="하단 주 메뉴">
@@ -389,71 +179,6 @@ export function BottomNav({
           <span>친구</span>
         </button>
       </nav>
-    </div>
-  );
-}
-
-export interface ChatSuggestionsBoxProps {
-  suggestions: ChatQuestionSuggestion[];
-  personalized: boolean;
-  disabled: boolean;
-  onSelect: (question: string) => void;
-  onCollapse: () => void;
-}
-
-export function ChatSuggestionsBox({
-  suggestions,
-  personalized,
-  disabled,
-  onSelect,
-  onCollapse,
-}: ChatSuggestionsBoxProps) {
-  return (
-    <div className="chat-suggestions-box" aria-label="추천 질문 목록">
-      <div className="chat-suggestions-box__header">
-        <span className="chat-suggestions-box__title font-pixel">
-          {personalized
-            ? "추천 질문 · 빈도·이전 대화 기반"
-            : "예시 질문 · 클릭하면 바로 질문해요"}
-        </span>
-        <button
-          type="button"
-          className="chat-suggestions-box__toggle font-pixel"
-          onClick={onCollapse}
-          aria-label="추천 질문 접기"
-        >
-          접기
-        </button>
-      </div>
-      <div className="chat-suggestions-list">
-        {suggestions.map((item, idx) => (
-          <button
-            key={item.id}
-            type="button"
-            className="chat-suggestion-item"
-            disabled={disabled}
-            onClick={() => onSelect(item.text)}
-          >
-            <span className="chat-suggestion-item__num font-pixel">
-              {idx + 1}
-            </span>
-            <span className="chat-suggestion-item__text font-copy">
-              {item.text}
-            </span>
-            <span
-              className={`chat-suggestion-item__badge font-pixel ${
-                item.reason === "followup"
-                  ? "is-followup"
-                  : item.reason === "frequent"
-                    ? "is-frequent"
-                    : ""
-              }`}
-            >
-              {item.badge}
-            </span>
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

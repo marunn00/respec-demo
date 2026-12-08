@@ -58,7 +58,7 @@ describe("living pet AI agent", () => {
   beforeEach(async () => {
     await resetDb();
     await seedDatabase();
-    for (const key of ["LLM_BASE_URL", "LLM_API_KEY", "OLLAMA_URL"]) {
+    for (const key of ["LLM_BASE_URL", "LLM_API_KEY", "LOCAL_LLM_BASE_URL", "OLLAMA_URL"]) {
       prevEnv[key] = process.env[key];
     }
     process.env.OLLAMA_URL = "http://127.0.0.1:1";
@@ -87,7 +87,7 @@ describe("living pet AI agent", () => {
       memoryNote: null,
       reply: "should never be called",
     }));
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-agent-test";
 
     const demo = await prisma.user.findUniqueOrThrow({
@@ -147,7 +147,7 @@ describe("living pet AI agent", () => {
       reply:
         "첫 번째 할 일 완주 정말 멋져! +100P 보너스랑 50점 챙겨줬어! complete_task 실행 완료 [id=999] taskId",
     }));
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-agent-test";
 
     const demo = await prisma.user.findUniqueOrThrow({
@@ -171,8 +171,8 @@ describe("living pet AI agent", () => {
 
     expect(result.ok).toBe(true);
     expect(result.intent).toBe("complete_task");
-    expect(result.source).toBe("spark-qwen");
-    expect(result.factBadge).toBe("+20P · XP +40");
+    expect(result.source).toBe("raon");
+    expect(result.factBadge).toBe("+20P");
     expect(result.reply).not.toContain("+100P");
     expect(result.reply).not.toContain("50점");
     expect(result.reply).not.toContain("complete_task");
@@ -228,7 +228,7 @@ describe("living pet AI agent", () => {
         reply: "어제 말했던 밤 11시 공부 루틴 오늘도 이어가 볼까? 화이팅!",
       };
     });
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-agent-test";
 
     const demo = await prisma.user.findUniqueOrThrow({
@@ -332,7 +332,7 @@ describe("living pet AI agent", () => {
         reply: "완료 처리했어! 포인트 적립했어!",
       };
     });
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-agent-test";
 
     const demo = await prisma.user.findUniqueOrThrow({
@@ -398,7 +398,7 @@ describe("living pet AI agent", () => {
       memoryNote: null,
       reply: "두 사람의 인연 흐름을 차분하게 살펴보았어!",
     }));
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-agent-test";
 
     const demo = await prisma.user.findUniqueOrThrow({
@@ -418,7 +418,8 @@ describe("living pet AI agent", () => {
       "오늘 궁합 리딩 좀 봐줘"
     );
     expect(llmReading.intent).toBe("generate_reading");
-    expect(llmReading.factBadge).toContain("운세 풀이");
+    expect(llmReading.factBadge).toContain("궁합 풀이");
+    expect(llmReading.factBadge).not.toContain("XP");
 
     // 2. Template fallback path (Spark & Ollama unreachable) uses identical kind + safe topic length
     const longMsg = "궁합이랑 연애 운세를 아주 길게 보고 싶어요 ".repeat(5);
@@ -428,7 +429,7 @@ describe("living pet AI agent", () => {
       longMsg,
       {
         llmConfig: {
-          skipSpark: true,
+          skipSpark: true, skipLocal: true,
           ollamaUrl: "http://127.0.0.1:1",
         },
       }
@@ -505,7 +506,7 @@ describe("living pet AI agent", () => {
         reply: "할 일로 등록할게!",
       };
     });
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-agent-test";
 
     const minorYear = new Date().getFullYear() - 15;
@@ -611,7 +612,7 @@ describe("living pet AI agent", () => {
         reply: "오늘도 화이팅이야! 🎉 집중해서 잘 해보자.",
       };
     });
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-agent-test";
 
     const demo = await prisma.user.findUniqueOrThrow({
@@ -664,7 +665,7 @@ describe("living pet AI agent", () => {
         reply: "오늘 네 사주를 바탕으로 운세 풀이를 해줄게. 잠시만 기다려봐.",
       };
     });
-    process.env.LLM_BASE_URL = spark.url;
+    process.env.LOCAL_LLM_BASE_URL = spark.url;
     process.env.LLM_API_KEY = "sk-agent-test";
 
     const demo = await prisma.user.findUniqueOrThrow({
@@ -687,10 +688,11 @@ describe("living pet AI agent", () => {
       orderBy: { id: "desc" },
     });
     const parsedSaju = JSON.parse(latestSajuReading.sajuJson) as {
-      saju: { dayPillar: string };
+      dailyFortune: { theme: string } | null;
     };
-    expect(sajuRes.reply).toContain(parsedSaju.saju.dayPillar);
-    expect(sajuRes.reply).toContain("라이프");
+    // QA P1-4: answers from the deterministic reading, no pointer to a missing "[라이프] 리포트" screen
+    expect(sajuRes.reply).toContain(parsedSaju.dailyFortune!.theme);
+    expect(sajuRes.reply).not.toContain("라이프");
     expect(sajuRes.reply).not.toMatch(/신약|신강|용신|억부|12운성|실령/);
 
     const sajuSysPrompt =
@@ -699,7 +701,7 @@ describe("living pet AI agent", () => {
       )?.content ?? "");
     expect(sajuSysPrompt).toContain("일상적인 쉬운 말");
 
-    // Also preserve deterministic score ("XX점") on love/compat readings
+    // Love/compat readings speak in words, never a score in the bubble (QA P1-14)
     const lovePet = await createPet(demo.id, {
       track: "life",
       category: "love",
@@ -712,7 +714,8 @@ describe("living pet AI agent", () => {
       "오늘 연애 운세 봐줘"
     );
     expect(loveRes.reply).not.toContain("잠시만 기다려");
-    expect(loveRes.reply).toMatch(/\d+점/);
+    expect(loveRes.reply).not.toMatch(/\d/);
+    expect(loveRes.reply).toMatch(/편이야/);
     expect(loveRes.reply).not.toMatch(/신약|신강|용신|억부|12운성|실령/);
   });
 });

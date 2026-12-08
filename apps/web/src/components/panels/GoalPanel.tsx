@@ -10,8 +10,6 @@ import {
   deleteTask,
   formatApiError,
   getPetPlan,
-  getPetSchedule,
-  savePetSchedule,
 } from "@/lib/apiClient";
 import type { SafetyModalState, SpeechBubbleState } from "@/hooks/useGameState";
 import type { GoalPlanSummary } from "@/lib/llm/agent";
@@ -134,13 +132,6 @@ export function GoalPanel({
   );
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [showPlanSetup, setShowPlanSetup] = useState(false);
-  const [scheduleText, setScheduleText] = useState("");
-  const [scheduleSubjects, setScheduleSubjects] = useState("");
-  const [scheduleFileName, setScheduleFileName] = useState<string | null>(null);
-  const [scheduleFilePath, setScheduleFilePath] = useState<string | null>(null);
-  const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
-  const [scheduleDragOver, setScheduleDragOver] = useState(false);
-  const scheduleFileRef = useRef<HTMLInputElement | null>(null);
 
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
@@ -160,23 +151,12 @@ export function GoalPanel({
     setReflectionText(reset.reflectionText);
     setProofFile(reset.proofFile);
     setShowPlanSetup(false);
-    setScheduleText("");
-    setScheduleSubjects("");
-    setScheduleFileName(null);
-    setScheduleFilePath(null);
-    setScheduleNotice(null);
     onProofTaskChangeRef.current(null);
   }, [pet?.id]);
 
-  const isCompanion = pet?.category === "companion";
-  const isSchedule = pet?.category === "schedule";
-  const canManageTasks = Boolean(
-    pet && (pet.track === "goal" || pet.category === "companion")
-  );
-
   const loadData = useCallback(
     async (isCancelled?: () => boolean) => {
-      if (!pet || !canManageTasks) {
+      if (!pet || pet.track !== "goal") {
         setPlan(null);
         setDraft(null);
         setTasks([]);
@@ -185,12 +165,7 @@ export function GoalPanel({
       const requestPetId = pet.id;
       setLoading(true);
       try {
-        const [res, schedRes] = await Promise.all([
-          getPetPlan(nickname, requestPetId),
-          pet.category === "schedule"
-            ? getPetSchedule(nickname, requestPetId).catch(() => null)
-            : Promise.resolve(null),
-        ]);
+        const res = await getPetPlan(nickname, requestPetId);
         if (
           isCancelled?.() ||
           !shouldApplyAsyncResult(requestPetId, activePetIdRef.current)
@@ -200,16 +175,10 @@ export function GoalPanel({
         setPlan(res.plan);
         setDraft(res.plan?.plan ?? null);
         setTasks(res.tasks);
-        setShowPlanSetup(!isCompanion && !res.plan);
+        setShowPlanSetup(!res.plan);
         if (res.plan?.goalTitle) {
           const nextTitle = res.plan.goalTitle;
           setGoalTitleInput((prev) => prev || nextTitle);
-        }
-        if (schedRes?.schedule) {
-          setScheduleText(schedRes.schedule.timetableSummary);
-          setScheduleSubjects(schedRes.schedule.focusSubjects);
-          setScheduleFileName(schedRes.schedule.fileName);
-          setScheduleFilePath(schedRes.schedule.filePath);
         }
       } catch (err) {
         if (
@@ -227,7 +196,7 @@ export function GoalPanel({
         }
       }
     },
-    [nickname, pet, canManageTasks, isCompanion]
+    [nickname, pet]
   );
 
   useEffect(() => {
@@ -267,10 +236,8 @@ export function GoalPanel({
     );
   }
 
-  if (!canManageTasks) {
-    const goalPets = pets.filter(
-      (p) => p.track === "goal" || p.category === "companion"
-    );
+  if (pet.track !== "goal") {
+    const goalPets = pets.filter((p) => p.track === "goal");
     return (
       <div className="panel-section">
         <div className="panel-notice font-copy">
@@ -278,12 +245,12 @@ export function GoalPanel({
             현재 선택한 <strong>{pet.name}</strong>은 라이프(사주·궁합) 트랙 펫이에요.
           </p>
           <p style={{ margin: "6px 0 0", color: "var(--text-muted)" }}>
-            목표 플랜과 오늘 할 일은 목표 트랙 또는 반려동물·공부 동반자 펫에서 관리할 수 있습니다.
+            목표 플랜과 오늘 할 일은 목표 트랙 펫에서 관리할 수 있습니다.
           </p>
         </div>
         {goalPets.length > 0 ? (
           <div className="field-block">
-            <span className="field-label font-pixel">루틴 관리 펫으로 전환</span>
+            <span className="field-label font-pixel">목표 트랙 펫으로 전환</span>
             <div className="chip-grid">
               {goalPets.map((gp) => (
                 <button
@@ -542,82 +509,6 @@ export function GoalPanel({
     }
   };
 
-  const handleScheduleFile = async (file: File | null | undefined) => {
-    if (!file) return;
-    setBusyAction("schedule-file");
-    setScheduleNotice("시간표 파일 분석 중...");
-    try {
-      const res = await savePetSchedule(nickname, pet.id, {
-        file,
-        timetableSummary: scheduleText.trim() || undefined,
-        focusSubjects: scheduleSubjects.trim() || undefined,
-      });
-      setScheduleText(res.schedule.timetableSummary);
-      setScheduleSubjects(res.schedule.focusSubjects);
-      setScheduleFileName(res.schedule.fileName);
-      setScheduleFilePath(res.schedule.filePath);
-      const ocrStatus = "parsedFile" in res ? res.parsedFile?.ocrStatus : undefined;
-      setScheduleNotice(
-        ocrStatus === "vision"
-          ? "이미지에서 시간표를 읽어 저장했어요. 필요하면 수정 후 저장해 주세요."
-          : ocrStatus === "parsed"
-            ? "시간표 파일 내용을 불러와 저장했어요."
-            : "이미지 파일을 첨부했어요. 핵심 일정만 아래에 적어 저장하면 더 정확해요."
-      );
-      onShowBubble({
-        petId: pet.id,
-        petName: pet.name,
-        text: "시간표 파일을 확인해 저장했어! 이제 채팅에서 빈 시간 공부 추천을 바로 물어봐도 돼.",
-        factBadge: "시간표 저장됨",
-        isThinking: false,
-        isProactive: false,
-      });
-    } catch (err) {
-      setScheduleNotice(null);
-      onErrorRef.current(formatApiError(err));
-    } finally {
-      setBusyAction(null);
-      if (scheduleFileRef.current) scheduleFileRef.current.value = "";
-    }
-  };
-
-  const handleSchedulePaste = (e: React.ClipboardEvent) => {
-    const items = Array.from(e.clipboardData?.items ?? []);
-    const fileItem = items.find(
-      (item) => item.kind === "file" && Boolean(item.getAsFile())
-    );
-    if (fileItem) {
-      const file = fileItem.getAsFile();
-      if (file) {
-        e.preventDefault();
-        void handleScheduleFile(file);
-      }
-    }
-  };
-
-  const handleSaveSchedule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusyAction("schedule-save");
-    setScheduleNotice(null);
-    try {
-      const res = await savePetSchedule(nickname, pet.id, {
-        timetableSummary: scheduleText.trim(),
-        focusSubjects: scheduleSubjects.trim(),
-        fileName: scheduleFileName,
-        filePath: scheduleFilePath,
-      });
-      setScheduleText(res.schedule.timetableSummary);
-      setScheduleSubjects(res.schedule.focusSubjects);
-      setScheduleFileName(res.schedule.fileName);
-      setScheduleFilePath(res.schedule.filePath);
-      setScheduleNotice("시간표를 저장했어요.");
-    } catch (err) {
-      onErrorRef.current(formatApiError(err));
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
   const summary = buildPlanChecklistSummary(tasks);
   const progressPct =
     summary.total > 0 ? Math.round((summary.done / summary.total) * 100) : 0;
@@ -632,24 +523,17 @@ export function GoalPanel({
               {pet.name} · Lv.{pet.level} · {pet.streak}일 연속
             </div>
             <h3 className="panel-card__title font-copy">
-              {plan?.goalTitle ??
-                (isCompanion
-                  ? "반려동물 돌봄 & 훈련 루틴"
-                  : isSchedule
-                    ? "학교·학원 시간표 맞춤 추천"
-                    : "아직 설정된 목표 플랜이 없어요")}
+              {plan?.goalTitle ?? "아직 설정된 목표 플랜이 없어요"}
             </h3>
           </div>
-          {!isCompanion ? (
-            <button
-              type="button"
-              className="pixel-btn pixel-btn--ghost font-pixel"
-              onClick={() => setShowPlanSetup((prev) => !prev)}
-            >
-              <PixelIcon name="edit" size={14} />
-              <span>{showPlanSetup ? "닫기" : "새 플랜"}</span>
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="pixel-btn pixel-btn--ghost font-pixel"
+            onClick={() => setShowPlanSetup((prev) => !prev)}
+          >
+            <PixelIcon name="edit" size={14} />
+            <span>{showPlanSetup ? "닫기" : "새 플랜"}</span>
+          </button>
         </div>
 
         <div className="pixel-progress" style={{ marginTop: 8 }}>
@@ -668,112 +552,8 @@ export function GoalPanel({
         </div>
       </div>
 
-      {/* School / Academy Timetable Card */}
-      {isSchedule ? (
-        <form className="panel-card" onSubmit={handleSaveSchedule}>
-          <div className="panel-card__eyebrow font-pixel">
-            학교·학원 시간표 파일 붙여넣기 · 첨부
-          </div>
-          <div
-            className={`schedule-dropzone ${scheduleDragOver ? "is-drag-over" : ""}`}
-            onPaste={handleSchedulePaste}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setScheduleDragOver(true);
-            }}
-            onDragLeave={() => setScheduleDragOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setScheduleDragOver(false);
-              void handleScheduleFile(e.dataTransfer.files?.[0]);
-            }}
-          >
-            <div className="schedule-dropzone__bar">
-              <span className="font-copy" style={{ fontSize: 12 }}>
-                시간표 이미지·CSV·TXT·ICS 파일을 드래그하거나 Cmd+V로 붙여넣으세요
-              </span>
-              <input
-                ref={scheduleFileRef}
-                type="file"
-                accept="image/*,.txt,.csv,.ics,.md,.json"
-                className="sr-only-input"
-                onChange={(e) => void handleScheduleFile(e.target.files?.[0])}
-              />
-              <button
-                type="button"
-                className="pixel-btn pixel-btn--ghost font-pixel"
-                disabled={busyAction !== null}
-                onClick={() => scheduleFileRef.current?.click()}
-              >
-                {busyAction === "schedule-file" ? "분석 중..." : "+ 파일 첨부"}
-              </button>
-            </div>
-
-            {scheduleFileName ? (
-              <div className="file-pill font-copy">
-                <span>{scheduleFileName}</span>
-                <button
-                  type="button"
-                  className="pixel-btn pixel-btn--ghost"
-                  style={{ padding: "0 8px" }}
-                  onClick={() => {
-                    setScheduleFileName(null);
-                    setScheduleFilePath(null);
-                  }}
-                >
-                  제거
-                </button>
-              </div>
-            ) : null}
-
-            {scheduleFilePath ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={scheduleFilePath}
-                alt="저장된 시간표 이미지"
-                className="schedule-dropzone__thumb"
-              />
-            ) : null}
-
-            <textarea
-              className="pixel-input font-copy schedule-textarea"
-              value={scheduleText}
-              onChange={(e) => setScheduleText(e.target.value)}
-              onPaste={handleSchedulePaste}
-              placeholder="예: 평일 09~16시 학교, 월수금 18~20시 수학학원, 화목 17~19시 영어학원"
-              maxLength={1500}
-              aria-label="학교·학원 시간표 내용"
-            />
-          </div>
-
-          <input
-            type="text"
-            className="pixel-input font-copy"
-            value={scheduleSubjects}
-            onChange={(e) => setScheduleSubjects(e.target.value)}
-            placeholder="집중 과목·목표 (예: 수학 복습, 영단어)"
-            maxLength={120}
-            aria-label="집중 과목"
-          />
-
-          {scheduleNotice ? (
-            <p className="panel-card__meta font-copy" style={{ margin: 0 }}>
-              {scheduleNotice}
-            </p>
-          ) : null}
-
-          <button
-            type="submit"
-            className="pixel-btn pixel-btn--mint font-pixel"
-            disabled={busyAction !== null}
-          >
-            {busyAction === "schedule-save" ? "저장 중..." : "시간표 저장"}
-          </button>
-        </form>
-      ) : null}
-
       {/* Onboarding Quick Setup / AI Plan Generator */}
-      {!isCompanion && showPlanSetup ? (
+      {showPlanSetup ? (
         <form className="panel-card" onSubmit={handleGeneratePlan}>
           <div className="panel-card__eyebrow font-pixel">
             목표 온보딩 빠른 설정

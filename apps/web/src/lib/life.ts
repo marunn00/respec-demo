@@ -1,11 +1,13 @@
 import { prisma, runSqliteTx } from "./db";
+import { kstDateKey, kstInstant, now as clockNow, shiftKstDate } from "./life/clock";
 import { publishUserEvent } from "./events";
 import {
-  computeLevelFromXp,
   PET_WITH_ROOM_INCLUDE,
   serializePet,
   type PetSummary,
 } from "./pets";
+import { emitPetProgressed, grantPetProgress } from "./progression";
+import { emitRitualUpdated, recordRitualLampTx } from "./rituals";
 import {
   computeCompatibility,
   computeDailyFortune,
@@ -27,18 +29,39 @@ import {
   type TenGodGroup,
 } from "./saju";
 import { ApiError, requireUserByNickname } from "./users";
+import {
+  buildSajuV2Payload,
+  SAJU_V2_KINDS,
+  type SajuV2Kind,
+  type SajuV2Payload,
+} from "./saju/view";
+import { FORTUNE_AREA_KO, FORTUNE_AREAS } from "./saju/luck";
 
 export const DAILY_LIFE_REWARD_LIMIT = 2;
 export const LIFE_REWARD_POINTS = 15;
 export const LIFE_REWARD_XP = 30;
 
-export type LifeReadingKind = "saju" | "compat" | "love";
+export type LifeReadingKind =
+  | "saju"
+  | "compat"
+  | "love"
+  | "chart"
+  | "daewoon"
+  | "today"
+  | "week"
+  | "month"
+  | "newyear";
 
 const VALID_READING_KINDS: readonly LifeReadingKind[] = [
   "saju",
   "compat",
   "love",
+  ...SAJU_V2_KINDS,
 ];
+
+function isV2Kind(kind: LifeReadingKind): kind is Exclude<SajuV2Kind, "compat"> {
+  return (SAJU_V2_KINDS as readonly string[]).includes(kind);
+}
 
 const PUBLIC_DEMO_FRIEND_NICKNAMES = new Set(["jisu", "minsu"]);
 
@@ -56,6 +79,7 @@ export interface LifeReadingSummary {
     compatibility?: CompatibilityResult | null;
     dailyFortune?: DailyFortuneSummary | null;
     report?: SajuReadingReport | null;
+    v2?: SajuV2Payload | null;
   };
   summaryText: string;
   rewarded: boolean;
@@ -69,6 +93,8 @@ export interface LifeReadingOutcome {
   compatibility: CompatibilityResult | null;
   dailyFortune: DailyFortuneSummary | null;
   report: SajuReadingReport;
+  /** v3 사주 엔진 결과 (chart/daewoon/today/week/month/newyear, compat 시 궁합 V2) */
+  v2: SajuV2Payload | null;
   rewarded: boolean;
   rewardPoints: number;
   rewardXp: number;
@@ -79,28 +105,19 @@ export interface LifeReadingOutcome {
   pet: PetSummary;
 }
 
-function getLocalDayBounds(now = new Date()): {
+function getLocalDayBounds(now = clockNow()): {
   startOfToday: Date;
   startOfTomorrow: Date;
 } {
-  const startOfToday = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate()
-  );
-  const startOfTomorrow = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + 1
-  );
-  return { startOfToday, startOfTomorrow };
+  const today = kstDateKey(now);
+  return {
+    startOfToday: kstInstant(today, "00:00"),
+    startOfTomorrow: kstInstant(shiftKstDate(today, 1), "00:00"),
+  };
 }
 
-function formatLocalDate(now = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+function formatLocalDate(now = clockNow()): string {
+  return kstDateKey(now);
 }
 
 function parseOptionalBirthHour(raw: unknown): number | null | undefined {
@@ -223,13 +240,13 @@ function buildLifeReadingReport(params: {
   if (kind === "saju") {
     const sections: SajuReportSection[] = [
       {
-        title: "타고난 성향 · 에너지 스타일",
-        badge: `${saju.dayPillar} · ${strengthLabel}`,
+        title: "타고난 성향",
+        badge: `${saju.dayPillar}, ${strengthLabel}`,
         body: `${saju.dayMasterProfile.title}(${saju.dayMasterProfile.keywords.join("·")}) 성향이에요. ${saju.dayMasterProfile.description} ${saju.strength.summary}`,
       },
       {
         title: "강한 힘 & 채우면 좋은 기운",
-        badge: `추천 기운: ${yongEasy} · ${heeEasy}`,
+        badge: `추천 기운 ${yongEasy}, ${heeEasy}`,
         body: `타고난 기질 중 '${domHint}(${domEasy})' 힘과 '${topGroupInfo.label}(${topGroupInfo.hint})' 감각이 가장 뚜렷해요. ${
           missingLabels.length > 0
             ? `반면 ${missingLabels.join("·")} 쪽 기운이 비어 있어서 바쁠수록 잠깐 숨 고르고 충전하는 시간이 꼭 필요해요.`
@@ -237,7 +254,7 @@ function buildLifeReadingReport(params: {
         } 나를 가장 잘 살려주는 건 ${yongEasy}(${ELEMENT_TRAIT_HINTS[saju.yongshin]})와 ${heeEasy}(${ELEMENT_TRAIT_HINTS[saju.heeshin]}) 기운이에요. 일상에서는 '${ELEMENT_ACTION_TIPS[saju.yongshin]}' 같은 습관이 큰 도움이 됩니다.`,
       },
       {
-        title: "내 안의 시너지 · 변화 포인트",
+        title: "시너지와 변화",
         badge:
           saju.interactions.length > 0
             ? `특징 ${saju.interactions.length}가지`
@@ -248,14 +265,14 @@ function buildLifeReadingReport(params: {
 
     if (dailyFortune) {
       sections.push({
-        title: `오늘의 운세 · 추천 행동 (${dailyFortune.date})`,
+        title: `${dailyFortune.date} 오늘의 운세`,
         badge: dailyFortune.theme,
         body: dailyFortune.advice,
       });
     }
 
     return {
-      headline: `${topic ? `[${topic}] ` : ""}${saju.dayMasterProfile.title} · ${strengthLabel}`,
+      headline: `${topic ? `[${topic}] ` : ""}${saju.dayMasterProfile.title}, ${strengthLabel}`,
       sections,
     };
   }
@@ -284,7 +301,7 @@ function buildLifeReadingReport(params: {
     if (targetSaju && compatibility) {
       sections.push({
         title: `${label}관계 케미 포인트`,
-        badge: `${score}점 · ${synergyText}`,
+        badge: `${score}점, ${synergyText}`,
         body:
           compatibility.details && compatibility.details.length > 0
             ? compatibility.details.join(" ")
@@ -293,7 +310,7 @@ function buildLifeReadingReport(params: {
     } else if (dailyFortune) {
       sections.push({
         title: "오늘의 인연 리듬",
-        badge: `${score}점 · ${dailyFortune.theme}`,
+        badge: `${score}점, ${dailyFortune.theme}`,
         body: dailyFortune.advice,
       });
     }
@@ -334,7 +351,7 @@ function buildLifeReadingReport(params: {
       body: `나는 '${saju.dayMasterProfile.title}' (${strengthLabel}) 스타일이고, ${label}은 '${targetTitle}' (${targetStrength}) 스타일로 서로 다른 매력을 지녔어요.`,
     },
     {
-      title: "잘 맞는 포인트 · 조율 팁",
+      title: "잘 맞는 점과 조율 팁",
       badge: `${score}점`,
       body:
         compatibility?.details && compatibility.details.length > 0
@@ -426,6 +443,7 @@ function serializeLifeReading(row: {
         compatibility: parsed.compatibility ?? null,
         dailyFortune: parsed.dailyFortune ?? null,
         report: parsed.report ?? null,
+        v2: parsed.v2 ?? null,
       };
     } else {
       sajuData = {
@@ -475,6 +493,7 @@ async function persistLifeReadingWithCap(params: {
   dailyFortune: DailyFortuneSummary | null;
   report: SajuReadingReport;
   summaryText: string;
+  v2?: SajuV2Payload | null;
   userBirthPatch?: {
     birthDate: string;
     birthHour: number | null;
@@ -482,6 +501,7 @@ async function persistLifeReadingWithCap(params: {
     birthCalendar: CalendarType;
     birthIsLeapMonth: boolean;
   } | null;
+  skipReward?: boolean;
 }): Promise<LifeReadingOutcome> {
   const { startOfToday, startOfTomorrow } = getLocalDayBounds();
 
@@ -496,7 +516,7 @@ async function persistLifeReadingWithCap(params: {
     if (!pet) {
       throw new ApiError(404, "pet_not_found");
     }
-    if (pet.track !== "life" || pet.category === "companion") {
+    if (pet.track !== "life") {
       throw new ApiError(400, "invalid_pet_track");
     }
 
@@ -516,37 +536,28 @@ async function persistLifeReadingWithCap(params: {
       },
     });
 
-    const rewarded = todayRewardCount < DAILY_LIFE_REWARD_LIMIT;
+    const rewarded = !params.skipReward && todayRewardCount < DAILY_LIFE_REWARD_LIMIT;
     const rewardPoints = rewarded ? LIFE_REWARD_POINTS : 0;
     const rewardXp = rewarded ? LIFE_REWARD_XP : 0;
 
     let nextPoints = pet.user.points;
     let currentPet = pet;
+    let progressed: Awaited<ReturnType<typeof grantPetProgress>> | null = null;
 
     if (rewarded) {
-      await tx.pointLog.create({
-        data: {
-          userId: params.userId,
-          delta: LIFE_REWARD_POINTS,
-          reason: `${reasonPrefix}${params.kind}`,
-        },
+      progressed = await grantPetProgress(tx, {
+        petId: params.petId,
+        source: "saju",
+        xp: LIFE_REWARD_XP,
+        bondXp: 12,
+        points: LIFE_REWARD_POINTS,
+        label: `${reasonPrefix}${params.kind}`,
       });
+      nextPoints = progressed.points;
 
-      const updatedUser = await tx.user.update({
-        where: { id: params.userId },
-        data: { points: { increment: LIFE_REWARD_POINTS } },
-        select: { points: true },
-      });
-      nextPoints = updatedUser.points;
-
-      const nextXp = pet.xp + LIFE_REWARD_XP;
       const updatedPet = await tx.pet.update({
         where: { id: params.petId },
-        data: {
-          xp: nextXp,
-          level: computeLevelFromXp(nextXp),
-          mood: "serene",
-        },
+        data: { mood: "serene" },
         include: {
           user: { select: { nickname: true, points: true } },
           ...PET_WITH_ROOM_INCLUDE,
@@ -554,6 +565,10 @@ async function persistLifeReadingWithCap(params: {
       });
       currentPet = updatedPet;
     }
+
+    const ritualOutcome = !params.skipReward
+      ? await recordRitualLampTx(tx, params.userId, "energy", params.petId)
+      : null;
 
     const createdReading = await tx.lifeReading.create({
       data: {
@@ -569,6 +584,7 @@ async function persistLifeReadingWithCap(params: {
           compatibility: params.compatibility,
           dailyFortune: params.dailyFortune,
           report: params.report,
+          v2: params.v2 ?? null,
         }),
         summaryText: params.summaryText,
         rewarded,
@@ -577,6 +593,8 @@ async function persistLifeReadingWithCap(params: {
 
     return {
       nickname: pet.user.nickname,
+      progressed,
+      ritualOutcome,
       dailyRewardsUsed: rewarded ? todayRewardCount + 1 : todayRewardCount,
       outcome: {
         reading: serializeLifeReading(createdReading),
@@ -585,6 +603,7 @@ async function persistLifeReadingWithCap(params: {
         compatibility: params.compatibility,
         dailyFortune: params.dailyFortune,
         report: params.report,
+        v2: params.v2 ?? null,
         rewarded,
         rewardPoints,
         rewardXp,
@@ -608,8 +627,14 @@ async function persistLifeReadingWithCap(params: {
         rewardPoints: txResult.outcome.rewardPoints,
         rewardXp: txResult.outcome.rewardXp,
       },
-      ts: new Date().toISOString(),
+      ts: clockNow().toISOString(),
     });
+    if (txResult.progressed) {
+      emitPetProgressed(txResult.progressed, "saju");
+    }
+  }
+  if (txResult.ritualOutcome && (txResult.ritualOutcome.litTransition || txResult.ritualOutcome.welcomeBackGranted)) {
+    emitRitualUpdated(txResult.ritualOutcome.nickname, txResult.ritualOutcome.dto);
   }
 
   return txResult.outcome;
@@ -634,6 +659,13 @@ export async function createLifeReading(
     targetBirthCalendar?: unknown;
     targetBirthIsLeapMonth?: unknown;
     topic?: unknown;
+    /** Pet-initiated (morning card): store the reading but grant no reward. */
+    skipReward?: boolean;
+    gender?: unknown;
+    date?: unknown;
+    year?: unknown;
+    month?: unknown;
+    narrate?: unknown;
   }
 ): Promise<LifeReadingOutcome> {
   if (
@@ -711,7 +743,9 @@ export async function createLifeReading(
   let targetSaju: FullSajuProfile | null = null;
   let compatibility: CompatibilityResult | null = null;
   const dailyFortune =
-    kind === "compat" ? null : computeDailyFortune(saju, formatLocalDate());
+    kind === "saju" || kind === "love"
+      ? computeDailyFortune(saju, formatLocalDate())
+      : null;
 
   if (kind === "compat") {
     if (!targetBirthDate) {
@@ -737,24 +771,45 @@ export async function createLifeReading(
     }
   }
 
-  const report = buildLifeReadingReport({
-    kind,
-    saju,
-    targetSaju,
-    compatibility,
-    dailyFortune,
-    targetName,
-    topic,
-  });
+  let v2: SajuV2Payload | null = null;
+  if (isV2Kind(kind) || kind === "compat") {
+    v2 = await buildSajuV2Payload(
+      kind,
+      saju,
+      {
+        gender: input.gender ?? user.gender ?? undefined,
+        date: input.date,
+        year: input.year,
+        month: input.month,
+        narrate: input.narrate,
+        targetName,
+      },
+      targetSaju
+    );
+  }
 
-  const summaryText = buildSummaryText({
-    kind,
-    saju,
-    compatibility,
-    dailyFortune,
-    targetName,
-    topic,
-  });
+  const report = isV2Kind(kind)
+    ? buildV2Report(kind, v2!, topic)
+    : buildLifeReadingReport({
+        kind,
+        saju,
+        targetSaju,
+        compatibility,
+        dailyFortune,
+        targetName,
+        topic,
+      });
+
+  const summaryText = isV2Kind(kind)
+    ? report.headline
+    : buildSummaryText({
+        kind,
+        saju,
+        compatibility,
+        dailyFortune,
+        targetName,
+        topic,
+      });
 
   const hasBirthOverrides =
     input.birthDate !== undefined ||
@@ -788,7 +843,105 @@ export async function createLifeReading(
     dailyFortune,
     report,
     summaryText,
+    v2,
     userBirthPatch,
+    skipReward: input.skipReward === true,
+  });
+}
+
+const V2_TITLES: Record<Exclude<SajuV2Kind, "compat">, string> = {
+  chart: "내 사주 원국",
+  daewoon: "대운 흐름",
+  today: "오늘의 운세",
+  week: "이번 주 운세",
+  month: "이번 달 운세",
+  newyear: "신년 운세",
+};
+
+/** Plain 해요체 report for the v3 kinds, built only from computed values. */
+function buildV2Report(
+  kind: Exclude<SajuV2Kind, "compat">,
+  v2: SajuV2Payload,
+  topic: string | null
+): SajuReadingReport {
+  const c = v2.chart;
+  const sections: SajuReportSection[] = [
+    {
+      title: "타고난 바탕",
+      badge: `${c.dayMaster.stem} 일간, ${c.strength.band}`,
+      body: `${c.dayMaster.title} 타입이에요. 용신은 ${ELEMENT_EASY_LABELS[c.yongsin.yongsin]}(${c.yongsin.method}, 신뢰도 ${c.yongsin.confidenceLabel})로 봤어요.`,
+    },
+  ];
+  let headline = V2_TITLES[kind];
+  if (kind === "today" && v2.today) {
+    const t = v2.today;
+    headline = `${t.date} 오늘의 운세, 총운 ${t.overall}`;
+    sections.push({
+      title: "분야별 흐름",
+      badge: `${t.day.pillar} 일진`,
+      body: FORTUNE_AREAS.map((a) => `${FORTUNE_AREA_KO[a]} ${t.scores[a]}`).join(" · "),
+    });
+    sections.push({ title: "한 줄 조언", badge: `행운 색 ${t.lucky.color}`, body: t.advice });
+  } else if (kind === "daewoon" && v2.daewoon) {
+    const d = v2.daewoon;
+    const cur = d.currentIndex !== null ? d.pillars[d.currentIndex] : null;
+    headline = cur ? `지금은 ${cur.pillar} 대운 (${cur.startAge}~${cur.endAge}세)` : `대운수 ${d.daewoonsu}`;
+    sections.push({
+      title: "대운 타임라인",
+      badge: `대운수 ${d.daewoonsu}, ${d.direction === "forward" ? "순행" : "역행"}`,
+      body: d.pillars.map((p) => `${p.startAge}세 ${p.pillar}`).join(" → "),
+    });
+  } else if (kind === "week" && v2.week) {
+    const w = v2.week;
+    headline = `${w.startDate}~${w.endDate} 주간 운세 ${w.overall}`;
+    sections.push({ title: "가장 좋은 날", badge: w.bestDay.date, body: `${w.bestDay.pillar} 일진, ${FORTUNE_AREA_KO[w.bestDay.topArea]} 흐름이 좋아요.` });
+  } else if (kind === "month" && v2.month) {
+    const m = v2.month;
+    headline = `${m.year}년 ${m.month}월 운세 ${m.overall}`;
+    sections.push({ title: "이달의 기운", badge: `${m.luck.pillar} 월운`, body: `천간 ${m.luck.stemTenGod}, 12운성 ${m.luck.twelveStage}` });
+    sections.push({ title: "좋은 날", badge: "TOP 3", body: m.bestDays.map((d) => d.date).join(", ") });
+  } else if (kind === "newyear" && v2.newyear) {
+    const n = v2.newyear;
+    headline = `${n.year}년 신년 운세 ${n.overall}`;
+    sections.push({ title: "올해의 기운", badge: `${n.luck.pillar} 세운`, body: `천간 ${n.luck.stemTenGod}, 12운성 ${n.luck.twelveStage}` });
+  }
+  return { headline: `${topic ? `[${topic}] ` : ""}${headline}`, sections };
+}
+
+/** Read-only v3 view (no persistence, no reward) for GET ?kind=. */
+export async function getSajuV2View(
+  userId: number,
+  petId: number,
+  query: {
+    kind: unknown;
+    gender?: unknown;
+    date?: unknown;
+    year?: unknown;
+    month?: unknown;
+    narrate?: unknown;
+  }
+): Promise<SajuV2Payload> {
+  if (typeof query.kind !== "string" || !(SAJU_V2_KINDS as readonly string[]).includes(query.kind)) {
+    throw new ApiError(400, "invalid_reading_kind");
+  }
+  const [user, pet] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId } }),
+    prisma.pet.findFirst({ where: { id: petId, userId }, select: { id: true, name: true } }),
+  ]);
+  if (!user) throw new ApiError(404, "user_not_found");
+  if (!pet) throw new ApiError(404, "pet_not_found");
+  const saju = computeFourPillars(resolveUserBirthDate(user), user.birthHour, {
+    birthMinute: user.birthHour === null ? null : (user.birthMinute ?? 0),
+    calendarType: user.birthCalendar === "lunar" ? "lunar" : "solar",
+    isLeapMonth: user.birthIsLeapMonth,
+  });
+  return buildSajuV2Payload(query.kind as SajuV2Kind, saju, {
+    gender: query.gender ?? user.gender ?? undefined,
+    date: query.date,
+    year: query.year,
+    month: query.month,
+    narrate: query.narrate,
+    petName: pet.name,
   });
 }
 
@@ -847,6 +1000,7 @@ export async function computeFriendCompat(
   mySaju: SajuProfile;
   friendSaju: SajuProfile;
   compatibility: CompatibilityResult;
+  compatibilityV2: SajuV2Payload["compat"];
   reading: LifeReadingSummary | null;
   rewarded: boolean;
   rewardPoints: number;
@@ -889,6 +1043,12 @@ export async function computeFriendCompat(
     isLeapMonth: friend.birthIsLeapMonth,
   });
   const compatibility = computeCompatibility(mySaju, friendSaju);
+  const v2 = await buildSajuV2Payload(
+    "compat",
+    mySaju,
+    { targetName: friend.nickname },
+    friendSaju
+  );
 
   let resolvedPetId: number | null = null;
   if (rawPetId !== undefined && rawPetId !== null) {
@@ -901,12 +1061,12 @@ export async function computeFriendCompat(
     }
     const requestedPet = await prisma.pet.findFirst({
       where: { id: rawPetId, userId: user.id },
-      select: { id: true, track: true, category: true },
+      select: { id: true, track: true },
     });
     if (!requestedPet) {
       throw new ApiError(404, "pet_not_found");
     }
-    if (requestedPet.track !== "life" || requestedPet.category === "companion") {
+    if (requestedPet.track !== "life") {
       throw new ApiError(400, "invalid_pet_track");
     }
     resolvedPetId = requestedPet.id;
@@ -953,6 +1113,7 @@ export async function computeFriendCompat(
       dailyFortune: null,
       report,
       summaryText,
+      v2,
     });
 
     return {
@@ -965,6 +1126,7 @@ export async function computeFriendCompat(
       mySaju,
       friendSaju,
       compatibility,
+      compatibilityV2: v2.compat ?? null,
       reading: persisted.reading,
       rewarded: persisted.rewarded,
       rewardPoints: persisted.rewardPoints,
@@ -987,6 +1149,7 @@ export async function computeFriendCompat(
     mySaju,
     friendSaju,
     compatibility,
+    compatibilityV2: v2.compat ?? null,
     reading: null,
     rewarded: false,
     rewardPoints: 0,

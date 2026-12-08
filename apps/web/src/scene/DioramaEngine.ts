@@ -1,27 +1,11 @@
 import * as THREE from "three";
-import {
-  CAMERA_PRESET_SPECS,
-  type CreatorStudioConfig,
-} from "../lib/creatorStudio";
-import { getIslandTierSpec, type IslandLevel } from "../lib/island";
 import type { FormStage, SpeciesId, TimePeriod } from "../lib/types";
 import { resolveLightingState, type LightingState } from "./clock";
-import {
-  buildFairytaleHarborScene,
-  type FairytaleHarborHandle,
-} from "./fairytaleHarbor";
-import {
-  buildFairytaleHouseInterior,
-  SPECIES_HOUSE_PALETTES,
-  type FairytaleHouseInteriorHandle,
-} from "./fairytaleHouseInterior";
 import {
   applyFurnitureLighting,
   buildFurnitureMesh,
   type LampHandle,
 } from "./furniture3d";
-import { createPaintedDistanceMaterial } from "./illustratedStyle";
-import { resolveVisualReference } from "./renderReferences";
 import {
   PetActor,
   VfxPool,
@@ -30,6 +14,7 @@ import {
   type WanderBounds,
 } from "./petBillboard";
 import { resolveThemeSpec, TextureRegistry, type WindowStyle } from "./textures";
+import { MealSceneController, type WaterGaugeInfo } from "./mealScene";
 
 export interface ScenePet extends ScenePetInput {
   species?: SpeciesId;
@@ -53,26 +38,17 @@ export interface DioramaSceneData {
   furniture: SceneFurniture[];
   activePetId?: number;
   editMode?: boolean;
-  islandLevel?: IslandLevel;
-}
-
-export interface HouseTransitionOverlayState {
-  active: boolean;
-  phase: "entering" | "arriving" | "exiting";
-  petName: string;
-  houseTitle: string;
-  accentColor: string;
-  opacity: number;
 }
 
 export interface DioramaCallbacks {
   onPetClick?: (petId: number) => void;
   onTileClick?: (x: number, y: number) => void;
+  /** Non-edit-mode tap on a placed furniture item (e.g. water_station → 물 기록). */
+  onFurnitureClick?: (itemId: string, placementId: number | null) => void;
   onBubbleAnchorChange?: (
     anchor: PetScreenAnchor | null,
     viewport: { width: number; height: number }
   ) => void;
-  onHouseTransitionChange?: (state: HouseTransitionOverlayState | null) => void;
 }
 
 export interface PetScreenAnchor {
@@ -81,18 +57,18 @@ export interface PetScreenAnchor {
   visible: boolean;
 }
 
-const MAX_HUB_PETS = 16;
+const MAX_HUB_PETS = 8;
 const DEFAULT_YAW_RAD = 0;
-const MAX_YAW_RAD = (42 * Math.PI) / 180;
+const MAX_YAW_RAD = (35 * Math.PI) / 180;
 const DEFAULT_PITCH_RAD = (35 * Math.PI) / 180;
-const MIN_PITCH_RAD = (8 * Math.PI) / 180;
-const MAX_PITCH_RAD = (40 * Math.PI) / 180;
+const MIN_PITCH_RAD = (32 * Math.PI) / 180;
+const MAX_PITCH_RAD = (38 * Math.PI) / 180;
 const DEFAULT_ROOM_DISTANCE = 12.2;
 const DEFAULT_HUB_DISTANCE = 13.4;
-const MIN_ZOOM_DISTANCE = 3.8;
+const MIN_ZOOM_DISTANCE = 7.8;
 const MAX_ZOOM_DISTANCE = 16.5;
 const CLICK_MOVE_THRESHOLD_PX = 6;
-const AMBIENT_PARTICLE_COUNT = 120;
+const AMBIENT_PARTICLE_COUNT = 44;
 
 interface PointerState {
   startX: number;
@@ -165,6 +141,8 @@ function categoryOrbColor(category?: string, track?: string): string {
       return "#6eb5ff";
     case "diet":
       return "#5ee0a4";
+    case "meal":
+      return "#ffb36b";
     case "travel":
       return "#52e0e8";
     case "saju":
@@ -182,84 +160,8 @@ function categoryOrbColor(category?: string, track?: string): string {
 function resolveAtmosphereSpec(
   lighting: LightingState,
   mode: "hub" | "room",
-  themeId: string,
-  creatorConfig: CreatorStudioConfig | null = null
+  themeId: string
 ): AtmosphereSpec {
-  const isPastel = Boolean(creatorConfig?.enabled && creatorConfig.pastelFairytaleBg);
-  if (isPastel) {
-    // Cozy Grove x Cats & Soup pastel fairytale sky & warm lamp atmosphere
-    const weatherColor =
-      creatorConfig?.weather === "petals"
-        ? "#ffd2dc"
-        : creatorConfig?.weather === "rain"
-          ? "#c7e4f7"
-          : creatorConfig?.weather === "snow"
-            ? "#fffdf8"
-            : creatorConfig?.weather === "fireflies"
-              ? "#ffe68a"
-              : "#fff4cf";
-    const weatherOpacity =
-      creatorConfig?.weather === "clear"
-        ? 0.0
-        : Math.max(0.15, Math.min(0.95, (creatorConfig?.particleDensity ?? 65) / 100));
-
-    switch (lighting.period) {
-      case "morning":
-        return {
-          skyTop: "#2c82db",
-          skyMid: "#62bff0",
-          skyBot: "#c7ecfa",
-          starOpacity: 0.04,
-          shaftColor: "#ffebc2",
-          shaftOpacity: 0.36,
-          winFillColor: "#ffe8c6",
-          winFillIntensity: 0.85,
-          particleColor: weatherColor,
-          particleOpacity: weatherOpacity,
-        };
-      case "day":
-        return {
-          skyTop: "#1f73d4",
-          skyMid: "#57bced",
-          skyBot: "#b8e8fa",
-          starOpacity: 0,
-          shaftColor: "#fff8df",
-          shaftOpacity: 0.32,
-          winFillColor: "#f3f9ee",
-          winFillIntensity: 0.72,
-          particleColor: weatherColor,
-          particleOpacity: weatherOpacity,
-        };
-      case "sunset":
-        return {
-          skyTop: "#544ea1",
-          skyMid: "#f59678",
-          skyBot: "#ffd594",
-          starOpacity: 0.42,
-          shaftColor: "#ffb88c",
-          shaftOpacity: 0.42,
-          winFillColor: "#ffbf8c",
-          winFillIntensity: 1.0,
-          particleColor: weatherColor,
-          particleOpacity: weatherOpacity,
-        };
-      case "night":
-      default:
-        return {
-          skyTop: "#121d47",
-          skyMid: "#223873",
-          skyBot: "#2c467a",
-          starOpacity: 1.0,
-          shaftColor: "#f7d688",
-          shaftOpacity: 0.28,
-          winFillColor: "#f3cf80",
-          winFillIntensity: 0.95,
-          particleColor: weatherColor,
-          particleOpacity: weatherOpacity,
-        };
-    }
-  }
-
   if (mode === "hub") {
     switch (lighting.period) {
       case "morning":
@@ -387,15 +289,10 @@ export class DioramaEngine {
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
+  private mealScene: MealSceneController | null = null;
   private camera: THREE.PerspectiveCamera;
   private textures: TextureRegistry;
   private vfxPool: VfxPool;
-
-  private paintTarget: THREE.WebGLRenderTarget;
-  private paintMaterial: THREE.ShaderMaterial;
-  private paintQuad: THREE.Mesh;
-  private paintScene = new THREE.Scene();
-  private paintCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
   private sunLight: THREE.DirectionalLight;
   private ambientLight: THREE.AmbientLight;
@@ -411,10 +308,6 @@ export class DioramaEngine {
     uBotColor: { value: THREE.Color };
     uStarOpacity: { value: number };
     uTime: { value: number };
-    uSunDir: { value: THREE.Vector3 };
-    uSunColor: { value: THREE.Color };
-    uIsNight: { value: number };
-    uCloudOpacity: { value: number };
   };
 
   private ambientPoints: THREE.Points;
@@ -425,8 +318,6 @@ export class DioramaEngine {
   private particleSpeeds: Float32Array;
 
   private environmentGroup = new THREE.Group();
-  private harborHandle: FairytaleHarborHandle | null = null;
-  private houseInteriorHandle: FairytaleHouseInteriorHandle | null = null;
   private hubOrbsGroup = new THREE.Group();
   private furnitureGroup = new THREE.Group();
   private petsGroup = new THREE.Group();
@@ -455,35 +346,13 @@ export class DioramaEngine {
   private mode: "hub" | "room" = "hub";
   private themeId = "theme_cozy_loft";
   private activePetId: number | undefined = undefined;
-  private activePetSpecies: SpeciesId = "lumi";
-  private islandLevel: IslandLevel = 1;
   private editMode = false;
   private lastRoomKey = "";
   private lastFurnitureSig = "";
   private lastSkyPeriod: TimePeriod | null = null;
   private lastSkyTheme = "";
 
-  // Cinematic house-entry / exit transition state
-  private houseTransition: {
-    kind: "enter_from_island" | "hop_house" | "exit_to_island";
-    elapsed: number;
-    midpointSec: number;
-    durationSec: number;
-    midpointFired: boolean;
-    petId: number | null;
-    petName: string;
-    houseTitle: string;
-    accentColor: string;
-    doorIndex: number;
-    doorTarget: THREE.Vector3;
-    onMidpoint: () => void;
-    onComplete?: () => void;
-  } | null = null;
-  private pendingRoomArrivalPetId: number | null = null;
-  private targetCameraTarget = new THREE.Vector3(0, 0.35, 0);
-
   private timeOverride: TimePeriod | "realtime" = "realtime";
-  private creatorConfig: CreatorStudioConfig | null = null;
   private lastLighting: LightingState;
   private lastClockEvalMs = 0;
 
@@ -564,22 +433,13 @@ export class DioramaEngine {
   private onPointerCancelBound = (e: PointerEvent) => this.handlePointerCancel(e);
   private onWheelBound = (e: WheelEvent) => this.handleWheel(e);
   private onWindowResizeBound = () => this.handleResize();
-  private onContextLostBound = (e: Event) => {
-    e.preventDefault();
-  };
-  private onContextRestoredBound = () => {
-    if (!this.disposed) {
-      this.handleResize();
-      this.updateLightingTargets(this.lastLighting, true);
-    }
-  };
 
   constructor(container: HTMLElement, callbacks: DioramaCallbacks = {}) {
     this.container = container;
     this.callbacks = callbacks;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       alpha: false,
       powerPreference: "high-performance",
     });
@@ -588,18 +448,6 @@ export class DioramaEngine {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
-
-    this.paintTarget = new THREE.WebGLRenderTarget(1, 1, {
-      type: THREE.HalfFloatType,
-      samples: 4,
-    });
-    this.paintTarget.depthTexture = new THREE.DepthTexture(1, 1);
-    this.paintMaterial = createPaintedDistanceMaterial();
-    this.paintMaterial.uniforms.tColor.value = this.paintTarget.texture;
-    this.paintMaterial.uniforms.tDepth.value = this.paintTarget.depthTexture;
-    this.paintQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.paintMaterial);
-    this.paintQuad.frustumCulled = false;
-    this.paintScene.add(this.paintQuad);
 
     const canvas = this.renderer.domElement;
     canvas.style.width = "100%";
@@ -617,17 +465,13 @@ export class DioramaEngine {
     this.textures = new TextureRegistry();
     this.vfxPool = new VfxPool();
 
-    // Painterly anime sky dome with billowing cel clouds, glowing sun/moon & god-rays
+    // Atmospheric backdrop dome
     this.skyDomeUniforms = {
-      uTopColor: { value: new THREE.Color("#257ad6") },
-      uMidColor: { value: new THREE.Color("#6dcbf2") },
-      uBotColor: { value: new THREE.Color("#e0f6f8") },
-      uStarOpacity: { value: 0.0 },
+      uTopColor: { value: new THREE.Color("#0a1126") },
+      uMidColor: { value: new THREE.Color("#101b38") },
+      uBotColor: { value: new THREE.Color("#070b18") },
+      uStarOpacity: { value: 0.9 },
       uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(0.78, 0.05, -0.62).normalize() },
-      uSunColor: { value: new THREE.Color("#fff4cc") },
-      uIsNight: { value: 0 },
-      uCloudOpacity: { value: 1.0 },
     };
     const skyDomeMat = new THREE.ShaderMaterial({
       uniforms: this.skyDomeUniforms,
@@ -647,121 +491,25 @@ export class DioramaEngine {
         uniform vec3 uBotColor;
         uniform float uStarOpacity;
         uniform float uTime;
-        uniform vec3 uSunDir;
-        uniform vec3 uSunColor;
-        uniform float uIsNight;
-        uniform float uCloudOpacity;
         varying vec3 vWorldDir;
 
-        float hash21(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
-          return fract(p.x * p.y);
-        }
-
-        float valueNoise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          float a = hash21(i);
-          float b = hash21(i + vec2(1.0, 0.0));
-          float c = hash21(i + vec2(0.0, 1.0));
-          float d = hash21(i + vec2(1.0, 1.0));
-          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-        }
-
-        float fbm(vec2 p) {
-          float v = 0.0;
-          float amp = 0.5;
-          for (int i = 0; i < 4; i++) {
-            v += amp * valueNoise(p);
-            p = p * 2.03 + vec2(17.1, 31.7);
-            amp *= 0.5;
-          }
-          return v;
+        float starHash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
         }
 
         void main() {
-          vec3 dir = normalize(vWorldDir);
-          float elev = clamp(dir.y, -0.2, 1.0);
+          float h = clamp(vWorldDir.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 sky = mix(uBotColor, uMidColor, smoothstep(0.14, 0.52, h));
+          sky = mix(sky, uTopColor, smoothstep(0.50, 0.92, h));
 
-          // Rich painterly anime sky gradient starting low so horizon stays vibrant azure
-          vec3 sky = mix(uBotColor, uMidColor, smoothstep(-0.03, 0.075, elev));
-          sky = mix(sky, uTopColor, smoothstep(0.06, 0.28, elev));
-
-          vec3 sDir = normalize(uSunDir);
-          float sunDot = dot(dir, sDir);
-          float sunAngle = acos(clamp(sunDot, -1.0, 1.0));
-          vec3 upRef = vec3(0.0, 1.0, 0.0);
-          vec3 sRight = normalize(cross(upRef, sDir));
-          vec3 sUp = cross(sDir, sRight);
-
-          // Twinkling night stars & 4-point sparkles
-          if (uStarOpacity > 0.01 && dir.y > -0.01) {
-            float azStar = atan(dir.x, -dir.z);
-            vec2 starUv = vec2(azStar * 22.0, dir.y * 46.0);
-            vec2 cell = floor(starUv);
-            vec2 local = fract(starUv) - 0.5;
-            float rnd = hash21(cell);
-            if (rnd > 0.945) {
-              float twinkle = 0.55 + 0.45 * sin(uTime * 2.4 + rnd * 62.83);
-              float starShape = smoothstep(0.2, 0.02, length(local))
-                              + smoothstep(0.07, 0.0, abs(local.x)) * smoothstep(0.42, 0.0, abs(local.y)) * 0.7
-                              + smoothstep(0.07, 0.0, abs(local.y)) * smoothstep(0.42, 0.0, abs(local.x)) * 0.7;
-              float mask = smoothstep(0.0, 0.06, dir.y);
-              sky += vec3(0.96, 0.98, 1.0) * (uStarOpacity * twinkle * mask * starShape * 1.15);
+          if (uStarOpacity > 0.01 && vWorldDir.y > -0.12) {
+            vec2 cell = floor(vWorldDir.xz / max(0.35, vWorldDir.y + 0.45) * 34.0);
+            float rnd = starHash(cell);
+            if (rnd > 0.986) {
+              float twinkle = 0.55 + 0.45 * sin(uTime * 2.2 + rnd * 62.83);
+              float mask = smoothstep(-0.1, 0.35, vWorldDir.y);
+              sky += vec3(0.85, 0.92, 1.0) * (uStarOpacity * twinkle * mask * 0.85);
             }
-          }
-
-          // Multi-layered painterly Ghibli cumulus clouds across the visible horizon & upper sky
-          if (uCloudOpacity > 0.01 && dir.y > -0.04) {
-            float az = atan(dir.x, -dir.z);
-            vec2 cloudUv = vec2(az * 2.1 + uTime * 0.006, dir.y * 7.5);
-            float n1 = fbm(cloudUv * 1.15);
-            float n2 = fbm(cloudUv * 2.4 - vec2(uTime * 0.01, 0.0));
-            float shape = n1 * 0.72 + n2 * 0.28;
-            float cumulusBand = smoothstep(-0.01, 0.04, dir.y) * (1.0 - smoothstep(0.16, 0.34, dir.y));
-            float cloudMask = smoothstep(0.48, 0.65, shape + cumulusBand * 0.16);
-            // Part clouds gently around the sun/moon so the celestial body shines cleanly
-            cloudMask *= smoothstep(0.045, 0.12, sunAngle);
-            float cloudShade = smoothstep(0.45, 0.7, fbm(cloudUv * 1.15 - vec2(0.08, 0.14)));
-
-            vec3 cloudLit = mix(vec3(1.0, 0.99, 0.96), uSunColor, 0.22);
-            vec3 cloudShadow = mix(uMidColor * 0.88, vec3(0.62, 0.8, 0.96), 0.5);
-            if (uIsNight > 0.4) {
-              cloudLit = mix(cloudLit, vec3(0.34, 0.48, 0.78), smoothstep(0.4, 1.0, uIsNight));
-              cloudShadow = mix(cloudShadow, vec3(0.15, 0.23, 0.46), smoothstep(0.4, 1.0, uIsNight));
-            }
-            float celLit = smoothstep(0.34, 0.56, cloudShade);
-            vec3 cloudCol = mix(cloudShadow, cloudLit, celLit);
-            cloudCol += uSunColor * exp(-sunAngle * 3.5) * 0.3 * (1.0 - uIsNight * 0.65);
-
-            float fadeH = smoothstep(-0.02, 0.03, dir.y) * (1.0 - smoothstep(0.55, 0.88, dir.y));
-            sky = mix(sky, cloudCol, cloudMask * fadeH * uCloudOpacity * 0.88);
-          }
-
-          // Glowing anime sun (day/morning/sunset) or pearl crescent moon (night)
-          if (uIsNight < 0.75) {
-            float dayVis = 1.0 - smoothstep(0.45, 0.75, uIsNight);
-            float corona = exp(-sunAngle * 5.2) * 0.46 + exp(-sunAngle * 16.0) * 0.78;
-            float disc = 1.0 - smoothstep(0.032, 0.042, sunAngle);
-            float rayAng = atan(dot(dir - sDir, sUp), dot(dir - sDir, sRight));
-            float rays = pow(0.5 + 0.5 * sin(rayAng * 10.0 + uTime * 0.15), 3.0)
-                       * exp(-sunAngle * 3.6) * 0.26;
-            sky += uSunColor * (corona + rays) * dayVis;
-            sky = mix(sky, vec3(1.0, 0.99, 0.93), disc * 0.98 * dayVis);
-          }
-
-          if (uIsNight > 0.25) {
-            float nightVis = smoothstep(0.25, 0.75, uIsNight);
-            float moonGlow = exp(-sunAngle * 6.5) * 0.48 + exp(-sunAngle * 18.0) * 0.56;
-            float moonDisc = 1.0 - smoothstep(0.03, 0.037, sunAngle);
-            vec3 cutDir = normalize(sDir + sRight * 0.019 + sUp * 0.015);
-            float cutAngle = acos(clamp(dot(dir, cutDir), -1.0, 1.0));
-            float crescentCut = 1.0 - smoothstep(0.026, 0.032, cutAngle);
-            float crescent = clamp(moonDisc - crescentCut * 0.95, 0.0, 1.0);
-            sky += vec3(0.68, 0.86, 1.0) * moonGlow * nightVis;
-            sky = mix(sky, vec3(1.0, 0.97, 0.84), crescent * nightVis);
           }
 
           gl_FragColor = vec4(sky, 1.0);
@@ -770,7 +518,7 @@ export class DioramaEngine {
       `,
     });
     this.skyDomeMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(56, 32, 20),
+      new THREE.SphereGeometry(42, 24, 16),
       skyDomeMat
     );
     this.skyDomeMesh.renderOrder = -10;
@@ -784,32 +532,31 @@ export class DioramaEngine {
 
     this.sunLight = new THREE.DirectionalLight("#fff4dc", 1.35);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.025;
-    this.sunLight.shadow.camera.left = -14;
-    this.sunLight.shadow.camera.right = 14;
-    this.sunLight.shadow.camera.top = 14;
-    this.sunLight.shadow.camera.bottom = -14;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.camera.left = -7;
+    this.sunLight.shadow.camera.right = 7;
+    this.sunLight.shadow.camera.top = 7;
+    this.sunLight.shadow.camera.bottom = -7;
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 42;
+    this.sunLight.shadow.camera.far = 36;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Pooled floating ambient motes / petals / rain / snow across full harbor & room width
+    // Pooled floating ambient motes / fireflies
     this.particleBaseX = new Float32Array(AMBIENT_PARTICLE_COUNT);
     this.particleBaseZ = new Float32Array(AMBIENT_PARTICLE_COUNT);
     this.particlePhases = new Float32Array(AMBIENT_PARTICLE_COUNT);
     this.particleSpeeds = new Float32Array(AMBIENT_PARTICLE_COUNT);
     const positions = new Float32Array(AMBIENT_PARTICLE_COUNT * 3);
     for (let i = 0; i < AMBIENT_PARTICLE_COUNT; i++) {
-      const bx = (((i * 73 + 17) % 100) / 100 - 0.5) * 22.0;
-      const bz = (((i * 41 + 11) % 100) / 100 - 0.5) * 16.0;
-      const by = 0.35 + (((i * 29 + 7) % 100) / 100) * 4.8;
+      const bx = (((i * 73) % 100) / 100 - 0.5) * 8.4;
+      const bz = (((i * 41) % 100) / 100 - 0.5) * 7.8;
+      const by = 0.35 + ((i * 29) % 100) / 100 * 3.1;
       this.particleBaseX[i] = bx;
       this.particleBaseZ[i] = bz;
       this.particlePhases[i] = (i * 1.37) % (Math.PI * 2);
-      this.particleSpeeds[i] = 0.16 + (i % 7) * 0.04;
+      this.particleSpeeds[i] = 0.14 + (i % 5) * 0.04;
       positions[i * 3] = bx;
       positions[i * 3 + 1] = by;
       positions[i * 3 + 2] = bz;
@@ -850,8 +597,6 @@ export class DioramaEngine {
     window.addEventListener("pointercancel", this.onPointerCancelBound);
     canvas.addEventListener("wheel", this.onWheelBound, { passive: false });
     window.addEventListener("resize", this.onWindowResizeBound);
-    canvas.addEventListener("webglcontextlost", this.onContextLostBound, false);
-    canvas.addEventListener("webglcontextrestored", this.onContextRestoredBound, false);
 
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -1327,92 +1072,7 @@ export class DioramaEngine {
     this.syncSkyWindow(this.lastLighting);
   }
 
-  private isFairytaleBackdropEnabled(): boolean {
-    return Boolean(
-      this.creatorConfig?.enabled &&
-        this.creatorConfig.backdropMode === "fairytale_harbor"
-    );
-  }
-
-  private isHarborActive(): boolean {
-    return this.isFairytaleBackdropEnabled() && this.mode === "hub";
-  }
-
-  private isFairytaleHouseInteriorActive(): boolean {
-    return this.isFairytaleBackdropEnabled() && this.mode === "room";
-  }
-
-  private resolveEffectiveRoomSpecies(): SpeciesId {
-    if (this.creatorConfig?.enabled && this.creatorConfig.overrideSpecies) {
-      return this.creatorConfig.overrideSpecies;
-    }
-    return this.activePetSpecies;
-  }
-
-  private computeRoomKey(): string {
-    if (this.isHarborActive()) {
-      return `harbor:lv${this.islandLevel}`;
-    }
-    if (this.isFairytaleHouseInteriorActive()) {
-      return `fairytale_house:${this.resolveEffectiveRoomSpecies()}`;
-    }
-    return `${this.mode}:${this.mode === "hub" ? "hub" : this.themeId}`;
-  }
-
-  private buildFairytaleHarborEnvironment(): void {
-    this.clearEnvironment();
-    this.harborHandle = buildFairytaleHarborScene(this.islandLevel);
-    this.environmentGroup.add(this.harborHandle.group);
-  }
-
-  private buildFairytaleHouseInteriorEnvironment(): void {
-    this.clearEnvironment();
-    const sp = this.resolveEffectiveRoomSpecies();
-    const handle = buildFairytaleHouseInterior(sp, this.textures);
-    this.houseInteriorHandle = handle;
-    this.skyWindowTexture = handle.skyWindowTexture;
-    this.skyWindowMaterial = handle.skyWindowMaterial;
-    this.lightShaftMaterial = handle.lightShaftMaterial;
-    this.floorPoolMaterial = handle.floorPoolMaterial;
-    this.windowFillLight = handle.windowFillLight;
-    this.lastSkyPeriod = null;
-    this.lastSkyTheme = `fairytale_house:${sp}`;
-    this.environmentGroup.add(handle.group);
-    this.syncSkyWindow(this.lastLighting);
-  }
-
-  private rebuildActiveEnvironment(): void {
-    if (this.isHarborActive()) {
-      this.buildFairytaleHarborEnvironment();
-      this.hubOrbsGroup.visible = false;
-      this.furnitureGroup.visible = false;
-    } else if (this.isFairytaleHouseInteriorActive()) {
-      this.buildFairytaleHouseInteriorEnvironment();
-      this.hubOrbsGroup.visible = false;
-      this.furnitureGroup.visible = true;
-    } else {
-      this.furnitureGroup.visible = true;
-      if (this.mode === "hub") {
-        this.buildHubEnvironment();
-        this.hubOrbsGroup.visible = true;
-      } else {
-        this.buildRoomEnvironment(this.themeId);
-        this.hubOrbsGroup.visible = false;
-      }
-    }
-  }
-
   private clearEnvironment(): void {
-    if (this.harborHandle) {
-      this.environmentGroup.remove(this.harborHandle.group);
-      this.harborHandle.dispose();
-      this.harborHandle = null;
-    }
-    if (this.houseInteriorHandle) {
-      this.environmentGroup.remove(this.houseInteriorHandle.group);
-      this.houseInteriorHandle.dispose();
-      this.houseInteriorHandle = null;
-    }
     this.hubOrbLight = null;
     this.hubOrbMesh = null;
     this.windowFillLight = null;
@@ -1429,6 +1089,7 @@ export class DioramaEngine {
     this.blockedTiles.clear();
     disposeObjectSubtree(this.furnitureGroup);
     this.furnitureGroup.clear();
+    this.mealScene?.onFurnitureRebuilt();
   }
 
   private rebuildFurniture(furniture: readonly SceneFurniture[]): void {
@@ -1438,6 +1099,8 @@ export class DioramaEngine {
       const gy = clampGridCoord(item.y);
       const built = buildFurnitureMesh(item.itemId, item.rotation, this.textures);
       built.group.position.set(gx - 3.5, 0, gy - 3.5);
+      built.group.userData.furnitureItemId = item.itemId;
+      built.group.userData.furniturePlacementId = item.id ?? null;
       this.furnitureGroup.add(built.group);
 
       if (!built.isWalkableSurface) {
@@ -1447,6 +1110,7 @@ export class DioramaEngine {
       this.furnitureAnimTargets.push(...built.animateTargets);
     }
     applyFurnitureLighting(this.furnitureLamps, this.lastLighting);
+    this.mealScene?.onFurnitureRebuilt();
   }
 
   private syncSkyWindow(lighting: LightingState): void {
@@ -1467,17 +1131,6 @@ export class DioramaEngine {
   }
 
   private getWanderBounds(): WanderBounds {
-    if (this.isHarborActive()) {
-      const tier = getIslandTierSpec(this.islandLevel);
-      return {
-        mode: "hub",
-        minX: -tier.wanderHalfX,
-        maxX: tier.wanderHalfX,
-        minZ: tier.wanderMinZ,
-        maxZ: tier.wanderMaxZ,
-        blockedTiles: new Set<string>(),
-      };
-    }
     if (this.mode === "hub") {
       return {
         mode: "hub",
@@ -1490,10 +1143,10 @@ export class DioramaEngine {
     }
     return {
       mode: "room",
-      minX: -2.65,
-      maxX: 2.75,
-      minZ: -2.45,
-      maxZ: 2.85,
+      minX: -3.35,
+      maxX: 3.35,
+      minZ: -3.15,
+      maxZ: 3.35,
       blockedTiles: this.blockedTiles,
     };
   }
@@ -1526,7 +1179,6 @@ export class DioramaEngine {
           cappedPets.length,
           bounds
         );
-        actor.setCreatorConfig(this.creatorConfig);
         this.petActors.set(pet.id, actor);
         this.petsGroup.add(actor.group);
       }
@@ -1547,22 +1199,16 @@ export class DioramaEngine {
     this.themeId = data.themeId || "theme_cozy_loft";
     this.activePetId = data.activePetId;
     this.editMode = Boolean(data.editMode);
-    if (data.islandLevel) {
-      this.islandLevel = data.islandLevel;
-    }
-    const activePetObj =
-      data.pets.find((p) => p.id === data.activePetId) ?? data.pets[0];
-    if (activePetObj) {
-      this.activePetSpecies =
-        activePetObj.species ?? activePetObj.genome.species ?? "lumi";
-    }
 
     const modeChanged = prevMode !== this.mode;
-    const roomKey = this.computeRoomKey();
+    const roomKey = `${this.mode}:${this.mode === "hub" ? "hub" : this.themeId}`;
     if (roomKey !== this.lastRoomKey) {
       this.lastRoomKey = roomKey;
-      this.rebuildActiveEnvironment();
-      this.updateCameraTarget();
+      if (this.mode === "hub") {
+        this.buildHubEnvironment();
+      } else {
+        this.buildRoomEnvironment(this.themeId);
+      }
     }
 
     if (this.mode === "hub") {
@@ -1570,11 +1216,10 @@ export class DioramaEngine {
         this.clearFurniture();
       }
       this.lastFurnitureSig = "";
-      this.hubOrbsGroup.visible = !this.isHarborActive();
+      this.hubOrbsGroup.visible = true;
       this.syncHubMemoryOrbs(data.pets);
     } else {
       this.hubOrbsGroup.visible = false;
-      this.furnitureGroup.visible = true;
       const furnSig = JSON.stringify(
         data.furniture.map((f) => [f.itemId, f.x, f.y, f.rotation])
       );
@@ -1589,25 +1234,6 @@ export class DioramaEngine {
       (this.mode === "room" && prevActivePet !== this.activePetId);
     this.syncPets(data.pets, shouldResetPetPositions);
 
-    // If we just arrived inside a character's colorful house, animate them hopping in from the entrance door!
-    if (
-      this.mode === "room" &&
-      this.pendingRoomArrivalPetId !== null &&
-      this.activePetId === this.pendingRoomArrivalPetId
-    ) {
-      const arrivalActor = this.petActors.get(this.pendingRoomArrivalPetId);
-      const entryPt =
-        this.houseInteriorHandle?.entrySpawn ?? new THREE.Vector3(2.8, 0, -2.1);
-      const centerPt =
-        this.houseInteriorHandle?.centerSpot ?? new THREE.Vector3(0, 0, 0.25);
-      if (arrivalActor) {
-        arrivalActor.placeAt(entryPt.x, entryPt.z, -Math.PI * 0.65);
-        arrivalActor.setScriptedWalk(centerPt.x, centerPt.z, 3.1, "enter_room");
-        this.vfxPool.spawn(centerPt, "celebrate");
-      }
-      this.pendingRoomArrivalPetId = null;
-    }
-
     this.editOverlayGroup.visible = this.mode === "room" && this.editMode;
     if (!this.editOverlayGroup.visible && this.hoverHighlightMesh) {
       this.hoverHighlightMesh.visible = false;
@@ -1620,29 +1246,12 @@ export class DioramaEngine {
 
     if (modeChanged || prevTheme !== this.themeId) {
       if (modeChanged) {
-        if (this.isFairytaleHouseInteriorActive()) {
-          // Cozy close-up eye-level framing inside the colorful fairytale house!
-          this.targetYaw = 0.08;
-          this.targetPitch = (19 * Math.PI) / 180;
-          this.targetDistance = 8.4;
-          if (this.houseTransition) {
-            this.yaw = 0.32;
-            this.pitch = (14 * Math.PI) / 180;
-            this.distance = 6.2;
-          }
-        } else if (this.isHarborActive() && this.creatorConfig) {
-          const spec = CAMERA_PRESET_SPECS[this.creatorConfig.cameraPreset];
-          this.targetYaw = DEFAULT_YAW_RAD;
-          this.targetPitch = ((spec?.pitchDeg ?? 17) * Math.PI) / 180;
-          this.targetDistance = spec?.distance ?? 6.4;
+        this.targetDistance =
+          this.mode === "hub" ? DEFAULT_HUB_DISTANCE : DEFAULT_ROOM_DISTANCE;
+        if (this.mode === "room") {
+          this.distance = Math.max(this.distance, DEFAULT_ROOM_DISTANCE + 2.2);
         } else {
-          this.targetDistance =
-            this.mode === "hub" ? DEFAULT_HUB_DISTANCE : DEFAULT_ROOM_DISTANCE;
-          if (this.mode === "room") {
-            this.distance = Math.max(this.distance, DEFAULT_ROOM_DISTANCE + 2.2);
-          } else {
-            this.distance = Math.min(this.distance, DEFAULT_HUB_DISTANCE - 1.8);
-          }
+          this.distance = Math.min(this.distance, DEFAULT_HUB_DISTANCE - 1.8);
         }
         this.handleResize();
       }
@@ -1672,88 +1281,39 @@ export class DioramaEngine {
   setTimeOverride(override: TimePeriod | "realtime"): void {
     if (this.disposed) return;
     this.timeOverride = override;
-    const minOverride =
-      this.creatorConfig?.enabled ? this.creatorConfig.timeMinute : null;
-    this.lastLighting = resolveLightingState(
-      new Date(),
-      this.timeOverride,
-      minOverride
-    );
+    this.lastLighting = resolveLightingState(new Date(), this.timeOverride);
     this.updateLightingTargets(this.lastLighting, false);
   }
 
-  /**
-   * Applies live Creator Studio overrides (3D distinct pets, Chiikawa sketch theme,
-   * 24h continuous clock, pastel fairytale sky, and weather particles).
-   */
-  setCreatorConfig(config: CreatorStudioConfig | null): void {
+  private getMealScene(): MealSceneController {
+    if (!this.mealScene) {
+      this.mealScene = new MealSceneController(this.scene, this.furnitureGroup, this.blockedTiles);
+    }
+    return this.mealScene;
+  }
+
+  /** 식단 펫 방: 워터 디스펜서 위 오늘 물 게이지. null이면 숨김. */
+  setWaterGauge(info: WaterGaugeInfo | null): void {
     if (this.disposed) return;
-    const prevKey = this.lastRoomKey;
-    const prevDist = this.creatorConfig?.cameraDistance;
-    const prevPitch = this.creatorConfig?.cameraPitchDeg;
+    this.getMealScene().setWaterGauge(info);
+  }
 
-    this.creatorConfig = config;
-    for (const actor of this.petActors.values()) {
-      actor.setCreatorConfig(config);
-    }
-
-    const nextKey = this.computeRoomKey();
-    const envChanged = nextKey !== prevKey;
-    if (envChanged) {
-      this.lastRoomKey = nextKey;
-      this.rebuildActiveEnvironment();
-      this.updateCameraTarget();
-    }
-
-    if (config?.enabled && this.isHarborActive()) {
-      const distChanged = prevDist !== config.cameraDistance || envChanged;
-      const pitchChanged = prevPitch !== config.cameraPitchDeg || envChanged;
-      if (distChanged) {
-        this.targetDistance = Math.max(
-          MIN_ZOOM_DISTANCE,
-          Math.min(MAX_ZOOM_DISTANCE, config.cameraDistance)
-        );
-      }
-      if (pitchChanged) {
-        const rad = (config.cameraPitchDeg * Math.PI) / 180;
-        this.targetPitch = Math.max(MIN_PITCH_RAD, Math.min(MAX_PITCH_RAD, rad));
-      }
-      if (this.elapsedSec < 0.25) {
-        this.distance = this.targetDistance;
-        this.pitch = this.targetPitch;
-      }
-      this.updateCameraTarget();
-    } else if (config?.enabled && this.isFairytaleHouseInteriorActive()) {
-      if (envChanged) {
-        this.targetYaw = 0.08;
-        this.targetPitch = (19 * Math.PI) / 180;
-        this.targetDistance = 8.4;
-      }
-      this.updateCameraTarget();
-    } else if (envChanged) {
-      this.resetCamera();
-      this.updateCameraTarget();
-    }
-
-    const minOverride = config?.enabled ? config.timeMinute : null;
-    this.lastLighting = resolveLightingState(
-      new Date(),
-      this.timeOverride,
-      minOverride
-    );
-    if (config?.enabled) {
-      this.ambientMaterial.size =
-        config.weather === "petals"
-          ? 0.22
-          : config.weather === "snow"
-            ? 0.16
-            : config.weather === "rain"
-              ? 0.11
-              : 0.15;
-    } else {
-      this.ambientMaterial.size = 0.13;
-    }
-    this.updateLightingTargets(this.lastLighting, false);
+  /**
+   * 식단 펫 연출: "drink" = 디스펜서로 걸어가 마시기, "eat" = 밥상에 도트 음식 차리고 먹기.
+   * 방 모드가 아니거나 가구가 없으면 축하 효과로 대신한다.
+   */
+  playMealAction(petId: number, action: { kind: "drink" } | { kind: "eat"; foods: string[] }): void {
+    if (this.disposed) return;
+    const actor = this.petActors.get(petId);
+    if (!actor) return;
+    const ms = this.getMealScene();
+    const celebrate = () => this.vfxPool.spawn(actor.getWorldPosition(), "celebrate");
+    const ok =
+      this.mode === "room" &&
+      (action.kind === "drink"
+        ? ms.playDrink(actor, celebrate)
+        : ms.playEat(actor, action.foods, celebrate, { x: this.camera.position.x, z: this.camera.position.z }));
+    if (!ok) this.triggerVfx(petId, "celebrate");
   }
 
   /**
@@ -1799,250 +1359,29 @@ export class DioramaEngine {
   }
 
   /**
-   * Plays a storybook cinematic transition where the selected character walks excitedly
-   * toward their colorful harbor house, the 3D wooden door swings open with warm interior
-   * light, and the camera glides straight through the doorway into the colorful house interior!
-   */
-  startHouseEntryTransition(
-    petId: number,
-    petName: string,
-    petSpecies: SpeciesId,
-    onMidpoint: () => void,
-    onComplete?: () => void
-  ): void {
-    if (this.disposed) {
-      onMidpoint();
-      onComplete?.();
-      return;
-    }
-    const palette =
-      SPECIES_HOUSE_PALETTES[petSpecies] ?? SPECIES_HOUSE_PALETTES.lumi;
-
-    // If currently outside on the fairytale harbor island, play full walk + swinging door + camera swoop!
-    if (this.harborHandle && this.harborHandle.houseDoors.length > 0 && this.mode === "hub") {
-      const doors = this.harborHandle.houseDoors;
-      const doorIndex = Math.abs(petId) % doors.length;
-      const door = doors[doorIndex];
-      const actor = this.petActors.get(petId);
-      if (actor) {
-        actor.triggerHappy(0.35);
-        actor.setScriptedWalk(door.doorWorldPos.x, door.doorWorldPos.z + 0.55, 4.4, "enter_house");
-        this.vfxPool.spawn(actor.getWorldPosition(), "celebrate");
-      }
-      this.pendingRoomArrivalPetId = petId;
-      this.houseTransition = {
-        kind: "enter_from_island",
-        elapsed: 0,
-        midpointSec: 0.96,
-        durationSec: 1.56,
-        midpointFired: false,
-        petId,
-        petName,
-        houseTitle: palette.name,
-        accentColor: palette.doorColor,
-        doorIndex,
-        doorTarget: door.doorWorldPos.clone(),
-        onMidpoint,
-        onComplete,
-      };
-      return;
-    }
-
-    // Switching from another house or classic mode -> smooth doorway hop transition
-    this.pendingRoomArrivalPetId = petId;
-    this.houseTransition = {
-      kind: "hop_house",
-      elapsed: 0,
-      midpointSec: 0.36,
-      durationSec: 0.84,
-      midpointFired: false,
-      petId,
-      petName,
-      houseTitle: palette.name,
-      accentColor: palette.doorColor,
-      doorIndex: 0,
-      doorTarget: new THREE.Vector3(0, 1.0, -2.0),
-      onMidpoint,
-      onComplete,
-    };
-  }
-
-  /** Smooth reverse doorway transition stepping back outside onto the sunny fairytale island. */
-  startExitHouseTransition(onMidpoint: () => void): void {
-    if (this.disposed || this.mode === "hub") {
-      onMidpoint();
-      return;
-    }
-    this.houseTransition = {
-      kind: "exit_to_island",
-      elapsed: 0,
-      midpointSec: 0.28,
-      durationSec: 0.68,
-      midpointFired: false,
-      petId: null,
-      petName: "동화 항구 섬",
-      houseTitle: "알록달록 마을로 나가는 중...",
-      accentColor: "#8ce0c0",
-      doorIndex: 0,
-      doorTarget: new THREE.Vector3(0, 1.0, 0),
-      onMidpoint,
-    };
-  }
-
-  private stepHouseTransition(dt: number): void {
-    const tr = this.houseTransition;
-    if (!tr) return;
-
-    tr.elapsed += dt;
-
-    if (tr.kind === "enter_from_island") {
-      const preRatio = Math.min(1, tr.elapsed / tr.midpointSec);
-      const easeInOut = preRatio * preRatio * (3 - 2 * preRatio);
-
-      if (!tr.midpointFired) {
-        // Swing the colorful house's 3D wooden door wide open!
-        const doorAmt = Math.min(1, Math.max(0, (preRatio - 0.1) / 0.55));
-        this.harborHandle?.setDoorOpen(tr.doorIndex, doorAmt);
-
-        // Glide camera smoothly toward & down to eye-level right in front of the glowing colorful door!
-        this.targetCameraTarget.set(
-          tr.doorTarget.x * easeInOut,
-          0.95 + easeInOut * 0.28,
-          -0.35 + (tr.doorTarget.z + 0.55) * easeInOut
-        );
-        this.targetYaw = Math.max(
-          -0.38,
-          Math.min(0.38, tr.doorTarget.x * 0.032)
-        );
-        this.targetPitch = ((17 - easeInOut * 8) * Math.PI) / 180;
-        this.targetDistance = 6.4 - easeInOut * 3.85;
-
-        const overlayOpacity =
-          preRatio > 0.62 ? Math.min(1, (preRatio - 0.62) / 0.34) : 0;
-        this.callbacks.onHouseTransitionChange?.({
-          active: true,
-          phase: "entering",
-          petName: tr.petName,
-          houseTitle: tr.houseTitle,
-          accentColor: tr.accentColor,
-          opacity: overlayOpacity,
-        });
-      }
-
-      if (!tr.midpointFired && tr.elapsed >= tr.midpointSec) {
-        tr.midpointFired = true;
-        tr.onMidpoint();
-      } else if (tr.midpointFired) {
-        const postRatio = Math.min(
-          1,
-          (tr.elapsed - tr.midpointSec) / Math.max(0.01, tr.durationSec - tr.midpointSec)
-        );
-        this.callbacks.onHouseTransitionChange?.({
-          active: true,
-          phase: "arriving",
-          petName: tr.petName,
-          houseTitle: tr.houseTitle,
-          accentColor: tr.accentColor,
-          opacity: Math.max(0, 1 - postRatio),
-        });
-      }
-    } else {
-      const isExit = tr.kind === "exit_to_island";
-      if (!tr.midpointFired) {
-        const preRatio = Math.min(1, tr.elapsed / tr.midpointSec);
-        if (!isExit) {
-          this.targetDistance = Math.max(4.5, this.targetDistance - dt * 4.0);
-        }
-        this.callbacks.onHouseTransitionChange?.({
-          active: true,
-          phase: isExit ? "exiting" : "entering",
-          petName: tr.petName,
-          houseTitle: tr.houseTitle,
-          accentColor: tr.accentColor,
-          opacity: preRatio,
-        });
-        if (tr.elapsed >= tr.midpointSec) {
-          tr.midpointFired = true;
-          tr.onMidpoint();
-        }
-      } else {
-        const postRatio = Math.min(
-          1,
-          (tr.elapsed - tr.midpointSec) / Math.max(0.01, tr.durationSec - tr.midpointSec)
-        );
-        this.callbacks.onHouseTransitionChange?.({
-          active: true,
-          phase: isExit ? "exiting" : "arriving",
-          petName: tr.petName,
-          houseTitle: tr.houseTitle,
-          accentColor: tr.accentColor,
-          opacity: Math.max(0, 1 - postRatio),
-        });
-      }
-    }
-
-    if (tr.elapsed >= tr.durationSec) {
-      const doneCb = tr.onComplete;
-      this.houseTransition = null;
-      this.callbacks.onHouseTransitionChange?.(null);
-      this.updateCameraTarget();
-      doneCb?.();
-    }
-  }
-
-  /**
    * Smoothly restores the diorama camera back to its default front angle & zoom distance.
    */
   resetCamera(): void {
     this.targetYaw = DEFAULT_YAW_RAD;
-    if (this.isHarborActive() && this.creatorConfig) {
-      const spec = CAMERA_PRESET_SPECS[this.creatorConfig.cameraPreset];
-      this.targetPitch = ((spec?.pitchDeg ?? 17) * Math.PI) / 180;
-      this.targetDistance = spec?.distance ?? 6.4;
-      this.updateCameraTarget();
-      return;
-    }
-    if (this.isFairytaleHouseInteriorActive()) {
-      this.targetYaw = 0.08;
-      this.targetPitch = (19 * Math.PI) / 180;
-      this.targetDistance = 8.4;
-      this.updateCameraTarget();
-      return;
-    }
     this.targetPitch = DEFAULT_PITCH_RAD;
     this.targetDistance =
       this.mode === "hub" ? DEFAULT_HUB_DISTANCE : DEFAULT_ROOM_DISTANCE;
   }
 
   private updateLightingTargets(lighting: LightingState, immediate: boolean): void {
-    const cfg = this.creatorConfig?.enabled ? this.creatorConfig : null;
-    const refProfile = resolveVisualReference(cfg?.renderReference);
-    const weatherDim =
-      cfg?.weather === "rain" ? 0.86 : cfg?.weather === "snow" ? 0.94 : 1.0;
-    const sunMult = (cfg ? cfg.sunIntensity / 100 : 1) * refProfile.sunBoost * weatherDim;
-    const lampMult = cfg ? cfg.lampGlow / 100 : 1;
-
     this.targetSunColor.set(lighting.sunColor);
-    this.targetSunIntensity = lighting.sunIntensity * sunMult;
+    this.targetSunIntensity = lighting.sunIntensity;
     this.targetSunPos.set(
       lighting.sunPosition[0],
       lighting.sunPosition[1],
       lighting.sunPosition[2]
     );
-    this.targetAmbientColor.set(
-      cfg?.pastelFairytaleBg ? "#e7dfd6" : lighting.ambientColor
-    );
-    this.targetAmbientIntensity =
-      lighting.ambientIntensity *
-      (cfg?.pastelFairytaleBg ? 1.18 : 1) *
-      refProfile.ambientBoost;
+    this.targetAmbientColor.set(lighting.ambientColor);
+    this.targetAmbientIntensity = lighting.ambientIntensity;
     this.targetHemiColor.set(lighting.skyColor);
-    this.targetHemiIntensity =
-      (lighting.lightsOn ? 0.36 : 0.44) *
-      (cfg?.pastelFairytaleBg ? 1.25 : 1) *
-      refProfile.ambientBoost;
+    this.targetHemiIntensity = lighting.lightsOn ? 0.36 : 0.44;
 
-    const atmo = resolveAtmosphereSpec(lighting, this.mode, this.themeId, this.creatorConfig);
+    const atmo = resolveAtmosphereSpec(lighting, this.mode, this.themeId);
     this.targetSkyTop.set(atmo.skyTop);
     this.targetSkyMid.set(atmo.skyMid);
     this.targetSkyBot.set(atmo.skyBot);
@@ -2050,17 +1389,16 @@ export class DioramaEngine {
     this.targetShaftColor.set(atmo.shaftColor);
     this.targetShaftOpacity = atmo.shaftOpacity;
     this.targetWinFillColor.set(atmo.winFillColor);
-    this.targetWinFillIntensity = atmo.winFillIntensity * lampMult;
+    this.targetWinFillIntensity = atmo.winFillIntensity;
     this.targetParticleColor.set(atmo.particleColor);
     this.targetParticleOpacity = atmo.particleOpacity;
 
     if (this.hubOrbLight) {
-      this.hubOrbLight.intensity =
-        (lighting.lightsOn
-          ? 2.8
-          : lighting.period === "sunset"
-            ? 2.2
-            : 1.5) * lampMult;
+      this.hubOrbLight.intensity = lighting.lightsOn
+        ? 2.8
+        : lighting.period === "sunset"
+          ? 2.2
+          : 1.5;
     }
 
     applyFurnitureLighting(this.furnitureLamps, lighting);
@@ -2126,46 +1464,15 @@ export class DioramaEngine {
     this.hemiLight.color.copy(this.currHemiColor);
     this.hemiLight.intensity = this.currHemiIntensity;
 
-    const refProfile = resolveVisualReference(
-      this.creatorConfig?.enabled ? this.creatorConfig.renderReference : null
-    );
-    const activeWeather = this.creatorConfig?.enabled ? this.creatorConfig.weather : "clear";
-    const cloudBoost = activeWeather === "rain" ? 1.18 : activeWeather === "snow" ? 1.08 : 1.0;
-
     this.skyDomeUniforms.uTopColor.value.copy(this.currSkyTop);
     this.skyDomeUniforms.uMidColor.value.copy(this.currSkyMid);
     this.skyDomeUniforms.uBotColor.value.copy(this.currSkyBot);
-    this.skyDomeUniforms.uStarOpacity.value =
-      activeWeather === "rain" ? this.currStarOpacity * 0.4 : this.currStarOpacity;
+    this.skyDomeUniforms.uStarOpacity.value = this.currStarOpacity;
     this.skyDomeUniforms.uTime.value = this.elapsedSec;
-    this.skyDomeUniforms.uSunColor.value.copy(this.currSunColor);
-    this.skyDomeUniforms.uCloudOpacity.value = (this.isHarborActive() ? 1.0 : 0.25) * cloudBoost;
-
-    const targetIsNight =
-      this.lastLighting.period === "night"
-        ? 1.0
-        : this.lastLighting.period === "sunset"
-          ? 0.28
-          : 0.0;
-    this.skyDomeUniforms.uIsNight.value +=
-      (targetIsNight - this.skyDomeUniforms.uIsNight.value) * 0.08;
-
-    const targetCelestialDir =
-      this.lastLighting.period === "sunset"
-        ? new THREE.Vector3(0.79, 0.038, -0.61).normalize()
-        : this.lastLighting.period === "night"
-          ? new THREE.Vector3(0.78, 0.05, -0.62).normalize()
-          : this.lastLighting.period === "day"
-            ? new THREE.Vector3(0.78, 0.055, -0.62).normalize()
-            : new THREE.Vector3(0.79, 0.046, -0.61).normalize();
-    this.skyDomeUniforms.uSunDir.value.lerp(targetCelestialDir, 0.06).normalize();
 
     this.scene.background = this.currSkyMid;
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(this.currSkyBot);
-      const rainFogBonus = activeWeather === "rain" ? 0.0022 : activeWeather === "snow" ? 0.0014 : 0;
-      this.scene.fog.density =
-        (this.isHarborActive() ? refProfile.harborFogDensity : 0.012) + rainFogBonus;
+      this.scene.fog.color.copy(this.currSkyMid);
     }
 
     if (this.lightShaftMaterial) {
@@ -2189,28 +1496,10 @@ export class DioramaEngine {
     const aspect =
       this.viewportHeight > 0 ? this.viewportWidth / this.viewportHeight : 1;
     const isPortrait = aspect < 0.85;
-    if (this.isHarborActive() && this.creatorConfig) {
-      const spec = CAMERA_PRESET_SPECS[this.creatorConfig.cameraPreset];
-      this.targetCameraTarget.set(0, spec ? spec.targetY : 0.92, -0.35);
-      if (this.elapsedSec < 0.25 && !this.houseTransition) {
-        this.cameraTarget.copy(this.targetCameraTarget);
-      }
-      return;
-    }
-    if (this.isFairytaleHouseInteriorActive()) {
-      this.targetCameraTarget.set(0, isPortrait ? 0.92 : 0.86, -0.35);
-      if (!this.houseTransition) {
-        this.cameraTarget.copy(this.targetCameraTarget);
-      }
-      return;
-    }
     if (this.mode === "room") {
-      this.targetCameraTarget.set(0, isPortrait ? 0.56 : 0.5, 0);
+      this.cameraTarget.set(0, isPortrait ? 0.56 : 0.5, 0);
     } else {
-      this.targetCameraTarget.set(0, isPortrait ? 0.36 : 0.32, 0);
-    }
-    if (!this.houseTransition) {
-      this.cameraTarget.copy(this.targetCameraTarget);
+      this.cameraTarget.set(0, isPortrait ? 0.36 : 0.32, 0);
     }
   }
 
@@ -2240,9 +1529,6 @@ export class DioramaEngine {
     this.updateCameraTarget();
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
-    const buffer = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.paintTarget.setSize(buffer.x, buffer.y);
-    this.paintMaterial.uniforms.uTexel.value.set(1 / buffer.x, 1 / buffer.y);
   }
 
   private updateCameraTransform(): void {
@@ -2294,11 +1580,9 @@ export class DioramaEngine {
       return;
     }
 
-    const petTargets = Array.from(this.petActors.values()).flatMap((a) =>
-      a.getPickTargets()
-    );
-    if (petTargets.length > 0) {
-      const petHits = this.raycaster.intersectObjects(petTargets, true);
+    const petHitMeshes = Array.from(this.petActors.values()).map((a) => a.hitMesh);
+    if (petHitMeshes.length > 0) {
+      const petHits = this.raycaster.intersectObjects(petHitMeshes, false);
       if (petHits.length > 0) {
         this.renderer.domElement.style.cursor = "pointer";
         return;
@@ -2442,17 +1726,31 @@ export class DioramaEngine {
       }
     }
 
-    const petTargets = Array.from(this.petActors.values()).flatMap((a) =>
-      a.getPickTargets()
-    );
-    if (petTargets.length === 0) return;
+    const petHitMeshes = Array.from(this.petActors.values()).map((a) => a.hitMesh);
+    if (petHitMeshes.length > 0) {
+      const petHits = this.raycaster.intersectObjects(petHitMeshes, false);
+      if (petHits.length > 0) {
+        const petId = petHits[0].object.userData.petId;
+        if (typeof petId === "number") {
+          this.petActors.get(petId)?.faceCamera(this.yaw);
+          this.callbacks.onPetClick?.(petId);
+          return;
+        }
+      }
+    }
 
-    const petHits = this.raycaster.intersectObjects(petTargets, true);
-    if (petHits.length > 0) {
-      const petId = petHits[0].object.userData.petId;
-      if (typeof petId === "number") {
-        this.petActors.get(petId)?.faceCamera(this.yaw);
-        this.callbacks.onPetClick?.(petId);
+    if (!this.editMode && this.callbacks.onFurnitureClick && this.furnitureGroup.children.length > 0) {
+      const hits = this.raycaster.intersectObjects(this.furnitureGroup.children, true);
+      for (const hit of hits) {
+        let obj: THREE.Object3D | null = hit.object;
+        while (obj && obj.userData.furnitureItemId === undefined) obj = obj.parent;
+        if (obj) {
+          this.callbacks.onFurnitureClick(
+            String(obj.userData.furnitureItemId),
+            typeof obj.userData.furniturePlacementId === "number" ? obj.userData.furniturePlacementId : null
+          );
+          return;
+        }
       }
     }
   }
@@ -2505,26 +1803,18 @@ export class DioramaEngine {
     // Re-evaluate real-time clock every 500ms
     if (nowMs - this.lastClockEvalMs >= 500) {
       this.lastClockEvalMs = nowMs;
-      const minOverride =
-        this.creatorConfig?.enabled ? this.creatorConfig.timeMinute : null;
-      const nextLighting = resolveLightingState(
-        new Date(),
-        this.timeOverride,
-        minOverride
-      );
+      const nextLighting = resolveLightingState(new Date(), this.timeOverride);
       this.lastLighting = nextLighting;
       this.updateLightingTargets(nextLighting, false);
     }
 
     this.stepLightingLerp(dt);
-    this.stepHouseTransition(dt);
 
     // Smooth camera damping
     const damp = 1 - Math.exp(-10 * dt);
     this.yaw += (this.targetYaw - this.yaw) * damp;
     this.pitch += (this.targetPitch - this.pitch) * damp;
     this.distance += (this.targetDistance - this.distance) * damp;
-    this.cameraTarget.lerp(this.targetCameraTarget, damp);
     this.updateCameraTransform();
 
     // Animate Hub crystal, orbiting Memory Orbs & floating furniture accents
@@ -2542,52 +1832,25 @@ export class DioramaEngine {
         orb.halo.position.set(ox, oy, oz);
       }
     }
-    const lampMult = this.creatorConfig?.enabled
-      ? this.creatorConfig.lampGlow / 100
-      : 1;
-    if (this.harborHandle) {
-      this.harborHandle.update(this.elapsedSec, this.lastLighting, lampMult);
-    }
-    if (this.houseInteriorHandle) {
-      this.houseInteriorHandle.update(this.elapsedSec, this.lastLighting, lampMult);
-    }
     for (const target of this.furnitureAnimTargets) {
       target.mesh.position.y =
         target.baseY + Math.sin(this.elapsedSec * target.speed) * target.amp;
       target.mesh.rotation.y += dt * 0.7;
     }
 
-    // Animate ambient particles according to Creator weather mode (petals/rain/snow fall; fireflies float)
+    // Animate ambient floating particles without allocations
     const posAttr = this.ambientPoints.geometry.getAttribute(
       "position"
     ) as THREE.BufferAttribute;
     const arr = posAttr.array as Float32Array;
-    const weather = this.creatorConfig?.enabled ? this.creatorConfig.weather : "fireflies";
-    const falling = weather === "petals" || weather === "rain" || weather === "snow";
-    const fallMult = weather === "rain" ? 13.5 : weather === "petals" ? 1.85 : 1.35;
-    const isHarbor = this.isHarborActive();
-    const xBoundScale = isHarbor ? 1.0 : 0.42;
-    const zBoundScale = isHarbor ? 1.0 : 0.48;
     for (let i = 0; i < AMBIENT_PARTICLE_COUNT; i++) {
-      let y = arr[i * 3 + 1];
-      if (falling) {
-        y -= this.particleSpeeds[i] * fallMult * dt;
-        if (y < 0.2) y = isHarbor ? 5.15 : 3.55;
-      } else {
-        y += this.particleSpeeds[i] * dt;
-        if (y > (isHarbor ? 4.4 : 3.55)) y = 0.35;
-      }
+      let y = arr[i * 3 + 1] + this.particleSpeeds[i] * dt;
+      if (y > 3.55) y = 0.35;
       const phase = this.particlePhases[i];
-      const sway = weather === "rain" ? 0.06 : weather === "petals" ? 0.58 : weather === "snow" ? 0.34 : 0.22;
-      const windDrift = weather === "rain" ? -0.18 * (5.15 - y) : weather === "petals" ? Math.sin(this.elapsedSec * 0.5 + phase) * 0.35 : 0;
-      arr[i * 3] =
-        this.particleBaseX[i] * xBoundScale +
-        Math.sin(this.elapsedSec * 0.9 + phase) * sway +
-        windDrift;
+      arr[i * 3] = this.particleBaseX[i] + Math.sin(this.elapsedSec * 0.65 + phase) * 0.18;
       arr[i * 3 + 1] = y;
       arr[i * 3 + 2] =
-        this.particleBaseZ[i] * zBoundScale +
-        Math.cos(this.elapsedSec * 0.7 + phase) * (sway * 0.8);
+        this.particleBaseZ[i] + Math.cos(this.elapsedSec * 0.55 + phase) * 0.14;
     }
     posAttr.needsUpdate = true;
 
@@ -2600,35 +1863,12 @@ export class DioramaEngine {
 
     // Update 3D particle bursts
     this.vfxPool.update(dt);
+    this.mealScene?.update(dt);
 
     // Emit bubble anchor updates cleanly from within single rAF loop
     this.syncBubbleAnchorCallback();
 
-    // Crisp storybook subject & town up close; soft painted landscape haze on far mountains/horizon.
-    const refProfile = resolveVisualReference(
-      this.creatorConfig?.enabled ? this.creatorConfig.renderReference : null
-    );
-    const paint = this.paintMaterial.uniforms;
-    paint.uNear.value = this.camera.near;
-    paint.uFar.value = this.camera.far;
-    paint.uFocus.value =
-      this.camera.position.distanceTo(this.cameraTarget) +
-      (isHarbor ? 8.5 : 3.5);
-    paint.uRange.value = isHarbor ? 22 : 12;
-    paint.uBrush.value = 2.6 * refProfile.brushScale * this.renderer.getPixelRatio();
-    (paint.uHaze.value as THREE.Color).copy(this.currSkyBot);
-    paint.uHazeStrength.value = refProfile.hazeStrength;
-    paint.uSaturation.value = refProfile.saturation;
-    paint.uWarmth.value = refProfile.warmth;
-    paint.uBloomLift.value =
-      this.lastLighting.period === "night" || this.lastLighting.period === "sunset"
-        ? refProfile.bloomLift * 1.28
-        : refProfile.bloomLift;
-    paint.uVignette.value = refProfile.vignette;
-    this.renderer.setRenderTarget(this.paintTarget);
     this.renderer.render(this.scene, this.camera);
-    this.renderer.setRenderTarget(null);
-    this.renderer.render(this.paintScene, this.paintCamera);
     this.rafId = requestAnimationFrame((nextNow) => this.tick(nextNow));
   }
 
@@ -2638,6 +1878,8 @@ export class DioramaEngine {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.mealScene?.dispose();
+    this.mealScene = null;
 
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
@@ -2654,8 +1896,6 @@ export class DioramaEngine {
     window.removeEventListener("pointercancel", this.onPointerCancelBound);
     canvas.removeEventListener("wheel", this.onWheelBound);
     window.removeEventListener("resize", this.onWindowResizeBound);
-    canvas.removeEventListener("webglcontextlost", this.onContextLostBound);
-    canvas.removeEventListener("webglcontextrestored", this.onContextRestoredBound);
 
     for (const actor of this.petActors.values()) {
       this.petsGroup.remove(actor.group);
@@ -2679,10 +1919,6 @@ export class DioramaEngine {
     this.vfxPool.dispose();
     this.textures.dispose();
 
-    this.paintTarget.depthTexture?.dispose();
-    this.paintTarget.dispose();
-    this.paintMaterial.dispose();
-    this.paintQuad.geometry.dispose();
     this.renderer.dispose();
     if (canvas.parentElement === this.container) {
       this.container.removeChild(canvas);

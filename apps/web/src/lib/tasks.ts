@@ -1,6 +1,9 @@
 import { prisma } from "./db";
+import { kstDateKey, kstInstant, now as clockNow, shiftKstDate } from "./life/clock";
 import { publishUserEvent } from "./events";
-import { computeLevelFromXp, serializePet, type PetSummary } from "./pets";
+import { PET_WITH_ROOM_INCLUDE, serializePet, type PetSummary } from "./pets";
+import { emitPetProgressed, grantPetProgress, type ProgressSource } from "./progression";
+import { emitRitualUpdated, recordRitualLampTx } from "./rituals";
 import { ApiError } from "./users";
 
 const DIFFICULTY_REWARDS: Record<1 | 2 | 3, { points: number; xp: number }> = {
@@ -354,32 +357,15 @@ export async function completeTaskWithProof(
         const bonusApplied = Boolean(trimmedReflection || proofImagePath);
         const rewardPoints = bonusApplied ? Math.round(base.points * 1.5) : base.points;
         const rewardXp = bonusApplied ? Math.round(base.xp * 1.5) : base.xp;
+        const rewardBond = bonusApplied ? 15 : 10;
+        const isMealTask = task.title.startsWith("식단:");
+        const source: ProgressSource = isMealTask ? "meal" : "task";
 
-        await tx.pointLog.create({
-          data: {
-            userId,
-            delta: rewardPoints,
-            reason: `task:${taskId}`,
-            taskId,
-          },
-        });
-
-        const now = new Date();
-        const startOfToday = new Date(
-          now.getFullYear(),
-          now.getMonth(),
-          now.getDate()
-        );
-        const startOfYesterday = new Date(
-          now.getFullYear(),
-          now.getMonth(),
-          now.getDate() - 1
-        );
-        const startOfTomorrow = new Date(
-          now.getFullYear(),
-          now.getMonth(),
-          now.getDate() + 1
-        );
+        const now = clockNow();
+        const todayKey = kstDateKey(now);
+        const startOfToday = kstInstant(todayKey, "00:00");
+        const startOfYesterday = kstInstant(shiftKstDate(todayKey, -1), "00:00");
+        const startOfTomorrow = kstInstant(shiftKstDate(todayKey, 1), "00:00");
 
         const completedEarlierToday = await tx.task.count({
           where: {
@@ -410,8 +396,17 @@ export async function completeTaskWithProof(
               ? task.pet.streak + 1
               : 1;
         }
-        const nextXp = task.pet.xp + rewardXp;
-        const nextLevel = computeLevelFromXp(nextXp);
+
+        const progressed = await grantPetProgress(tx, {
+          petId: task.petId,
+          source,
+          xp: rewardXp,
+          bondXp: rewardBond,
+          points: rewardPoints,
+          label: isMealTask ? task.title : `task:${taskId}`,
+          taskId,
+          at: now,
+        });
 
         await tx.task.update({
           where: { id: taskId },
@@ -423,31 +418,28 @@ export async function completeTaskWithProof(
           },
         });
 
-        const updatedUser = await tx.user.update({
-          where: { id: userId },
-          data: { points: { increment: rewardPoints } },
-          select: { points: true, nickname: true },
-        });
-
         const updatedPet = await tx.pet.update({
           where: { id: task.petId },
           data: {
-            xp: nextXp,
-            level: nextLevel,
             streak: nextStreak,
             mood: "happy",
           },
-          include: {
-            room: { include: { furniture: { orderBy: { id: "asc" } } } },
-          },
+          include: PET_WITH_ROOM_INCLUDE,
         });
 
+        const ritualOutcome = isMealTask
+          ? await recordRitualLampTx(tx, userId, "meal", task.petId, now)
+          : null;
+
         return {
-          nickname: updatedUser.nickname,
+          nickname: progressed.userNickname,
+          source,
+          progressed: { ...progressed, pet: serializePet(updatedPet) },
+          ritualOutcome,
           result: {
             ok: true as const,
             alreadyCompleted: false,
-            points: updatedUser.points,
+            points: progressed.points,
             xp: updatedPet.xp,
             bonusApplied,
             rewardPoints,
@@ -459,6 +451,7 @@ export async function completeTaskWithProof(
       });
 
       if (!outcome.result.alreadyCompleted) {
+        const ts = clockNow().toISOString();
         publishUserEvent({
           type: "task_completed",
           nickname: outcome.nickname,
@@ -469,8 +462,14 @@ export async function completeTaskWithProof(
             rewardXp: outcome.result.rewardXp,
             bonusApplied: outcome.result.bonusApplied,
           },
-          ts: new Date().toISOString(),
+          ts,
         });
+        if ("progressed" in outcome && outcome.progressed && "source" in outcome && outcome.source) {
+          emitPetProgressed(outcome.progressed, outcome.source);
+        }
+        if ("ritualOutcome" in outcome && outcome.ritualOutcome && (outcome.ritualOutcome.litTransition || outcome.ritualOutcome.welcomeBackGranted)) {
+          emitRitualUpdated(outcome.ritualOutcome.nickname, outcome.ritualOutcome.dto);
+        }
       }
 
       return outcome.result;

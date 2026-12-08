@@ -1,0 +1,184 @@
+/*
+ * re:spec v3 design tokens (spec §6.4).
+ * Scoped to .rs-root so the legacy /hub page keeps its own dark pixel theme.
+ */
+.rs-root,
+.rs-scope {
+  /* color: "sea glass" over the island (see docs/.../respec-responsive-design.md §2) */
+  --bg: #eef3f1;
+  --bg-2: #e3ebe8;
+  --surface: #ffffff;
+  --surface-2: #f4f7f6;
+  --ink: #15201b;
+  --ink-2: #33423b;
+  --muted: #5b6a63;
+  --faint: #8d9a93;
+  --line: rgba(21, 32, 27, 0.08);
+  --line-2: rgba(21, 32, 27, 0.14);
+  --brand: #2e7a57;
+  --brand-ink: #1f6346;
+  --brand-soft: #dcefe5;
+  --accent: #f0b23e;
+  --accent-ink: #8a5a08;
+  --accent-soft: #fcf0d6;
+  --saju: #3f57b8;
+  --saju-soft: #e2e8fa;
+  --meal: #e8603a;
+  --meal-soft: #fde7df;
+  --weather: #1e7c96;
+  --weather-soft: #dff2f8;
+  --lantern: #d9822b;
+  --lantern-soft: #fdf0db;
+  --water: #2d8ccb;
+  --water-soft: #ddeefa;
+  --danger: #d0452a;
+  --scrim: rgba(11, 22, 38, 0.32);
+  --glass: #f7fbf9; /* v5: solid panels, no frosted glass */
+  --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 0 1px rgba(21, 32, 27, 0.06);
+  --focus: #2e7a57;
+  --on-brand: #fbfdfb;
+  --shadow-card: 0 10px 24px -18px rgba(15, 30, 45, 0.45);
+  --shadow-card-lift: 0 12px 28px -16px rgba(15, 30, 45, 0.5);
+
+  /* type */
+  --font-ui: var(--font-pretendard), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Noto Sans KR", system-ui, sans-serif;
+  --font-pixel: var(--font-galmuri11), "Galmuri11", monospace;
+  --fs-11: 0.6875rem;
+  --fs-12: 0.75rem;
+  --fs-13: 0.8125rem;
+  --fs-15: 0.9375rem;
+  --fs-17: 1.0625rem;
+  --fs-20: 1.25rem;
+  --fs-24: 1.5rem;
+  --fs-28: 1.875rem;
+
+  /* space (4px scale) */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --s10: 40px;
+
+  /* radius */
+  --r-xs: 10px;
+  --r-sm: 16px;
+  --r-md: 22px;
+  --r-lg: 28px;
+  --r-full: 999px;
+
+  /* elevation (2 steps) */
+  --shadow-1: 0 1px 2px rgba(21, 45, 34, 0.06), 0 2px 10px -2px rgba(21, 45, 34, 0.08);
+  --shadow-2: 0 2px 4px rgba(21, 45, 34, 0.05), 0 14px 32px -10px rgba(21, 45, 34, 0.24);
+
+  /* motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-std: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur-tab: 180ms;
+
+  /* layout */
+  --tabbar-h: 56px;
+  --column-w: 480px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+.rs-root[data-time="night"],
+.rs-scope[data-time="night"],
+.rs-root[data-time="night"] .rs-scope {
+  color-scheme: dark;
+  --bg: #0b1626;
+  --bg-2: #102036;
+  --surface: #13223a;
+  --surface-2: #1a2c47;
+  --ink: #e8eef6;
+  --ink-2: #c9d4e3;
+  --muted: #9aaac0;
+  --faint: #6e8099;
+  --line: rgba(232, 238, 246, 0.08);
+  --line-2: rgba(232, 238, 246, 0.15);
+  --brand: #6ccb9c;
+  --brand-ink: #9be0bd;
+  --on-brand: #0b2418;
+  --shadow-card: 0 10px 24px -18px rgba(0, 0, 0, 0.6);
+  --shadow-card-lift: 0 12px 28px -16px rgba(0, 0, 0, 0.65);
+  --brand-soft: rgba(108, 203, 156, 0.16);
+  --accent: #ffc65c;
+  --accent-ink: #ffd890;
+  --accent-soft: rgba(255, 198, 92, 0.16);
+  --saju: #8ea2f2;
+  --saju-soft: rgba(142, 162, 242, 0.16);
+  --meal: #ff8b66;
+  --meal-soft: rgba(255, 139, 102, 0.16);
+  --weather: #5cc8e8;
+  --weather-soft: rgba(92, 200, 232, 0.16);
+  --lantern: #f6b962;
+  --lantern-soft: rgba(246, 185, 98, 0.18);
+  --water: #7ab8ec;
+  --water-soft: rgba(122, 184, 236, 0.16);
+  --danger: #ff8b66;
+  --scrim: rgba(3, 8, 16, 0.5);
+  --glass: #0f1c30; /* v5: solid panels, no frosted glass */
+  --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(0, 0, 0, 0.25);
+  --focus: #9be0bd;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 10px -2px rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 2px 4px rgba(0, 0, 0, 0.25), 0 16px 36px -10px rgba(0, 0, 0, 0.6);
+}
+
+html:has(.rs-root),
+body:has(.rs-root) {
+  background: var(--rs-page-bg, #eef3f1);
+  color: #15201b;
+  overscroll-behavior: none;
+}
+
+body:has(.rs-root[data-time="night"]) {
+  --rs-page-bg: #0b1626;
+  color-scheme: dark;
+}
+
+.rs-root {
+  font-family: var(--font-ui);
+  color: var(--ink);
+  background: var(--bg);
+  font-size: var(--fs-15);
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "ss05" 1, "tnum" 0;
+}
+
+.rs-root .pixel,
+.rs-root .rs-pixel {
+  font-family: var(--font-pixel);
+  letter-spacing: 0;
+}
+
+.rs-root button {
+  font-family: inherit;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.rs-root :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rs-root *,
+  .rs-root *::before,
+  .rs-root *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

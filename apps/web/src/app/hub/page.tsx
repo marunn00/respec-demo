@@ -9,26 +9,21 @@ import { TopHud } from "@/components/hud/TopHud";
 import { PetCreateModal } from "@/components/modals/PetCreateModal";
 import { SafetyModal } from "@/components/modals/SafetyModal";
 import { ChatHistoryPanel } from "@/components/panels/ChatHistoryPanel";
-import { CreatorStudioPanel } from "@/components/panels/CreatorStudioPanel";
 import { EvolutionPanel } from "@/components/panels/EvolutionPanel";
-import { ExternalHubPanel } from "@/components/panels/ExternalHubPanel";
 import {
   FriendsPanel,
   type FriendCompatState,
 } from "@/components/panels/FriendsPanel";
 import { GoalPanel } from "@/components/panels/GoalPanel";
-import { IslandPanel } from "@/components/panels/IslandPanel";
 import { LifePanel } from "@/components/panels/LifePanel";
+import { MealPanel } from "@/components/panels/MealPanel";
 import {
   nextRoomRotation,
   RoomEditorBar,
 } from "@/components/panels/RoomEditorBar";
 import { ShopPanel } from "@/components/panels/ShopPanel";
 import { SideDrawer } from "@/components/panels/SideDrawer";
-import {
-  DioramaCanvas,
-  type DioramaCanvasHandle,
-} from "@/components/scene/DioramaCanvas";
+import { DioramaCanvas, type MealActionEvent } from "@/components/scene/DioramaCanvas";
 import { useClock } from "@/hooks/useClock";
 import {
   type PanelKey,
@@ -37,27 +32,19 @@ import {
   useGameState,
 } from "@/hooks/useGameState";
 import {
-  expandIsland,
+  addMealWater,
   formatApiError,
+  getMealToday,
   getFriendDetail,
   getInventory,
-  getIslandState,
-  inviteIslandResident,
   mutatePetRoom,
 } from "@/lib/apiClient";
-import {
-  DEFAULT_CREATOR_CONFIG,
-  loadCreatorStudioConfig,
-  saveCreatorStudioConfig,
-  type CreatorStudioConfig,
-} from "@/lib/creatorStudio";
 import type { FriendDetailResult } from "@/lib/friends";
 import type { InventoryItemSummary } from "@/lib/inventory";
-import type { IslandStateSummary } from "@/lib/islandServer";
 import type { PlacedFurnitureItem } from "@/lib/pets";
 import type { TaskSummary } from "@/lib/tasks";
 import type { PetScreenAnchor } from "@/scene/DioramaEngine";
-import { SPECIES_HOUSE_PALETTES } from "@/scene/fairytaleHouseInterior";
+import type { WaterGaugeInfo } from "@/scene/mealScene";
 
 const STORAGE_NICKNAME_KEY = "respec.nickname";
 
@@ -89,6 +76,11 @@ const PANEL_META: Record<
     title: "친구 마당 & 방명록",
     icon: "friends",
     subtitle: "친구 방 방문, 사주 궁합 비교 및 방명록 소통",
+  },
+  meal: {
+    title: "식단 · 물 · 체중",
+    icon: "goal",
+    subtitle: "한 줄 식단 기록, 물 잔 채우기, 체중 추세와 주간 분석 (로컬 LLM)",
   },
   chat: {
     title: "대화 기록 & 분석 노트",
@@ -132,37 +124,6 @@ export default function HubPage() {
     useState<FriendDetailResult | null>(null);
   const [visitingPetId, setVisitingPetId] = useState<number | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const [creatorOpen, setCreatorOpen] = useState(false);
-  const [islandOpen, setIslandOpen] = useState(false);
-  const [connectorsOpen, setConnectorsOpen] = useState(false);
-  const [islandState, setIslandState] = useState<IslandStateSummary | null>(null);
-  const [islandBusy, setIslandBusy] = useState(false);
-  const dioramaRef = useRef<DioramaCanvasHandle | null>(null);
-  const [creatorConfig, setCreatorConfig] = useState<CreatorStudioConfig>(
-    DEFAULT_CREATOR_CONFIG
-  );
-
-  useEffect(() => {
-    setCreatorConfig(loadCreatorStudioConfig());
-  }, []);
-
-  const handleCreatorConfigChange = useCallback((next: CreatorStudioConfig) => {
-    setCreatorConfig(next);
-    saveCreatorStudioConfig(next);
-  }, []);
-
-  useEffect(() => {
-    if (!creatorConfig.enabled || !creatorConfig.timeAutoPlay) return;
-    const id = window.setInterval(() => {
-      setCreatorConfig((prev) => {
-        if (!prev.enabled || !prev.timeAutoPlay) return prev;
-        const base = prev.timeMinute ?? 480;
-        const nextMinute = (base + Math.max(1, prev.timeSpeed) * 4) % 1440;
-        return { ...prev, timeMinute: nextMinute };
-      });
-    }, 180);
-    return () => window.clearInterval(id);
-  }, [creatorConfig.enabled, creatorConfig.timeAutoPlay, creatorConfig.timeSpeed]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -250,143 +211,96 @@ export default function HubPage() {
     setVisitingPetId(null);
   }, [dismissBubble]);
 
-  const loadIslandState = useCallback(async () => {
-    if (!nickname) return;
-    try {
-      const res = await getIslandState(nickname);
-      setIslandState(res.island);
-    } catch {
-      // Keep previous island state if background fetch fails
-    }
-  }, [nickname]);
-
-  useEffect(() => {
-    if (nickname) {
-      void loadIslandState();
-    }
-  }, [nickname, game.pets.length, game.user?.points, loadIslandState]);
-
   const handleEnterHub = useCallback(() => {
     handleExitVisit();
     dismissBubble();
-    if (game.sceneMode === "room" && dioramaRef.current) {
-      dioramaRef.current.exitPetHouse(() => {
-        game.enterHub();
-      });
-      return;
-    }
     game.enterHub();
   }, [game, handleExitVisit, dismissBubble]);
 
-  const enterColorfulPetHouse = useCallback(
+  const handleSelectPet = useCallback(
     (petId: number) => {
-      const target = game.pets.find((p) => p.id === petId);
       handleExitVisit();
       dismissBubble();
       setProofTask(null);
       setFriendCompat(null);
       setGuestbookTarget(null);
       setSelectedPlacedId(null);
-      setIslandOpen(false);
-
-      const shouldAnimate =
-        Boolean(target) &&
-        Boolean(dioramaRef.current) &&
-        (game.sceneMode === "hub" || game.activePetId !== petId);
-
-      if (shouldAnimate && target && dioramaRef.current) {
-        const housePalette = SPECIES_HOUSE_PALETTES[target.species];
-        dioramaRef.current.enterPetHouse(
-          target.id,
-          target.name,
-          target.species,
-          () => {
-            game.enterPetRoom(target.id);
-          },
-          () => {
-            game.showBubble({
-              petId: target.id,
-              petName: target.name,
-              text: `${target.name}의 ${housePalette.name}에 어서 와! 알록달록하게 꾸며 두고 기다렸어~`,
-              factBadge: `Lv.${target.level} · ${housePalette.name}`,
-              isThinking: false,
-              isProactive: false,
-            });
-          }
-        );
-        return;
-      }
-
       selectGamePet(petId);
     },
-    [game, selectGamePet, handleExitVisit, dismissBubble]
-  );
-
-  const handleSelectPet = useCallback(
-    (petId: number) => {
-      enterColorfulPetHouse(petId);
-    },
-    [enterColorfulPetHouse]
-  );
-
-  const handleExpandIsland = useCallback(async () => {
-    if (!nickname || islandBusy) return;
-    setIslandBusy(true);
-    try {
-      const res = await expandIsland(nickname);
-      setIslandState(res.island);
-      await refreshGameState(true);
-      if (game.sceneMode === "room") {
-        game.enterHub();
-      }
-      const firstPet = game.pets[0];
-      if (firstPet) {
-        game.triggerVfx(firstPet.id, "evolve");
-        game.showBubble({
-          petId: firstPet.id,
-          petName: firstPet.name,
-          text: `와아! ${res.unlockedTier.title}이 열렸어! 이제 주민을 최대 ${res.unlockedTier.residentCap}명까지 초대할 수 있어!`,
-          factBadge: `섬 확장 Lv.${res.unlockedTier.level}`,
-          isThinking: false,
-          isProactive: false,
-        });
-      }
-    } catch (err) {
-      setErrorBanner(formatApiError(err));
-    } finally {
-      setIslandBusy(false);
-    }
-  }, [nickname, islandBusy, refreshGameState, game, setErrorBanner]);
-
-  const handleInviteResident = useCallback(
-    async (residentId: string) => {
-      if (!nickname || islandBusy) return;
-      setIslandBusy(true);
-      try {
-        const res = await inviteIslandResident(nickname, residentId);
-        setIslandState(res.island);
-        await refreshGameState(true);
-        game.triggerVfx(res.pet.id, "celebrate");
-        game.showBubble({
-          petId: res.pet.id,
-          petName: res.pet.name,
-          text: `안녕! 오늘부터 이 알록달록 동화 섬의 새 주민 ${res.pet.name}이야! 내 집에도 놀러 와~`,
-          factBadge: `새 주민 입주 · ${res.island.currentResidents}/${res.island.residentCap}명`,
-          isThinking: false,
-          isProactive: false,
-        });
-      } catch (err) {
-        setErrorBanner(formatApiError(err));
-      } finally {
-        setIslandBusy(false);
-      }
-    },
-    [nickname, islandBusy, refreshGameState, game, setErrorBanner]
+    [selectGamePet, handleExitVisit, dismissBubble]
   );
 
   const handlePanelRefresh = useCallback(async () => {
     await refreshGameState(true);
   }, [refreshGameState]);
+
+  const { setMealDraft } = game;
+  const handleMealDraftConsumed = useCallback(() => setMealDraft(null), [setMealDraft]);
+
+  // 식단 펫 방 연출: 디스펜서 게이지 + 마시기/먹기 동작
+  const [mealAction, setMealAction] = useState<MealActionEvent | null>(null);
+  const [waterGauge, setWaterGauge] = useState<WaterGaugeInfo | null>(null);
+  const mealSeqRef = useRef(0);
+  const mealPetId = game.activePet?.category === "meal" && !visitingFriend ? game.activePet.id : null;
+  const playMealDrink = useCallback(() => {
+    if (mealPetId === null) return;
+    mealSeqRef.current += 1;
+    setMealAction({ seq: mealSeqRef.current, petId: mealPetId, kind: "drink" });
+  }, [mealPetId]);
+  const playMealEat = useCallback(
+    (foods: { code: string; name: string }[]) => {
+      if (mealPetId === null) return;
+      mealSeqRef.current += 1;
+      setMealAction({ seq: mealSeqRef.current, petId: mealPetId, kind: "eat", foods: foods.map((f) => f.name) });
+    },
+    [mealPetId]
+  );
+  useEffect(() => {
+    if (mealPetId === null || !nickname) {
+      setWaterGauge(null);
+      return;
+    }
+    let alive = true;
+    getMealToday(nickname, mealPetId)
+      .then((res) => {
+        if (!alive) return;
+        setWaterGauge(
+          res.today.needsSetup ? null : { ml: res.today.water.ml, goalMl: res.today.water.goalMl, cupMl: res.today.profile.cupMl }
+        );
+      })
+      .catch(() => {
+        if (alive) setWaterGauge(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [mealPetId, nickname, game.panelRefreshSeq]);
+
+  // 식단 펫 방의 워터 디스펜서를 누르면 한 컵 기록
+  const handleFurnitureClick = useCallback(
+    async (itemId: string) => {
+      const pet = game.activePet;
+      if (visitingFriend || !nickname || !pet || pet.category !== "meal") return;
+      if (itemId !== "water_station") return;
+      try {
+        const res = await addMealWater(nickname, pet.id);
+        playMealDrink();
+        setWaterGauge((g) => (g ? { ...g, ml: res.totalMl } : g));
+        game.showBubble({
+          petId: pet.id,
+          petName: pet.name,
+          text: res.reward ? "오늘 마실 만큼 다 마셨어! 고마워." : "꿀꺽! 시원하다.",
+          factBadge: res.reward ? `물 목표 달성 · +${res.reward.rewardPoints}P` : `물 한 잔 · 오늘 ${res.totalMl}mL`,
+          isThinking: false,
+          isProactive: false,
+        });
+        if (res.reward) await refreshGameState(true);
+      } catch (err) {
+        setErrorBanner(formatApiError(err));
+      }
+    },
+    [game, visitingFriend, nickname, refreshGameState, setErrorBanner, playMealDrink]
+  );
 
   const handleShopRefresh = useCallback(async () => {
     await Promise.all([refreshGameState(true), loadEditorInventory()]);
@@ -410,7 +324,8 @@ export default function HubPage() {
       }
 
       if (game.sceneMode === "hub") {
-        enterColorfulPetHouse(petId);
+        dismissBubble();
+        game.enterPetRoom(petId);
         return;
       }
       const clicked = game.pets.find((p) => p.id === petId);
@@ -425,7 +340,7 @@ export default function HubPage() {
         });
       }
     },
-    [game, visitingFriend, dismissBubble, enterColorfulPetHouse]
+    [game, visitingFriend, dismissBubble]
   );
 
   const handleTileClick = useCallback(
@@ -692,18 +607,18 @@ export default function HubPage() {
   return (
     <main className="hub-shell">
       <DioramaCanvas
-        ref={dioramaRef}
         mode={canvasMode}
-        islandLevel={islandState?.islandLevel ?? 1}
         pets={canvasPets}
         activePetId={canvasActivePetId}
         editMode={canvasEditMode}
         timeOverride={clock.timeOverride}
-        creatorConfig={creatorConfig}
         vfxEvent={game.vfxEvent}
         bubblePetId={game.bubble?.petId ?? null}
         onPetClick={handlePetCanvasClick}
         onTileClick={(x, y) => void handleTileClick(x, y)}
+        onFurnitureClick={(itemId) => void handleFurnitureClick(itemId)}
+        mealAction={mealAction}
+        waterGauge={waterGauge}
         onAnchorChange={handleAnchorChange}
       />
 
@@ -722,11 +637,6 @@ export default function HubPage() {
             hasDesktopBridge={game.hasDesktopBridge}
             desktopActivePetId={game.desktopActivePetId}
             sseConnected={game.sseConnected}
-            creatorOpen={creatorOpen}
-            islandOpen={islandOpen}
-            connectorsOpen={connectorsOpen}
-            islandLevel={islandState?.islandLevel ?? 1}
-            residentCap={islandState?.residentCap ?? 8}
             onEnterHub={handleEnterHub}
             onSelectPet={handleSelectPet}
             onOpenCreateModal={() => game.setCreateModalOpen(true)}
@@ -734,46 +644,6 @@ export default function HubPage() {
             onTriggerProactive={() =>
               void game.triggerProactive(clock.lighting.period)
             }
-            onToggleIsland={() => {
-              setIslandOpen((prev) => {
-                const nextOpen = !prev;
-                if (nextOpen) {
-                  setCreatorOpen(false);
-                  setConnectorsOpen(false);
-                  game.setActivePanel(null);
-                  void loadIslandState();
-                }
-                return nextOpen;
-              });
-            }}
-            onToggleConnectors={() => {
-              setConnectorsOpen((prev) => {
-                const nextOpen = !prev;
-                if (nextOpen) {
-                  setIslandOpen(false);
-                  setCreatorOpen(false);
-                  game.setActivePanel(null);
-                }
-                return nextOpen;
-              });
-            }}
-            onToggleCreator={() => {
-              setCreatorOpen((prev) => {
-                const nextOpen = !prev;
-                if (nextOpen) {
-                  setIslandOpen(false);
-                  setConnectorsOpen(false);
-                  game.setActivePanel(null);
-                  if (!creatorConfig.enabled) {
-                    handleCreatorConfigChange({
-                      ...creatorConfig,
-                      enabled: true,
-                    });
-                  }
-                }
-                return nextOpen;
-              });
-            }}
             onToggleDesktop={(petId) => void game.toggleDesktop(petId)}
             onSwitchAccount={handleSwitchAccount}
           />
@@ -915,12 +785,10 @@ export default function HubPage() {
           ) : null}
 
           <BottomNav
-            nickname={nickname}
             activePet={game.activePet}
             activePanel={game.activePanel}
             todoCount={game.todaySummary?.todoCount ?? 0}
             submittingChat={game.submittingChat}
-            chatRefreshKey={game.panelRefreshSeq}
             onChatOpenChange={setChatOpen}
             onOpenChatHistory={() => game.setActivePanel("chat")}
             onTogglePanel={handleTogglePanel}
@@ -953,71 +821,9 @@ export default function HubPage() {
           }
           viewport={viewport}
           safeInsets={bubbleSafeInsets}
-          chips={game.bubble.chips}
-          onChipSelect={game.selectBubbleChip}
           onDismiss={game.dismissBubble}
         />
       ) : null}
-
-      <IslandPanel
-        open={islandOpen}
-        island={islandState}
-        pets={game.pets}
-        busy={islandBusy}
-        onExpandIsland={handleExpandIsland}
-        onInviteResident={handleInviteResident}
-        onVisitResidentHouse={(petId) => enterColorfulPetHouse(petId)}
-        onOpenCustomAdopt={() => {
-          setIslandOpen(false);
-          game.setCreateModalOpen(true);
-        }}
-        onOpenEarnPoints={() => {
-          setIslandOpen(false);
-          game.setActivePanel("goal");
-        }}
-        onClose={() => setIslandOpen(false)}
-      />
-
-      <CreatorStudioPanel
-        open={creatorOpen}
-        activePet={game.activePet}
-        period={clock.lighting.period}
-        config={creatorConfig}
-        onChange={handleCreatorConfigChange}
-        onPreviewBubble={({ text, factBadge }) => {
-          const target = game.activePet ?? game.pets[0];
-          if (!target) return;
-          game.showBubble({
-            petId: target.id,
-            petName: target.name,
-            text,
-            factBadge,
-            isThinking: false,
-            isProactive: false,
-          });
-        }}
-        onClose={() => setCreatorOpen(false)}
-      />
-
-      <ExternalHubPanel
-        open={connectorsOpen && !visitingFriend && !game.editMode}
-        nickname={nickname}
-        activePet={game.activePet ?? game.pets[0] ?? null}
-        liveWeatherSync={creatorConfig.liveWeatherSync}
-        onSyncWeatherToScene={(weather, enableSync) => {
-          handleCreatorConfigChange({
-            ...creatorConfig,
-            enabled: true,
-            liveWeatherSync: enableSync,
-            weather: enableSync ? weather : creatorConfig.weather,
-          });
-        }}
-        onRefresh={handlePanelRefresh}
-        onTriggerVfx={game.triggerVfx}
-        onShowBubble={game.showBubble}
-        onError={setErrorBanner}
-        onClose={() => setConnectorsOpen(false)}
-      />
 
       <SideDrawer
         open={Boolean(game.activePanel && activeMeta)}
@@ -1060,6 +866,25 @@ export default function HubPage() {
             onTriggerVfx={game.triggerVfx}
             onShowBubble={game.showBubble}
             onError={setErrorBanner}
+          />
+        ) : null}
+
+        {game.activePanel === "meal" && nickname ? (
+          <MealPanel
+            key={game.activePet?.id ?? "none"}
+            nickname={nickname}
+            pet={game.activePet}
+            draft={game.mealDraft}
+            refreshKey={game.panelRefreshSeq}
+            onDraftConsumed={handleMealDraftConsumed}
+            onRefresh={handlePanelRefresh}
+            onTriggerVfx={game.triggerVfx}
+            onShowBubble={game.showBubble}
+            onTriggerSafety={setPanelSafetyModal}
+            onError={setErrorBanner}
+            onMealServed={playMealEat}
+            onWaterDrunk={playMealDrink}
+            onWaterStatus={setWaterGauge}
           />
         ) : null}
 
@@ -1125,7 +950,6 @@ export default function HubPage() {
       <PetCreateModal
         open={game.createModalOpen}
         canClose={game.pets.length > 0}
-        nickname={nickname ?? undefined}
         suppressed={Boolean(activeSafetyModal?.open)}
         onClose={() => game.setCreateModalOpen(false)}
         onCreate={game.adoptPet}

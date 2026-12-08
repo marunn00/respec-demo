@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiClientError,
+  type MealDraftDto,
   type RespecDesktopBridge,
   createPet,
-  createPetTask,
   formatApiError,
   getUserMe,
   sendPetChat,
@@ -13,13 +13,9 @@ import {
   triggerProactiveGreeting,
 } from "@/lib/apiClient";
 import type { PetSummary } from "@/lib/pets";
-import { TRAINING_ROUTINE_TITLES } from "@respec/dialogue-director";
 import type {
-  CompanionProfile,
-  DialogueChip,
   PetCategory,
   PetTrack,
-  ScheduleProfile,
   SpeciesId,
   TimePeriod,
   UserEvent,
@@ -28,7 +24,7 @@ import type { TodaySummary, UserSummary } from "@/lib/users";
 import type { VfxKind } from "@/scene/petBillboard";
 import { useSseSync } from "./useSseSync";
 
-export type PanelKey = "goal" | "life" | "evolution" | "shop" | "friends" | "chat";
+export type PanelKey = "goal" | "life" | "meal" | "evolution" | "shop" | "friends" | "chat";
 
 export interface SpeechBubbleActionTarget {
   panel: PanelKey;
@@ -43,7 +39,6 @@ export interface SpeechBubbleState {
   isThinking: boolean;
   isProactive: boolean;
   actionTarget?: SpeechBubbleActionTarget | null;
-  chips?: DialogueChip[];
   seq: number;
 }
 
@@ -52,6 +47,12 @@ export function resolveDialogueResultAction(
   intent: string,
   track: PetTrack
 ): { panel: PanelKey; label: string; autoOpen: boolean } | null {
+  if (intent === "meal_draft") {
+    return { panel: "meal", label: "확인하고 저장", autoOpen: true };
+  }
+  if (intent.startsWith("meal_") && intent !== "meal_gentle") {
+    return { panel: "meal", label: "식단 보기", autoOpen: false };
+  }
   if (intent === "generate_reading" && track === "life") {
     return { panel: "life", label: "사주 리포트 보기", autoOpen: true };
   }
@@ -141,6 +142,8 @@ export function useGameState(nickname: string | null) {
   const [vfxEvent, setVfxEvent] = useState<VfxTriggerEvent | null>(null);
   const [hasDesktopBridge, setHasDesktopBridge] = useState(false);
   const [panelRefreshSeq, setPanelRefreshSeq] = useState(0);
+  /** 식단 펫: 대화에서 인식한 저장 전 초안 (식단 패널의 확인 시트가 사용) */
+  const [mealDraft, setMealDraft] = useState<MealDraftDto | null>(null);
 
   const seqRef = useRef(1);
   const initialEmptyHandledRef = useRef(false);
@@ -251,9 +254,6 @@ export function useGameState(nickname: string | null) {
               isThinking: false,
               isProactive: true,
               actionTarget: { panel: "chat", label: "대화 기록" },
-              chips: Array.isArray(event.payload?.chips)
-                ? (event.payload.chips as DialogueChip[])
-                : undefined,
             });
           }
         }
@@ -266,6 +266,12 @@ export function useGameState(nickname: string | null) {
         triggerVfx(event.petId, "evolve");
       } else if (event.type === "task_completed" && event.petId) {
         triggerVfx(event.petId, "celebrate");
+      } else if (
+        (event.type === "meal_logged" || event.type === "water_logged") &&
+        event.petId
+      ) {
+        triggerVfx(event.petId, "celebrate");
+        setPanelRefreshSeq((n) => n + 1);
       }
 
       if (
@@ -307,13 +313,10 @@ export function useGameState(nickname: string | null) {
   );
 
   const sendChat = useCallback(
-    async (
-      rawMessage: string,
-      opts?: { intentHint?: string; photo?: File | null; verifyCare?: boolean }
-    ) => {
+    async (rawMessage: string) => {
       if (!nickname || !activePet) return false;
       const message = rawMessage.trim();
-      if (!message && !opts?.photo) return false;
+      if (!message) return false;
 
       setSubmittingChat(true);
       setErrorBanner(null);
@@ -327,11 +330,7 @@ export function useGameState(nickname: string | null) {
       });
 
       try {
-        const res = await sendPetChat(nickname, activePet.id, message, {
-          intentHint: opts?.intentHint,
-          photo: opts?.photo,
-          verifyCare: opts?.verifyCare,
-        });
+        const res = await sendPetChat(nickname, activePet.id, message);
         if (res.safetyBlocked) {
           dismissBubble();
           setSafetyModal({
@@ -346,6 +345,9 @@ export function useGameState(nickname: string | null) {
           res.intent,
           activePet.track
         );
+        if (res.mealDraft) {
+          setMealDraft(res.mealDraft as MealDraftDto);
+        }
 
         showBubble({
           petId: activePet.id,
@@ -354,7 +356,6 @@ export function useGameState(nickname: string | null) {
           factBadge: res.factBadge,
           isThinking: false,
           isProactive: false,
-          chips: res.chips,
           actionTarget: resultAction
             ? { panel: resultAction.panel, label: resultAction.label }
             : null,
@@ -418,7 +419,6 @@ export function useGameState(nickname: string | null) {
               isThinking: false,
               isProactive: true,
               actionTarget: { panel: "chat", label: "대화 기록" },
-              chips: res.ambient?.chips,
             });
           }
           setPanelRefreshSeq((n) => n + 1);
@@ -441,8 +441,6 @@ export function useGameState(nickname: string | null) {
       name: string;
       species: SpeciesId;
       goalTitle?: string;
-      companion?: CompanionProfile;
-      schedule?: ScheduleProfile;
     }) => {
       if (!nickname) return null;
       try {
@@ -502,46 +500,6 @@ export function useGameState(nickname: string | null) {
     [nickname, pets, refresh]
   );
 
-  const selectBubbleChip = useCallback(
-    async (chip: DialogueChip) => {
-      if (!nickname || !activePet) return;
-      if (chip.actionType === "focus_input") {
-        dismissBubble();
-        return;
-      }
-      if (chip.actionType === "propose_training_routine") {
-        const trainingId = String(chip.payload?.trainingId ?? "");
-        const customTitle =
-          typeof chip.payload?.routineTitle === "string" &&
-          chip.payload.routineTitle.trim().length > 0
-            ? chip.payload.routineTitle.trim()
-            : null;
-        const title =
-          customTitle ?? TRAINING_ROUTINE_TITLES[trainingId] ?? chip.label;
-        try {
-          await createPetTask(nickname, activePet.id, { title, difficulty: 1 });
-          showBubble({
-            petId: activePet.id,
-            petName: activePet.name,
-            text: "좋아, 루틴에 넣어 뒀어. 해내면 같이 기뻐할게!",
-            factBadge: `루틴 추가: ${title}`,
-            isThinking: false,
-            isProactive: false,
-            actionTarget: { panel: "goal", label: "루틴 보기" },
-          });
-          setPanelRefreshSeq((n) => n + 1);
-          void refresh(true);
-        } catch (err) {
-          dismissBubble();
-          setErrorBanner(formatApiError(err));
-        }
-        return;
-      }
-      await sendChat(chip.label, { intentHint: chip.intentId });
-    },
-    [nickname, activePet, dismissBubble, refresh, sendChat, showBubble]
-  );
-
   const clearErrorBanner = useCallback(() => setErrorBanner(null), []);
   const closeSafetyModal = useCallback(() => setSafetyModal(null), []);
 
@@ -576,12 +534,13 @@ export function useGameState(nickname: string | null) {
     desktopActivePetId,
     sseConnected,
     panelRefreshSeq,
+    mealDraft,
+    setMealDraft,
     refresh,
     enterHub,
     enterPetRoom,
     selectPet,
     sendChat,
-    selectBubbleChip,
     triggerProactive,
     adoptPet,
     toggleDesktop,

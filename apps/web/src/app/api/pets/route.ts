@@ -30,8 +30,6 @@ export async function POST(request: Request) {
       name: body.name as string,
       species: body.species as SpeciesId,
       goalTitle: body.goalTitle as string | undefined,
-      companion: body.companion,
-      schedule: body.schedule,
     });
     return jsonOk({ pet }, 201);
   } catch (err) {

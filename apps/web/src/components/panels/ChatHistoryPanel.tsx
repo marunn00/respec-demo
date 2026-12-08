@@ -3,11 +3,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { PanelKey } from "@/hooks/useGameState";
 import { formatApiError, getPetChatMessages } from "@/lib/apiClient";
-import { extractChatPhotoContent } from "@/lib/chatPhotoFormat";
 import type { ChatMessageSummary } from "@/lib/llm/agent";
 import type { PetSummary } from "@/lib/pets";
 import type { PetTrack } from "@/lib/types";
-import type { ChatSendOptions } from "../hud/BottomNav";
 import { PixelIcon } from "../hud/PixelIcon";
 import { shouldApplyAsyncResult } from "./EvolutionPanel";
 
@@ -37,7 +35,7 @@ export interface ChatHistoryPanelProps {
   submittingChat: boolean;
   onSelectPet: (petId: number) => void;
   onOpenPanel: (panel: PanelKey) => void;
-  onSendChat: (message: string, opts?: ChatSendOptions) => Promise<boolean>;
+  onSendChat: (message: string) => Promise<boolean>;
   onError: (msg: string) => void;
 }
 
@@ -64,33 +62,17 @@ export function ChatHistoryPanel({
   const [messages, setMessages] = useState<ChatMessageSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState("");
-  const [attachedPhoto, setAttachedPhoto] = useState<File | null>(null);
-  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [verifyCare, setVerifyCare] = useState(true);
-  const [dragOver, setDragOver] = useState(false);
 
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
   const activePetIdRef = useRef<number | null>(pet?.id ?? null);
   activePetIdRef.current = pet?.id ?? null;
   const listEndRef = useRef<HTMLDivElement | null>(null);
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setMessages([]);
     setDraft("");
-    setAttachedPhoto(null);
   }, [pet?.id]);
-
-  useEffect(() => {
-    if (!attachedPhoto) {
-      setPhotoPreviewUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(attachedPhoto);
-    setPhotoPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [attachedPhoto]);
 
   const loadHistory = useCallback(
     async (isCancelled?: () => boolean) => {
@@ -148,45 +130,13 @@ export function ChatHistoryPanel({
     );
   }
 
-  const attachImageFile = (file: File | null | undefined) => {
-    if (!file || !file.type.startsWith("image/")) return;
-    setAttachedPhoto(file);
-    setVerifyCare(true);
-  };
-
-  const handlePaste = (e: React.ClipboardEvent) => {
-    const items = Array.from(e.clipboardData?.items ?? []);
-    const imgItem = items.find((item) => item.type.startsWith("image/"));
-    if (imgItem) {
-      const file = imgItem.getAsFile();
-      if (file) {
-        e.preventDefault();
-        attachImageFile(file);
-      }
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    const file = Array.from(e.dataTransfer.files).find((f) =>
-      f.type.startsWith("image/")
-    );
-    if (file) attachImageFile(file);
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = draft.trim();
-    if ((!trimmed && !attachedPhoto) || submittingChat) return;
-    const ok = await onSendChat(trimmed, {
-      photo: attachedPhoto,
-      verifyCare: Boolean(attachedPhoto && verifyCare),
-    });
+    if (!trimmed || submittingChat) return;
+    const ok = await onSendChat(trimmed);
     if (ok) {
       setDraft("");
-      setAttachedPhoto(null);
-      if (photoInputRef.current) photoInputRef.current.value = "";
     }
   };
 
@@ -219,13 +169,12 @@ export function ChatHistoryPanel({
         ) : messages.length === 0 ? (
           <div className="panel-empty font-copy">
             <p style={{ margin: 0 }}>
-              아직 {pet.name}와 나눈 대화가 없어요. 아래에서 질문하거나 사진을 바로 붙여넣어(Cmd+V) 보세요!
+              아직 {pet.name}와 나눈 대화가 없어요. 아래 입력창이나 말풍선으로 말을 걸어 보세요!
             </p>
           </div>
         ) : (
           messages.map((msg) => {
             const isUser = msg.role === "user";
-            const parsedMsg = extractChatPhotoContent(msg.content);
             const targetPanel = isUser
               ? null
               : resolveChatBadgeTargetPanel(msg.factBadge, pet.track);
@@ -251,20 +200,7 @@ export function ChatHistoryPanel({
                   <span>{formatMessageTime(msg.createdAt)}</span>
                 </div>
 
-                {parsedMsg.imagePath ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={parsedMsg.imagePath}
-                    alt="대화 첨부 사진"
-                    className="chat-history-msg__photo"
-                  />
-                ) : null}
-
-                {parsedMsg.text ? (
-                  <p className="chat-history-msg__body font-copy">
-                    {parsedMsg.text}
-                  </p>
-                ) : null}
+                <p className="chat-history-msg__body font-copy">{msg.content}</p>
 
                 {targetPanel ? (
                   <div className="chat-history-msg__actions">
@@ -286,96 +222,30 @@ export function ChatHistoryPanel({
       </div>
 
       {/* Inline Chat Composer inside Drawer */}
-      <div
-        className={`chat-history-composer-wrap ${dragOver ? "is-drag-over" : ""}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={handleDrop}
+      <form
+        className="chat-history-composer"
+        onSubmit={handleSubmit}
+        aria-label="대화 기록 내 빠른 전송"
       >
-        {attachedPhoto && photoPreviewUrl ? (
-          <div className="chat-photo-tray">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={photoPreviewUrl}
-              alt="첨부 사진 미리보기"
-              className="chat-photo-tray__thumb"
-            />
-            <div className="chat-photo-tray__meta">
-              <span className="chat-photo-tray__name font-copy">
-                {attachedPhoto.name || "붙여넣은 사진"}
-              </span>
-              <button
-                type="button"
-                className={`chat-photo-toggle font-pixel ${verifyCare ? "is-active" : ""}`}
-                onClick={() => setVerifyCare((v) => !v)}
-              >
-                {verifyCare ? "사진 인증 ON (+15P)" : "일반 사진 공유"}
-              </button>
-            </div>
-            <button
-              type="button"
-              className="pixel-btn pixel-btn--ghost icon-only-btn"
-              aria-label="사진 제거"
-              onClick={() => {
-                setAttachedPhoto(null);
-                if (photoInputRef.current) photoInputRef.current.value = "";
-              }}
-            >
-              <PixelIcon name="close" size={12} />
-            </button>
-          </div>
-        ) : null}
-
-        <form
-          className="chat-history-composer"
-          onSubmit={handleSubmit}
-          onPaste={handlePaste}
-          aria-label="대화 기록 내 빠른 전송"
+        <input
+          type="text"
+          className="pixel-input font-copy"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder={`${pet.name}에게 바로 말 걸기...`}
+          maxLength={300}
+          disabled={submittingChat}
+        />
+        <button
+          type="submit"
+          className="pixel-btn pixel-btn--mint font-pixel"
+          disabled={submittingChat || !draft.trim()}
+          aria-label="전송"
         >
-          <input
-            ref={photoInputRef}
-            type="file"
-            accept="image/*"
-            className="sr-only-input"
-            onChange={(e) => attachImageFile(e.target.files?.[0])}
-          />
-          <button
-            type="button"
-            className={`pixel-btn pixel-btn--ghost chat-composer__photo font-pixel ${attachedPhoto ? "is-active" : ""}`}
-            onClick={() => photoInputRef.current?.click()}
-            disabled={submittingChat}
-            title="사진 올리기·인증 (Cmd+V 붙여넣기 지원)"
-            aria-label="사진 올리기"
-          >
-            <span>+ 사진</span>
-          </button>
-          <input
-            type="text"
-            className="pixel-input font-copy"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={
-              pet.category === "companion"
-                ? "강아지 사진 붙여넣기(Cmd+V) 또는 질문..."
-                : `${pet.name}에게 말 걸기 또는 사진 붙여넣기(Cmd+V)...`
-            }
-            maxLength={300}
-            disabled={submittingChat}
-          />
-          <button
-            type="submit"
-            className="pixel-btn pixel-btn--mint font-pixel"
-            disabled={submittingChat || (!draft.trim() && !attachedPhoto)}
-            aria-label="전송"
-          >
-            <PixelIcon name="send" size={14} />
-            <span>{submittingChat ? "응답 중..." : "보내기"}</span>
-          </button>
-        </form>
-      </div>
+          <PixelIcon name="send" size={14} />
+          <span>{submittingChat ? "응답 중..." : "보내기"}</span>
+        </button>
+      </form>
     </div>
   );
 }

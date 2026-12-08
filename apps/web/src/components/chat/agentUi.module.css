@@ -1,0 +1,354 @@
+.reasonWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.reasonMetaRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reasonBody {
+  margin: 0;
+  font-size: var(--fs-15);
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--surface-2);
+}
+
+.blockLabel {
+  font-size: var(--fs-12);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.chipList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.evidenceChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.policyBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-12);
+  font-weight: 650;
+}
+
+.resultRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-13);
+  color: var(--muted);
+}
+
+.resultRow strong {
+  color: var(--ink);
+}
+
+.durationSeg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.durationBtn {
+  min-height: 44px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.durationBtnActive {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Header mute pill */
+.mutePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  cursor: pointer;
+  flex: none;
+}
+
+/* Commitments */
+.commitmentSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.commitmentHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.commitmentHead h4 {
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.commitmentCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.commitmentTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.commitmentTitle {
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.commitmentGoal {
+  margin: 2px 0 0;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+.statusBadge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--r-full);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.tone_brand {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.tone_accent {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.tone_warn {
+  background: var(--meal-soft);
+  color: var(--danger);
+}
+
+.tone_muted,
+.tone_neutral {
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.commitmentMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+.evidenceBox {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-12);
+  font-weight: 650;
+  align-self: flex-start;
+}
+
+.commitmentActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.actionBtn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.actionBtnPrimary {
+  border-color: transparent;
+  background: var(--brand);
+  color: #fff;
+}
+
+/* Chat inline commitment strip */
+.threadTray {
+  margin: 0 12px 6px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trayHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  padding: 4px 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+/* Honest Agenda badge */
+.agendaStatusTag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-left: 0;
+  padding: 3px 9px;
+  border-radius: var(--r-full);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  word-break: keep-all;
+  flex: none;
+  justify-self: end;
+}
+
+ol:global(.rs-agenda__list) > li.agendaRow,
+:global(.rs-agenda__list) .agendaRow,
+.agendaRow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  font-size: var(--fs-15);
+}
+
+.agendaRow > :global(.rs-agenda__intent) {
+  min-width: 0;
+  word-break: keep-all;
+}
+
+.todaySheetBody {
+  padding-bottom: 18px;
+}
+
+.agendaIcon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--line-2);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.agendaIconDone {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+
+.agendaIconWaiting {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.agendaIconMissed {
+  border-color: var(--danger);
+  background: var(--meal-soft);
+  color: var(--danger);
+}
+
+.agendaIconSkipped {
+  border-color: var(--line-2);
+  background: var(--surface-2);
+  color: var(--faint);
+}

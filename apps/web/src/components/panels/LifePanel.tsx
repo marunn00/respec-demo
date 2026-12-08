@@ -31,6 +31,7 @@ import type { UserSummary } from "@/lib/users";
 import type { VfxKind } from "@/scene/petBillboard";
 import { PixelIcon } from "../hud/PixelIcon";
 import { shouldApplyAsyncResult } from "./EvolutionPanel";
+import { SajuProPanel } from "@/components/saju/SajuProPanel";
 
 export function createInitialLifePanelState(): {
   readings: LifeReadingSummary[];
@@ -100,6 +101,12 @@ const KIND_LABELS: Record<LifeReadingKind, string> = {
   saju: "오늘 사주",
   love: "연애·인연",
   compat: "사주 궁합",
+  chart: "사주 원국",
+  daewoon: "대운",
+  today: "오늘의 운세",
+  week: "주간 운세",
+  month: "월간 운세",
+  newyear: "신년 운세",
 };
 
 function parseOptionalIntInput(
@@ -732,7 +739,7 @@ export function LifePanel({
 
   const loadData = useCallback(
     async (isCancelled?: () => boolean) => {
-      if (!pet || pet.track !== "life" || pet.category === "companion") {
+      if (!pet || pet.track !== "life") {
         setReadings([]);
         setMemories([]);
         return;
@@ -791,38 +798,6 @@ export function LifePanel({
     return (
       <div className="panel-empty font-copy">
         <p>먼저 상단에서 AI 펫을 입양하거나 선택해 주세요.</p>
-      </div>
-    );
-  }
-
-  if (pet.category === "companion") {
-    const readingPets = pets.filter(
-      (p) => p.track === "life" && p.category !== "companion"
-    );
-    return (
-      <div className="panel-section">
-        <div className="panel-notice font-copy">
-          <p style={{ margin: 0 }}>
-            <strong>{pet.name}</strong>은 반려동물 돌봄·훈련·건강 관찰에 특화된 애완동물 도움 펫이에요.
-          </p>
-          <p style={{ margin: "6px 0 0", color: "var(--text-muted)" }}>
-            말풍선 선택지와 하단 [루틴] 탭에서 반려동물 돌봄·훈련을 관리해 보세요. 사주·궁합 풀이는 사주 펫에서 확인할 수 있어요.
-          </p>
-        </div>
-        {readingPets.length > 0 ? (
-          <div className="chip-grid">
-            {readingPets.map((lp) => (
-              <button
-                key={lp.id}
-                type="button"
-                className="pixel-chip font-pixel"
-                onClick={() => onSelectPet(lp.id)}
-              >
-                {lp.name} (Lv.{lp.level})
-              </button>
-            ))}
-          </div>
-        ) : null}
       </div>
     );
   }
@@ -1028,6 +1003,9 @@ export function LifePanel({
           </span>
         </div>
       </div>
+
+      {/* v3 사주 (원국·오늘의 운세·대운·궁합) */}
+      {pet ? <SajuProPanel nickname={nickname} petId={pet.id} petName={pet.name} /> : null}
 
       {/* Mode Tabs */}
       <div className="panel-tabs" role="tablist">

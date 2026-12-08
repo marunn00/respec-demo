@@ -1,42 +1,21 @@
 import {
-  composePetFrame,
-  getAnimationFrameCount,
-  GRID_SIZE,
-} from "./vendor/pixel-engine.mjs";
-import {
-  createBubbleController,
+  EVENT_BUBBLE_MS,
+  PROACTIVE_BUBBLE_MS,
+  eventBubbleText,
   extractProactiveMessage,
-  filterPendingTasks,
-  shouldResetBubbleOnDataUpdate,
+  isNightHourKst,
+  resolveRenderableGenome,
 } from "./pet-helpers.mjs";
 
-const DEFAULT_GENOME = {
-  species: "fox",
-  formStage: 1,
-  paletteId: "default",
-  rarity: "common",
-  traits: {
-    headGear: "none",
-    tailBack: "tail_1",
-    auraWing: "none",
-    eyes: "default",
-    effect: "none",
-  },
-  archetype: "companion",
-};
+let composePetFrame = null;
+let getAnimationFrameCount = () => 1;
+let GRID_SIZE = 32;
+let SUPPORTED_SPECIES = null;
 const DEFAULT_WEARABLES = { head: null, face: null, back: null };
 
-const petBubbleEl = document.getElementById("pet-bubble");
-const petNameEl = document.getElementById("pet-name");
-const petLevelEl = document.getElementById("pet-level");
+const bubbleEl = document.getElementById("pet-bubble");
+const bubbleNameEl = document.getElementById("bubble-name");
 const bubbleMessageEl = document.getElementById("bubble-message");
-const taskListEl = document.getElementById("task-list");
-const chatFormEl = document.getElementById("chat-form");
-const chatInputEl = document.getElementById("chat-input");
-const chatSendBtn = document.getElementById("chat-send-btn");
-const openMainBtn = document.getElementById("open-main-btn");
-const recallBtn = document.getElementById("recall-btn");
-const closeBubbleBtn = document.getElementById("close-bubble-btn");
 const petHitboxEl = document.getElementById("pet-hitbox");
 const celebrateFxEl = document.getElementById("celebrate-fx");
 const sleepFxEl = document.getElementById("sleep-fx");
@@ -47,17 +26,34 @@ const offscreen = document.createElement("canvas");
 offscreen.width = GRID_SIZE;
 offscreen.height = GRID_SIZE;
 const offCtx = offscreen.getContext("2d");
-const offImageData = offCtx.createImageData(GRID_SIZE, GRID_SIZE);
+let offImageData = offCtx.createImageData(GRID_SIZE, GRID_SIZE);
+
+async function loadPixelEngine() {
+  try {
+    const [engineMod, manifestMod] = await Promise.all([
+      import("./vendor/pixel-engine.mjs"),
+      import("./vendor/pixel-engine-manifest.mjs"),
+    ]);
+    composePetFrame = engineMod.composePetFrame;
+    getAnimationFrameCount = engineMod.getAnimationFrameCount || (() => 1);
+    GRID_SIZE = engineMod.GRID_SIZE || 32;
+    offscreen.width = GRID_SIZE;
+    offscreen.height = GRID_SIZE;
+    offImageData = offCtx.createImageData(GRID_SIZE, GRID_SIZE);
+    const manifest = manifestMod && manifestMod.default ? manifestMod.default : manifestMod;
+    SUPPORTED_SPECIES = manifest && Array.isArray(manifest.species) ? manifest.species : null;
+  } catch {
+    // Allow UI/bubble preview when vendor bundle hasn't been built yet.
+  }
+}
 
 let petData = null;
-let tasks = [];
-let currentNickname = "";
 let fsmState = "IDLE";
 let direction = 1;
+let isNight = false;
 let frameIdx = 0;
 let lastFrameSwitch = 0;
-let autoToastTimer = null;
-const bubbleCtrl = createBubbleController();
+let bubbleTimer = null;
 
 let hoverPet = false;
 let hoverBubble = false;
@@ -68,16 +64,14 @@ let dragStartPoint = null;
 function mapFsmToAnim(state) {
   switch (state) {
     case "WALK":
+    case "DRAG":
       return "walk";
     case "REST":
       return "rest";
-    case "DRAG":
-      return "walk";
     case "CELEBRATE":
       return "happy";
     case "TALK":
       return "talk";
-    case "IDLE":
     default:
       return "idle";
   }
@@ -92,30 +86,54 @@ function getFrameIntervalMs(state) {
   return 450;
 }
 
+function isBubbleOpen() {
+  return !bubbleEl.classList.contains("hidden");
+}
+
 function syncMouseIgnore() {
   if (!window.respecPet) return;
-  const { open } = bubbleCtrl.getState();
-  const interactive = hoverPet || (open && hoverBubble) || isDragging;
+  const interactive = hoverPet || (isBubbleOpen() && hoverBubble) || isDragging;
   window.respecPet.setIgnoreMouseEvents(!interactive);
 }
 
-function renderSpriteFrame() {
-  const genome = (petData && petData.genome) || DEFAULT_GENOME;
+function composeSafely(animState, idx, facing) {
+  if (!composePetFrame) return null;
   const wearables = (petData && petData.wearables) || DEFAULT_WEARABLES;
+  const genome = resolveRenderableGenome(petData && petData.genome, SUPPORTED_SPECIES);
+  try {
+    return composePetFrame(genome, wearables, animState, idx, facing);
+  } catch (err) {
+    // Unknown wearable/trait from a newer server: draw the bare species.
+    console.warn("[pet] compose failed, retrying without wearables", err);
+    try {
+      return composePetFrame(
+        resolveRenderableGenome({ species: genome.species, formStage: genome.formStage }, SUPPORTED_SPECIES),
+        DEFAULT_WEARABLES,
+        animState,
+        idx,
+        facing
+      );
+    } catch {
+      return null;
+    }
+  }
+}
+
+function renderSpriteFrame() {
   const animState = mapFsmToAnim(fsmState);
   const count = getAnimationFrameCount(animState);
   const idx = frameIdx % Math.max(1, count);
   const facing =
-    fsmState === "WALK" && !hoverPet
+    (fsmState === "WALK" || fsmState === "DRAG") && !hoverPet
       ? direction === -1
         ? "left"
         : "right"
       : "front";
 
-  const rgba = composePetFrame(genome, wearables, animState, idx, facing);
+  const rgba = composeSafely(animState, idx, facing);
+  if (!rgba) return;
   offImageData.data.set(rgba);
   offCtx.putImageData(offImageData, 0, 0);
-
   petCtx.imageSmoothingEnabled = false;
   petCtx.clearRect(0, 0, petCanvas.width, petCanvas.height);
   petCtx.drawImage(offscreen, 0, 0, petCanvas.width, petCanvas.height);
@@ -123,171 +141,86 @@ function renderSpriteFrame() {
 
 function updateFxClasses() {
   petHitboxEl.classList.toggle("celebrating", fsmState === "CELEBRATE");
+  petHitboxEl.classList.toggle("drowsy", fsmState === "REST");
   celebrateFxEl.classList.toggle("hidden", fsmState !== "CELEBRATE");
   sleepFxEl.classList.toggle("hidden", fsmState !== "REST");
 }
 
-function renderPetDetails() {
-  if (petData) {
-    petNameEl.textContent = petData.name || "내 펫";
-    petLevelEl.textContent = `Lv.${petData.level || 1}`;
-  } else {
-    petNameEl.textContent = "불러오는 중...";
-    petLevelEl.textContent = "Lv.-";
+function hideBubble() {
+  if (bubbleTimer) {
+    clearTimeout(bubbleTimer);
+    bubbleTimer = null;
   }
-
-  taskListEl.innerHTML = "";
-  const pending = filterPendingTasks(tasks, 3);
-  if (pending.length === 0) {
-    const empty = document.createElement("li");
-    empty.className = "task-empty";
-    empty.textContent = petData ? "남은 할 일이 없어요!" : "할 일을 불러오는 중...";
-    taskListEl.appendChild(empty);
-    return;
-  }
-
-  for (const task of pending) {
-    const li = document.createElement("li");
-    li.className = "task-item";
-
-    const title = document.createElement("span");
-    title.className = "task-title";
-    title.textContent = task.title;
-    title.title = task.title;
-
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "task-done-btn";
-    btn.textContent = "완료";
-    btn.addEventListener("click", async () => {
-      if (!window.respecPet) return;
-      btn.disabled = true;
-      const res = await window.respecPet.completeTask(task.id);
-      if (res && res.ok) {
-        bubbleMessageEl.textContent = `멋져요! '${task.title}' 완료! (+${res.rewardXp || 0} XP)`;
-        if (res.pet) petData = res.pet;
-        await window.respecPet.refresh();
-      } else {
-        btn.disabled = false;
-        bubbleMessageEl.textContent = "완료 처리에 실패했어요. 다시 시도해 주세요.";
-      }
-    });
-
-    li.appendChild(title);
-    li.appendChild(btn);
-    taskListEl.appendChild(li);
-  }
-}
-
-function clearAutoToastTimer() {
-  if (autoToastTimer) {
-    clearTimeout(autoToastTimer);
-    autoToastTimer = null;
-  }
-}
-
-function applyBubbleUiState({ notifyTalking = true } = {}) {
-  const { open, manualOpen } = bubbleCtrl.getState();
-  petBubbleEl.classList.toggle("hidden", !open);
-  if (!open) {
-    hoverBubble = false;
-    if (document.activeElement === chatInputEl) {
-      chatInputEl.blur();
-    }
-  }
-  if (notifyTalking && window.respecPet) {
-    window.respecPet.setTalking(Boolean(open && manualOpen));
-  }
+  bubbleEl.classList.add("hidden");
+  hoverBubble = false;
   syncMouseIgnore();
-  if (open) {
-    renderPetDetails();
-  }
 }
 
-function resetPetBubbleAndInteraction({ notifyTalking = true } = {}) {
-  clearAutoToastTimer();
-  bubbleCtrl.close();
-  bubbleMessageEl.textContent = "안녕! 오늘도 한 걸음씩 같이 해보자.";
-  chatInputEl.value = "";
-  isDragging = false;
-  dragMoved = false;
-  dragStartPoint = null;
-  applyBubbleUiState({ notifyTalking });
-}
-
-function toggleManualBubble() {
-  clearAutoToastTimer();
-  const next = bubbleCtrl.toggleManual();
-  applyBubbleUiState({ notifyTalking: true });
-  if (next.open) {
-    window.respecPet?.refresh();
-  }
-}
-
-function closeBubble() {
-  clearAutoToastTimer();
-  bubbleCtrl.close();
-  applyBubbleUiState({ notifyTalking: true });
-}
-
-function showTemporaryBubbleMessage(text, durationMs = 6000) {
-  bubbleMessageEl.textContent = text;
-  const next = bubbleCtrl.openTransientToast();
-  applyBubbleUiState({ notifyTalking: next.manualOpen });
-  if (!next.shouldScheduleTimer) {
-    return;
-  }
-  clearAutoToastTimer();
-  autoToastTimer = setTimeout(() => {
-    autoToastTimer = null;
-    if (hoverBubble) {
-      bubbleCtrl.promoteToManual();
-      applyBubbleUiState({ notifyTalking: true });
-      return;
-    }
-    const res = bubbleCtrl.expireTransientToast();
-    if (res.closed) {
-      applyBubbleUiState({ notifyTalking: true });
-    }
+function scheduleHide(durationMs) {
+  if (bubbleTimer) clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => {
+    bubbleTimer = null;
+    // Keep the bubble while the cursor rests on it; hide once it leaves.
+    if (hoverBubble) return;
+    hideBubble();
   }, durationMs);
 }
 
+function showBubble(text, { durationMs = EVENT_BUBBLE_MS, proactive = false } = {}) {
+  if (!text) return;
+  bubbleNameEl.textContent = petData && petData.name ? petData.name : "";
+  bubbleMessageEl.textContent = text;
+  bubbleEl.classList.toggle("proactive", proactive);
+  // Restart the pop animation for back-to-back messages.
+  bubbleEl.classList.add("hidden");
+  void bubbleEl.offsetWidth;
+  bubbleEl.classList.remove("hidden");
+  syncMouseIgnore();
+  scheduleHide(durationMs);
+}
+
+// What the pet is doing right now (from the life engine), shown on hover and in idle chatter.
+let currentActivity = null;
+let hoverTimer = null;
+let lastIdleLineAt = Date.now();
+
 petHitboxEl.addEventListener("mouseenter", () => {
   hoverPet = true;
+  if (hoverTimer) clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(() => {
+    hoverTimer = null;
+    if (hoverPet && !isDragging && !isBubbleOpen() && currentActivity) {
+      showBubble(isNight ? "쿨… 자는 중이야" : currentActivity, { durationMs: 2500 });
+    }
+  }, 700);
   window.respecPet?.setHover(true);
   syncMouseIgnore();
 });
 
 petHitboxEl.addEventListener("mouseleave", () => {
   hoverPet = false;
+  if (hoverTimer) {
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+  }
   window.respecPet?.setHover(false);
   syncMouseIgnore();
 });
 
-petBubbleEl.addEventListener("mouseenter", () => {
+bubbleEl.addEventListener("mouseenter", () => {
   hoverBubble = true;
-  clearAutoToastTimer();
-  if (bubbleCtrl.getState().open) {
-    bubbleCtrl.promoteToManual();
-    applyBubbleUiState({ notifyTalking: true });
-  } else {
-    syncMouseIgnore();
-  }
-});
-
-petBubbleEl.addEventListener("mouseleave", () => {
-  hoverBubble = false;
   syncMouseIgnore();
 });
 
-chatInputEl.addEventListener("focus", () => {
-  clearAutoToastTimer();
-  bubbleCtrl.setInputFocused(true);
-  applyBubbleUiState({ notifyTalking: true });
+bubbleEl.addEventListener("mouseleave", () => {
+  hoverBubble = false;
+  syncMouseIgnore();
+  if (!bubbleTimer && isBubbleOpen()) scheduleHide(1500);
 });
 
-chatInputEl.addEventListener("blur", () => {
-  bubbleCtrl.setInputFocused(false);
+bubbleEl.addEventListener("click", () => {
+  hideBubble();
+  window.respecPet?.openChat();
 });
 
 petHitboxEl.addEventListener("mousedown", (e) => {
@@ -300,16 +233,10 @@ petHitboxEl.addEventListener("mousedown", (e) => {
 
 window.addEventListener("mousemove", (e) => {
   if (!isDragging || !dragStartPoint) return;
-  const dist = Math.hypot(
-    e.screenX - dragStartPoint.x,
-    e.screenY - dragStartPoint.y
-  );
+  const dist = Math.hypot(e.screenX - dragStartPoint.x, e.screenY - dragStartPoint.y);
   if (!dragMoved && dist >= 5) {
     dragMoved = true;
-    window.respecPet?.dragStart({
-      screenX: dragStartPoint.x,
-      screenY: dragStartPoint.y,
-    });
+    window.respecPet?.dragStart({ screenX: dragStartPoint.x, screenY: dragStartPoint.y });
   }
   if (dragMoved) {
     window.respecPet?.dragMove({ screenX: e.screenX, screenY: e.screenY });
@@ -322,53 +249,25 @@ window.addEventListener("mouseup", () => {
   if (dragMoved) {
     window.respecPet?.dragEnd();
   } else {
-    toggleManualBubble();
+    hideBubble();
+    window.respecPet?.openChat();
   }
   dragStartPoint = null;
   dragMoved = false;
   syncMouseIgnore();
 });
 
-closeBubbleBtn.addEventListener("click", () => {
-  closeBubble();
-});
-
-openMainBtn.addEventListener("click", () => {
-  window.respecPet?.openMain();
-});
-
-recallBtn.addEventListener("click", () => {
-  window.respecPet?.recallPet();
-});
-
-chatFormEl.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const msg = chatInputEl.value.trim();
-  if (!msg || !window.respecPet) return;
-  chatInputEl.value = "";
-  chatSendBtn.disabled = true;
-  bubbleMessageEl.textContent = "생각 중...";
-
-  try {
-    const res = await window.respecPet.sendChat(msg);
-    if (res && res.reply) {
-      bubbleMessageEl.textContent = res.reply;
-    } else {
-      bubbleMessageEl.textContent = "응답을 받아오지 못했어요.";
-    }
-    if (res && res.pet) {
-      petData = res.pet;
-      renderPetDetails();
-    }
-  } finally {
-    chatSendBtn.disabled = false;
-    chatInputEl.focus();
-  }
-});
+/** Every 4–7 minutes an awake pet mentions what it is doing (no network, no LLM). */
+setInterval(() => {
+  const now = Date.now();
+  if (isNight || isBubbleOpen() || !currentActivity || hoverPet || isDragging) return;
+  if (now - lastIdleLineAt < 240_000 + Math.random() * 180_000) return;
+  lastIdleLineAt = now;
+  showBubble(currentActivity, { durationMs: 4000 });
+}, 30_000);
 
 function animationLoop(ts) {
-  const interval = getFrameIntervalMs(fsmState);
-  if (ts - lastFrameSwitch >= interval) {
+  if (ts - lastFrameSwitch >= getFrameIntervalMs(fsmState)) {
     frameIdx = (frameIdx + 1) % 16;
     lastFrameSwitch = ts;
     renderSpriteFrame();
@@ -376,71 +275,83 @@ function animationLoop(ts) {
   requestAnimationFrame(animationLoop);
 }
 
+function syncThemeAttr() {
+  document.documentElement.dataset.time = isNight ? "night" : "day";
+}
+
+function applyFsm(payload) {
+  if (!payload) return;
+  const wasNight = isNight;
+  fsmState = payload.state || fsmState;
+  direction = payload.direction || direction;
+  isNight = Boolean(payload.isNight);
+  syncThemeAttr();
+  updateFxClasses();
+  renderSpriteFrame();
+  if (isNight && !wasNight && fsmState === "REST") {
+    showBubble("하암... 졸려. 조금만 쉴게.", { durationMs: 4000 });
+  }
+}
+
 async function init() {
+  await loadPixelEngine();
+  const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const timeParam = params ? params.get("time") : null;
+  if (timeParam === "night" || timeParam === "day") {
+    isNight = timeParam === "night";
+  } else {
+    isNight = isNightHourKst();
+  }
+  syncThemeAttr();
+
   if (window.respecPet) {
     const initial = await window.respecPet.getInitialState();
     if (initial) {
       petData = initial.pet || null;
-      tasks = initial.tasks || [];
-      currentNickname =
-        typeof initial.nickname === "string" ? initial.nickname.trim() : "";
       fsmState = initial.fsmState || "IDLE";
       direction = initial.direction || 1;
+      isNight = Boolean(initial.isNight);
+      syncThemeAttr();
     }
 
     window.respecPet.onDataUpdate((payload) => {
       if (!payload) return;
-      const prevPetId = petData ? petData.id : null;
-      const shouldReset = shouldResetBubbleOnDataUpdate(
-        prevPetId,
-        currentNickname,
-        payload
-      );
-      if (Object.prototype.hasOwnProperty.call(payload, "pet")) {
-        petData = payload.pet ?? null;
+      if (Object.prototype.hasOwnProperty.call(payload, "pet") && payload.pet) {
+        petData = payload.pet;
       }
-      if (Array.isArray(payload.tasks)) {
-        tasks = payload.tasks;
-      }
-      if (typeof payload.nickname === "string") {
-        currentNickname = payload.nickname.trim();
-      }
-      if (shouldReset) {
-        resetPetBubbleAndInteraction({ notifyTalking: true });
-      }
-      renderPetDetails();
       renderSpriteFrame();
     });
 
-    window.respecPet.onFsmState((payload) => {
-      if (!payload) return;
-      fsmState = payload.state || fsmState;
-      direction = payload.direction || direction;
-      updateFxClasses();
-      renderSpriteFrame();
-    });
+    window.respecPet.onFsmState(applyFsm);
 
     window.respecPet.onServerEvent((payload) => {
       if (!payload) return;
-      if (Object.prototype.hasOwnProperty.call(payload, "pet")) {
-        petData = payload.pet ?? null;
+      if (payload.pet) petData = payload.pet;
+      if (payload.type === "activity") {
+        currentActivity = payload.label || payload.text || null;
+        if (!isBubbleOpen() && !isNight) showBubble(payload.text, { durationMs: 5000 });
+        return;
       }
-      if (Array.isArray(payload.tasks)) tasks = payload.tasks;
-      renderPetDetails();
-
-      if (payload.type === "task_completed") {
-        showTemporaryBubbleMessage("목표를 완료했구나! 정말 멋져! 🎉");
-      } else if (payload.type === "pet_evolved") {
-        showTemporaryBubbleMessage("우와! 새로운 모습으로 진화했어! ✨");
-      } else if (payload.type === "proactive_message") {
-        showTemporaryBubbleMessage(extractProactiveMessage(payload));
+      if (payload.type === "proactive_message") {
+        showBubble(extractProactiveMessage(payload), {
+          durationMs: PROACTIVE_BUBBLE_MS,
+          proactive: true,
+        });
+      } else {
+        showBubble(eventBubbleText(payload.type));
       }
       renderSpriteFrame();
     });
+  } else if (params && params.get("preview") === "1") {
+    petData = {
+      name: "별이",
+      genome: { species: "spirit", formStage: 1, paletteId: "default", rarity: "common" },
+      wearables: { head: null, face: null, back: null },
+    };
+    showBubble("물 한 잔 마시고 잠깐 쉬자", { durationMs: 60000, proactive: true });
   }
 
   updateFxClasses();
-  renderPetDetails();
   renderSpriteFrame();
   syncMouseIgnore();
   requestAnimationFrame(animationLoop);

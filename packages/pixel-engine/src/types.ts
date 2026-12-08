@@ -1,8 +1,25 @@
-export type SpeciesId = "fox" | "cat" | "owl" | "dragon" | "shiba" | "spirit" | "lumi";
+export type SpeciesId =
+  | "panda"
+  | "deer"
+  | "penguin"
+  | "koala"
+  | "axolotl"
+  | "fox"
+  | "cat"
+  | "redpanda"
+  | "tiger"
+  | "puppy"
+  | "spirit"
+  | "owl"
+  | "dragon"
+  | "shiba";
 export type FormStage = 1 | 2 | 3;
 export type Rarity = "common" | "rare" | "epic" | "shiny";
 export type AnimState = "idle" | "walk" | "talk" | "happy" | "rest";
 export type FacingDirection = "front" | "back" | "left" | "right";
+/** 8-way facing (prototype): diagonals are 3/4 views, only for species in DIAGONAL_SPECIES. */
+export type DiagonalFacing = "front_left" | "front_right" | "back_left" | "back_right";
+export type Facing8 = FacingDirection | DiagonalFacing;
 export type FacingView = "front" | "back" | "side";
 
 export const GRID_SIZE = 64;

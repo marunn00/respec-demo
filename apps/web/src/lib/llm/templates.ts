@@ -1,4 +1,5 @@
 import type { PetCategory, TimePeriod } from "../types";
+import { now as clockNow } from "../life/clock";
 
 export interface PlanTaskDraft {
   title: string;
@@ -43,7 +44,7 @@ export interface LlmDialogueOutput {
   reply: string;
 }
 
-export function resolveTimePeriod(now = new Date()): TimePeriod {
+export function resolveTimePeriod(now = clockNow()): TimePeriod {
   const hour = now.getHours();
   if (hour >= 6 && hour < 11) return "morning";
   if (hour >= 11 && hour < 17) return "day";
@@ -91,8 +92,8 @@ const CATEGORY_TEMPLATES: Record<
   study: (goalTitle, weeklyHours) => [
     {
       phase: 1,
-      title: "핵심 개념 & 학습 루틴 세팅",
-      description: `${goalTitle}의 기초 범위를 정리하고 매일 작은 집중 루틴을 만듭니다.`,
+      title: "핵심 개념 잡고 매일 공부 시간 정하기",
+      description: `${goalTitle} 기초 범위를 정리하고, 매일 공부할 시간을 정해요.`,
       tasks: [
         {
           title: `${goalTitle} 핵심 개념 요약 노트 1회독 (${weeklyHours || "30분"})`,
@@ -108,8 +109,8 @@ const CATEGORY_TEMPLATES: Record<
     },
     {
       phase: 2,
-      title: "실전 문제 & 오답 반복 루프",
-      description: "틀린 유형을 중심으로 약점을 빠르게 보완합니다.",
+      title: "실전 문제 풀고 오답 다시 보기",
+      description: "틀린 유형 위주로 다시 풀어요.",
       tasks: [
         {
           title: "시간을 재고 실전 연습 세트 1회 풀기",
@@ -125,8 +126,8 @@ const CATEGORY_TEMPLATES: Record<
     },
     {
       phase: 3,
-      title: "최종 모의 점검 & 컨디션 정리",
-      description: "실전과 같은 호흡으로 마무리 점검을 진행합니다.",
+      title: "모의 점검하고 컨디션 맞추기",
+      description: "실제 시험처럼 시간을 재고 마지막 점검을 해요.",
       tasks: [
         {
           title: "실전 모의 점검 후 취약 파트 1개 집중 보완하기",
@@ -136,59 +137,11 @@ const CATEGORY_TEMPLATES: Record<
       ],
     },
   ],
-  schedule: (goalTitle, weeklyHours) => [
-    {
-      phase: 1,
-      title: "학교·학원 시간표 빈 시간 찾기",
-      description: `${goalTitle}을 위해 요일별 고정 수업과 빈 시간 블록을 정리합니다.`,
-      tasks: [
-        {
-          title: "평일 학교·학원 시간표 적고 빈 30분 블록 2개 표시하기",
-          difficulty: 1,
-          phase: 1,
-        },
-        {
-          title: `학원 가기 전·후 자투리 시간에 가벼운 복습 1회 (${weeklyHours || "20분"})`,
-          difficulty: 1,
-          phase: 1,
-        },
-      ],
-    },
-    {
-      phase: 2,
-      title: "시간표 맞춤 공부·휴식 추천 루틴",
-      description: "피로도를 고려해 집중 과목과 짧은 휴식을 균형 있게 배치합니다.",
-      tasks: [
-        {
-          title: "하교 후 10분 휴식 뒤 가장 중요한 숙제 1개 먼저 끝내기",
-          difficulty: 2,
-          phase: 2,
-        },
-        {
-          title: "잠들기 전 내일 학교·학원 준비물과 복습 포인트 5분 체크하기",
-          difficulty: 1,
-          phase: 2,
-        },
-      ],
-    },
-    {
-      phase: 3,
-      title: "주간 시간표 회고 & 다음 주 조정",
-      description: "무리했던 시간대를 줄이고 잘 맞은 공부 블록을 고정합니다.",
-      tasks: [
-        {
-          title: "이번 주 가장 집중이 잘된 시간대 1개 기록하고 다음 주 루틴 조정하기",
-          difficulty: 2,
-          phase: 3,
-        },
-      ],
-    },
-  ],
   cert: (goalTitle) => [
     {
       phase: 1,
-      title: "출제 범위 파악 & 기출 감잡기",
-      description: `${goalTitle} 빈출 단원부터 우선순위를 정합니다.`,
+      title: "출제 범위 확인하고 기출 풀어 보기",
+      description: `${goalTitle} 자주 나오는 단원부터 순서를 정해요.`,
       tasks: [
         {
           title: `${goalTitle} 출제 기준표 확인하고 단원별 비중 정리하기`,
@@ -204,8 +157,8 @@ const CATEGORY_TEMPLATES: Record<
     },
     {
       phase: 2,
-      title: "빈출 파트 집중 & 오답 정리",
-      description: "자주 나오는 문제 패턴을 손에 익힙니다.",
+      title: "자주 나오는 단원 풀고 오답 정리하기",
+      description: "자주 나오는 문제 유형을 반복해서 풀어요.",
       tasks: [
         {
           title: "오답이 많은 단원 핵심 요약 30분 복습하기",
@@ -221,8 +174,8 @@ const CATEGORY_TEMPLATES: Record<
     },
     {
       phase: 3,
-      title: "실전 타임어택 완성",
-      description: "시험 시간 배분과 실수 방지 루틴을 고정합니다.",
+      title: "시간 재고 실전처럼 풀기",
+      description: "시험 시간 배분을 정하고 자주 하는 실수를 점검해요.",
       tasks: [
         {
           title: "시험 시간 맞춰 모의고사 1세트 완주하기",
@@ -235,8 +188,8 @@ const CATEGORY_TEMPLATES: Record<
   diet: (goalTitle) => [
     {
       phase: 1,
-      title: "건강한 수분 & 생활 리듬 다지기",
-      description: `${goalTitle}을 무리 없는 일상 습관으로 시작합니다.`,
+      title: "물 마시기와 생활 습관 만들기",
+      description: `${goalTitle}, 무리 없는 습관부터 시작해요.`,
       tasks: [
         {
           title: "하루 물 1.5L 나누어 마시고 컨디션 기록하기",
@@ -252,8 +205,8 @@ const CATEGORY_TEMPLATES: Record<
     },
     {
       phase: 2,
-      title: "균형 식사 & 유산소 루틴 확장",
-      description: "영양 균형과 규칙적인 활동량을 안정적으로 유지합니다.",
+      title: "고른 식사와 걷기 늘리기",
+      description: "끼니를 고르게 먹고 움직이는 시간을 조금씩 늘려요.",
       tasks: [
         {
           title: "단백질·채소가 담긴 균형 잡힌 한 끼 챙겨 먹기",
@@ -271,8 +224,8 @@ const CATEGORY_TEMPLATES: Record<
   travel: (goalTitle) => [
     {
       phase: 1,
-      title: "테마 & 핵심 스팟 리스트업",
-      description: `${goalTitle}의 동선과 핵심 일정을 잡습니다.`,
+      title: "가고 싶은 곳 정리하기",
+      description: `${goalTitle} 가고 싶은 곳과 큰 일정을 정해요.`,
       tasks: [
         {
           title: "꼭 가고 싶은 장소 5곳 저장하고 지도 핀 찍기",
@@ -288,8 +241,8 @@ const CATEGORY_TEMPLATES: Record<
     },
     {
       phase: 2,
-      title: "세부 일정 & 준비물 체크리스트",
-      description: "여유 있는 동선과 예산을 확정합니다.",
+      title: "세부 일정과 준비물 정리하기",
+      description: "이동 순서와 예산을 정해요.",
       tasks: [
         {
           title: "날짜별 이동 동선과 예산 초안 완성하기",
@@ -307,8 +260,8 @@ const CATEGORY_TEMPLATES: Record<
   bucket: (goalTitle) => [
     {
       phase: 1,
-      title: "작은 첫 발 내딛기",
-      description: `${goalTitle}을 바로 실행 가능한 첫 조각으로 나눕니다.`,
+      title: "처음 해 보기",
+      description: `${goalTitle}, 오늘 바로 할 수 있는 일부터 정해요.`,
       tasks: [
         {
           title: `${goalTitle} 관련 자료 3개 찾아보고 영감 기록하기`,
@@ -325,7 +278,7 @@ const CATEGORY_TEMPLATES: Record<
     {
       phase: 2,
       title: "직접 경험하고 기록 남기기",
-      description: "완성도보다 실행의 즐거움에 집중합니다.",
+      description: "잘하는 것보다 해 보는 데 의미를 둬요.",
       tasks: [
         {
           title: `${goalTitle} 첫 실천 진행하고 한 줄 회고 남기기`,
@@ -355,8 +308,8 @@ export function buildTemplateGoalPlan(params: {
     ((title: string) => [
       {
         phase: 1,
-        title: "가벼운 시작 & 리듬 만들기",
-        description: `${title}을 부담 없는 작은 행동으로 시작합니다.`,
+        title: "작게 시작하기",
+        description: `${title}, 부담 없는 일부터 시작해요.`,
         tasks: [
           {
             title: `${title} 첫 20분 집중 실행하기`,
@@ -372,8 +325,8 @@ export function buildTemplateGoalPlan(params: {
       },
       {
         phase: 2,
-        title: "루틴 고정 & 중간 점검",
-        description: "꾸준히 이어갈 수 있는 속도를 맞춥니다.",
+        title: "습관 굳히고 중간 점검하기",
+        description: "꾸준히 할 수 있는 속도로 맞춰요.",
         tasks: [
           {
             title: `${title} 핵심 과제 1개 완수하고 회고 남기기`,
@@ -386,7 +339,7 @@ export function buildTemplateGoalPlan(params: {
 
   return {
     goalTitle: cleanTitle,
-    advice: `${params.petName}와 함께 부담 없는 단계부터 차근차근 시작해 보자!`,
+    advice: `첫 단계부터 하나씩 해 보자. 막히면 나한테 말해 줘.`,
     phases: factory(cleanTitle, weeklyHours),
   };
 }
@@ -429,10 +382,10 @@ export function adjustTemplateGoalPlan(
   return {
     goalTitle: current.goalTitle,
     advice: makeEasier
-      ? "요청에 맞춰 분량과 난이도를 한결 가볍게 조절했어!"
+      ? "할 일 수를 줄이고 쉬운 것부터 남겨 뒀어."
       : makeHarder
-        ? "목표에 맞춰 집중도와 실행 강도를 살짝 높여 봤어!"
-        : `"${instruction.trim().slice(0, 24)}" 요청을 반영해 계획을 다듬었어!`,
+        ? "단계마다 할 일을 하나씩 더 넣었어."
+        : `"${instruction.trim().slice(0, 24)}" 말한 대로 계획을 고쳤어.`,
     phases,
   };
 }
@@ -457,7 +410,7 @@ export function buildTemplateDialogueReply(params: {
   const msg = params.message.trim();
   const memoryLead =
     params.memoryHints.length > 0
-      ? `내가 기억하고 있는 '${params.memoryHints[0].slice(0, 22)}' 흐름도 챙기고 있어.`
+      ? `'${params.memoryHints[0].slice(0, 22)}' 얘기한 거 기억하고 있어.`
       : "";
 
   if (
@@ -474,7 +427,7 @@ export function buildTemplateDialogueReply(params: {
       readingKind,
       readingTopic: msg.slice(0, 80),
       memoryNote: null,
-      reply: `오늘의 흐름을 차분히 짚어 봤어! ${memoryLead || "작은 선택도 네 리듬에 맞춰 여유 있게 풀어가 보자."}`,
+      reply: `오늘 기운 풀이 가져왔어. 카드에서 같이 보자. ${memoryLead}`.trim(),
     };
   }
 
@@ -504,15 +457,15 @@ export function buildTemplateDialogueReply(params: {
         readingKind: null,
         readingTopic: null,
         memoryNote: null,
-        reply: `오늘 할 일을 멋지게 해냈구나! 한 걸음씩 쌓이는 모습이 정말 든든해.`,
+        reply: `'${params.todoTasks[idx - 1]?.title ?? "할 일"}' 끝낸 거 체크해 뒀어. 수고했어.`,
       };
     }
   }
 
   const nextTaskHint =
     params.todoTasks.length > 0
-      ? `지금 남아 있는 '${params.todoTasks[0].title}'부터 가볍게 시작해 보는 건 어때?`
-      : "오늘 할 일은 차분히 잘 정리되고 있네!";
+      ? `남은 건 '${params.todoTasks[0].title}'야. 이거 하나만 해 볼래?`
+      : "오늘 남은 할 일은 없어.";
 
   return {
     intent: "chat",
@@ -523,36 +476,57 @@ export function buildTemplateDialogueReply(params: {
     readingKind: null,
     readingTopic: null,
     memoryNote: null,
-    reply: `${params.petName}는 항상 네 편이야! ${memoryLead || nextTaskHint}`,
+    reply: `응, 듣고 있어. ${memoryLead || nextTaskHint}`,
   };
 }
 
 export function buildTemplateProactiveGreeting(params: {
   petName: string;
   track: string;
+  /** Pet category decides the topic: a weather pet never opens with saju (QA 2026-12-06). */
+  category?: string | null;
   period: TimePeriod;
   memoryContent?: string | null;
   topTodoTitle?: string | null;
   latestSummary?: string | null;
 }): string {
   const periodPrefix: Record<TimePeriod, string> = {
-    morning: "상쾌한 아침이야!",
-    day: "나른한 오후지만 리듬을 챙겨볼까?",
-    sunset: "노을 지는 저녁 시간이네.",
-    night: "조용한 밤 시간이 찾아왔어.",
+    morning: "좋은 아침이야.",
+    day: "오후다.",
+    sunset: "벌써 저녁이네.",
+    night: "밤이 됐네.",
   };
 
   if (params.memoryContent) {
-    return `${periodPrefix[params.period]} 예전에 이야기했던 '${params.memoryContent.slice(0, 26)}' 흐름 기억하고 있어. 오늘도 무리하지 말고 딱 한 걸음만 같이 가보자!`;
+    return `${periodPrefix[params.period]} 예전에 말한 '${params.memoryContent.slice(0, 26)}', 기억하고 있어. 오늘은 어떻게 돼 가?`;
   }
 
-  if (params.track === "life") {
-    return `${periodPrefix[params.period]} ${params.latestSummary ? "오늘의 기운이 차분히 정리되어 있어." : "잠깐 숨 고르고 오늘의 사주 흐름을 살펴볼래?"} ${params.petName}가 곁에서 들어줄게.`;
+  if (params.category === "weather") {
+    const weatherLine: Record<TimePeriod, string> = {
+      morning: "나가기 전에 오늘 하늘 같이 볼래? 우산이나 겉옷 필요한지 챙겨 줄게.",
+      day: "창밖 하늘 한번 볼까? 오후 날씨 바뀌면 바로 알려 줄게.",
+      sunset: "저녁 공기가 달라지는 시간이야. 내일 날씨도 미리 봐 둘까?",
+      night: "오늘 하루 고생 많았어. 내일 아침 날씨는 내가 먼저 챙겨 둘게.",
+    };
+    return `${periodPrefix[params.period]} ${weatherLine[params.period]}`;
+  }
+
+  if (params.category === "meal") {
+    return `${periodPrefix[params.period]} 오늘 뭐 먹었어? 편할 때 한 끼만 같이 남겨 보자.`;
+  }
+
+  if (params.category === "saju" || (params.track === "life" && !params.category)) {
+    return `${periodPrefix[params.period]} ${params.latestSummary ? "오늘 기운 풀이는 카드에 정리해 뒀어. 궁금한 거 있으면 물어봐." : "오늘 사주 기운 아직 안 봤지? 같이 볼래?"}`;
   }
 
   if (params.topTodoTitle) {
-    return `${periodPrefix[params.period]} 오늘 '${params.topTodoTitle.slice(0, 26)}' 미션부터 가볍게 시작해 보자!`;
+    return `${periodPrefix[params.period]} 오늘은 '${params.topTodoTitle.slice(0, 26)}'부터 해 볼까?`;
   }
 
-  return `${periodPrefix[params.period]} ${params.petName}랑 오늘 컨디션이나 작은 목표 하나 이야기해 볼까?`;
+  return `${periodPrefix[params.period]} 오늘 컨디션 어때? 하고 싶은 거 하나만 말해 줘.`;
+}
+
+function hasFinalConsonant(word: string): boolean {
+  const ch = word.charCodeAt(word.length - 1);
+  return ch >= 0xac00 && ch <= 0xd7a3 && (ch - 0xac00) % 28 !== 0;
 }

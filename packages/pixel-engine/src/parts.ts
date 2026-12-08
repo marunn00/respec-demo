@@ -1,4 +1,4 @@
-import { FIXED_SWATCHES, type PetPalette } from "./palettes";
+import { FIXED_SWATCHES, resolvePetPalette, type PetPalette } from "./palettes";
 import { PixelGrid } from "./primitives";
 import type { DirectionalAnchors, FrameMotion } from "./speciesSprites";
 import type { AnimState, FacingView } from "./types";
@@ -473,6 +473,59 @@ export function drawBackWearable(
       );
       break;
     }
+    case "clover_rain_cape": {
+      const capeMap = {
+        L: [158, 224, 245, 255] as const,
+        M: [114, 183, 217, 255] as const,
+        S: [66, 128, 173, 255] as const,
+        R: sw.capLight,
+        G: sw.goldLight,
+        K: k,
+      };
+      if (view === "back") {
+        grid.drawStamp(
+          bx - 9,
+          sy - 2,
+          [
+            "..KKKKKKKKKKKKK..",
+            ".KLLLLLLLLLLLLLK.",
+            ".KLMMMMMMMMMMMMK.",
+            "KLMRRMMMMGGGMMMSS",
+            "KLMLLMMMMMMMMMMSS",
+            "KSMMMGGGGMMMMMMMS",
+            "KSSSSSSSSSSSSSSSS",
+            ".KKKKKKKKKKKKKKK.",
+          ],
+          capeMap
+        );
+      } else if (view === "side") {
+        grid.drawStamp(
+          bx - 8,
+          sy - 1,
+          [
+            "..KKLLK",
+            ".KLMMMK",
+            "KLMRMGK",
+            "KLMLLMK",
+            "KSSSSSK",
+          ],
+          capeMap
+        );
+      } else {
+        grid.drawStamp(
+          sx - 12,
+          sy - 1,
+          [
+            "..LLLL........LLLL..",
+            ".LMMGMS......SMGMMS.",
+            "SMMMMMSS....SSMMMMMS",
+            "SSSSSSSS....SSSSSSSS",
+          ],
+          capeMap
+        );
+      }
+      break;
+    }
   }
 }
 
@@ -486,52 +539,58 @@ export function drawFaceExpression(
   view: FacingView = "front",
   isAvian = false
 ): void {
-  if (view === "back") return;
+  if (view === "back" || anchors.customFace) return;
 
+  // Chibi sticker face (v2): small dark oval eyes set wide and low,
+  // a white glint, always-on pink cheeks and a tiny "w" mouth.
+  const ink = palette.outline;
   const isSharp = eyeTrait === "sharp";
-  const isMystic = eyeTrait === "mystic" || eyeTrait === "radiant";
-  const highlight = isMystic ? palette.eyeGlow : palette.eyeWhite;
+  const glint =
+    eyeTrait === "mystic" || eyeTrait === "radiant"
+      ? palette.eyeGlow
+      : palette.eyeWhite;
+
+  const drawEye = (ex: number, ey: number, caretShift: number) => {
+    if (motion.eyeMode === "rest" || motion.eyeMode === "blink") {
+      grid.fillRect(ex, ey + 2, 2, 1, ink);
+      return;
+    }
+    if (motion.eyeMode === "happy") {
+      const cx = ex + caretShift;
+      grid.setPixel(cx, ey + 2, ink);
+      grid.setPixel(cx + 1, ey + 1, ink);
+      grid.setPixel(cx + 2, ey + 2, ink);
+      return;
+    }
+    grid.fillRect(ex, ey, 2, 3, palette.eyeMain);
+    grid.setPixel(ex, ey, glint);
+    if (eyeTrait === "bright" || eyeTrait === "radiant") {
+      grid.setPixel(ex + 1, ey + 2, palette.eyeGlow);
+    }
+    if (eyeTrait === "mystic") {
+      grid.setPixel(ex + 1, ey - 1, palette.auraMain);
+    }
+    if (isSharp) {
+      grid.setPixel(ex - 1, ey - 1, ink);
+      grid.setPixel(ex, ey - 1, ink);
+    }
+  };
 
   if (view === "side") {
     const sx = Math.round(anchors.sideEyeX);
     const sy = Math.round(anchors.sideEyeY);
-
-    if (motion.eyeMode === "rest") {
-      grid.setPixel(sx, sy + 1, palette.outline);
-      grid.setPixel(sx + 1, sy + 1, palette.outline);
-      grid.setPixel(sx + 2, sy + 1, palette.outline);
-    } else if (motion.eyeMode === "happy") {
-      grid.setPixel(sx, sy + 1, palette.outline);
-      grid.setPixel(sx + 1, sy, palette.outline);
-      grid.setPixel(sx + 2, sy + 1, palette.outline);
-      grid.fillRect(sx - 1, sy + 3, 2, 1, palette.blush);
-    } else {
-      grid.setPixel(sx, sy, highlight);
-      grid.setPixel(sx + 1, sy, palette.eyeMain);
-      grid.setPixel(sx, sy + 1, palette.eyeMain);
-      grid.setPixel(sx + 1, sy + 1, palette.outline);
-      grid.setPixel(sx, sy + 2, palette.eyeMain);
-      grid.setPixel(
-        sx + 1,
-        sy + 2,
-        eyeTrait === "bright" || eyeTrait === "radiant"
-          ? palette.eyeGlow
-          : palette.eyeMain
-      );
-      if (isSharp) {
-        grid.setPixel(sx, sy - 1, palette.outline);
-        grid.setPixel(sx + 1, sy - 1, palette.outline);
-      }
-      if (eyeTrait === "mystic") {
-        grid.setPixel(sx + 1, sy + 3, palette.auraMain);
-      }
-    }
-
-    if (!isAvian && motion.mouthMode === "open") {
+    drawEye(sx, sy, 0);
+    grid.fillRect(sx - 1, sy + 4, 3, 2, palette.blush);
+    if (!isAvian) {
       const mx = Math.round(anchors.mouthX);
       const my = Math.round(anchors.mouthY);
-      grid.setPixel(mx, my, palette.blush);
-      grid.setPixel(mx, my + 1, palette.outline);
+      if (motion.mouthMode === "open") {
+        grid.setPixel(mx, my, ink);
+        grid.setPixel(mx, my + 1, palette.blush);
+      } else {
+        grid.setPixel(mx, my, ink);
+        grid.setPixel(mx - 1, my + 1, ink);
+      }
     }
     return;
   }
@@ -542,55 +601,36 @@ export function drawFaceExpression(
   const mx = Math.round(anchors.mouthX);
   const my = Math.round(anchors.mouthY);
 
-  if (motion.eyeMode === "rest") {
-    grid.fillRect(lx, ey + 1, 3, 1, palette.outline);
-    grid.fillRect(rx, ey + 1, 3, 1, palette.outline);
-  } else if (motion.eyeMode === "happy") {
-    // Crisp ^ ^ arches + warm cheek blush
-    grid.setPixel(lx, ey + 1, palette.outline);
-    grid.setPixel(lx + 1, ey, palette.outline);
-    grid.setPixel(lx + 2, ey + 1, palette.outline);
-    grid.setPixel(rx, ey + 1, palette.outline);
-    grid.setPixel(rx + 1, ey, palette.outline);
-    grid.setPixel(rx + 2, ey + 1, palette.outline);
-    grid.fillRect(lx - 1, ey + 3, 2, 1, palette.blush);
-    grid.fillRect(rx + 2, ey + 3, 2, 1, palette.blush);
-  } else {
-    for (const ex of [lx, rx]) {
-      grid.fillRect(ex, ey, 3, 3, palette.eyeMain);
-      grid.setPixel(ex, ey, highlight);
-      grid.setPixel(ex + 1, ey + 1, palette.outline);
-      if (eyeTrait === "bright" || eyeTrait === "radiant") {
-        grid.setPixel(ex + 2, ey + 2, palette.eyeGlow);
-      }
-      if (eyeTrait === "mystic") {
-        grid.setPixel(ex + 1, ey + 3, palette.auraMain);
-      }
-    }
-    if (isSharp) {
-      grid.setPixel(lx, ey - 1, palette.outline);
-      grid.setPixel(lx + 1, ey - 1, palette.outline);
-      grid.setPixel(rx + 1, ey - 1, palette.outline);
-      grid.setPixel(rx + 2, ey - 1, palette.outline);
-    }
-  }
+  drawEye(lx, ey, -1);
+  drawEye(rx, ey, 0);
+
+  // cheeks: always on, a little wider when happy
+  const wide = motion.eyeMode === "happy" ? 1 : 0;
+  grid.fillRect(lx - 2 - wide, ey + 4, 3 + wide, 2, palette.blush);
+  grid.fillRect(rx + 1, ey + 4, 3 + wide, 2, palette.blush);
 
   if (isAvian) {
     if (motion.mouthMode === "open") {
-      grid.setPixel(mx, my - 1, palette.outline);
+      grid.setPixel(mx, my + 1, palette.blush);
     }
     return;
   }
 
   if (motion.mouthMode === "open") {
-    grid.setPixel(mx - 1, my, palette.outline);
+    grid.setPixel(mx - 1, my, ink);
+    grid.setPixel(mx + 1, my, ink);
     grid.setPixel(mx, my, palette.blush);
-    grid.setPixel(mx + 1, my, palette.outline);
-    grid.setPixel(mx, my + 1, palette.outline);
-  } else if (motion.mouthMode === "smile") {
-    grid.setPixel(mx - 1, my, palette.outline);
-    grid.setPixel(mx, my + 1, palette.outline);
-    grid.setPixel(mx + 1, my, palette.outline);
+    grid.setPixel(mx, my + 1, palette.blush);
+    grid.setPixel(mx - 1, my + 1, ink);
+    grid.setPixel(mx + 1, my + 1, ink);
+    grid.setPixel(mx, my + 2, ink);
+  } else {
+    // tiny "w"
+    grid.setPixel(mx - 2, my, ink);
+    grid.setPixel(mx - 1, my + 1, ink);
+    grid.setPixel(mx, my, ink);
+    grid.setPixel(mx + 1, my + 1, ink);
+    grid.setPixel(mx + 2, my, ink);
   }
 }
 
@@ -1030,7 +1070,71 @@ export function drawHeadWearable(
       );
       break;
     }
+    case "clover_crown_leaf": {
+      grid.drawStamp(
+        cx - 6,
+        topY - 3,
+        [
+          "..LL.LL..LL.LL..",
+          ".KLLMKKLLKKMMLK.",
+          ".KMMMGMMMMGMMMK.",
+          "..KSSSSSSSSSSK..",
+        ],
+        {
+          K: k,
+          L: [148, 224, 152, 255] as const,
+          M: [95, 181, 115, 255] as const,
+          S: [55, 122, 74, 255] as const,
+          G: sw.goldLight,
+        }
+      );
+      break;
+    }
   }
+}
+
+const ICON_ANCHORS: DirectionalAnchors = {
+  headX: 32,
+  headTopY: 26,
+  leftEyeX: 25,
+  rightEyeX: 36,
+  eyeY: 31,
+  mouthX: 32,
+  mouthY: 36,
+  cheekY: 35,
+  sideEyeX: 35,
+  sideEyeY: 31,
+  shoulderY: 33,
+  backX: 32,
+  backY: 38,
+  tailX: 32,
+  tailY: 46,
+};
+
+/**
+ * Renders any catalog wearable (`head`, `face`, or `back`) isolated on a clean 64×64 RGBA buffer
+ * with zero WebGL dependencies, used by the catalog item thumbnailer.
+ */
+export function composeWearableIcon(wearableId: string): Uint8ClampedArray | null {
+  if (!wearableId) return null;
+  const grid = new PixelGrid(64);
+  const palette = resolvePetPalette({
+    species: "fox",
+    formStage: 1,
+    paletteId: "default",
+    rarity: "common",
+    traits: { headGear: "none", tailBack: "tail_1", auraWing: "none", eyes: "default", effect: "none" },
+    archetype: "default",
+  });
+  drawHeadWearable(grid, wearableId, ICON_ANCHORS, palette, "front");
+  drawFaceWearable(grid, wearableId, ICON_ANCHORS, "front");
+  drawBackWearable(grid, wearableId, ICON_ANCHORS, 0, 0, "back", palette.outline);
+
+  let opaque = 0;
+  for (let i = 3; i < grid.data.length; i += 4) {
+    if (grid.data[i] > 0) opaque++;
+  }
+  return opaque > 0 ? grid.data : null;
 }
 
 /** Draws clustered (2px+ connected, zero 1px orphan) foreground effects + happy/rest particles. */

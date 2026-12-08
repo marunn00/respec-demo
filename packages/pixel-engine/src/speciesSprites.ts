@@ -1,13 +1,27 @@
-import { FIXED_SWATCHES, type PetPalette, type Rgba } from "./palettes";
+import type { PetPalette, Rgba } from "./palettes";
 import {
   accentRamp,
-  auraRamp,
   bodyRamp,
   PixelGrid,
   trimRamp,
   type ShadeRamp,
 } from "./primitives";
 import type { FacingView, FormStage, SpeciesId } from "./types";
+
+/*
+ * re:spec pet sprites — v4 "2-head chibi"
+ *
+ * Proportions: a big, wide head (about 60% of the height) sitting on a small
+ * bean body with short stubby legs. Head and body keep separate outlines so the
+ * two-head silhouette reads at small sizes.
+ *
+ * Side view is a real profile: the head moves forward and the body back, the
+ * muzzle (if any) pokes out, the far ear/leg/wing sits behind with its own
+ * outline, and only the near eye is drawn.
+ *
+ * Every species draws its own face (eyes, mouth, cheeks) so the line-up never
+ * looks like one face pasted on 14 bodies.
+ */
 
 export interface DirectionalAnchors {
   headX: number;
@@ -26,6 +40,8 @@ export interface DirectionalAnchors {
   tailX: number;
   tailY: number;
   hovering?: boolean;
+  /** species drew its own face; the shared face pass in parts.ts is skipped */
+  customFace?: boolean;
 }
 
 export interface FrameMotion {
@@ -52,6 +68,8 @@ export interface SpeciesLayers {
 interface DrawCtx {
   formStage: FormStage;
   view: FacingView;
+  /** 1 = three-quarter version of the front/back view, turned toward screen-right */
+  q: 0 | 1;
   palette: PetPalette;
   motion: FrameMotion;
   behindBody: PixelGrid;
@@ -60,1569 +78,1167 @@ interface DrawCtx {
   frontOver: PixelGrid;
 }
 
-const GOLD_RAMP: ShadeRamp = {
-  light: FIXED_SWATCHES.goldLight,
-  main: FIXED_SWATCHES.goldMain,
-  shadow: FIXED_SWATCHES.goldShadow,
-  deep: FIXED_SWATCHES.goldShadow,
-};
+type Pt = readonly [number, number];
+type Palette = Record<string, Rgba>;
 
-function drawPawLegsFront(
-  torso: PixelGrid,
-  behind: PixelGrid,
-  cx: number,
-  hipY: number,
-  footY: number,
-  spread: number,
-  legRx: number,
-  ramp: ShadeRamp,
-  pawColor: Rgba,
-  stride: -1 | 0 | 1,
-  view: FacingView
+// ---------------------------------------------------------------------------
+// Frame: where the head, body and feet sit for this form / view / motion
+// ---------------------------------------------------------------------------
+interface Frame {
+  s: 0 | 1 | 2;
+  isBack: boolean;
+  side: boolean;
+  /** three-quarter view (front or back), turned toward screen-right */
+  q: boolean;
+  bx: number;
+  hx: number;
+  footY: number;
+  bodyCy: number;
+  bodyRx: number;
+  bodyRy: number;
+  headCy: number;
+  headRx: number;
+  headRy: number;
+  crown: number;
+}
+
+function makeFrame(
+  ctx: DrawCtx,
+  o: { hw?: number; hh?: number; bw?: number; bh?: number; hover?: boolean } = {}
+): Frame {
+  const s = (ctx.formStage - 1) as 0 | 1 | 2;
+  const m = ctx.motion;
+  const side = ctx.view === "side";
+  const headRx = (13.6 + s * 0.7) * (o.hw ?? 1);
+  const headRy = (11.2 + s * 0.6) * (o.hh ?? 1);
+  const bodyRx = (9.2 + s * 0.7) * (o.bw ?? 1);
+  const bodyRy = (8.2 + s * 0.6) * (o.bh ?? 1);
+  const footY = (o.hover ? 53 : 58) + m.bodyDy;
+  const bodyCy = footY - 2 - bodyRy;
+  const headCy = bodyCy - bodyRy - headRy + 4 + m.headDy;
+  const base = 32 + m.bodyDx;
+  const q = !side && ctx.q === 1;
+  return {
+    s,
+    isBack: ctx.view === "back",
+    side,
+    q,
+    // 3/4: the head turns toward screen-right, the body stays a little behind
+    bx: side ? base - 2 : q ? base - 1 : base,
+    hx: side ? base + 2 : q ? base + 1.5 : base,
+    footY,
+    bodyCy,
+    bodyRx,
+    bodyRy,
+    headCy,
+    headRx,
+    headRy,
+    crown: headCy - headRy,
+  };
+}
+
+function flatRamp(c: Rgba, shadow?: Rgba): ShadeRamp {
+  return { light: c, main: c, shadow: shadow ?? c };
+}
+
+function farRamp(r: ShadeRamp): ShadeRamp {
+  return { light: r.main, main: r.shadow, shadow: r.deep ?? r.shadow };
+}
+
+/** Head ellipse plus an optional muzzle that pokes forward in side view. */
+function drawHead(ctx: DrawCtx, fr: Frame, coat: ShadeRamp, muzzle?: ShadeRamp): void {
+  ctx.head.fillSoftEllipse(fr.hx, fr.headCy, fr.headRx, fr.headRy, coat);
+  if (fr.q && muzzle && !fr.isBack) {
+    // the snout starts to show on the turn side
+    ctx.head.fillSoftEllipse(fr.hx + fr.headRx * 0.62, fr.headCy + 3.6, 3.4, 2.6, muzzle);
+  }
+  if (fr.q && fr.isBack) {
+    // a sliver of cheek peeks past the head on the turn side
+    ctx.head.fillSoftEllipse(fr.hx + fr.headRx - 0.6, fr.headCy + 2.2, 2.2, 3.2, coat);
+  }
+  if (fr.side && muzzle) {
+    ctx.head.fillSoftEllipse(fr.hx + fr.headRx - 1.5, fr.headCy + 3.6, 3.8, 3, muzzle);
+  }
+}
+
+/** Bean body + belly patch. */
+function drawBody(ctx: DrawCtx, fr: Frame, coat: ShadeRamp, belly?: ShadeRamp): void {
+  ctx.torso.fillSoftEllipse(fr.bx, fr.bodyCy, fr.bodyRx, fr.bodyRy, coat);
+  if (!belly || fr.isBack) return;
+  if (fr.side) {
+    ctx.torso.fillSoftEllipse(fr.bx + fr.bodyRx * 0.45, fr.bodyCy + 1, fr.bodyRx * 0.45, fr.bodyRy * 0.72, belly);
+  } else if (fr.q) {
+    ctx.torso.fillSoftEllipse(fr.bx + fr.bodyRx * 0.22, fr.bodyCy + 1.2, fr.bodyRx * 0.52, fr.bodyRy * 0.72, belly);
+  } else {
+    ctx.torso.fillSoftEllipse(fr.bx, fr.bodyCy + 1.2, fr.bodyRx * 0.6, fr.bodyRy * 0.72, belly);
+  }
+}
+
+/** Short stubby legs; in side view the far leg sits behind and darker. */
+function drawLegs(ctx: DrawCtx, fr: Frame, ramp: ShadeRamp): void {
+  const st = ctx.motion.legStride;
+  const y = fr.footY - 2;
+  if (fr.side) {
+    const near = st === 1 ? 2.5 : st === -1 ? -1.5 : 1.5;
+    const far = st === -1 ? 2.5 : st === 1 ? -1.5 : -2.5;
+    ctx.behindBody.fillSoftEllipse(fr.bx + far, y - (st === -1 ? 1 : 0), 2.6, 2.5, farRamp(ramp));
+    ctx.frontOver.fillSoftEllipse(fr.bx + near, y - (st === 1 ? 1 : 0), 2.7, 2.5, ramp);
+    return;
+  }
+  const off = fr.bodyRx * 0.45;
+  if (fr.q) {
+    // near leg (screen-left in a right turn) in front, far leg tucked behind and darker
+    const nearLayer = fr.isBack ? ctx.behindBody : ctx.frontOver;
+    const farLayer = fr.isBack ? ctx.frontOver : ctx.behindBody;
+    nearLayer.fillSoftEllipse(fr.bx - off + 0.5, y - (st === 1 ? 1 : 0), 2.7, 2.5, ramp);
+    farLayer.fillSoftEllipse(fr.bx + off + 1.5, y - (st === -1 ? 1 : 0) - 0.5, 2.5, 2.4, fr.isBack ? ramp : farRamp(ramp));
+    return;
+  }
+  ctx.frontOver.fillSoftEllipse(fr.bx - off, y - (st === 1 ? 1 : 0), 2.7, 2.5, ramp);
+  ctx.frontOver.fillSoftEllipse(fr.bx + off, y - (st === -1 ? 1 : 0), 2.7, 2.5, ramp);
+}
+
+/** Small arms at the sides of the body; raised a little when happy. */
+function drawArms(ctx: DrawCtx, fr: Frame, ramp: ShadeRamp): void {
+  const lift = ctx.motion.eyeMode === "happy" ? -2.5 : 0;
+  const y = fr.bodyCy - 1.5 + lift;
+  if (fr.side) {
+    ctx.frontOver.fillSoftEllipse(fr.bx + 1.5, y + 1, 2.2, 2.8, ramp);
+    return;
+  }
+  const layer = fr.isBack ? ctx.behindBody : ctx.frontOver;
+  if (fr.q) {
+    // far arm (turn side) slips behind the body
+    layer.fillSoftEllipse(fr.bx - fr.bodyRx + 0.6, y, 2.2, 2.8, ramp);
+    (fr.isBack ? ctx.frontOver : ctx.behindBody).fillSoftEllipse(fr.bx + fr.bodyRx - 1.2, y - 0.5, 2.0, 2.6, fr.isBack ? ramp : farRamp(ramp));
+    return;
+  }
+  layer.fillSoftEllipse(fr.bx - fr.bodyRx + 0.2, y, 2.2, 2.8, ramp);
+  layer.fillSoftEllipse(fr.bx + fr.bodyRx - 0.2, y, 2.2, 2.8, ramp);
+}
+
+/** Rounded triangular ear. */
+function earShape(layer: PixelGrid, a: Pt, b: Pt, tip: Pt, ramp: ShadeRamp, inner?: Rgba, tipR = 1.4): void {
+  layer.fillShadedPolygon([a, tip, b], ramp, { dither: false });
+  layer.fillDisc(tip[0], tip[1] + tipR * 0.6, tipR, ramp.main);
+  if (inner) {
+    const cx = (a[0] + b[0] + tip[0]) / 3;
+    const cy = (a[1] + b[1] + tip[1]) / 3;
+    const k = 0.5;
+    const sh = (p: Pt): Pt => [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k + 1];
+    layer.fillShadedPolygon([sh(a), sh(tip), sh(b)], flatRamp(inner), { dither: false });
+  }
+}
+
+/** Pointed-but-soft ears. Side view: near ear on the head, far ear behind. */
+function drawPointEars(
+  ctx: DrawCtx,
+  fr: Frame,
+  o: { spread: number; height: number; width: number; ramp: ShadeRamp; inner?: Rgba; tipR?: number; tipColor?: Rgba }
 ): void {
-  const leftLift = stride === 1 ? -2 : 0;
-  const rightLift = stride === -1 ? -2 : 0;
-  const target = view === "back" ? behind : torso;
-  const midY = (hipY + footY) * 0.5;
-  const legRy = Math.max(3, (footY - hipY) * 0.56);
-
-  // Left leg
-  target.fillShadedEllipse(cx - spread, midY + leftLift, legRx, legRy, ramp, {
-    dither: false,
-  });
-  target.fillShadedEllipse(
-    cx - spread,
-    footY - 1 + leftLift,
-    legRx + 0.6,
-    2.1,
-    { light: pawColor, main: pawColor, shadow: ramp.shadow },
-    { dither: false }
-  );
-
-  // Right leg
-  target.fillShadedEllipse(cx + spread, midY + rightLift, legRx, legRy, ramp, {
-    dither: false,
-  });
-  target.fillShadedEllipse(
-    cx + spread,
-    footY - 1 + rightLift,
-    legRx + 0.6,
-    2.1,
-    { light: pawColor, main: pawColor, shadow: ramp.shadow },
-    { dither: false }
-  );
+  const c = fr.crown;
+  const ear = (layer: PixelGrid, x: number, dir: -1 | 1, ramp: ShadeRamp, inner?: Rgba, widthScale = 1) => {
+    const tipX = x + dir * fr.headRx * 0.08;
+    const half = fr.headRx * o.width * 0.5 * widthScale;
+    earShape(layer, [x - half, c + 4], [x + half, c + 4], [tipX, c - o.height], ramp, inner, o.tipR);
+    if (o.tipColor) layer.fillDisc(tipX, c - o.height + 1.2, (o.tipR ?? 1.4) + 0.2, o.tipColor);
+  };
+  if (fr.side) {
+    ear(ctx.behindBody, fr.hx + fr.headRx * 0.15, 1, farRamp(o.ramp));
+    ear(ctx.head, fr.hx - fr.headRx * 0.3, -1, o.ramp, o.inner);
+    return;
+  }
+  const inner = fr.isBack ? undefined : o.inner;
+  if (fr.q) {
+    ear(ctx.head, fr.hx - fr.headRx * o.spread * 0.72, -1, o.ramp, inner);
+    ear(ctx.behindBody, fr.hx + fr.headRx * o.spread * 0.92, 1, fr.isBack ? o.ramp : farRamp(o.ramp), undefined, 0.84);
+    return;
+  }
+  ear(ctx.head, fr.hx - fr.headRx * o.spread, -1, o.ramp, inner);
+  ear(ctx.head, fr.hx + fr.headRx * o.spread, 1, o.ramp, inner);
 }
 
-function drawPawLegsSide(
-  torso: PixelGrid,
-  behind: PixelGrid,
-  hipX: number,
-  hipY: number,
-  footY: number,
-  legRx: number,
-  ramp: ShadeRamp,
-  pawColor: Rgba,
-  stride: -1 | 0 | 1
+/** Round ears (panda, koala, tiger). */
+function drawRoundEars(
+  ctx: DrawCtx,
+  fr: Frame,
+  o: { spread: number; r: number; drop?: number; ramp: ShadeRamp; inner?: Rgba; innerR?: number }
 ): void {
-  const nearDx = stride === 1 ? 3 : stride === -1 ? -2 : 1;
-  const nearLift = stride === 1 ? -2 : 0;
-  const farDx = stride === -1 ? 3 : stride === 1 ? -2 : -2;
-  const farLift = stride === -1 ? -2 : 0;
-
-  const farRamp: ShadeRamp = {
-    light: ramp.shadow,
-    main: ramp.deep ?? ramp.shadow,
-    shadow: ramp.deep ?? ramp.shadow,
-  };
-  const midY = (hipY + footY) * 0.5;
-  const legRy = Math.max(3, (footY - hipY) * 0.56);
-
-  // Far leg behind body
-  behind.fillShadedEllipse(hipX + farDx, midY + farLift, legRx, legRy, farRamp, {
-    dither: false,
-  });
-  behind.fillShadedEllipse(
-    hipX + farDx + 0.8,
-    footY - 1 + farLift,
-    legRx + 0.8,
-    1.8,
-    farRamp,
-    { dither: false }
-  );
-
-  // Near leg in foreground
-  torso.fillShadedEllipse(hipX + nearDx, midY + nearLift, legRx, legRy, ramp, {
-    dither: false,
-  });
-  torso.fillShadedEllipse(
-    hipX + nearDx + 0.8,
-    footY - 1 + nearLift,
-    legRx + 0.9,
-    2.0,
-    { light: pawColor, main: pawColor, shadow: ramp.shadow },
-    { dither: false }
-  );
+  const y = fr.crown + (o.drop ?? 2);
+  if (fr.side) {
+    ctx.behindBody.fillSoftEllipse(fr.hx + fr.headRx * 0.1, y - 0.5, o.r, o.r * 0.92, farRamp(o.ramp));
+    ctx.head.fillSoftEllipse(fr.hx - fr.headRx * 0.3, y, o.r, o.r * 0.92, o.ramp);
+    if (o.inner) ctx.head.fillDisc(fr.hx - fr.headRx * 0.3 + 0.5, y + 0.3, o.innerR ?? o.r * 0.45, o.inner);
+    return;
+  }
+  if (fr.q) {
+    // near ear rotates toward the centre; far ear slides to the turn-side rim and partly behind
+    const nearX = fr.hx - fr.headRx * o.spread * 0.72;
+    const farX = fr.hx + fr.headRx * o.spread * 1.04;
+    ctx.behindBody.fillSoftEllipse(farX, y + 0.5, o.r * 0.9, o.r * 0.86, fr.isBack ? o.ramp : farRamp(o.ramp));
+    ctx.head.fillSoftEllipse(nearX, y, o.r, o.r * 0.92, o.ramp);
+    if (o.inner && !fr.isBack) ctx.head.fillDisc(nearX, y + 0.3, o.innerR ?? o.r * 0.45, o.inner);
+    return;
+  }
+  for (const d of [-1, 1] as const) {
+    const x = fr.hx + d * fr.headRx * o.spread;
+    ctx.head.fillSoftEllipse(x, y, o.r, o.r * 0.92, o.ramp);
+    if (o.inner && !fr.isBack) ctx.head.fillDisc(x, y + 0.3, o.innerR ?? o.r * 0.45, o.inner);
+  }
 }
 
-// ---------------------------------------------------------------------------
-// 1. FOX (여우): Tall dark-tipped ears, pointed muzzle, fluffy bib, lush S-tail(s)
-// ---------------------------------------------------------------------------
-function drawFox(ctx: DrawCtx): DirectionalAnchors {
-  const { formStage: f, view, palette: p, motion, behindBody, torso, head, frontOver } = ctx;
-  const coat = bodyRamp(p);
-  const cream = accentRamp(p);
-  const trim = trimRamp(p);
-  const sockRamp: ShadeRamp = {
-    light: p.bodyShadow,
-    main: p.bodyDeep,
-    shadow: p.bodyDeep,
-    deep: p.bodyDeep,
-  };
-
-  const dx = motion.bodyDx;
-  const by = motion.bodyDy;
-  const hy = motion.headDy;
-  const tdx = motion.tailDx;
-  const tdy = motion.tailDy;
-
-  const headCy = (f === 1 ? 32 : f === 2 ? 28 : 25) + hy;
-  const headRx = f === 1 ? 9.5 : f === 2 ? 10 : 10.5;
-  const headRy = f === 1 ? 7.8 : f === 2 ? 8.2 : 8.6;
-  const torsoCy = (f === 1 ? 46 : f === 2 ? 44 : 42) + by;
-  const torsoRx = f === 1 ? 6.8 : f === 2 ? 7.6 : 8.4;
-  const torsoRy = f === 1 ? 6.6 : f === 2 ? 7.8 : 8.8;
-  const footY = 58 + by;
-  const shoulderY = torsoCy - torsoRy + 2;
-
-  if (view === "side") {
-    const bx = 29 + dx;
-    const hx = 34 + dx;
-
-    // Lush fox tail(s) sweeping behind
-    const tailLayer = behindBody;
-    const drawTail = (ctrlX: number, ctrlY: number, tipX: number, tipY: number, r1: number, r2: number) => {
-      tailLayer.drawThickCurve(
-        [
-          [bx - 4, torsoCy + 2],
-          [ctrlX + tdx, ctrlY + tdy],
-          [tipX + tdx, tipY + tdy],
-        ],
-        r1,
-        r2,
-        { ...coat, accentShadowFallback: p.accentShadow },
-        { tipColor: p.accentMain, tipLight: p.accentLight, tipFrom: 0.68 }
-      );
-    };
-    if (f === 3) {
-      drawTail(bx - 16, torsoCy + 5, bx - 19, headCy + 2, 4.2, 2.2);
-      drawTail(bx - 14, torsoCy - 8, bx - 11, headCy - 10, 4.0, 2.0);
-    }
-    drawTail(
-      bx - (f === 1 ? 14 : 17),
-      torsoCy - 1,
-      bx - (f === 1 ? 15 : 17),
-      headCy - (f === 1 ? 1 : 5),
-      f === 1 ? 4.4 : 5.0,
-      f === 1 ? 2.6 : 2.8
-    );
-
-    // Legs & torso
-    drawPawLegsSide(torso, behindBody, bx, torsoCy + torsoRy - 2, footY, 2.3, sockRamp, p.bodyDeep, motion.legStride);
-    torso.fillShadedEllipse(bx, torsoCy, torsoRx + 1.2, torsoRy, coat);
-    // Fluffy cream chest ruff
-    torso.fillShadedEllipse(bx + torsoRx - 1.4, torsoCy - 1.5, 3.6, f === 1 ? 4.0 : 5.0, cream, {
-      dither: false,
-    });
-
-    // Fox head + unmistakable protruding pointed muzzle
-    head.fillShadedEllipse(hx, headCy, headRx - 0.5, headRy, coat);
-    // Pointed muzzle jutting right
-    head.fillShadedPolygon(
+/** Tail: right side in front view, out the back in side/3/4 view, over the body in back view. */
+function drawTail(
+  ctx: DrawCtx,
+  fr: Frame,
+  o: { r0: number; r1: number; ramp: ShadeRamp; tip?: ShadeRamp; tipFrom?: number; reach: number; lift: number; curl?: number; fan?: number }
+): void {
+  const m = ctx.motion;
+  const fan = o.fan ?? 0;
+  const curl = o.curl ?? 0;
+  const tipOpts = o.tip ? { tipColor: o.tip.main, tipLight: o.tip.light, tipFrom: o.tipFrom ?? 0.62 } : undefined;
+  if (fr.isBack) {
+    const sx = fr.q ? fr.bx - fr.bodyRx * 0.25 + fan * 2.5 : fr.bx + fan * 3;
+    const rx = fr.q ? -o.reach * 0.55 : o.reach;
+    ctx.frontOver.drawThickCurve(
       [
-        [hx + 3, headCy - 1],
-        [hx + 12, headCy + 2],
-        [hx + 11, headCy + 4],
-        [hx + 2, headCy + 6],
+        [sx, fr.bodyCy + 3],
+        [sx + fan * o.reach * 0.7 + m.tailDx + (fr.q ? rx * 0.6 : 2), fr.bodyCy + 1 - o.lift * 0.3],
+        [sx + fan * o.reach + m.tailDx + (fr.q ? rx : 3 - curl * 0.4), fr.bodyCy - o.lift * 0.55 + m.tailDy],
       ],
-      cream
+      o.r0,
+      o.r1,
+      o.ramp,
+      tipOpts
     );
-    head.fillShadedPolygon(
-      [
-        [hx + 2, headCy - 3],
-        [hx + 12, headCy + 1],
-        [hx + 11, headCy + 2],
-        [hx + 3, headCy + 1],
-      ],
-      coat
-    );
-    head.fillDisc(hx + 11.5, headCy + 1.5, 1.1, p.nose);
-
-    // Tall sharp fox ear (near ear sweeping upward-back)
-    const earTipY = headCy - headRy - (f === 1 ? 9 : f === 2 ? 10 : 11);
-    head.fillShadedPolygon(
-      [
-        [hx - 5, headCy - 2],
-        [hx - 7, earTipY],
-        [hx + 1, headCy - headRy + 2],
-      ],
-      coat
-    );
-    // Dark fox ear tip
-    head.fillShadedPolygon(
-      [
-        [hx - 6, earTipY + 4],
-        [hx - 7, earTipY],
-        [hx - 3, earTipY + 3],
-      ],
-      sockRamp
-    );
-    // Inner cream ear flare
-    head.drawLine(hx - 4, earTipY + 4, hx - 2, headCy - 5, p.accentLight);
-
-    if (f >= 2) {
-      head.fillDisc(hx + 5, headCy - 4, 1.2, trim.light);
-    }
-
-    return {
-      headX: hx,
-      headTopY: headCy - headRy,
-      eyeY: headCy - 1,
-      leftEyeX: hx - 3,
-      rightEyeX: hx + 2,
-      sideEyeX: hx + 2,
-      sideEyeY: headCy - 2,
-      mouthX: hx + 9,
-      mouthY: headCy + 4,
-      cheekY: headCy + 2,
-      shoulderY,
-      backX: bx - 4,
-      backY: torsoCy,
-      tailX: bx - 7,
-      tailY: torsoCy + 2,
-    };
+    return;
   }
-
-  // FRONT or BACK view centered at x = 32
-  const cx = 32 + dx;
-  const isBack = view === "back";
-  const tailLayer = isBack ? frontOver : behindBody;
-
-  const drawFrontBackTail = (ctrlX: number, ctrlY: number, tipX: number, tipY: number, r1: number, r2: number) => {
-    tailLayer.drawThickCurve(
-      [
-        [cx + (isBack ? 0 : -4), torsoCy + 4],
-        [ctrlX + tdx, ctrlY + tdy],
-        [tipX + tdx, tipY + tdy],
-      ],
-      r1,
-      r2,
-      { ...coat, accentShadowFallback: p.accentShadow },
-      { tipColor: p.accentMain, tipLight: p.accentLight, tipFrom: 0.65 }
-    );
-  };
-
-  if (f === 3) {
-    // Graceful fanned triple kitsune tails around lower waist/sides (never poking vertically behind ear)
-    drawFrontBackTail(cx + 16, torsoCy + 1, cx + 19, headCy + 6, 4.1, 2.2);
-    drawFrontBackTail(cx - 17, torsoCy + 1, cx - 20, headCy + 6, 4.1, 2.2);
-    drawFrontBackTail(cx - (isBack ? 6 : 12), torsoCy - 6, cx - (isBack ? 12 : 17), headCy - 1, 4.3, 2.3);
-  } else {
-    drawFrontBackTail(
-      cx - (f === 1 ? 14 : 17),
-      torsoCy - 1,
-      cx - (f === 1 ? 12 : 14),
-      headCy + (f === 1 ? 4 : 0),
-      f === 1 ? 4.4 : 5.0,
-      f === 1 ? 2.6 : 2.9
-    );
-  }
-
-  // Legs + torso
-  drawPawLegsFront(torso, behindBody, cx, torsoCy + torsoRy - 2, footY, f === 1 ? 3.8 : 4.2, 2.2, sockRamp, p.bodyDeep, motion.legStride, view);
-  torso.fillShadedEllipse(cx, torsoCy, torsoRx, torsoRy, coat);
-  if (!isBack) {
-    torso.fillShadedEllipse(cx, torsoCy - 1, torsoRx * 0.64, torsoRy * 0.72, cream, { dither: false });
-    if (f >= 2) {
-      // Fluffy fox neck ruff
-      torso.fillShadedEllipse(cx, shoulderY + 1, torsoRx + 1.5, 3.2, cream, { dither: false });
-    }
-    if (f === 3) {
-      head.fillDisc(cx, shoulderY + 2, 1.7, trim.main);
-      head.setPixel(cx, shoulderY + 1, trim.light);
-    }
-  }
-
-  // Head + tall sharp fox ears with dark tips
-  const earTop = headCy - headRy - (f === 1 ? 9 : f === 2 ? 10 : 11);
-  const drawFoxEar = (side: -1 | 1) => {
-    const outerBase = cx + side * (headRx - 1);
-    const innerBase = cx + side * 3;
-    const tipX = cx + side * (headRx + 2.5);
-    head.fillShadedPolygon(
-      [
-        [outerBase, headCy - 2],
-        [tipX, earTop],
-        [innerBase, headCy - headRy + 1],
-      ],
-      coat
-    );
-    // Crisp dark ear tip
-    head.fillShadedPolygon(
-      [
-        [tipX - side * 1.8, earTop + 4],
-        [tipX, earTop],
-        [tipX - side * 3.5, earTop + 3.5],
-      ],
-      sockRamp
-    );
-    if (!isBack) {
-      head.fillShadedPolygon(
-        [
-          [outerBase - side * 1.5, headCy - 3],
-          [tipX - side * 1.2, earTop + 3],
-          [innerBase + side * 1.2, headCy - headRy + 2],
-        ],
-        cream,
-        { dither: false }
-      );
-    }
-  };
-  drawFoxEar(-1);
-  drawFoxEar(1);
-
-  head.fillShadedEllipse(cx, headCy, headRx, headRy, coat);
-  if (!isBack) {
-    // Tapered cream fox cheek & muzzle mask
-    head.fillShadedEllipse(cx - 4.2, headCy + 3.2, 4.4, 3.6, cream, { dither: false });
-    head.fillShadedEllipse(cx + 4.2, headCy + 3.2, 4.4, 3.6, cream, { dither: false });
-    head.fillShadedEllipse(cx, headCy + 4.0, 3.8, 3.3, cream, { dither: false });
-    head.fillDisc(cx, headCy + 2.5, 1.1, p.nose);
-    if (f >= 2) {
-      // Forehead diamond crest
-      head.fillDisc(cx, headCy - 4, 1.3, trim.light);
-      if (f === 3) {
-        head.setPixel(cx, headCy - 6, trim.main);
-      }
-    }
-  } else {
-    // Subtle dark nape fur shadow on back of head (no bright patch)
-    head.fillRect(cx - 2, headCy + 6, 4, 1, p.bodyShadow);
-  }
-
-  return {
-    headX: cx,
-    headTopY: headCy - headRy,
-    eyeY: headCy - 2,
-    leftEyeX: cx - 5,
-    rightEyeX: cx + 3,
-    sideEyeX: cx + 3,
-    sideEyeY: headCy - 2,
-    mouthX: cx,
-    mouthY: headCy + 4,
-    cheekY: headCy + 2,
-    shoulderY,
-    backX: cx,
-    backY: torsoCy,
-    tailX: cx - 8,
-    tailY: torsoCy + 4,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 2. CAT (고양이): Compact perky ears, crisp whiskers, bell collar, thin S-tail
-// ---------------------------------------------------------------------------
-function drawCat(ctx: DrawCtx): DirectionalAnchors {
-  const { formStage: f, view, palette: p, motion, behindBody, torso, head, frontOver } = ctx;
-  const coat = bodyRamp(p);
-  const cream = accentRamp(p);
-  const trim = trimRamp(p);
-
-  const dx = motion.bodyDx;
-  const by = motion.bodyDy;
-  const hy = motion.headDy;
-  const tdx = motion.tailDx;
-  const tdy = motion.tailDy;
-
-  const headCy = (f === 1 ? 33 : f === 2 ? 29 : 26) + hy;
-  const headRx = f === 1 ? 9.6 : f === 2 ? 10 : 10.6;
-  const headRy = f === 1 ? 7.6 : f === 2 ? 8.2 : 8.5;
-  const torsoCy = (f === 1 ? 47 : f === 2 ? 45 : 43) + by;
-  const torsoRx = f === 1 ? 6.4 : f === 2 ? 7.2 : 8.0;
-  const torsoRy = f === 1 ? 6.5 : f === 2 ? 7.8 : 8.8;
-  const footY = 58 + by;
-  const shoulderY = torsoCy - torsoRy + 2;
-
-  const drawBellCollar = (cx: number, y: number, w: number, isBackView: boolean, isSide: boolean) => {
-    const target = frontOver;
-    target.fillRect(cx - Math.round(w), y, Math.round(w * 2), 2, trim.main);
-    target.fillRect(cx - Math.round(w), y, Math.round(w * 2), 1, trim.shadow);
-    if (!isBackView) {
-      const bellX = isSide ? cx + Math.round(w) - 1 : cx;
-      target.fillDisc(bellX, y + 2, 1.5, GOLD_RAMP.main);
-      target.setPixel(bellX - 1, y + 1, GOLD_RAMP.light);
-      if (f >= 2) {
-        target.setPixel(bellX - 2, y + 2, trim.light);
-        target.setPixel(bellX + 2, y + 2, trim.light);
-      }
-    } else {
-      // Neat collar bow/clasp at nape
-      target.fillRect(cx - 2, y + 1, 4, 2, trim.light);
-    }
-  };
-
-  if (view === "side") {
-    const bx = 30 + dx;
-    const hx = 33 + dx;
-
-    // Slender high-curled cat S-tail (opposite of fox's huge bush)
-    const drawCatTail = (offY: number, tipX: number) => {
-      behindBody.drawThickCurve(
-        [
-          [bx - 4, torsoCy + 3],
-          [bx - 13, torsoCy - 1 + offY + tdy],
-          [bx - 14 + tdx, headCy - 2 + offY + tdy],
-          [tipX + tdx, headCy - 6 + offY + tdy],
-        ],
-        2.1,
-        1.5,
-        coat,
-        { tipColor: f >= 2 ? p.trimLight : p.accentLight, tipFrom: 0.82 }
-      );
-    };
-    drawCatTail(0, bx - 10);
-    if (f === 3) drawCatTail(4, bx - 15);
-
-    drawPawLegsSide(torso, behindBody, bx, torsoCy + torsoRy - 2, footY, 2.0, coat, p.accentLight, motion.legStride);
-    torso.fillShadedEllipse(bx, torsoCy, torsoRx + 0.6, torsoRy, coat);
-    torso.fillShadedEllipse(bx + torsoRx - 1.5, torsoCy + 1, 2.8, torsoRy * 0.68, cream, { dither: false });
-
-    // Round cat head + short blunt cute cat muzzle
-    head.fillShadedEllipse(hx, headCy, headRx - 0.6, headRy, coat);
-    head.fillShadedEllipse(hx + 6.5, headCy + 2.5, 3.5, 2.7, coat, { dither: false });
-    head.fillShadedEllipse(hx + 7.5, headCy + 3.2, 2.5, 1.9, cream, { dither: false });
-    head.setPixel(hx + 9, headCy + 1, FIXED_SWATCHES.ribbonLight);
-    // Compact cat ear
-    const earTop = headCy - headRy - 5;
-    head.fillShadedPolygon(
-      [
-        [hx - 4, headCy - 3],
-        [hx - 3, earTop],
-        [hx + 2, headCy - headRy + 2],
-      ],
-      coat
-    );
-    head.fillDisc(hx - 2, earTop + 3, 1.0, FIXED_SWATCHES.ribbonLight);
-    // Subtle whisker dots/tips extending cleanly from cheek
-    head.drawLine(hx + 7, headCy + 2, hx + 11, headCy + 1, p.bodyDeep);
-    head.drawLine(hx + 7, headCy + 4, hx + 11, headCy + 5, p.bodyDeep);
-
-    drawBellCollar(hx - 1, shoulderY, 4.5, false, true);
-
-    return {
-      headX: hx,
-      headTopY: headCy - headRy,
-      eyeY: headCy - 1,
-      leftEyeX: hx - 3,
-      rightEyeX: hx + 2,
-      sideEyeX: hx + 2,
-      sideEyeY: headCy - 2,
-      mouthX: hx + 8,
-      mouthY: headCy + 4,
-      cheekY: headCy + 2,
-      shoulderY,
-      backX: bx - 4,
-      backY: torsoCy,
-      tailX: bx - 6,
-      tailY: torsoCy + 3,
-    };
-  }
-
-  // FRONT or BACK view
-  const cx = 32 + dx;
-  const isBack = view === "back";
-  const tailLayer = isBack ? frontOver : behindBody;
-
-  const drawFrontCatTail = (side: -1 | 1, tipX: number, yShift: number) => {
-    tailLayer.drawThickCurve(
-      [
-        [cx + side * (isBack ? 2 : 5), torsoCy + 4],
-        [cx + side * (isBack ? 11 : 15), torsoCy - 1 + yShift + tdy],
-        [cx + side * (isBack ? 12 : 17) + tdx, headCy + 4 + yShift + tdy],
-        [tipX + tdx, headCy - 1 + yShift + tdy],
-      ],
-      2.1,
-      1.5,
-      coat,
-      { tipColor: f >= 2 ? p.trimLight : p.accentLight, tipFrom: 0.82 }
-    );
-  };
-  drawFrontCatTail(1, cx + (isBack ? 14 : 18), 0);
-  if (f === 3) drawFrontCatTail(-1, cx - (isBack ? 14 : 18), 1);
-
-  drawPawLegsFront(torso, behindBody, cx, torsoCy + torsoRy - 2, footY, f === 1 ? 3.4 : 3.9, 2.0, coat, p.accentLight, motion.legStride, view);
-  torso.fillShadedEllipse(cx, torsoCy, torsoRx, torsoRy, coat);
-  if (!isBack) {
-    torso.fillShadedEllipse(cx, torsoCy + 0.5, torsoRx * 0.55, torsoRy * 0.72, cream, { dither: false });
-    if (f === 3) {
-      // Silky shoulder mantle
-      torso.fillShadedEllipse(cx, shoulderY + 2, torsoRx + 2.5, 3.0, cream, { dither: false });
-    }
-  }
-
-  // Compact perky equilateral cat ears (shorter/wider than fox)
-  const earTop = headCy - headRy - 5.5;
-  const drawCatEar = (side: -1 | 1) => {
-    const outerX = cx + side * (headRx - 0.5);
-    const innerX = cx + side * 3.2;
-    const tipX = cx + side * (headRx - 1.5);
-    head.fillShadedPolygon(
-      [
-        [outerX, headCy - 2],
-        [tipX, earTop],
-        [innerX, headCy - headRy + 1.5],
-      ],
-      coat
-    );
-    if (!isBack) {
-      head.fillShadedPolygon(
-        [
-          [outerX - side * 1.5, headCy - 3.5],
-          [tipX - side * 0.5, earTop + 2.5],
-          [innerX + side * 1.2, headCy - headRy + 2.5],
-        ],
-        { light: FIXED_SWATCHES.ribbonLight, main: FIXED_SWATCHES.ribbonLight, shadow: FIXED_SWATCHES.ribbonMain },
-        { dither: false }
-      );
-    }
-  };
-  drawCatEar(-1);
-  drawCatEar(1);
-
-  head.fillShadedEllipse(cx, headCy, headRx, headRy, coat);
-  if (!isBack) {
-    // Cute round muzzle pads + pink nose + crisp cat whiskers
-    head.fillShadedEllipse(cx - 2.3, headCy + 3.2, 2.6, 2.0, cream, { dither: false });
-    head.fillShadedEllipse(cx + 2.3, headCy + 3.2, 2.6, 2.0, cream, { dither: false });
-    head.setPixel(cx, headCy + 2, FIXED_SWATCHES.ribbonLight);
-    head.setPixel(cx - 1, headCy + 2, FIXED_SWATCHES.ribbonLight);
-    // Crisp cat whiskers
-    head.drawLine(cx - 11, headCy + 1, cx - 7, headCy + 2, p.outline);
-    head.drawLine(cx - 11, headCy + 4, cx - 7, headCy + 4, p.outline);
-    head.drawLine(cx + 7, headCy + 2, cx + 11, headCy + 1, p.outline);
-    head.drawLine(cx + 7, headCy + 4, cx + 11, headCy + 4, p.outline);
-
-    if (f === 2) {
-      head.fillRect(cx - 1, headCy - 6, 2, 2, trim.light);
-    } else if (f === 3) {
-      // Crescent moon emblem
-      head.fillDisc(cx, headCy - 5, 1.7, GOLD_RAMP.light);
-      head.setPixel(cx + 1, headCy - 5, p.bodyMain);
-    }
-  }
-
-  drawBellCollar(cx, shoulderY, torsoRx - 1, isBack, false);
-
-  return {
-    headX: cx,
-    headTopY: headCy - headRy,
-    eyeY: headCy - 2,
-    leftEyeX: cx - 5,
-    rightEyeX: cx + 3,
-    sideEyeX: cx + 3,
-    sideEyeY: headCy - 2,
-    mouthX: cx,
-    mouthY: headCy + 4,
-    cheekY: headCy + 2,
-    shoulderY,
-    backX: cx,
-    backY: torsoCy,
-    tailX: cx + 6,
-    tailY: torsoCy + 4,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 3. OWL (부엉이): Teardrop avian form, heart disc, hooked beak, feather wings, talons
-// ---------------------------------------------------------------------------
-function drawOwl(ctx: DrawCtx): DirectionalAnchors {
-  const { formStage: f, view, palette: p, motion, behindBody, torso, head, frontOver } = ctx;
-  const coat = bodyRamp(p);
-  const cream = accentRamp(p);
-  const trim = trimRamp(p);
-
-  const dx = motion.bodyDx;
-  const by = motion.bodyDy;
-  const hy = motion.headDy;
-  const footY = 58 + by;
-  const hop = motion.legStride !== 0 ? -1 : 0;
-
-  const headCy = (f === 1 ? 30 : f === 2 ? 26 : 23) + hy;
-  const bodyCy = (f === 1 ? 42 : f === 2 ? 40 : 38) + by;
-  const bodyRx = f === 1 ? 9.5 : f === 2 ? 11 : 12.2;
-  const bodyRy = f === 1 ? 11.5 : f === 2 ? 13 : 14.5;
-  const headRx = f === 1 ? 9.5 : f === 2 ? 10.6 : 11.5;
-  const headRy = f === 1 ? 7.6 : f === 2 ? 8.4 : 9.0;
-  const shoulderY = headCy + headRy - 2;
-
-  const drawTalons = (cx: number, spread: number, sideMode: boolean) => {
-    const drawFoot = (fx: number, lift: number) => {
-      const y = footY - 1 + lift;
-      // Short feathered ankle connecting smoothly to body
-      torso.fillRect(fx - 1, y - 5, 3, 3, p.bodyShadow);
-      torso.fillRect(fx - 1, y - 2, 2, 2, GOLD_RAMP.main);
-      torso.setPixel(fx - 2, y, GOLD_RAMP.light);
-      torso.setPixel(fx, y, GOLD_RAMP.main);
-      torso.setPixel(fx + 2, y, GOLD_RAMP.shadow);
-      if (sideMode) torso.setPixel(fx + 3, y, GOLD_RAMP.main);
-    };
-    drawFoot(cx - spread, motion.legStride === 1 ? -2 : 0);
-    drawFoot(cx + spread, motion.legStride === -1 ? -2 : 0);
-  };
-
-  if (view === "side") {
-    const bx = 30 + dx;
-    const hx = 32 + dx;
-
-    drawTalons(bx + 1, 2, true);
-
-    // Short fanned bird tail feathers sticking out bottom-left
-    behindBody.fillShadedPolygon(
-      [
-        [bx - 5, bodyCy + bodyRy - 4],
-        [bx - 13, bodyCy + bodyRy + 2],
-        [bx - 10, bodyCy + bodyRy - 7],
-      ],
-      coat
-    );
-
-    // Plump teardrop owl body + head
-    torso.fillShadedEllipse(bx, bodyCy, bodyRx - 1, bodyRy, coat);
-    torso.fillShadedEllipse(bx + 4, bodyCy + 1, bodyRx * 0.5, bodyRy * 0.72, cream, { dither: false });
-    head.fillShadedEllipse(hx, headCy, headRx - 1, headRy, coat);
-    head.fillShadedEllipse(hx + 3, headCy + 0.5, 4.5, 5.2, cream, { dither: false });
-
-    // Sharp golden hooked beak protruding right
-    head.fillShadedPolygon(
-      [
-        [hx + 6, headCy - 1],
-        [hx + 12, headCy + 1],
-        [hx + 8, headCy + 4],
-      ],
-      GOLD_RAMP
-    );
-
-    // Horned-owl ear plume (natural feathered tone with trim highlight)
-    const plumeH = f === 1 ? 5 : f === 2 ? 8 : 10;
-    head.fillShadedPolygon(
-      [
-        [hx - 2, headCy - headRy + 3],
-        [hx - 7, headCy - headRy - plumeH],
-        [hx + 2, headCy - headRy + 1],
-      ],
-      coat
-    );
-    if (f >= 2) {
-      head.fillDisc(hx - 6, headCy - headRy - plumeH + 2, 1.0, trim.light);
-    }
-
-    // Sculpted layered side wing in foreground
-    const wingSpread = f === 3 ? 3 : 1;
-    frontOver.fillShadedEllipse(bx - 2 - wingSpread, bodyCy + 1 + hop, 5.2 + wingSpread, bodyRy * 0.72, coat);
-    frontOver.drawLine(bx - 5, bodyCy - 2, bx - 1, bodyCy + 3, p.bodyDeep);
-    if (f >= 2) {
-      frontOver.drawLine(bx - 6, bodyCy + 2, bx - 2, bodyCy + 6, trim.light);
-    }
-
-    return {
-      headX: hx,
-      headTopY: headCy - headRy,
-      eyeY: headCy - 1,
-      leftEyeX: hx - 3,
-      rightEyeX: hx + 2,
-      sideEyeX: hx + 2,
-      sideEyeY: headCy - 2,
-      mouthX: hx + 9,
-      mouthY: headCy + 4,
-      cheekY: headCy + 2,
-      shoulderY,
-      backX: bx - 4,
-      backY: bodyCy,
-      tailX: bx - 9,
-      tailY: bodyCy + bodyRy - 3,
-    };
-  }
-
-  const cx = 32 + dx;
-  const isBack = view === "back";
-
-  drawTalons(cx, f === 1 ? 4 : 5, false);
-
-  if (isBack) {
-    // Short feathered fan tail at bottom back
-    frontOver.fillShadedPolygon(
-      [
-        [cx - 4, bodyCy + bodyRy - 4],
-        [cx + 4, bodyCy + bodyRy - 4],
-        [cx + 6, bodyCy + bodyRy + 2],
-        [cx - 6, bodyCy + bodyRy + 2],
-      ],
-      coat
-    );
-  }
-
-  // Sculpted side wings flanking torso (tucked smoothly from shoulders)
-  const wingSpread = f === 1 ? 0 : f === 2 ? 2.2 : 4.2;
-  const wingLayer = isBack ? frontOver : behindBody;
-  for (const side of [-1, 1] as const) {
-    wingLayer.fillShadedEllipse(
-      cx + side * (bodyRx - 2 + wingSpread * 0.55),
-      bodyCy + 0.5 + hop,
-      4.2 + wingSpread * 0.45,
-      bodyRy * 0.72,
-      coat
-    );
-    if (f >= 2) {
-      wingLayer.setPixel(cx + side * (bodyRx + wingSpread - 1), bodyCy + 2, trim.light);
-    }
-  }
-
-  // Round avian torso
-  torso.fillShadedEllipse(cx, bodyCy, bodyRx, bodyRy, coat);
-  if (!isBack) {
-    torso.fillShadedEllipse(cx, bodyCy + 1, bodyRx * 0.66, bodyRy * 0.72, cream, { dither: false });
-    // Scalloped chest feather markings
-    for (const [fx, fy] of [
-      [cx - 3, bodyCy - 1],
-      [cx + 2, bodyCy - 1],
-      [cx - 1, bodyCy + 3],
-      [cx + 3, bodyCy + 3],
-    ]) {
-      torso.setPixel(fx, fy, p.accentShadow);
-      torso.setPixel(fx + 1, fy + 1, p.accentShadow);
-      torso.setPixel(fx + 2, fy, p.accentShadow);
-    }
-  } else {
-    // Layered back plumage chevrons
-    torso.drawLine(cx - 4, bodyCy - 3, cx, bodyCy, p.bodyDeep);
-    torso.drawLine(cx + 4, bodyCy - 3, cx, bodyCy, p.bodyDeep);
-    torso.drawLine(cx - 4, bodyCy + 2, cx, bodyCy + 5, p.bodyDeep);
-    torso.drawLine(cx + 4, bodyCy + 2, cx, bodyCy + 5, p.bodyDeep);
-  }
-
-  // Horned owl ear tufts + V-brow crest (feathered coat tones + trim tips)
-  const tuftH = f === 1 ? 5.5 : f === 2 ? 8.5 : 10.5;
-  for (const side of [-1, 1] as const) {
-    head.fillShadedPolygon(
-      [
-        [cx + side * 2, headCy - headRy + 3],
-        [cx + side * (headRx + 2.5), headCy - headRy - tuftH],
-        [cx + side * (headRx - 1), headCy - 2],
-      ],
-      coat
-    );
-    if (f >= 2) {
-      head.fillDisc(
-        cx + side * (headRx + 1.5),
-        headCy - headRy - tuftH + 2,
-        1.1,
-        trim.light
-      );
-    }
-  }
-
-  // Head + heart-shaped facial disc + sharp hooked beak
-  head.fillShadedEllipse(cx, headCy, headRx, headRy, coat);
-  if (!isBack) {
-    head.fillShadedEllipse(cx - 3.6, headCy, 4.4, 4.8, cream, { dither: false });
-    head.fillShadedEllipse(cx + 3.6, headCy, 4.4, 4.8, cream, { dither: false });
-    // Hooked golden beak centered between eyes
-    head.fillShadedPolygon(
-      [
-        [cx - 2, headCy + 1],
-        [cx + 2, headCy + 1],
-        [cx, headCy + 5],
-      ],
-      GOLD_RAMP
-    );
-    if (f === 3) {
-      head.fillDisc(cx, headCy - 5, 1.3, trim.light);
-    }
-  }
-
-  return {
-    headX: cx,
-    headTopY: headCy - headRy,
-    eyeY: headCy - 2,
-    leftEyeX: cx - 5,
-    rightEyeX: cx + 3,
-    sideEyeX: cx + 2,
-    sideEyeY: headCy - 2,
-    mouthX: cx,
-    mouthY: headCy + 5,
-    cheekY: headCy + 2,
-    shoulderY,
-    backX: cx,
-    backY: bodyCy,
-    tailX: cx,
-    tailY: bodyCy + bodyRy - 2,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 4. DRAGON (드래곤): Swept horns, snout, scalloped bat wings, ribbed belly, spiked tail
-// ---------------------------------------------------------------------------
-function drawDragon(ctx: DrawCtx): DirectionalAnchors {
-  const { formStage: f, view, palette: p, motion, behindBody, torso, head, frontOver } = ctx;
-  const coat = bodyRamp(p);
-  const cream = accentRamp(p);
-  const trim = trimRamp(p);
-
-  const dx = motion.bodyDx;
-  const by = motion.bodyDy;
-  const hy = motion.headDy;
-  const tdx = motion.tailDx;
-  const tdy = motion.tailDy;
-
-  const headCy = (f === 1 ? 31 : f === 2 ? 27 : 24) + hy;
-  const headRx = f === 1 ? 8.8 : f === 2 ? 9.5 : 10.2;
-  const headRy = f === 1 ? 7.2 : f === 2 ? 7.8 : 8.2;
-  const torsoCy = (f === 1 ? 45 : f === 2 ? 43 : 41) + by;
-  const torsoRx = f === 1 ? 7.0 : f === 2 ? 7.8 : 8.6;
-  const torsoRy = f === 1 ? 7.0 : f === 2 ? 8.2 : 9.2;
-  const footY = 58 + by;
-  const shoulderY = torsoCy - torsoRy + 2;
-
-  const drawBatWing = (
-    layer: PixelGrid,
-    ax: number,
-    ay: number,
-    dir: -1 | 1,
-    spanW: number,
-    spanH: number
-  ) => {
-    const hop = motion.legStride !== 0 ? -1 : 0;
-    // Scalloped bat membrane
-    layer.fillShadedPolygon(
-      [
-        [ax, ay + 1 + hop],
-        [ax + dir * spanW, ay - spanH + hop],
-        [ax + dir * (spanW * 0.88), ay + 2 + hop],
-        [ax + dir * (spanW * 0.55), ay + 1 + hop],
-        [ax + dir * (spanW * 0.4), ay + 5 + hop],
-      ],
-      trim
-    );
-    // Upper bone spar
-    layer.drawLine(ax, ay + hop, ax + dir * spanW, ay - spanH + hop, p.bodyDeep);
-    layer.drawLine(ax, ay + 1 + hop, ax + dir * spanW, ay - spanH + 1 + hop, p.bodyMain);
-  };
-
-  if (view === "side") {
-    const bx = 29 + dx;
-    const hx = 33 + dx;
-    const wingW = f === 1 ? 9 : f === 2 ? 12 : 15;
-    const wingH = f === 1 ? 7 : f === 2 ? 10 : 12;
-
-    // Far bat wing + spiked dragon tail curving left
-    drawBatWing(behindBody, bx - 3, shoulderY + 1, -1, wingW, wingH);
-    behindBody.drawThickCurve(
-      [
-        [bx - 4, torsoCy + 4],
-        [bx - 13, torsoCy + 5 + tdy],
-        [bx - 18 + tdx, torsoCy - 2 + tdy],
-      ],
-      3.4,
-      1.3,
-      coat,
-      { tipColor: trim.light, tipFrom: 0.8 }
-    );
-    // Dorsal tail spikes
-    behindBody.fillDisc(bx - 12, torsoCy + 1 + tdy, 1.1, trim.main);
-    behindBody.fillDisc(bx - 16 + tdx, torsoCy - 2 + tdy, 1.1, trim.light);
-
-    // Legs & torso with horizontally ribbed belly plates
-    drawPawLegsSide(torso, behindBody, bx, torsoCy + torsoRy - 2, footY, 2.5, coat, p.accentLight, motion.legStride);
-    torso.fillShadedEllipse(bx, torsoCy, torsoRx + 0.8, torsoRy, coat);
-    torso.fillShadedEllipse(bx + torsoRx - 1.5, torsoCy + 1, 3.3, torsoRy * 0.72, cream, { dither: false });
-    for (let ry = torsoCy - 3; ry <= torsoCy + 5; ry += 3) {
-      torso.drawLine(bx + 3, ry, bx + torsoRx + 0.5, ry, p.accentShadow);
-    }
-
-    // Near smaller wing/shoulder plate + dorsal spines
-    if (f >= 2) {
-      frontOver.fillShadedPolygon(
-        [
-          [bx - 5, headCy + 2],
-          [bx - 8, headCy + 4],
-          [bx - 5, headCy + 6],
-        ],
-        trim
-      );
-    }
-
-    // Sculpted dragon head + unmistakable long reptilian snout + swept curved horns
-    head.fillShadedEllipse(hx, headCy, headRx - 0.5, headRy, coat);
-    head.fillShadedPolygon(
-      [
-        [hx + 3, headCy - 3],
-        [hx + 13, headCy - 1],
-        [hx + 13, headCy + 4],
-        [hx + 3, headCy + 5],
-      ],
-      coat
-    );
-    head.fillRect(hx + 6, headCy + 3, 6, 2, cream.main);
-    head.setPixel(hx + 11, headCy, p.outline); // dragon nostril
-
-    // Swept-back curved ivory/gold horn
-    const hornTipX = hx - (f === 1 ? 7 : f === 2 ? 10 : 12);
-    const hornTipY = headCy - headRy - (f === 1 ? 6 : f === 2 ? 9 : 11);
-    head.drawThickCurve(
-      [
-        [hx - 2, headCy - headRy + 3],
-        [hx - 5, headCy - headRy - 2],
-        [hornTipX, hornTipY],
-      ],
-      2.2,
-      0.9,
-      { light: p.accentLight, main: p.accentMain, shadow: p.trimShadow }
-    );
-
-    return {
-      headX: hx,
-      headTopY: headCy - headRy,
-      eyeY: headCy - 2,
-      leftEyeX: hx - 3,
-      rightEyeX: hx + 2,
-      sideEyeX: hx + 2,
-      sideEyeY: headCy - 2,
-      mouthX: hx + 10,
-      mouthY: headCy + 4,
-      cheekY: headCy + 2,
-      shoulderY,
-      backX: bx - 4,
-      backY: torsoCy,
-      tailX: bx - 7,
-      tailY: torsoCy + 4,
-    };
-  }
-
-  // FRONT or BACK
-  const cx = 32 + dx;
-  const isBack = view === "back";
-  const wingW = f === 1 ? 10 : f === 2 ? 12.5 : 15.5;
-  const wingH = f === 1 ? 8 : f === 2 ? 10.5 : 13;
-  const wingLayer = isBack ? frontOver : behindBody;
-
-  drawBatWing(wingLayer, cx - 4, shoulderY + 1, -1, wingW, wingH);
-  drawBatWing(wingLayer, cx + 4, shoulderY + 1, 1, wingW, wingH);
-
-  // Thick spiked dragon tail
-  const tailLayer = isBack ? frontOver : behindBody;
-  tailLayer.drawThickCurve(
+  const dir = fr.side || fr.q ? -1 : 1;
+  const sx = fr.bx + dir * fr.bodyRx * (fr.q ? 0.52 : 0.55);
+  const reach = fr.q ? o.reach * 0.85 : o.reach;
+  const sy = fr.bodyCy + 3;
+  ctx.behindBody.drawThickCurve(
     [
-      [cx + (isBack ? 0 : -4), torsoCy + 4],
-      [cx - (isBack ? 8 : 13), torsoCy + 6 + tdy],
-      [cx - (isBack ? 14 : 18) + tdx, torsoCy - 2 + tdy],
+      [sx, sy],
+      [sx + dir * (reach + fan * 2) + m.tailDx * dir, sy - o.lift * 0.35 + fan * 3],
+      [sx + dir * (reach - curl + fan * 3) + m.tailDx * dir, sy - o.lift + fan * 5 + m.tailDy],
     ],
-    3.2,
+    o.r0,
+    o.r1,
+    o.ramp,
+    tipOpts
+  );
+}
+
+function sparkle(layer: PixelGrid, x: number, y: number, c: Rgba): void {
+  layer.setPixel(x, y, c);
+  layer.setPixel(x - 1, y, c);
+  layer.setPixel(x + 1, y, c);
+  layer.setPixel(x, y - 1, c);
+  layer.setPixel(x, y + 1, c);
+}
+
+// ---------------------------------------------------------------------------
+// Face toolkit: stamps painted on the left and mirrored to the right
+// ---------------------------------------------------------------------------
+function paint(layer: PixelGrid, x0: number, y0: number, rows: readonly string[], pal: Palette, mirrorCx?: number): void {
+  rows.forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      const c = pal[row[dx]];
+      if (!c) continue;
+      layer.setPixel(x0 + dx, y0 + dy, c);
+      if (mirrorCx !== undefined) layer.setPixel(2 * mirrorCx - (x0 + dx), y0 + dy, c);
+    }
+  });
+}
+
+const flipRows = (rows: readonly string[]) => rows.map((r) => r.split("").reverse().join(""));
+
+interface FaceSpec {
+  eye: readonly string[]; // the LEFT eye as it appears on screen
+  spread: number; // px from the centre column to the inner edge of each eye
+  eyeDy?: number;
+  cheek?: readonly string[];
+  cheekDx?: number; // shift from the eye's outer edge (negative = outward)
+  cheekDy?: number; // rows below the eye top
+  mouth: readonly string[]; // centred on the centre column
+  mouthDy?: number; // rows below the eye top
+  openMouth?: readonly string[];
+  /** side view: is there a muzzle poking out? then nose/mouth go on its tip */
+  muzzle?: boolean;
+  sideMouth?: readonly string[];
+  extras?: (cx: number, eyeTop: number, leftX: number) => void;
+}
+
+const HAPPY_EYE = [".K.", "K.K"] as const;
+
+function facePalette(ctx: DrawCtx, more: Palette = {}): Palette {
+  const p = ctx.palette;
+  return {
+    E: p.eyeMain,
+    G: p.eyeWhite,
+    W: [255, 255, 255, 255],
+    K: p.outline,
+    P: p.blush,
+    N: p.nose,
+    T: p.trimMain,
+    S: p.trimShadow,
+    A: p.accentMain,
+    L: p.accentLight,
+    D: p.bodyDeep,
+    R: [243, 139, 156, 255],
+    ...more,
+  };
+}
+
+function drawFace(ctx: DrawCtx, fr: Frame, spec: FaceSpec, pal: Palette): DirectionalAnchors {
+  const m = ctx.motion;
+  const cx = Math.round(fr.hx);
+  const eyeTop = Math.round(fr.headCy + 1) + (spec.eyeDy ?? 0);
+  const w = spec.eye[0].length;
+  const h = spec.eye.length;
+  const leftX = cx - spec.spread - w + 1;
+  const closed = m.eyeMode === "rest" || m.eyeMode === "blink";
+  const happy = m.eyeMode === "happy";
+  const eyeRows = closed
+    ? [...Array(h - 1).fill(""), "K".repeat(Math.max(2, w))]
+    : happy
+      ? [...Array(Math.max(0, h - 2)).fill(""), ...HAPPY_EYE]
+      : spec.eye;
+  const mouthRows = m.mouthMode === "open" ? spec.openMouth ?? [".K.", "KRK", ".K."] : spec.mouth;
+  const mouthY = eyeTop + (spec.mouthDy ?? h + 2);
+  const sideEyeX = Math.round(fr.hx + fr.headRx * 0.42) - Math.floor(w / 2);
+
+  let outLeftEyeX = leftX;
+  let outRightEyeX = cx + spec.spread;
+  let outMouthX = cx;
+
+  if (fr.side) {
+    const rows = flipRows(eyeRows);
+    paint(ctx.head, sideEyeX, eyeTop, rows, pal);
+    if (spec.cheek) paint(ctx.head, sideEyeX - 2, eyeTop + (spec.cheekDy ?? h + 1), spec.cheek, pal);
+    const sm = spec.sideMouth ?? ["K.", ".K"];
+    if (spec.muzzle) {
+      const tipX = Math.round(fr.hx + fr.headRx + 1.6);
+      const tipY = Math.round(fr.headCy + 2.6);
+      if (pal.N) ctx.head.setPixel(tipX, tipY, pal.N);
+      paint(ctx.head, tipX - sm[0].length, tipY + 2, m.mouthMode === "open" ? ["KR", ".R"] : sm, pal);
+    } else {
+      paint(ctx.head, Math.round(fr.hx + fr.headRx * 0.78), mouthY, m.mouthMode === "open" ? ["KR", ".R"] : sm, pal);
+    }
+  } else if (!fr.isBack && fr.q) {
+    // 3/4: features slide ~2 px toward the turn side; far eye foreshortens 1 col (keep happy arc 3px intact)
+    const qx = cx + 2;
+    const qLeftX = qx - spec.spread - w + 1;
+    const happyShift = happy ? Math.floor((w - 3) / 2) : 0;
+    paint(ctx.head, qLeftX + happyShift, eyeTop, eyeRows, pal);
+    const farRows = happy ? eyeRows : flipRows(eyeRows).map((r) => r.slice(0, Math.max(1, r.length - 1)));
+    const qRightX = qx + spec.spread - 1 + happyShift;
+    paint(ctx.head, qRightX, eyeTop, farRows, pal);
+    if (spec.cheek) {
+      const cw = spec.cheek[0].length;
+      paint(ctx.head, qLeftX - cw + 1 + (spec.cheekDx ?? 0), eyeTop + (spec.cheekDy ?? h + 1), spec.cheek, pal);
+    }
+    paint(ctx.head, qx + 1 - Math.floor(mouthRows[0].length / 2), mouthY, mouthRows, pal);
+    spec.extras?.(qx, eyeTop, qLeftX);
+    outLeftEyeX = qLeftX;
+    outRightEyeX = qx + spec.spread - 1;
+    outMouthX = qx + 1;
+  } else if (!fr.isBack) {
+    paint(ctx.head, happy ? leftX + Math.floor((w - 3) / 2) : leftX, eyeTop, eyeRows, pal, cx);
+    if (spec.cheek) {
+      const cw = spec.cheek[0].length;
+      paint(ctx.head, leftX - cw + 1 + (spec.cheekDx ?? 0), eyeTop + (spec.cheekDy ?? h + 1), spec.cheek, pal, cx);
+    }
+    paint(ctx.head, cx - Math.floor(mouthRows[0].length / 2), mouthY, mouthRows, pal);
+    spec.extras?.(cx, eyeTop, leftX);
+  }
+
+  return {
+    headX: fr.hx,
+    headTopY: fr.crown,
+    eyeY: eyeTop,
+    leftEyeX: outLeftEyeX,
+    rightEyeX: outRightEyeX,
+    sideEyeX,
+    sideEyeY: eyeTop,
+    mouthX: outMouthX,
+    mouthY,
+    cheekY: eyeTop + h + 1,
+    shoulderY: fr.bodyCy - fr.bodyRy + 2,
+    backX: fr.bx,
+    backY: fr.bodyCy,
+    tailX:
+      fr.bx +
+      (fr.side
+        ? -fr.bodyRx * 0.7
+        : fr.q
+          ? -fr.bodyRx * (fr.isBack ? 0.25 : 0.65)
+          : fr.isBack
+            ? 0
+            : fr.bodyRx * 0.7),
+    tailY: fr.bodyCy + 2,
+    customFace: true,
+  };
+}
+
+// ===========================================================================
+// SPECIES
+// ===========================================================================
+
+// 1. PANDA (판다): white, charcoal ears/limbs, droopy eye patches with sparkle eyes
+function drawPanda(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
+  const coat = bodyRamp(p);
+  const ink = accentRamp(p);
+  const leaf = trimRamp(p);
+  drawRoundEars(ctx, fr, { spread: 0.66, r: 4, ramp: ink });
+  drawHead(ctx, fr, coat, coat);
+  drawBody(ctx, fr, coat);
+  if (!fr.isBack) ctx.torso.fillSoftEllipse(fr.bx + (fr.side ? 2 : fr.q ? 1 : 0), fr.bodyCy - fr.bodyRy + 2, fr.bodyRx * 0.85, 2, ink);
+  drawLegs(ctx, fr, ink);
+  drawArms(ctx, fr, ink);
+  const ey = Math.round(fr.headCy + 1);
+  if (fr.side) {
+    ctx.head.fillSoftEllipse(fr.hx + fr.headRx * 0.42, ey + 1.6, 2.8, 2.6, ink);
+  } else if (!fr.isBack && fr.q) {
+    const qx = Math.round(fr.hx) + 2;
+    ctx.head.fillSoftEllipse(qx - 6, ey + 1.6, 3.4, 3, ink);
+    ctx.head.fillSoftEllipse(qx - 7.6, ey + 3.4, 2, 1.6, ink);
+    ctx.head.fillSoftEllipse(qx + 5.2, ey + 1.6, 2.6, 3, ink); // far patch, foreshortened
+  } else if (!fr.isBack) {
+    for (const d of [-1, 1] as const) {
+      ctx.head.fillSoftEllipse(fr.hx + d * 6, ey + 1.6, 3.4, 3, ink);
+      ctx.head.fillSoftEllipse(fr.hx + d * 7.6, ey + 3.4, 2, 1.6, ink);
+    }
+  }
+  if (fr.s >= 1 && !fr.isBack) {
+    const x = fr.side ? fr.bx + 3 : fr.bx + fr.bodyRx + 0.5;
+    ctx.frontOver.drawLine(Math.round(x), Math.round(fr.bodyCy - 8), Math.round(x), Math.round(fr.bodyCy - 1), leaf.shadow);
+    ctx.frontOver.fillSoftEllipse(x + 1.5, fr.bodyCy - 8, 2, 1.2, leaf);
+    if (fr.s === 2) ctx.frontOver.fillSoftEllipse(x - 1.5, fr.bodyCy - 6, 2, 1.1, leaf);
+  }
+  if (fr.s === 2 && !fr.side) ctx.head.fillSoftEllipse(fr.hx + fr.headRx * (fr.q ? 0.15 : 0.35), fr.crown + 1.5, 2.2, 1.3, leaf);
+  return drawFace(ctx, fr, {
+    eye: ["EE", "EG"],
+    spread: 5,
+    cheek: ["PP"],
+    cheekDx: -3,
+    cheekDy: 5,
+    mouth: [".N.", "K.K"],
+    mouthDy: 5,
+    muzzle: true,
+    sideMouth: ["K"],
+  }, facePalette(ctx, { E: [255, 255, 255, 255], G: [36, 30, 40, 255] }));
+}
+
+// 2. DEER (사슴): caramel, cream spots, sideways leaf ears, growing antlers, doe eyes
+function drawDeer(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
+  const coat = bodyRamp(p);
+  const cream = accentRamp(p);
+  const antler = trimRamp(p);
+  const ah = 3 + fr.s * 2;
+  const antlers = fr.side
+    ? ([[fr.hx - 2, ctx.head], [fr.hx + 2, ctx.behindBody]] as const)
+    : fr.q
+      ? ([[fr.hx - 4.5, ctx.head], [fr.hx + 5.5, ctx.behindBody]] as const)
+      : ([[fr.hx - 5, ctx.head], [fr.hx + 5, ctx.head]] as const);
+  for (const [ax, layer] of antlers) {
+    const dir = ax < fr.hx || fr.side ? -1 : 1;
+    const r = layer === ctx.behindBody && !fr.isBack ? farRamp(antler) : antler;
+    layer.drawThickCurve([[ax, fr.crown + 3], [ax, fr.crown - ah * 0.6], [ax + dir, fr.crown - ah]], 1.4, 1.1, r);
+    if (fr.s >= 1) layer.drawThickCurve([[ax, fr.crown - ah * 0.4], [ax + dir * 3, fr.crown - ah * 0.55]], 1.1, 0.9, r);
+    if (fr.s === 2) layer.drawThickCurve([[ax, fr.crown - ah * 0.8], [ax - dir * 2.5, fr.crown - ah - 0.5]], 1, 0.9, r);
+  }
+  const ey = fr.headCy - fr.headRy * 0.4;
+  if (fr.side) {
+    ctx.head.fillSoftEllipse(fr.hx - 6, ey, 4.4, 2.1, coat);
+    ctx.head.fillSoftEllipse(fr.hx - 7, ey, 2.4, 1, flatRamp(p.nose));
+  } else if (fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx - fr.headRx * 0.85, ey, 3.8, 2.1, coat);
+    if (!fr.isBack) ctx.head.fillSoftEllipse(fr.hx - fr.headRx * 0.88, ey, 2, 1, flatRamp(p.nose));
+    ctx.behindBody.fillSoftEllipse(fr.hx + fr.headRx * 0.92, ey + 0.3, 3.2, 1.9, fr.isBack ? coat : farRamp(coat));
+  } else {
+    for (const d of [-1, 1] as const) {
+      ctx.head.fillSoftEllipse(fr.hx + d * (fr.headRx + 0.5), ey, 4.4, 2.2, coat);
+      if (!fr.isBack) ctx.head.fillSoftEllipse(fr.hx + d * (fr.headRx + 1), ey, 2.4, 1, flatRamp(p.nose));
+    }
+  }
+  drawHead(ctx, fr, coat, cream);
+  const headSpots: Array<[number, number]> = fr.isBack
+    ? fr.q
+      ? [[-7, -5], [1, -7], [5, -2], [-3, -1]]
+      : [[-5, -6], [3, -7], [6, -2], [-2, -1]]
+    : fr.side
+      ? [[-6, -3], [-3, -7]]
+      : fr.q
+        ? [[-9, -4], [7, -6]]
+        : [[-9, -5], [8, -6]];
+  for (const [dx, dy] of headSpots) ctx.head.fillRect(Math.round(fr.hx + dx), Math.round(fr.headCy + dy), 2, 2, p.accentLight);
+  drawBody(ctx, fr, coat, cream);
+  if (!fr.side) for (const dx of fr.q ? [-7, 4] : [-6, 5]) ctx.torso.fillRect(Math.round(fr.bx + dx), Math.round(fr.bodyCy - 3), 2, 2, p.accentLight);
+  if (fr.side) ctx.torso.fillRect(Math.round(fr.bx - 4), Math.round(fr.bodyCy - 3), 2, 2, p.accentLight);
+  drawLegs(ctx, fr, flatRamp(p.bodyDeep, p.bodyDeep));
+  drawArms(ctx, fr, coat);
+  if (fr.isBack) ctx.frontOver.fillSoftEllipse(fr.bx - (fr.q ? 2.5 : 0), fr.bodyCy + 2, 2.4, 2, cream);
+  return drawFace(ctx, fr, {
+    eye: ["K...", ".EE.", "EGEE", "EEEE", ".EE."],
+    spread: 3,
+    eyeDy: -2,
+    cheek: [".PP.", "PPPP"],
+    cheekDy: 6,
+    mouth: [".NN.", "..K.", ".K.K"],
+    mouthDy: 6,
+    muzzle: true,
+    sideMouth: ["K"],
+  }, facePalette(ctx));
+}
+
+// 3. PENGUIN (펭귄): slate head + back, white face & belly, flippers, bead eyes, beak
+function drawPenguin(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx, { bw: 1.08, bh: 1.05 });
+  const coat = bodyRamp(p);
+  const white = accentRamp(p);
+  const beak = trimRamp(p);
+  if (fr.s >= 1) {
+    ctx.head.fillSoftEllipse(fr.hx - (fr.side ? 2 : fr.q ? -1 : 0), fr.crown + 0.5, 1.4, 2 + fr.s * 0.5, coat);
+    if (fr.s === 2) ctx.head.fillSoftEllipse(fr.hx + (fr.side ? -4.5 : fr.q ? 1.5 : 2.5), fr.crown + 1.5, 1.2, 1.8, coat);
+  }
+  drawHead(ctx, fr, coat);
+  if (fr.side) {
+    ctx.head.fillSoftEllipse(fr.hx + 5, fr.headCy + 2, 7, 7.5, white);
+    ctx.head.fillShadedPolygon([[fr.hx + fr.headRx - 1, fr.headCy + 1], [fr.hx + fr.headRx + 3.5, fr.headCy + 2.5], [fr.hx + fr.headRx - 1, fr.headCy + 4]], beak, { dither: false });
+  } else if (!fr.isBack && fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx - 2.2, fr.headCy + 2, 6.2, 6.8, white);
+    ctx.head.fillSoftEllipse(fr.hx + 6.2, fr.headCy + 2, 5.4, 6.4, white);
+    if (fr.s === 2) {
+      ctx.head.drawLine(Math.round(fr.hx - 4), Math.round(fr.headCy - 3), Math.round(fr.hx - 7), Math.round(fr.headCy - 5), p.trimLight);
+      ctx.head.drawLine(Math.round(fr.hx + 8), Math.round(fr.headCy - 3), Math.round(fr.hx + 10), Math.round(fr.headCy - 5), p.trimLight);
+    }
+  } else if (!fr.isBack) {
+    ctx.head.fillSoftEllipse(fr.hx - 4.5, fr.headCy + 2, 6.4, 6.8, white);
+    ctx.head.fillSoftEllipse(fr.hx + 4.5, fr.headCy + 2, 6.4, 6.8, white);
+    if (fr.s === 2) {
+      for (const d of [-1, 1] as const) ctx.head.drawLine(Math.round(fr.hx + d * 6), Math.round(fr.headCy - 3), Math.round(fr.hx + d * 9), Math.round(fr.headCy - 5), p.trimLight);
+    }
+  }
+  drawBody(ctx, fr, coat, white);
+  const lift = ctx.motion.eyeMode === "happy" ? -2 : 0;
+  if (fr.side) {
+    ctx.frontOver.fillSoftEllipse(fr.bx - 1, fr.bodyCy, 2.2, 4.8, coat);
+  } else if (fr.q) {
+    (fr.isBack ? ctx.behindBody : ctx.frontOver).fillSoftEllipse(fr.bx - fr.bodyRx + 0.5, fr.bodyCy - 1 + lift, 2.2, 4.6, coat);
+    (fr.isBack ? ctx.frontOver : ctx.behindBody).fillSoftEllipse(fr.bx + fr.bodyRx - 0.5, fr.bodyCy - 1 + lift, 1.8, 4.4, fr.isBack ? coat : farRamp(coat));
+  } else {
+    const layer = fr.isBack ? ctx.behindBody : ctx.frontOver;
+    layer.fillSoftEllipse(fr.bx - fr.bodyRx - 0.3, fr.bodyCy - 1 + lift, 2, 4.6, coat);
+    layer.fillSoftEllipse(fr.bx + fr.bodyRx + 0.3, fr.bodyCy - 1 + lift, 2, 4.6, coat);
+  }
+  const st = ctx.motion.legStride;
+  if (fr.side) {
+    ctx.behindBody.fillSoftEllipse(fr.bx - 1 - st, fr.footY - 1.2, 3.2, 1.5, farRamp(beak));
+    ctx.frontOver.fillSoftEllipse(fr.bx + 2 + st, fr.footY - 1.2, 3.2, 1.5, beak);
+  } else if (fr.q) {
+    (fr.isBack ? ctx.behindBody : ctx.frontOver).fillSoftEllipse(fr.bx - 3.5, fr.footY - 1.2 - (st === 1 ? 1 : 0), 3.2, 1.5, beak);
+    (fr.isBack ? ctx.frontOver : ctx.behindBody).fillSoftEllipse(fr.bx + 4.5, fr.footY - 1.2 - (st === -1 ? 1 : 0) - 0.4, 2.8, 1.4, fr.isBack ? beak : farRamp(beak));
+  } else {
+    ctx.frontOver.fillSoftEllipse(fr.bx - 4, fr.footY - 1.2 - (st === 1 ? 1 : 0), 3.2, 1.5, beak);
+    ctx.frontOver.fillSoftEllipse(fr.bx + 4, fr.footY - 1.2 - (st === -1 ? 1 : 0), 3.2, 1.5, beak);
+  }
+  return drawFace(ctx, fr, {
+    eye: ["E", "E"],
+    spread: 5,
+    cheek: ["PPP", "PPP"],
+    cheekDx: -1,
+    cheekDy: 3,
+    mouth: ["TTT", ".S."],
+    mouthDy: 2,
+    openMouth: ["TTT", "R.R", ".S."],
+    sideMouth: [""],
+  }, facePalette(ctx));
+}
+
+// 4. KOALA (코알라): grey, huge fluffy ears, big button nose, sleepy eyes
+function drawKoala(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
+  const coat = bodyRamp(p);
+  const fluff = accentRamp(p);
+  const leaf = trimRamp(p);
+  const earY = fr.crown + 4;
+  if (fr.side) {
+    ctx.behindBody.fillSoftEllipse(fr.hx + 2, earY - 1, 5, 4.6, farRamp(coat));
+    ctx.head.fillSoftEllipse(fr.hx - 5, earY, 5.4, 5, coat);
+    ctx.head.fillSoftEllipse(fr.hx - 5, earY + 0.5, 3, 2.8, fluff);
+  } else if (fr.q) {
+    const nearX = fr.hx - fr.headRx * 0.68;
+    const farX = fr.hx + fr.headRx * 0.92;
+    ctx.behindBody.fillSoftEllipse(farX, earY + 0.4, 4.4, 4.5, fr.isBack ? coat : farRamp(coat));
+    if (!fr.isBack) ctx.behindBody.fillSoftEllipse(farX + 0.4, earY + 0.8, 2.2, 2.4, fluff);
+    ctx.head.fillSoftEllipse(nearX, earY, 5.2, 5.0, coat);
+    if (!fr.isBack) ctx.head.fillSoftEllipse(nearX, earY + 0.5, 3.0, 2.9, fluff);
+  } else {
+    for (const d of [-1, 1] as const) {
+      const x = fr.hx + d * fr.headRx * 0.85;
+      ctx.head.fillSoftEllipse(x, earY, 5.4, 5, coat);
+      if (!fr.isBack) ctx.head.fillSoftEllipse(x, earY + 0.5, 3.2, 3, fluff);
+    }
+  }
+  drawHead(ctx, fr, coat);
+  if (fr.side) {
+    ctx.head.fillSoftEllipse(fr.hx + fr.headRx - 0.5, fr.headCy + 2.5, 2.8, 3.2, flatRamp([92, 86, 100, 255]));
+  }
+  drawBody(ctx, fr, coat, fluff);
+  drawLegs(ctx, fr, coat);
+  drawArms(ctx, fr, coat);
+  if (fr.s >= 1 && !fr.isBack) {
+    const x = fr.side ? fr.bx + 3.5 : fr.q ? fr.bx - fr.bodyRx + 0.5 : fr.bx - fr.bodyRx - 0.5;
+    ctx.frontOver.fillSoftEllipse(x, fr.bodyCy - 5, 1.4, 2.6, leaf);
+    if (fr.s === 2) ctx.frontOver.fillSoftEllipse(x + (fr.side ? 2 : -1.5), fr.bodyCy - 7.5, 1.2, 2, leaf);
+  }
+  return drawFace(ctx, fr, {
+    eye: ["KKK", ".EE"],
+    spread: 5,
+    cheek: ["PP"],
+    cheekDx: -1,
+    cheekDy: 4,
+    mouth: [".NNN.", "NNNNN", "NMNNN", ".NNN.", "..K.."],
+    mouthDy: 1,
+    openMouth: [".NNN.", "NNNNN", "NMNNN", ".NNN.", "..R.."],
+    sideMouth: ["K"],
+  }, facePalette(ctx, { N: [92, 86, 100, 255], M: [130, 124, 138, 255] }));
+}
+
+// 5. AXOLOTL (우파루파): pink, extra-wide head, coral gill fronds, tiny eyes, huge smile
+function drawAxolotl(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const m = ctx.motion;
+  const fr = makeFrame(ctx, { hw: 1.12, hh: 0.92 });
+  const coat = bodyRamp(p);
+  const belly = accentRamp(p);
+  const gill = trimRamp(p);
+  drawTail(ctx, fr, { r0: 3.2, r1: 2.2, ramp: coat, tip: gill, tipFrom: 0.8, reach: 9, lift: 3, curl: -2 });
+  const fronds = fr.s === 2 ? [-6, -2, 2, 6] : [-5, 0, 5];
+  const len = 4 + fr.s;
+  const gillAt = (layer: PixelGrid, rootX: number, d: number, ramp: ShadeRamp) => {
+    for (const dy of fronds) {
+      const ry = fr.headCy - 3 + dy * 0.7;
+      layer.drawThickCurve([[rootX, ry], [rootX + d * len * 0.7 + m.tailDx * d, ry + dy * 0.35 - 1], [rootX + d * len, ry + dy * 0.55]], 1.5, 1.2, ramp);
+    }
+  };
+  if (fr.side) {
+    gillAt(ctx.behindBody, fr.hx - fr.headRx + 5, -0.7, farRamp(gill));
+    gillAt(ctx.behindBody, fr.hx - fr.headRx + 3, -1, gill);
+  } else if (fr.q) {
+    gillAt(ctx.head, fr.hx - fr.headRx + 3, -1, gill);
+    gillAt(ctx.behindBody, fr.hx + fr.headRx - 3, 0.68, fr.isBack ? gill : farRamp(gill));
+  } else {
+    gillAt(ctx.head, fr.hx - fr.headRx + 2, -1, gill);
+    gillAt(ctx.head, fr.hx + fr.headRx - 2, 1, gill);
+  }
+  drawHead(ctx, fr, coat);
+  if (fr.s === 2) for (const [dx, dy] of [[-8, -6], [7, -7], [10, -2]] as const) ctx.head.fillRect(Math.round(fr.hx + dx * (fr.side ? -0.4 : fr.q ? 0.8 : 1)), Math.round(fr.headCy + dy), 2, 1, p.accentLight);
+  drawBody(ctx, fr, coat, belly);
+  drawLegs(ctx, fr, coat);
+  drawArms(ctx, fr, coat);
+  return drawFace(ctx, fr, {
+    eye: ["GE", "EE"],
+    spread: 7,
+    eyeDy: -1,
+    cheek: ["PP"],
+    cheekDx: 1,
+    cheekDy: 3,
+    mouth: ["K.....K", ".KKKKK."],
+    mouthDy: 3,
+    openMouth: ["K.....K", ".KRRRK.", "..KKK.."],
+    sideMouth: ["K..", ".KK"],
+  }, facePalette(ctx));
+}
+
+// 6. FOX (여우): peach, tall soft ears with dark tips, cream mask, sly eyes, big tail
+function drawFox(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
+  const coat = bodyRamp(p);
+  const cream = accentRamp(p);
+  const tail = { r0: 3, r1: 4.8 + fr.s * 0.4, ramp: coat, tip: cream, tipFrom: 0.62, reach: 9, lift: 12 + fr.s * 2, curl: 3 };
+  if (fr.s === 2) {
+    drawTail(ctx, fr, { ...tail, fan: -1, r1: 3.8 });
+    drawTail(ctx, fr, { ...tail, fan: 1, r1: 3.8 });
+  }
+  drawTail(ctx, fr, tail);
+  drawPointEars(ctx, fr, { spread: 0.56, height: 6 + fr.s, width: 0.56, ramp: coat, inner: p.accentMain, tipR: 1.5, tipColor: p.bodyDeep });
+  drawHead(ctx, fr, coat, cream);
+  if (fr.side) {
+    ctx.head.fillSoftEllipse(fr.hx + 6, fr.headCy + 6, 5, 3.4, cream);
+  } else if (!fr.isBack && fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx - 4.5, fr.headCy + 6.5, 6.2, 3.6, cream);
+    ctx.head.fillSoftEllipse(fr.hx + 7.5, fr.headCy + 6.5, 4.6, 3.4, cream);
+    if (fr.s === 2) ctx.head.fillDisc(fr.hx + 2, fr.headCy - 7, 1.1, p.trimMain);
+  } else if (!fr.isBack) {
+    ctx.head.fillSoftEllipse(fr.hx - 6.5, fr.headCy + 6.5, 6, 3.6, cream);
+    ctx.head.fillSoftEllipse(fr.hx + 6.5, fr.headCy + 6.5, 6, 3.6, cream);
+    if (fr.s === 2) ctx.head.fillDisc(fr.hx, fr.headCy - 7, 1.1, p.trimMain);
+  }
+  drawBody(ctx, fr, coat, cream);
+  drawLegs(ctx, fr, flatRamp(p.bodyDeep, p.bodyDeep));
+  drawArms(ctx, fr, coat);
+  return drawFace(ctx, fr, {
+    eye: ["K..", ".GE", ".EE"],
+    spread: 4,
+    cheek: ["PP"],
+    cheekDy: 4,
+    mouth: ["..N..", "K.K.K", ".K.K."],
+    mouthDy: 3,
+    muzzle: true,
+    sideMouth: ["K"],
+  }, facePalette(ctx));
+}
+
+// 7. CAT (고양이): milky with one ginger patch, perky ears, whiskers, "ω" mouth
+function drawCat(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
+  const coat = bodyRamp(p);
+  const patch = accentRamp(p);
+  const trim = trimRamp(p);
+  drawTail(ctx, fr, { r0: 1.9, r1: 1.8, ramp: patch, reach: 7, lift: 13 + fr.s * 2, curl: 5 });
+  drawPointEars(ctx, fr, { spread: 0.6, height: 4 + fr.s, width: 0.52, ramp: coat, inner: p.nose, tipR: 1.2 });
+  drawHead(ctx, fr, coat, coat);
+  if (fr.side) ctx.head.fillSoftEllipse(fr.hx - 5, fr.headCy - 5, 5, 4, patch);
+  else if (fr.q) ctx.head.fillSoftEllipse(fr.hx + (fr.isBack ? 2 : -5.5), fr.headCy - 6, 5.2, 4.3, patch);
+  else ctx.head.fillSoftEllipse(fr.hx + (fr.isBack ? 1 : -1) * 7, fr.headCy - 6, 5.5, 4.5, patch);
+  drawBody(ctx, fr, coat, flatRamp(p.bodyLight));
+  if (!fr.side) ctx.torso.fillSoftEllipse(fr.bx + (fr.isBack ? (fr.q ? -5 : -4) : fr.q ? 6 : 5), fr.bodyCy + 1, 3, 2.6, patch);
+  if (fr.s >= 1 && !fr.isBack) {
+    const y = Math.round(fr.bodyCy - fr.bodyRy + 4.5);
+    if (fr.side) ctx.frontOver.fillDisc(fr.bx + fr.bodyRx * 0.6, y + 1, 1.3, p.trimLight);
+    else if (fr.q) {
+      ctx.torso.fillRect(Math.round(fr.bx - 4), y, 10, 1, trim.main);
+      ctx.frontOver.fillDisc(fr.bx + 2, y + 1.5, 1.3, p.trimLight);
+    } else {
+      ctx.torso.fillRect(Math.round(fr.bx - 5), y, 10, 1, trim.main);
+      ctx.frontOver.fillDisc(fr.bx, y + 1.5, 1.3, p.trimLight);
+    }
+  }
+  if (fr.s === 2 && !fr.isBack && !fr.side) sparkle(ctx.head, Math.round(fr.hx + (fr.q ? 10 : 9)), Math.round(fr.headCy - 4), p.trimLight);
+  drawLegs(ctx, fr, coat);
+  drawArms(ctx, fr, coat);
+  return drawFace(ctx, fr, {
+    eye: ["GE", "EE", "EE"],
+    spread: 5,
+    eyeDy: -1,
+    cheek: ["PP"],
+    cheekDx: -1,
+    cheekDy: 4,
+    mouth: ["..N..", "K.K.K", ".K.K."],
+    mouthDy: 4,
+    muzzle: true,
+    sideMouth: ["K"],
+    extras: (cx, eyeTop, leftX) => {
+      if (fr.q) {
+        paint(ctx.head, leftX - 6, eyeTop + 4, ["KKK", "", "KKK"], { K: p.outline });
+        paint(ctx.head, cx + 6, eyeTop + 4, ["KK", "", "KK"], { K: p.outline });
+      } else {
+        paint(ctx.head, leftX - 6, eyeTop + 4, ["KKK", "", "KKK"], { K: p.outline }, cx);
+      }
+    },
+  }, facePalette(ctx));
+}
+
+// 8. RED PANDA (레서판다): rust, white brows & muzzle, tear marks, ringed tail
+function drawRedPanda(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
+  const coat = bodyRamp(p);
+  const white = accentRamp(p);
+  const dark = trimRamp(p);
+  const reach = 9 + fr.s;
+  const lift = 11 + fr.s;
+  drawTail(ctx, fr, { r0: 3.2, r1: 4, ramp: coat, tip: dark, tipFrom: 0.78, reach, lift, curl: 2 });
+  if (!fr.isBack) {
+    const dir = fr.side || fr.q ? -1 : 1;
+    const sx = fr.bx + dir * fr.bodyRx * (fr.q ? 0.52 : 0.55);
+    const rReach = fr.q ? reach * 0.85 : reach;
+    for (const t of [0.42, 0.64]) ctx.behindBody.fillSoftEllipse(sx + dir * rReach * t + ctx.motion.tailDx * dir, fr.bodyCy + 3 - lift * t * 0.9, 3.4, 1.1, dark);
+  }
+  drawPointEars(ctx, fr, { spread: 0.62, height: 4 + fr.s, width: 0.62, ramp: coat, inner: p.accentMain, tipR: 1.8 });
+  drawHead(ctx, fr, coat, white);
+  const ey = Math.round(fr.headCy + 1);
+  if (fr.side) {
+    ctx.head.fillSoftEllipse(fr.hx + 6, ey - 3.5, 2, 1.2, white);
+    ctx.head.fillSoftEllipse(fr.hx + 2, ey + 4, 3, 2.6, white);
+  } else if (!fr.isBack && fr.q) {
+    const qx = fr.hx + 2;
+    ctx.head.fillSoftEllipse(qx - 6, ey - 4, 2.4, 1.4, white);
+    ctx.head.fillSoftEllipse(qx + 5.0, ey - 4, 1.8, 1.3, white);
+    ctx.head.fillSoftEllipse(qx + 1, ey + 6, 4.6, 3.0, white);
+    ctx.head.fillSoftEllipse(fr.hx - fr.headRx + 2.6, ey + 3, 2.2, 2.4, white);
+    ctx.head.fillSoftEllipse(fr.hx + fr.headRx - 3.6, ey + 3, 1.8, 2.1, white);
+    ctx.head.drawLine(Math.round(qx - 7), ey + 3, Math.round(qx - 8), ey + 6, p.bodyDeep);
+    ctx.head.drawLine(Math.round(qx + 5.5), ey + 3, Math.round(qx + 6), ey + 6, p.bodyDeep);
+  } else if (!fr.isBack) {
+    ctx.head.fillSoftEllipse(fr.hx - 6, ey - 4, 2.4, 1.4, white);
+    ctx.head.fillSoftEllipse(fr.hx + 6, ey - 4, 2.4, 1.4, white);
+    ctx.head.fillSoftEllipse(fr.hx, ey + 6, 5.5, 3.2, white);
+    ctx.head.fillSoftEllipse(fr.hx - 12, ey + 3, 2.6, 2.6, white);
+    ctx.head.fillSoftEllipse(fr.hx + 12, ey + 3, 2.6, 2.6, white);
+    ctx.head.drawLine(Math.round(fr.hx - 7), ey + 3, Math.round(fr.hx - 8), ey + 6, p.bodyDeep);
+    ctx.head.drawLine(Math.round(fr.hx + 7), ey + 3, Math.round(fr.hx + 8), ey + 6, p.bodyDeep);
+  }
+  drawBody(ctx, fr, coat);
+  drawLegs(ctx, fr, dark);
+  drawArms(ctx, fr, dark);
+  if (fr.s === 2 && !fr.isBack) {
+    const fx = fr.hx + (fr.side ? -6 : fr.q ? fr.headRx * 0.48 : fr.headRx * 0.75);
+    ctx.head.fillDisc(fx, fr.crown + 4, 1.6, [255, 214, 226, 255]);
+    ctx.head.setPixel(Math.round(fx), Math.round(fr.crown + 4), p.trimLight);
+  }
+  return drawFace(ctx, fr, {
+    eye: [".EE", "EGE", "EEE", ".E."],
+    spread: 4,
+    eyeDy: -2,
+    mouth: [".N.", "K.K", ".K."],
+    mouthDy: 6,
+    openMouth: [".N.", "KRK", ".R."],
+    muzzle: true,
+    sideMouth: ["K"],
+  }, facePalette(ctx));
+}
+
+// 9. TIGER (호랑이): butter orange, soft stripes, determined brows, tiny fang
+function drawTiger(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
+  const coat = bodyRamp(p);
+  const cream = accentRamp(p);
+  const stripe = p.trimMain;
+  drawTail(ctx, fr, { r0: 2.2, r1: 2, ramp: coat, tip: flatRamp(stripe), tipFrom: 0.8, reach: 8, lift: 9 + fr.s * 2, curl: 4 });
+  drawRoundEars(ctx, fr, { spread: 0.62, r: 3.6, ramp: coat, inner: p.accentMain, innerR: 1.6 });
+  drawHead(ctx, fr, coat, cream);
+  const H = ctx.head;
+  const cx = fr.hx;
+  const top = fr.crown;
+  if (fr.isBack) {
+    for (const dy of [3, 7, 11, 15]) H.fillRect(Math.round(cx - (fr.q ? 5 : 4)), Math.round(top + dy), fr.q ? 7 : 8, 1, stripe);
+  } else if (fr.side) {
+    for (const dy of [3, 7]) H.fillRect(Math.round(cx - 5), Math.round(top + dy), 4, 1, stripe);
+    H.fillRect(Math.round(cx - fr.headRx + 1), Math.round(fr.headCy + 1), 3, 1, stripe);
+  } else if (fr.q) {
+    const qx = cx + 2;
+    const n = fr.s + 2;
+    for (let i = 0; i < n; i++) {
+      const wd = i === Math.floor(n / 2) ? 4 : 2;
+      H.fillRect(Math.round(qx - wd / 2), Math.round(top + 2 + i * 2), wd, 1, stripe);
+    }
+    H.fillRect(Math.round(cx - fr.headRx), Math.round(fr.headCy), 3, 1, stripe);
+    H.fillRect(Math.round(cx - fr.headRx + 0.5), Math.round(fr.headCy + 3), 2, 1, stripe);
+    H.fillRect(Math.round(cx + fr.headRx - 2), Math.round(fr.headCy), 2, 1, stripe);
+    H.fillRect(Math.round(cx + fr.headRx - 1.5), Math.round(fr.headCy + 3), 1, 1, stripe);
+    H.fillSoftEllipse(qx + 1, fr.headCy + 6.5, 4.8, 3.2, cream);
+  } else {
+    const n = fr.s + 2;
+    for (let i = 0; i < n; i++) {
+      const wd = i === Math.floor(n / 2) ? 4 : 2;
+      H.fillRect(Math.round(cx - wd / 2), Math.round(top + 2 + i * 2), wd, 1, stripe);
+    }
+    for (const d of [-1, 1] as const) {
+      H.fillRect(Math.round(cx + d * fr.headRx - (d === 1 ? 3 : 0)), Math.round(fr.headCy), 3, 1, stripe);
+      H.fillRect(Math.round(cx + d * (fr.headRx - 0.5) - (d === 1 ? 2 : 0)), Math.round(fr.headCy + 3), 2, 1, stripe);
+    }
+    H.fillSoftEllipse(cx, fr.headCy + 6.5, 5.5, 3.4, cream);
+  }
+  drawBody(ctx, fr, coat, cream);
+  for (const d of fr.side ? [-1] : [-1, 1]) {
+    const w1 = fr.q && d === 1 ? 2 : 3;
+    const w2 = fr.q && d === 1 ? 1 : 2;
+    ctx.torso.fillRect(Math.round(fr.bx + d * fr.bodyRx - (d === 1 ? w1 : 0)), Math.round(fr.bodyCy - 1), w1, 1, stripe);
+    ctx.torso.fillRect(Math.round(fr.bx + d * fr.bodyRx - (d === 1 ? w2 : 0)), Math.round(fr.bodyCy + 2), w2, 1, stripe);
+  }
+  drawLegs(ctx, fr, cream);
+  drawArms(ctx, fr, coat);
+  return drawFace(ctx, fr, {
+    eye: ["KK.", ".GE", ".EE"],
+    spread: 4,
+    eyeDy: -1,
+    cheek: ["PP"],
+    cheekDx: -1,
+    cheekDy: 4,
+    mouth: ["..N..", "K.K.K", ".KWK."],
+    mouthDy: 4,
+    muzzle: true,
+    sideMouth: ["K", "W"],
+  }, facePalette(ctx));
+}
+
+// 10. PUPPY (강아지): cream with caramel floppy ears + one eye patch, tongue out
+function drawPuppy(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
+  const coat = bodyRamp(p);
+  const caramel = accentRamp(p);
+  const collar = trimRamp(p);
+  drawTail(ctx, fr, { r0: 2.2, r1: 1.8, ramp: caramel, reach: 5, lift: 7, curl: 1 });
+  drawHead(ctx, fr, coat, coat);
+  const earY = fr.crown + 7 + (ctx.motion.eyeMode === "happy" ? -1 : 0);
+  if (fr.side) {
+    ctx.frontOver.fillSoftEllipse(fr.hx - 4, earY, 3.2, 5.4, caramel);
+  } else if (fr.q) {
+    ctx.frontOver.fillSoftEllipse(fr.hx - fr.headRx + 3, earY, 3.3, 5.5, caramel);
+    ctx.behindBody.fillSoftEllipse(fr.hx + fr.headRx - 0.5, earY, 2.5, 5.0, fr.isBack ? caramel : farRamp(caramel));
+    if (!fr.isBack) ctx.head.fillSoftEllipse(fr.hx + 6.4, fr.headCy + 1.5, 2.6, 3.0, caramel);
+  } else {
+    ctx.frontOver.fillSoftEllipse(fr.hx - fr.headRx + 1, earY, 3.2, 5.4, caramel);
+    ctx.frontOver.fillSoftEllipse(fr.hx + fr.headRx - 1, earY, 3.2, 5.4, caramel);
+    if (!fr.isBack) ctx.head.fillSoftEllipse(fr.hx + 6, fr.headCy + 1.5, 3.6, 3.2, caramel);
+  }
+  drawBody(ctx, fr, coat);
+  if (fr.s >= 1 && !fr.isBack) {
+    const y = Math.round(fr.bodyCy - fr.bodyRy + 4);
+    if (fr.side) ctx.torso.fillRect(Math.round(fr.bx), y, 6, 2, collar.main);
+    else if (fr.q) {
+      ctx.torso.fillRect(Math.round(fr.bx - 4.5), y, 10, 2, collar.main);
+      ctx.frontOver.fillDisc(fr.bx + 2, y + 2.5, fr.s === 2 ? 1.6 : 1.2, [255, 226, 128, 255]);
+    } else {
+      ctx.torso.fillRect(Math.round(fr.bx - 6), y, 12, 2, collar.main);
+      ctx.frontOver.fillDisc(fr.bx, y + 2.5, fr.s === 2 ? 1.6 : 1.2, [255, 226, 128, 255]);
+    }
+  }
+  drawLegs(ctx, fr, coat);
+  drawArms(ctx, fr, coat);
+  return drawFace(ctx, fr, {
+    eye: ["GEE", "EEE", ".E."],
+    spread: 4,
+    eyeDy: -1,
+    cheek: ["PP"],
+    cheekDx: -1,
+    cheekDy: 4,
+    mouth: [".NNN.", "..N..", "KK.KK", "..R..", "..R.."],
+    mouthDy: 4,
+    openMouth: [".NNN.", "..N..", "K.K.K", ".KRK.", "..R.."],
+    muzzle: true,
+    sideMouth: ["K", "R"],
+  }, facePalette(ctx));
+}
+
+// 11. SPIRIT (별정령): floating sky head over a wisp body, halo, starry eyes
+function drawSpirit(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const m = ctx.motion;
+  const fr = makeFrame(ctx, { hover: true, bw: 0.9 });
+  const coat = bodyRamp(p);
+  const glow = accentRamp(p);
+  const gold = trimRamp(p);
+  const dir = fr.side || (fr.q && !fr.isBack) ? -1 : 1;
+  const wx = fr.bx + (fr.isBack ? (fr.q ? -2 : 0) : dir * 2);
+  ctx.torso.drawThickCurve(
+    [[fr.bx, fr.bodyCy - 2], [wx + dir * 2 + m.tailDx, fr.bodyCy + fr.bodyRy], [wx + dir * 9 + m.tailDx, fr.bodyCy + fr.bodyRy - 1 + m.tailDy]],
+    fr.bodyRx * 0.95,
     1.2,
     coat,
-    { tipColor: trim.light, tipFrom: 0.78 }
+    { tipColor: p.accentMain, tipLight: p.accentLight, tipFrom: 0.75 }
   );
-  if (isBack) {
-    frontOver.fillDisc(cx, torsoCy - 3, 1.3, trim.main);
-    frontOver.fillDisc(cx, torsoCy + 1, 1.3, trim.main);
-  }
-
-  drawPawLegsFront(torso, behindBody, cx, torsoCy + torsoRy - 2, footY, f === 1 ? 4.0 : 4.6, 2.4, coat, p.accentLight, motion.legStride, view);
-  torso.fillShadedEllipse(cx, torsoCy, torsoRx, torsoRy, coat);
-  if (!isBack) {
-    torso.fillShadedEllipse(cx, torsoCy + 0.5, torsoRx * 0.62, torsoRy * 0.76, cream, { dither: false });
-    // Ribbed horizontal belly scale plates
-    for (let ry = torsoCy - 4; ry <= torsoCy + 5; ry += 3) {
-      torso.drawLine(cx - 3, ry, cx + 3, ry, p.accentShadow);
+  if (fr.s === 2 && !fr.side) {
+    for (const d of [-1, 1] as const) {
+      // 3/4: the far wing (turn side) is foreshortened
+      const k = fr.q && d === 1 ? 0.55 : 1;
+      ctx.behindBody.drawThickCurve([[fr.bx + d * fr.bodyRx * 0.6, fr.bodyCy - 3], [fr.bx + d * (fr.bodyRx + 6 * k), fr.bodyCy - 8], [fr.bx + d * (fr.bodyRx + 8 * k), fr.bodyCy - 2]], 3.2, 1.6, glow);
     }
   }
-
-  // Swept curved dragon horns
-  const hornTop = headCy - headRy - (f === 1 ? 6 : f === 2 ? 9 : 11);
-  for (const side of [-1, 1] as const) {
-    head.drawThickCurve(
-      [
-        [cx + side * 4, headCy - headRy + 3],
-        [cx + side * (headRx - 1), headCy - headRy - 2],
-        [cx + side * (headRx + (f === 3 ? 4 : 2)), hornTop],
-      ],
-      2.1,
-      0.8,
-      { light: p.accentLight, main: p.accentMain, shadow: p.trimShadow }
-    );
-    // Reptilian horned cheek fins
-    head.fillShadedPolygon(
-      [
-        [cx + side * (headRx - 1), headCy],
-        [cx + side * (headRx + 3.5), headCy + 1],
-        [cx + side * (headRx - 1), headCy + 3],
-      ],
-      coat
-    );
-  }
-
-  // Dragon head + wider angular brow/snout + tiny white fangs
-  head.fillShadedEllipse(cx, headCy, headRx, headRy, coat);
-  if (!isBack) {
-    head.fillShadedEllipse(cx, headCy + 3, headRx * 0.68, 3.6, coat, { dither: false });
-    head.fillShadedEllipse(cx, headCy + 4.4, headRx * 0.5, 2.2, cream, { dither: false });
-    // Brow ridges & distinct nostrils & cute fangs
-    head.drawLine(cx - 6, headCy - 3, cx - 3, headCy - 2, p.bodyDeep);
-    head.drawLine(cx + 3, headCy - 2, cx + 6, headCy - 3, p.bodyDeep);
-    head.setPixel(cx - 2, headCy + 2, p.outline);
-    head.setPixel(cx + 2, headCy + 2, p.outline);
-    head.setPixel(cx - 3, headCy + 5, p.accentLight);
-    head.setPixel(cx + 3, headCy + 5, p.accentLight);
-    if (f === 3) {
-      head.fillDisc(cx, headCy - 4, 1.4, trim.light);
-    }
-  }
-
-  return {
-    headX: cx,
-    headTopY: headCy - headRy,
-    eyeY: headCy - 2,
-    leftEyeX: cx - 5,
-    rightEyeX: cx + 3,
-    sideEyeX: cx + 3,
-    sideEyeY: headCy - 2,
-    mouthX: cx,
-    mouthY: headCy + 4,
-    cheekY: headCy + 2,
-    shoulderY,
-    backX: cx,
-    backY: torsoCy,
-    tailX: cx - 8,
-    tailY: torsoCy + 4,
-  };
+  drawHead(ctx, fr, coat);
+  drawArms(ctx, fr, coat);
+  const hy = Math.round(fr.crown - 3 - fr.s);
+  const hr = 5 + fr.s;
+  const hcx = fr.hx + (fr.side ? -2 : fr.q ? -0.5 : 0);
+  ctx.frontOver.fillSoftEllipse(hcx, hy, hr, 1.6, gold);
+  for (let x = Math.round(hcx - hr + 3); x <= Math.round(hcx + hr - 3); x++) ctx.frontOver.clearPixel(x, hy);
+  const a = drawFace(ctx, fr, {
+    eye: [".E.", "EGE", ".E."],
+    spread: 5,
+    eyeDy: -1,
+    cheek: ["PPP"],
+    cheekDy: 4,
+    mouth: ["K.K", ".K."],
+    mouthDy: 4,
+    openMouth: [".K.", "KRK", ".K."],
+    extras: (cx) => {
+      if (fr.s >= 1) sparkle(ctx.head, cx, Math.round(fr.headCy - 7), p.trimLight);
+    },
+  }, facePalette(ctx));
+  return { ...a, hovering: true };
 }
 
-// ---------------------------------------------------------------------------
-// 5. SHIBA (시바견): Chubby cream cheeks, maro eyebrows, crimson bandana, donut tail
-// ---------------------------------------------------------------------------
+// 12. OWL (부엉이): taupe, ear tufts, cream heart face, BIG round owl eyes, wing arms
+function drawOwl(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx, { bw: 1.05 });
+  const coat = bodyRamp(p);
+  const cream = accentRamp(p);
+  const wing: ShadeRamp = { light: p.bodyMain, main: p.bodyShadow, shadow: p.bodyDeep };
+  drawPointEars(ctx, fr, { spread: 0.7, height: 3 + fr.s * 2, width: 0.4, ramp: coat, tipR: 1 });
+  drawHead(ctx, fr, coat);
+  if (fr.side) {
+    ctx.head.fillSoftEllipse(fr.hx + 5, fr.headCy + 1.5, 5.5, 6.5, cream);
+    ctx.head.fillShadedPolygon([[fr.hx + fr.headRx - 2, fr.headCy + 2], [fr.hx + fr.headRx + 2, fr.headCy + 3.5], [fr.hx + fr.headRx - 2, fr.headCy + 5]], trimRamp(p), { dither: false });
+  } else if (!fr.isBack && fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx - 3, fr.headCy + 1.5, 5.8, 6.5, cream);
+    ctx.head.fillSoftEllipse(fr.hx + 6.2, fr.headCy + 1.5, 4.8, 6.2, cream);
+    if (fr.s === 2) ctx.head.fillDisc(fr.hx + 1.5, fr.crown + 3, 1.2, p.trimLight);
+  } else if (!fr.isBack) {
+    ctx.head.fillSoftEllipse(fr.hx - 5, fr.headCy + 1.5, 6, 6.5, cream);
+    ctx.head.fillSoftEllipse(fr.hx + 5, fr.headCy + 1.5, 6, 6.5, cream);
+    if (fr.s === 2) ctx.head.fillDisc(fr.hx, fr.crown + 3, 1.2, p.trimLight);
+  }
+  drawBody(ctx, fr, coat, cream);
+  if (!fr.isBack && !fr.side && fr.s >= 1) {
+    const y = Math.round(fr.bodyCy + 1);
+    const qShift = fr.q ? 1.5 : 0;
+    for (const dx of fr.s === 2 ? [-3, 0, 3] : [-2, 2]) paint(ctx.torso, Math.round(fr.bx + qShift + dx) - 1, y, ["K.K", ".K."], { K: p.accentShadow });
+  }
+  const lift = ctx.motion.eyeMode === "happy" ? -2 : 0;
+  if (fr.side) ctx.frontOver.fillSoftEllipse(fr.bx - 1, fr.bodyCy, 3.6, 5.2, wing);
+  else if (fr.q) {
+    (fr.isBack ? ctx.behindBody : ctx.frontOver).fillSoftEllipse(fr.bx - fr.bodyRx + 1.2, fr.bodyCy - 1 + lift, 2.8, 4.8, wing);
+    (fr.isBack ? ctx.frontOver : ctx.behindBody).fillSoftEllipse(fr.bx + fr.bodyRx - 0.8, fr.bodyCy - 1 + lift, 2.1, 4.4, fr.isBack ? wing : farRamp(wing));
+  } else {
+    ctx.frontOver.fillSoftEllipse(fr.bx - fr.bodyRx, fr.bodyCy - 1 + lift, 2.6, 4.8, wing);
+    ctx.frontOver.fillSoftEllipse(fr.bx + fr.bodyRx, fr.bodyCy - 1 + lift, 2.6, 4.8, wing);
+  }
+  drawLegs(ctx, fr, flatRamp(p.trimMain, p.trimShadow));
+  return drawFace(ctx, fr, {
+    eye: [".EE.", "EGEE", "EEEE", ".EE."],
+    spread: 2,
+    eyeDy: -1,
+    cheek: ["PP"],
+    cheekDx: -1,
+    cheekDy: 5,
+    mouth: ["TT", "S."],
+    mouthDy: 4,
+    openMouth: ["TT", "RR", "S."],
+    sideMouth: [""],
+  }, facePalette(ctx));
+}
+
+// 13. DRAGON (드래곤): mint, nub horns, peach wings, cream tummy, nostril dots + grin
+function drawDragon(ctx: DrawCtx): DirectionalAnchors {
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
+  const coat = bodyRamp(p);
+  const belly = accentRamp(p);
+  const wingR = trimRamp(p);
+  const horn = flatRamp(p.accentLight, p.accentShadow);
+  const wingH = 6 + fr.s * 2.5;
+  const wingW = 6 + fr.s * 2;
+  const wy = fr.bodyCy - fr.bodyRy + 2;
+  const wing = (layer: PixelGrid, dir: -1 | 1, ramp: ShadeRamp, rootX: number, wScale = 1) => {
+    const ww = wingW * wScale;
+    layer.fillShadedPolygon([[rootX, wy + 4], [rootX + dir * ww, wy - wingH], [rootX + dir * (ww + 2 * wScale), wy - wingH + 3], [rootX + dir * ww * 0.75, wy + 3]], ramp, { dither: false });
+    layer.fillDisc(rootX + dir * ww, wy - wingH + 1, 1.4, ramp.main);
+  };
+  const wl = fr.isBack ? ctx.frontOver : ctx.behindBody;
+  if (fr.side) {
+    wing(ctx.behindBody, -1, farRamp(wingR), fr.bx);
+    wing(ctx.frontOver, -1, wingR, fr.bx - 2);
+  } else if (fr.q) {
+    wing(wl, -1, wingR, fr.bx - fr.bodyRx * 0.45, 1);
+    wing(fr.isBack ? ctx.frontOver : ctx.behindBody, 1, fr.isBack ? wingR : farRamp(wingR), fr.bx + fr.bodyRx * 0.55, 0.58);
+  } else {
+    wing(wl, -1, wingR, fr.bx - fr.bodyRx * 0.5);
+    wing(wl, 1, wingR, fr.bx + fr.bodyRx * 0.5);
+  }
+  drawTail(ctx, fr, { r0: 3.2, r1: 1.3, ramp: coat, reach: 8 + fr.s, lift: 2, curl: -1 });
+  const hornH = 2 + fr.s;
+  if (fr.side) {
+    earShape(ctx.behindBody, [fr.hx + 1, fr.crown + 3], [fr.hx + 5, fr.crown + 3], [fr.hx + 2.5, fr.crown - hornH], farRamp(horn), undefined, 1.5);
+    earShape(ctx.head, [fr.hx - 5, fr.crown + 3], [fr.hx - 1, fr.crown + 2], [fr.hx - 4, fr.crown - hornH], horn, undefined, 1.6);
+  } else if (fr.q) {
+    const xL = fr.hx - fr.headRx * 0.34;
+    const xR = fr.hx + fr.headRx * 0.46;
+    earShape(ctx.head, [xL - 2.8, fr.crown + 3], [xL + 2.8, fr.crown + 3], [xL - 0.8, fr.crown - hornH], horn, undefined, 1.6);
+    earShape(ctx.behindBody, [xR - 2.3, fr.crown + 3], [xR + 2.3, fr.crown + 3], [xR + 0.8, fr.crown - hornH], fr.isBack ? horn : farRamp(horn), undefined, 1.4);
+  } else {
+    for (const d of [-1, 1] as const) {
+      const x = fr.hx + d * fr.headRx * 0.4;
+      earShape(ctx.head, [x - 2.8, fr.crown + 3], [x + 2.8, fr.crown + 3], [x + d * 0.8, fr.crown - hornH], horn, undefined, 1.6);
+    }
+  }
+  drawHead(ctx, fr, coat, coat);
+  if (fr.isBack) for (const dy of [-6, -2, 2]) ctx.head.fillDisc(fr.hx - (fr.q ? 2 : 0), fr.headCy + dy, 1.2, p.trimMain);
+  else if (!fr.side && fr.s >= 1) {
+    ctx.head.setPixel(Math.round(fr.hx - (fr.q ? 9 : 10)), Math.round(fr.headCy - 1), p.bodyShadow);
+    ctx.head.setPixel(Math.round(fr.hx + (fr.q ? 10 : 10)), Math.round(fr.headCy - 1), p.bodyShadow);
+  }
+  drawBody(ctx, fr, coat, belly);
+  if (!fr.isBack && !fr.side && fr.s === 2) for (const dy of [-1, 2]) ctx.torso.fillRect(Math.round(fr.bx - (fr.q ? 1.5 : 3)), Math.round(fr.bodyCy + dy), fr.q ? 5 : 6, 1, p.accentShadow);
+  drawLegs(ctx, fr, coat);
+  drawArms(ctx, fr, coat);
+  return drawFace(ctx, fr, {
+    eye: ["GEE", "EEE"],
+    spread: 4,
+    cheek: ["PP"],
+    cheekDx: -1,
+    cheekDy: 3,
+    mouth: ["N...N", ".....", "K...K", ".KKK."],
+    mouthDy: 2,
+    openMouth: ["N...N", ".....", "K...K", ".KRK.", "..K.."],
+    muzzle: true,
+    sideMouth: ["KK"],
+  }, facePalette(ctx));
+}
+
+// 14. SHIBA (시바): apricot, cream lower face + eyebrow dots, curled tail, open smile
 function drawShiba(ctx: DrawCtx): DirectionalAnchors {
-  const { formStage: f, view, palette: p, motion, behindBody, torso, head, frontOver } = ctx;
+  const p = ctx.palette;
+  const fr = makeFrame(ctx);
   const coat = bodyRamp(p);
   const cream = accentRamp(p);
-  const bandana: ShadeRamp = {
-    light: FIXED_SWATCHES.charmLight,
-    main: FIXED_SWATCHES.capMain,
-    shadow: FIXED_SWATCHES.capShadow,
-    deep: FIXED_SWATCHES.capShadow,
-  };
-
-  const dx = motion.bodyDx;
-  const by = motion.bodyDy;
-  const hy = motion.headDy;
-  const tdx = motion.tailDx;
-  const tdy = motion.tailDy;
-
-  const headCy = (f === 1 ? 33 : f === 2 ? 29 : 26) + hy;
-  const headRx = f === 1 ? 10.2 : f === 2 ? 10.8 : 11.2;
-  const headRy = f === 1 ? 8.0 : f === 2 ? 8.5 : 8.8;
-  const torsoCy = (f === 1 ? 47 : f === 2 ? 45 : 43) + by;
-  const torsoRx = f === 1 ? 7.2 : f === 2 ? 8.0 : 8.8;
-  const torsoRy = f === 1 ? 6.5 : f === 2 ? 7.8 : 8.8;
-  const footY = 58 + by;
-  const shoulderY = torsoCy - torsoRy + 2;
-
-  const drawBandana = (cx: number, y: number, w: number, isBackView: boolean, isSide: boolean) => {
-    const target = frontOver;
-    target.fillRect(cx - Math.round(w), y, Math.round(w * 2), 2, bandana.main);
-    target.fillRect(cx - Math.round(w), y, Math.round(w * 2), 1, bandana.light);
-    if (!isBackView) {
-      const knotX = isSide ? cx + Math.round(w) - 1 : cx;
-      target.fillShadedPolygon(
-        [
-          [knotX - 4, y + 1],
-          [knotX + 4, y + 1],
-          [knotX, y + (f === 3 ? 7 : 5)],
-        ],
-        bandana
-      );
-      if (f === 3) {
-        // Golden temple bell on ceremonial collar
-        target.fillDisc(knotX, y + 3, 1.8, GOLD_RAMP.main);
-        target.setPixel(knotX - 1, y + 2, GOLD_RAMP.light);
-      }
+  const scarf = trimRamp(p);
+  drawTail(ctx, fr, { r0: 2.6, r1: 2.8 + fr.s * 0.3, ramp: coat, tip: cream, tipFrom: 0.7, reach: 6, lift: 9 + fr.s, curl: 6 });
+  drawPointEars(ctx, fr, { spread: 0.62, height: 4 + fr.s, width: 0.62, ramp: coat, inner: p.accentMain, tipR: 1.7 });
+  drawHead(ctx, fr, coat, cream);
+  const ey = Math.round(fr.headCy + 1);
+  if (fr.side) {
+    ctx.head.fillSoftEllipse(fr.hx + 4, fr.headCy + 5, 6, 3.6, cream);
+    ctx.head.fillRect(Math.round(fr.hx + fr.headRx * 0.42) - 1, ey - 3, 2, 1, p.accentLight);
+  } else if (!fr.isBack && fr.q) {
+    ctx.head.fillSoftEllipse(fr.hx + 2, fr.headCy + 5.5, fr.headRx * 0.76, 4.6, cream);
+    ctx.head.fillRect(Math.round(fr.hx) - 4, ey - 3, 2, 1, p.accentLight);
+    ctx.head.fillRect(Math.round(fr.hx) + 6, ey - 3, 1, 1, p.accentLight);
+  } else if (!fr.isBack) {
+    ctx.head.fillSoftEllipse(fr.hx, fr.headCy + 5.5, fr.headRx * 0.82, 4.8, cream);
+    ctx.head.fillRect(Math.round(fr.hx) - 6, ey - 3, 2, 1, p.accentLight);
+    ctx.head.fillRect(Math.round(fr.hx) + 5, ey - 3, 2, 1, p.accentLight);
+  }
+  drawBody(ctx, fr, coat, cream);
+  if (fr.s >= 1 && !fr.isBack) {
+    const y = fr.bodyCy - fr.bodyRy + 4;
+    if (fr.side) ctx.torso.fillSoftEllipse(fr.bx + 1, y, fr.bodyRx * 0.85, 1.6, scarf);
+    else if (fr.q) {
+      ctx.torso.fillSoftEllipse(fr.bx + 1.5, y, fr.bodyRx * 0.86, 1.6, scarf);
+      ctx.frontOver.fillShadedPolygon([[fr.bx + 3.5, y + 1], [fr.bx + 7, y + 1], [fr.bx + 5, y + 5 + fr.s]], scarf, { dither: false });
     } else {
-      // Tied bandana tails at back of neck
-      target.fillRect(cx - 2, y + 1, 4, 2, bandana.shadow);
-      target.drawLine(cx - 1, y + 2, cx - 4, y + 5, bandana.main);
-      target.drawLine(cx + 1, y + 2, cx + 4, y + 5, bandana.main);
-    }
-  };
-
-  if (view === "side") {
-    const bx = 29 + dx;
-    const hx = 33 + dx;
-
-    // Tightly curled Shiba cinnamon-roll donut tail sitting high on rump!
-    behindBody.fillShadedEllipse(bx - 8 + tdx, torsoCy - 4 + tdy, f === 1 ? 4.4 : 5.0, f === 1 ? 4.4 : 5.0, coat);
-    behindBody.fillDisc(bx - 8 + tdx, torsoCy - 4 + tdy, 1.5, p.bodyDeep);
-    behindBody.fillDisc(bx - 9 + tdx, torsoCy - 5 + tdy, 1.4, p.accentLight);
-
-    drawPawLegsSide(torso, behindBody, bx, torsoCy + torsoRy - 2, footY, 2.3, coat, p.accentLight, motion.legStride);
-    torso.fillShadedEllipse(bx, torsoCy, torsoRx + 0.8, torsoRy, coat);
-    torso.fillShadedEllipse(bx + torsoRx - 1.4, torsoCy + 0.5, 3.2, torsoRy * 0.74, cream, { dither: false });
-
-    // Round chubby Shiba head + blunt rounded puppy muzzle + iconic Maro eyebrow!
-    head.fillShadedEllipse(hx, headCy, headRx - 0.5, headRy, coat);
-    head.fillShadedEllipse(hx + 7, headCy + 2.5, 4.2, 3.2, cream, { dither: false });
-    head.fillDisc(hx + 10.5, headCy + 1.5, 1.2, p.nose);
-    // Fluffy cream cheek mask on side
-    head.fillShadedEllipse(hx + 2, headCy + 3.5, 4.8, 3.4, cream, { dither: false });
-    // Iconic cream Maro eyebrow dot above eye!
-    head.fillRect(hx + 1, headCy - 5, 2, 2, p.accentLight);
-
-    // Short wide slightly forward-tilted dog ear
-    const earTop = headCy - headRy - 4.5;
-    head.fillShadedPolygon(
-      [
-        [hx - 5, headCy - 3],
-        [hx - 1, earTop],
-        [hx + 2, headCy - headRy + 2],
-      ],
-      coat
-    );
-    head.setPixel(hx - 1, earTop + 3, p.accentMain);
-
-    drawBandana(hx - 1, shoulderY, 5.5, false, true);
-
-    return {
-      headX: hx,
-      headTopY: headCy - headRy,
-      eyeY: headCy - 1,
-      leftEyeX: hx - 3,
-      rightEyeX: hx + 2,
-      sideEyeX: hx + 2,
-      sideEyeY: headCy - 2,
-      mouthX: hx + 9,
-      mouthY: headCy + 4,
-      cheekY: headCy + 2,
-      shoulderY,
-      backX: bx - 4,
-      backY: torsoCy,
-      tailX: bx - 8,
-      tailY: torsoCy - 4,
-    };
-  }
-
-  const cx = 32 + dx;
-  const isBack = view === "back";
-
-  if (isBack) {
-    // Big fluffy cinnamon-roll donut tail centered proudly on rump!
-    frontOver.fillShadedEllipse(cx + tdx, torsoCy - 3 + tdy, f === 1 ? 4.6 : 5.2, f === 1 ? 4.4 : 5.0, coat);
-    frontOver.fillDisc(cx + tdx, torsoCy - 3 + tdy, 1.5, p.bodyDeep);
-    frontOver.fillDisc(cx - 1 + tdx, torsoCy - 4 + tdy, 1.4, p.accentLight);
-  } else {
-    // Donut tail peeking happily above hip
-    behindBody.fillShadedEllipse(cx - 9 + tdx, torsoCy - 3 + tdy, 4.0, 4.0, coat);
-    behindBody.fillDisc(cx - 9 + tdx, torsoCy - 3 + tdy, 1.3, p.accentLight);
-  }
-
-  drawPawLegsFront(torso, behindBody, cx, torsoCy + torsoRy - 2, footY, f === 1 ? 3.8 : 4.3, 2.3, coat, p.accentLight, motion.legStride, view);
-  torso.fillShadedEllipse(cx, torsoCy, torsoRx, torsoRy, coat);
-  if (!isBack) {
-    torso.fillShadedEllipse(cx, torsoCy + 0.5, torsoRx * 0.65, torsoRy * 0.74, cream, { dither: false });
-    if (f >= 2) {
-      torso.fillShadedEllipse(cx, shoulderY + 1, torsoRx + 2.0, 3.2, cream, { dither: false });
+      ctx.torso.fillSoftEllipse(fr.bx, y, fr.bodyRx * 0.9, 1.6, scarf);
+      ctx.frontOver.fillShadedPolygon([[fr.bx + 2, y + 1], [fr.bx + 6, y + 1], [fr.bx + 4, y + 5 + fr.s]], scarf, { dither: false });
     }
   }
-
-  // Short sturdy triangular Shiba ears
-  const earTop = headCy - headRy - 4.5;
-  for (const side of [-1, 1] as const) {
-    head.fillShadedPolygon(
-      [
-        [cx + side * (headRx - 0.5), headCy - 3],
-        [cx + side * (headRx - 1.5), earTop],
-        [cx + side * 3.5, headCy - headRy + 2],
-      ],
-      coat
-    );
-    if (!isBack) {
-      head.fillShadedPolygon(
-        [
-          [cx + side * (headRx - 2), headCy - 4],
-          [cx + side * (headRx - 1.8), earTop + 2],
-          [cx + side * 4.5, headCy - headRy + 3],
-        ],
-        cream,
-        { dither: false }
-      );
-    }
-  }
-
-  head.fillShadedEllipse(cx, headCy, headRx, headRy, coat);
-  if (!isBack) {
-    // Chubby wide cream cheeks + snout + iconic Maro eyebrows!
-    head.fillShadedEllipse(cx - 5.2, headCy + 2.8, 4.5, 3.8, cream, { dither: false });
-    head.fillShadedEllipse(cx + 5.2, headCy + 2.8, 4.5, 3.8, cream, { dither: false });
-    head.fillShadedEllipse(cx, headCy + 3.2, 4.2, 3.6, cream, { dither: false });
-    head.fillDisc(cx, headCy + 1.8, 1.2, p.nose);
-    // Iconic cream Maro eyebrows above eyes!
-    head.fillRect(cx - 5, headCy - 5, 2, 2, p.accentLight);
-    head.fillRect(cx + 3, headCy - 5, 2, 2, p.accentLight);
-  } else {
-    // Clean coat shadow at nape on back of head
-    head.fillRect(cx - 2, headCy + 6, 4, 1, p.bodyShadow);
-  }
-
-  drawBandana(cx, shoulderY, torsoRx - 0.5, isBack, false);
-
-  return {
-    headX: cx,
-    headTopY: headCy - headRy,
-    eyeY: headCy - 2,
-    leftEyeX: cx - 5,
-    rightEyeX: cx + 3,
-    sideEyeX: cx + 3,
-    sideEyeY: headCy - 2,
-    mouthX: cx,
-    mouthY: headCy + 4,
-    cheekY: headCy + 2,
-    shoulderY,
-    backX: cx,
-    backY: torsoCy,
-    tailX: cx - 8,
-    tailY: torsoCy - 2,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 6. SPIRIT (별정령): Floating celestial wisp, halo ring, star core, flowing ribbons
-// ---------------------------------------------------------------------------
-function drawSpirit(ctx: DrawCtx): DirectionalAnchors {
-  const { formStage: f, view, palette: p, motion, behindBody, torso, head, frontOver } = ctx;
-  const coat = bodyRamp(p);
-  const aura = auraRamp(p);
-  const trim = trimRamp(p);
-
-  const dx = motion.bodyDx;
-  const by = motion.bodyDy;
-  const hy = motion.headDy;
-  const tdx = motion.tailDx;
-  const tdy = motion.tailDy;
-
-  const headCy = (f === 1 ? 30 : f === 2 ? 27 : 24) + hy;
-  const headRx = f === 1 ? 8.8 : f === 2 ? 9.6 : 10.4;
-  const headRy = f === 1 ? 8.0 : f === 2 ? 8.5 : 9.0;
-  const cloakBottom = (f === 1 ? 50 : f === 2 ? 51 : 52) + by;
-  const shoulderY = headCy + headRy - 2;
-
-  const drawHalo = (cx: number, y: number, rx: number) => {
-    behindBody.drawThickCurve(
-      [
-        [cx - rx, y],
-        [cx, y - 3.5],
-        [cx + rx, y],
-      ],
-      1.1,
-      1.1,
-      GOLD_RAMP
-    );
-    if (f === 3) {
-      behindBody.fillDisc(cx, y - 4, 1.5, GOLD_RAMP.light);
-      behindBody.fillDisc(cx - rx + 1, y - 1, 1.0, trim.light);
-      behindBody.fillDisc(cx + rx - 1, y - 1, 1.0, trim.light);
-    }
-  };
-
-  if (view === "side") {
-    const cx = 31 + dx;
-    drawHalo(cx - 1, headCy - headRy - 3, 7);
-
-    // Twin flowing celestial ribbons streaming left behind the spirit
-    behindBody.drawThickCurve(
-      [
-        [cx - 3, shoulderY + 3],
-        [cx - 13, shoulderY + 5 + tdy],
-        [cx - 20 + tdx, shoulderY + 1 + tdy],
-      ],
-      2.6,
-      0.8,
-      aura
-    );
-    if (f >= 2) {
-      behindBody.drawThickCurve(
-        [
-          [cx - 4, shoulderY + 7],
-          [cx - 12, cloakBottom - 1 + tdy],
-          [cx - 17 + tdx, cloakBottom + 3 + tdy],
-        ],
-        2.0,
-        0.7,
-        trim
-      );
-    }
-
-    // Soft curved floating ghost-wisp robe (seamless body to wavy hem)
-    const bodyMidY = (shoulderY + cloakBottom) * 0.5;
-    const bodyHalfH = Math.max(6, (cloakBottom - shoulderY) * 0.52);
-    torso.fillShadedEllipse(cx, bodyMidY, 7.6, bodyHalfH, coat);
-    torso.fillShadedEllipse(cx - 3.5, cloakBottom - 2, 3.2, 2.8, coat, { dither: false });
-    torso.fillShadedEllipse(cx + 3.5, cloakBottom - 2, 3.2, 2.8, coat, { dither: false });
-    torso.fillShadedEllipse(cx, cloakBottom - 1, 3.6, 3.0, aura, { dither: false });
-    // Pointed backward-sweeping star hood wisp + curved ear wisp
-    head.fillShadedEllipse(cx, headCy, headRx, headRy, coat);
-    head.fillShadedPolygon(
-      [
-        [cx - 4, headCy - headRy + 2],
-        [cx - 14, headCy - headRy - 4],
-        [cx - 5, headCy - 1],
-      ],
-      aura
-    );
-
-    // Luminous inner star core crystal peeking on chest
-    frontOver.fillDisc(cx + 5, shoulderY + 4, 2.3, GOLD_RAMP.light);
-    frontOver.setPixel(cx + 5, shoulderY + 4, p.accentLight);
-
-    if (f >= 2) {
-      // Orbiting star mote
-      frontOver.fillDisc(cx - 10, headCy + 2, 1.8, GOLD_RAMP.main);
-      frontOver.setPixel(cx - 10, headCy + 2, GOLD_RAMP.light);
-    }
-
-    return {
-      headX: cx,
-      headTopY: headCy - headRy,
-      eyeY: headCy - 1,
-      leftEyeX: cx - 3,
-      rightEyeX: cx + 2,
-      sideEyeX: cx + 3,
-      sideEyeY: headCy - 2,
-      mouthX: cx + 6,
-      mouthY: headCy + 3,
-      cheekY: headCy + 2,
-      shoulderY,
-      backX: cx - 3,
-      backY: shoulderY + 4,
-      tailX: cx - 8,
-      tailY: cloakBottom,
-      hovering: true,
-    };
-  }
-
-  // FRONT or BACK
-  const cx = 32 + dx;
-  const isBack = view === "back";
-  drawHalo(cx, headCy - headRy - 3, f === 3 ? 9.5 : 7.5);
-
-  // Flowing twin celestial ribbons flanking lower cloak
-  const ribbonLayer = isBack ? frontOver : behindBody;
-  for (const side of [-1, 1] as const) {
-    ribbonLayer.drawThickCurve(
-      [
-        [cx + side * 6, shoulderY + 3],
-        [cx + side * (f === 3 ? 16 : 13), shoulderY + 6 + tdy],
-        [cx + side * (f === 3 ? 19 : 15) + tdx, cloakBottom + 1 + tdy],
-      ],
-      2.6,
-      0.8,
-      aura
-    );
-  }
-
-  // Soft rounded bell-wisp cloak with seamless body and scalloped floating hem
-  const bodyMidY = (shoulderY + cloakBottom) * 0.5;
-  const bodyHalfH = Math.max(6.5, (cloakBottom - shoulderY) * 0.54);
-  torso.fillShadedEllipse(cx, bodyMidY, f === 1 ? 8.0 : f === 2 ? 8.8 : 9.6, bodyHalfH, coat);
-  torso.fillShadedEllipse(cx - 4.5, cloakBottom - 2, 3.4, 2.8, coat, { dither: false });
-  torso.fillShadedEllipse(cx + 4.5, cloakBottom - 2, 3.4, 2.8, coat, { dither: false });
-  torso.fillShadedEllipse(cx, cloakBottom - 1, 3.8, 3.2, coat, { dither: false });
-  torso.fillShadedEllipse(cx, bodyMidY - 0.5, 5.0, bodyHalfH * 0.68, aura, { dither: false });
-
-  // Soft curved star-ear wisps atop head
-  for (const side of [-1, 1] as const) {
-    head.fillShadedPolygon(
-      [
-        [cx + side * (headRx - 1), headCy - 2],
-        [cx + side * (headRx + 4), headCy - headRy - (f === 1 ? 5 : 7)],
-        [cx + side * 3, headCy - headRy + 2],
-      ],
-      coat
-    );
-  }
-
-  head.fillShadedEllipse(cx, headCy, headRx, headRy, coat);
-
-  if (!isBack) {
-    // Glowing 4-point star crystal core on chest
-    torso.fillDisc(cx, shoulderY + 4, 2.3, GOLD_RAMP.main);
-    torso.drawLine(cx, shoulderY + 1, cx, shoulderY + 7, GOLD_RAMP.light);
-    torso.drawLine(cx - 3, shoulderY + 4, cx + 3, shoulderY + 4, GOLD_RAMP.light);
-    if (f >= 2) {
-      head.fillDisc(cx, headCy - 5, 1.3, GOLD_RAMP.light);
-    }
-  } else {
-    // Glowing crescent-star emblem on cloak back
-    frontOver.fillDisc(cx, shoulderY + 5, 2.2, GOLD_RAMP.light);
-    frontOver.setPixel(cx + 1, shoulderY + 4, p.bodyMain);
-  }
-
-  if (f >= 2) {
-    // Orbiting twin celestial star-motes
-    for (const side of [-1, 1] as const) {
-      const mx = cx + side * (headRx + 6);
-      const my = headCy + 2 + (side === 1 ? -1 : 1) * (motion.tailDy || 0);
-      behindBody.fillDisc(mx, my, 1.7, GOLD_RAMP.main);
-      behindBody.setPixel(mx, my, GOLD_RAMP.light);
-    }
-  }
-
-  return {
-    headX: cx,
-    headTopY: headCy - headRy,
-    eyeY: headCy - 2,
-    leftEyeX: cx - 5,
-    rightEyeX: cx + 3,
-    sideEyeX: cx + 3,
-    sideEyeY: headCy - 2,
-    mouthX: cx,
-    mouthY: headCy + 4,
-    cheekY: headCy + 2,
-    shoulderY,
-    backX: cx,
-    backY: shoulderY + 4,
-    tailX: cx,
-    tailY: cloakBottom,
-    hovering: true,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 7. LUMI (루미): the single unified companion — round cream body, soft rounded
-//    ears (neither dog nor cat), teal star badge, curled star-tip tail
-// ---------------------------------------------------------------------------
-function drawLumi(ctx: DrawCtx): DirectionalAnchors {
-  const { formStage: f, view, palette: p, motion, behindBody, torso, head, frontOver } = ctx;
-  const coat = bodyRamp(p);
-  const cream = accentRamp(p);
-  const teal = trimRamp(p);
-
-  const dx = motion.bodyDx;
-  const by = motion.bodyDy;
-  const hy = motion.headDy;
-  const tdx = motion.tailDx;
-  const tdy = motion.tailDy;
-
-  const headCy = (f === 1 ? 33 : f === 2 ? 29 : 26) + hy;
-  const headRx = f === 1 ? 10.0 : f === 2 ? 10.6 : 11.0;
-  const headRy = f === 1 ? 8.4 : f === 2 ? 8.8 : 9.2;
-  const torsoCy = (f === 1 ? 47 : f === 2 ? 45 : 43) + by;
-  const torsoRx = f === 1 ? 7.0 : f === 2 ? 7.8 : 8.6;
-  const torsoRy = f === 1 ? 6.4 : f === 2 ? 7.6 : 8.6;
-  const footY = 58 + by;
-  const shoulderY = torsoCy - torsoRy + 2;
-  const earTop = headCy - headRy - (f === 1 ? 3.5 : 4.5);
-
-  const drawStarTail = (x: number, y: number) => {
-    behindBody.fillShadedEllipse(x, y, f === 1 ? 3.6 : 4.2, f === 1 ? 3.6 : 4.2, coat);
-    behindBody.fillDisc(x - 1, y - 3, 1.5, teal.main);
-    behindBody.setPixel(x - 1, y - 3, teal.light);
-  };
-
-  if (view === "side") {
-    const bx = 29 + dx;
-    const hx = 33 + dx;
-
-    drawStarTail(bx - 8 + tdx, torsoCy - 4 + tdy);
-    drawPawLegsSide(torso, behindBody, bx, torsoCy + torsoRy - 2, footY, 2.3, coat, p.accentLight, motion.legStride);
-    torso.fillShadedEllipse(bx, torsoCy, torsoRx + 0.8, torsoRy, coat);
-    torso.fillShadedEllipse(bx + torsoRx - 1.4, torsoCy + 0.5, 3.0, torsoRy * 0.72, cream, { dither: false });
-
-    head.fillShadedEllipse(hx, headCy, headRx - 0.5, headRy, coat);
-    head.fillShadedEllipse(hx + 7, headCy + 2.5, 3.8, 3.0, cream, { dither: false });
-    head.fillDisc(hx + 10, headCy + 1.5, 1.1, p.nose);
-    head.fillShadedEllipse(hx + 2, headCy + 3.5, 4.4, 3.2, cream, { dither: false });
-
-    head.fillShadedEllipse(hx - 2, earTop + 3.2, 3.2, 3.8, coat);
-    head.setPixel(hx - 2, earTop + 3, p.accentMain);
-
-    torso.fillDisc(bx + 3, shoulderY + 3, 1.6, teal.main);
-
-    return {
-      headX: hx,
-      headTopY: headCy - headRy,
-      eyeY: headCy - 1,
-      leftEyeX: hx - 3,
-      rightEyeX: hx + 2,
-      sideEyeX: hx + 2,
-      sideEyeY: headCy - 2,
-      mouthX: hx + 9,
-      mouthY: headCy + 4,
-      cheekY: headCy + 2,
-      shoulderY,
-      backX: bx - 4,
-      backY: torsoCy,
-      tailX: bx - 8,
-      tailY: torsoCy - 4,
-    };
-  }
-
-  const cx = 32 + dx;
-  const isBack = view === "back";
-
-  if (isBack) {
-    frontOver.fillShadedEllipse(cx + tdx, torsoCy - 3 + tdy, f === 1 ? 4.0 : 4.6, f === 1 ? 4.0 : 4.6, coat);
-    frontOver.fillDisc(cx - 1 + tdx, torsoCy - 6 + tdy, 1.4, teal.main);
-  } else {
-    drawStarTail(cx - 9 + tdx, torsoCy - 3 + tdy);
-  }
-
-  drawPawLegsFront(torso, behindBody, cx, torsoCy + torsoRy - 2, footY, f === 1 ? 3.7 : 4.2, 2.3, coat, p.accentLight, motion.legStride, view);
-  torso.fillShadedEllipse(cx, torsoCy, torsoRx, torsoRy, coat);
-  if (!isBack) {
-    torso.fillShadedEllipse(cx, torsoCy + 0.5, torsoRx * 0.62, torsoRy * 0.72, cream, { dither: false });
-    torso.fillDisc(cx, shoulderY + 4, 1.8, teal.main);
-    torso.setPixel(cx - 1, shoulderY + 3, teal.light);
-  }
-
-  for (const side of [-1, 1] as const) {
-    head.fillShadedEllipse(cx + side * (headRx - 2.5), earTop + 3.6, 3.4, 4.2, coat);
-    if (!isBack) {
-      head.fillShadedEllipse(cx + side * (headRx - 2.5), earTop + 4, 1.8, 2.6, cream, { dither: false });
-    }
-  }
-
-  head.fillShadedEllipse(cx, headCy, headRx, headRy, coat);
-  if (!isBack) {
-    head.fillShadedEllipse(cx - 4.8, headCy + 2.8, 4.2, 3.6, cream, { dither: false });
-    head.fillShadedEllipse(cx + 4.8, headCy + 2.8, 4.2, 3.6, cream, { dither: false });
-    head.fillShadedEllipse(cx, headCy + 3.2, 3.8, 3.4, cream, { dither: false });
-    head.fillDisc(cx, headCy + 1.8, 1.1, p.nose);
-  } else {
-    head.fillRect(cx - 2, headCy + 6, 4, 1, p.bodyShadow);
-  }
-
-  return {
-    headX: cx,
-    headTopY: headCy - headRy,
-    eyeY: headCy - 2,
-    leftEyeX: cx - 5,
-    rightEyeX: cx + 3,
-    sideEyeX: cx + 3,
-    sideEyeY: headCy - 2,
-    mouthX: cx,
-    mouthY: headCy + 4,
-    cheekY: headCy + 2,
-    shoulderY,
-    backX: cx,
-    backY: torsoCy,
-    tailX: cx - 8,
-    tailY: torsoCy - 2,
-  };
+  drawLegs(ctx, fr, cream);
+  drawArms(ctx, fr, cream);
+  return drawFace(ctx, fr, {
+    eye: ["GE", "EE"],
+    spread: 5,
+    cheek: ["PP"],
+    cheekDx: -1,
+    cheekDy: 3,
+    mouth: [".N.", "...", "K.K", "KRK", ".K."],
+    mouthDy: 2,
+    openMouth: [".N.", "...", "K.K", "RRR", ".R."],
+    muzzle: true,
+    sideMouth: ["K", "R"],
+  }, facePalette(ctx));
 }
 
 export function drawSpeciesLayers(
@@ -1630,49 +1246,54 @@ export function drawSpeciesLayers(
   formStage: FormStage,
   view: FacingView,
   palette: PetPalette,
-  motion: FrameMotion
+  motion: FrameMotion,
+  q: 0 | 1 = 0
 ): SpeciesLayers {
   const behindBody = new PixelGrid();
   const torso = new PixelGrid();
   const head = new PixelGrid();
   const frontOver = new PixelGrid();
-  const ctx: DrawCtx = {
-    formStage,
-    view,
-    palette,
-    motion,
-    behindBody,
-    torso,
-    head,
-    frontOver,
+  const ctx: DrawCtx = { formStage, view, q: q && DIAGONAL_SPECIES.includes(species) ? 1 : 0, palette, motion, behindBody, torso, head, frontOver };
+  const draw: Record<SpeciesId, (c: DrawCtx) => DirectionalAnchors> = {
+    panda: drawPanda,
+    deer: drawDeer,
+    penguin: drawPenguin,
+    koala: drawKoala,
+    axolotl: drawAxolotl,
+    fox: drawFox,
+    cat: drawCat,
+    redpanda: drawRedPanda,
+    tiger: drawTiger,
+    puppy: drawPuppy,
+    spirit: drawSpirit,
+    owl: drawOwl,
+    dragon: drawDragon,
+    shiba: drawShiba,
   };
-
-  let anchors: DirectionalAnchors;
-  switch (species) {
-    case "fox":
-      anchors = drawFox(ctx);
-      break;
-    case "cat":
-      anchors = drawCat(ctx);
-      break;
-    case "owl":
-      anchors = drawOwl(ctx);
-      break;
-    case "dragon":
-      anchors = drawDragon(ctx);
-      break;
-    case "shiba":
-      anchors = drawShiba(ctx);
-      break;
-    case "spirit":
-      anchors = drawSpirit(ctx);
-      break;
-    case "lumi":
-      anchors = drawLumi(ctx);
-      break;
-  }
-
+  const anchors = draw[species](ctx);
   return { behindBody, torso, head, frontOver, anchors };
+}
+
+/** All 14 v4 species with hand-tuned 3/4 (diagonal) views. */
+export const DIAGONAL_SPECIES: readonly SpeciesId[] = [
+  "panda",
+  "deer",
+  "penguin",
+  "koala",
+  "axolotl",
+  "fox",
+  "cat",
+  "redpanda",
+  "tiger",
+  "puppy",
+  "spirit",
+  "owl",
+  "dragon",
+  "shiba",
+];
+
+export function supportsDiagonalFacings(species: string): boolean {
+  return (DIAGONAL_SPECIES as readonly string[]).includes(species);
 }
 
 export function isHoveringSpecies(species: SpeciesId): boolean {

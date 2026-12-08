@@ -194,12 +194,8 @@ export function classifyTimePeriod(minuteOfDay: number): TimePeriod {
 
 function resolveMinuteOfDay(
   now: Date,
-  override?: TimePeriod | "realtime",
-  minuteOverride?: number | null
+  override?: TimePeriod | "realtime"
 ): number {
-  if (typeof minuteOverride === "number" && Number.isFinite(minuteOverride)) {
-    return ((minuteOverride % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  }
   if (override && override !== "realtime" && isValidTimePeriod(override)) {
     return OVERRIDE_MINUTES[override];
   }
@@ -217,16 +213,13 @@ function resolveMinuteOfDay(
  */
 export function resolveLightingState(
   now: Date = new Date(),
-  override?: TimePeriod | "realtime",
-  minuteOverride?: number | null
+  override?: TimePeriod | "realtime"
 ): LightingState {
-  const minute = resolveMinuteOfDay(now, override, minuteOverride);
+  const minute = resolveMinuteOfDay(now, override);
   const period =
-    typeof minuteOverride === "number" && Number.isFinite(minuteOverride)
-      ? classifyTimePeriod(minute)
-      : override && override !== "realtime" && isValidTimePeriod(override)
-        ? override
-        : classifyTimePeriod(minute);
+    override && override !== "realtime" && isValidTimePeriod(override)
+      ? override
+      : classifyTimePeriod(minute);
 
   let prev = LIGHTING_KEYFRAMES[0];
   let next = LIGHTING_KEYFRAMES[LIGHTING_KEYFRAMES.length - 1];

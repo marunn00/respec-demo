@@ -1,41 +1,31 @@
-import { CATALOG_ITEMS } from "@/lib/catalog";
-import { getInventoryWithUsage } from "@/lib/inventory";
+import { getShopCatalog } from "@/lib/decor/service";
 import {
   handleRouteError,
   jsonOk,
   requireUserByNickname,
 } from "@/lib/users";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const typeFilter = url.searchParams.get("type");
     const categoryFilter = url.searchParams.get("category");
+    const kindFilter = url.searchParams.get("kind");
     const nickname = url.searchParams.get("nickname");
 
-    const items = CATALOG_ITEMS.filter((item) => {
-      if (typeFilter && item.type !== typeFilter) return false;
-      if (
-        categoryFilter &&
-        item.category !== categoryFilter &&
-        item.category !== "all"
-      ) {
-        return false;
-      }
-      return true;
+    const user =
+      nickname && nickname.trim().length > 0
+        ? await requireUserByNickname(nickname)
+        : null;
+
+    const data = await getShopCatalog(user?.id ?? null, {
+      type: typeFilter,
+      category: categoryFilter,
+      kind: kindFilter,
     });
-
-    if (nickname && nickname.trim().length > 0) {
-      const user = await requireUserByNickname(nickname);
-      const inventory = await getInventoryWithUsage(user.id);
-      return jsonOk({
-        items,
-        points: user.points,
-        inventory,
-      });
-    }
-
-    return jsonOk({ items });
+    return jsonOk(data);
   } catch (err) {
     return handleRouteError(err);
   }

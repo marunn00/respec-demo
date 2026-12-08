@@ -1,0 +1,506 @@
+/*
+ * Responsive shell, floating edition (docs/superpowers/specs/2026-12-05-respec-responsive-design.md §3).
+ * The island is full-bleed on every size. All chrome floats above it as glass cards:
+ *   < 600     phone: floating pill tab bar + bottom sheets
+ *   600–1023  tablet: floating dock (left), floating side panel for pages & sheets (right)
+ *   ≥ 1024    web/PC: floating rail (left), floating panel (right, collapsible to a pill)
+ * The engine is told which bands the chrome covers (setViewInsets) and frames the island in the rest.
+ */
+
+.rs-shell {
+  --titlebar-h: 0px;
+  --float: 16px; /* inset of floating chrome from the window edges */
+  --dock-w: 64px;
+  --rail-w: 76px;
+  --panel-w: min(440px, 48vw);
+  --panel-gap: var(--float);
+  --tabbar-h: 76px; /* pill height 60 + gap 16: content keeps clear of it */
+}
+html[data-shell="electron"][data-titlebar="hidden"] .rs-shell {
+  --titlebar-h: 28px;
+}
+.rs-titlebar {
+  display: none;
+}
+html[data-shell="electron"][data-titlebar="hidden"] .rs-titlebar {
+  display: block;
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--titlebar-h);
+  z-index: 100;
+  -webkit-app-region: drag;
+}
+
+/* the world is always edge to edge */
+.rs-stage {
+  inset: 0 !important;
+}
+
+/* one glass recipe for every floating card */
+.rs-float {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  backdrop-filter: blur(24px) saturate(1.7);
+  box-shadow: var(--glass-edge), var(--shadow-2);
+}
+
+/* Desktop-only bento lives in the home page; phones/tablets use the floating HUD. */
+.rs-home__panel {
+  display: none;
+}
+.rs-home__hud {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* collapse handle + collapsed pill (tablet & desktop only) */
+.rs-panel-handle,
+.rs-panel-pill {
+  display: none;
+}
+
+/* =========================== phone =========================== */
+@media (max-width: 599px) {
+  .rs-tabbar {
+    left: max(12px, var(--safe-left));
+    right: max(12px, var(--safe-right));
+    bottom: calc(var(--safe-bottom) + 10px);
+    height: 62px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 24px;
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(24px) saturate(1.7);
+    backdrop-filter: blur(24px) saturate(1.7);
+    box-shadow: var(--glass-edge), var(--shadow-2);
+  }
+  .rs-home__dock {
+    padding-bottom: 14px;
+  }
+}
+
+/* =========================== tablet & up: shared =========================== */
+@media (min-width: 600px) {
+  .rs-shell .rs-tabbar,
+  .rs-shell[data-room] .rs-tabbar,
+  .rs-shell[data-chrome="bare"] .rs-tabbar {
+    display: grid;
+    position: fixed;
+    right: auto;
+    height: auto;
+    grid-template-columns: 1fr;
+    border: 0;
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(24px) saturate(1.7);
+    backdrop-filter: blur(24px) saturate(1.7);
+    box-shadow: var(--glass-edge), var(--shadow-2);
+    pointer-events: auto;
+  }
+  .rs-shell[data-route="adopt"] .rs-tabbar {
+    display: none;
+  }
+  .rs-tab {
+    border-radius: 16px;
+  }
+  .rs-tab.is-active {
+    background: color-mix(in srgb, var(--brand-soft) 85%, transparent);
+  }
+
+  /* floating panel: pages, sheets, (desktop) bento */
+  .rs-shell[data-route="page"] .rs-column {
+    left: auto;
+    right: calc(var(--float) + var(--safe-right));
+    top: calc(var(--float) + var(--safe-top) + var(--titlebar-h));
+    bottom: calc(var(--float) + var(--safe-bottom));
+    width: var(--panel-w);
+    border-radius: var(--r-lg);
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(28px) saturate(1.7);
+    backdrop-filter: blur(28px) saturate(1.7);
+    box-shadow: var(--glass-edge), var(--shadow-2);
+    overflow: visible;
+    transition: transform 320ms var(--ease-std), opacity 220ms ease, width 260ms var(--ease-std);
+  }
+  .rs-shell[data-route="page"] .rs-column > .rs-page {
+    border-radius: inherit;
+    overflow: hidden;
+  }
+  .rs-shell .rs-page {
+    background: transparent !important;
+  }
+  .rs-shell[data-route="page"] .rs-scroll,
+  .rs-shell[data-route="page"] .rs-thread-page__head {
+    padding-top: 18px;
+  }
+  .rs-shell[data-route="page"] .rs-scroll {
+    padding-bottom: 32px;
+  }
+  .rs-shell .rs-thread-page {
+    background: transparent;
+  }
+
+  /* sheets on the world become a floating side sheet on tablet and desktop routes */
+  .rs-shell[data-route="home"] .rs-overlay,
+  .rs-shell[data-route="page"] .rs-overlay {
+    left: auto;
+    right: calc(var(--float) + var(--safe-right));
+    top: calc(var(--float) + var(--safe-top) + var(--titlebar-h));
+    bottom: calc(var(--float) + var(--safe-bottom));
+    width: var(--panel-w);
+  }
+  .rs-overlay .rs-sheet {
+    height: 100% !important;
+    border-radius: var(--r-lg);
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(28px) saturate(1.7);
+    backdrop-filter: blur(28px) saturate(1.7);
+    box-shadow: var(--glass-edge), var(--shadow-2);
+  }
+  .rs-overlay .rs-sheet__handle {
+    display: none;
+  }
+  .rs-overlay .rs-sheet-scrim {
+    background: transparent;
+    pointer-events: none;
+  }
+  .rs-overlay .rs-sheet__grab {
+    cursor: default;
+    padding-top: 16px;
+  }
+  .rs-overlay .rs-composer-wrap {
+    background: transparent;
+  }
+
+  /* collapse: the panel slides off and leaves a pill (spec §3, remembered per device) */
+  .rs-shell[data-route="page"] .rs-panel-handle {
+    display: grid;
+  }
+  .rs-panel-handle {
+    position: absolute;
+    left: -14px;
+    top: 50%;
+    z-index: 5;
+    width: 28px;
+    height: 56px;
+    place-items: center;
+    border: 0;
+    border-radius: 14px;
+    color: var(--muted);
+    transform: translateY(-50%);
+    transition: color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out);
+  }
+  .rs-panel-handle::before {
+    content: "";
+    position: absolute;
+    inset: -6px -8px;
+  }
+  .rs-panel-handle:hover {
+    color: var(--ink);
+  }
+  .rs-shell[data-collapsed][data-route="page"] .rs-column {
+    transform: translateX(calc(100% + var(--float) * 2));
+    opacity: 0;
+    pointer-events: none;
+  }
+  .rs-shell[data-collapsed][data-route="page"] .rs-panel-pill {
+    display: inline-flex;
+  }
+  .rs-panel-pill {
+    position: fixed;
+    right: calc(var(--float) + var(--safe-right));
+    top: calc(var(--float) + var(--safe-top) + var(--titlebar-h));
+    z-index: 35;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 16px 0 12px;
+    border: 0;
+    border-radius: 24px;
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--fs-15);
+    font-weight: 650;
+    animation: rs-pill-in 260ms var(--ease-out) both;
+  }
+  @keyframes rs-pill-in {
+    from {
+      opacity: 0;
+      transform: translateX(16px);
+    }
+  }
+
+  .rs-notice {
+    left: auto;
+    right: calc(var(--float) + var(--safe-right));
+    width: min(380px, 60vw);
+  }
+}
+
+/* =========================== tablet =========================== */
+@media (min-width: 600px) and (max-width: 1023px) {
+  .rs-shell .rs-tabbar,
+  .rs-shell[data-room] .rs-tabbar,
+  .rs-shell[data-chrome="bare"] .rs-tabbar {
+    left: calc(var(--float) + var(--safe-left));
+    top: 50%;
+    bottom: auto;
+    width: var(--dock-w);
+    transform: translateY(-50%);
+    grid-auto-rows: 60px;
+    gap: 2px;
+    padding: 8px 6px;
+    border-radius: 24px;
+  }
+  .rs-shell[data-route="home"] .rs-home-head {
+    padding-left: calc(var(--dock-w) + var(--float) * 2 + var(--safe-left));
+  }
+  .rs-shell[data-route="home"] .rs-home__dock {
+    width: 380px;
+    padding-left: calc(var(--dock-w) + var(--float) * 2 + var(--safe-left));
+    padding-bottom: calc(var(--float) + var(--safe-bottom));
+    box-sizing: content-box;
+  }
+  .rs-shell[data-route="home"] .rs-home {
+    padding-bottom: 0;
+  }
+  .rs-shell[data-route="adopt"] .rs-column {
+    left: 50%;
+    right: auto;
+    top: calc(var(--float) + var(--safe-top));
+    bottom: calc(var(--float) + var(--safe-bottom));
+    width: min(520px, calc(100vw - 48px));
+    transform: translateX(-50%);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    box-shadow: var(--glass-edge), var(--shadow-2);
+  }
+  .rs-room {
+    padding-left: calc(var(--dock-w) + var(--float) * 2 + var(--safe-left));
+    padding-bottom: calc(var(--float) + var(--safe-bottom));
+  }
+  .rs-room__bottom {
+    width: min(460px, 100%);
+  }
+  .rs-decor__tool,
+  .rs-drawer {
+    width: min(560px, 100%);
+    align-self: center;
+  }
+  .rs-drawer {
+    border-radius: var(--r-lg);
+    height: 172px;
+    padding-bottom: 0;
+  }
+}
+
+/* =========================== web / PC =========================== */
+@media (min-width: 1024px) {
+  .rs-shell {
+    --panel-w: 400px;
+    --float: 18px;
+  }
+
+  /* floating rail */
+  .rs-shell .rs-tabbar,
+  .rs-shell[data-chrome="bare"] .rs-tabbar,
+  .rs-shell[data-room] .rs-tabbar {
+    top: calc(var(--float) + var(--titlebar-h));
+    bottom: auto;
+    left: var(--float);
+    width: var(--rail-w);
+    padding: 10px 8px;
+    grid-auto-rows: 68px;
+    align-content: start;
+    gap: 4px;
+    border-radius: 26px;
+  }
+  .rs-tab {
+    font-size: 12px;
+  }
+  .rs-tab:hover {
+    background: color-mix(in srgb, var(--surface) 60%, transparent);
+    color: var(--ink);
+  }
+
+  /* the panel floats on every route, including 마을 (bento) */
+  .rs-shell .rs-column,
+  .rs-shell[data-route="home"] .rs-column {
+    left: auto;
+    right: var(--float);
+    top: calc(var(--float) + var(--titlebar-h));
+    bottom: var(--float);
+    width: var(--panel-w);
+    transform: none;
+    border-radius: 28px;
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(28px) saturate(1.7);
+    backdrop-filter: blur(28px) saturate(1.7);
+    box-shadow: var(--glass-edge), var(--shadow-2);
+    pointer-events: auto;
+    overflow: visible;
+    transition: transform 320ms var(--ease-std), opacity 220ms ease, width 260ms var(--ease-std);
+  }
+  .rs-shell .rs-column > .rs-page {
+    border-radius: inherit;
+    overflow: hidden;
+  }
+  .rs-shell .rs-panel-handle {
+    display: grid;
+  }
+  .rs-shell[data-collapsed] .rs-column {
+    transform: translateX(calc(100% + var(--float) * 2));
+    opacity: 0;
+    pointer-events: none;
+  }
+  .rs-shell[data-collapsed] .rs-panel-pill {
+    display: inline-flex;
+  }
+  .rs-shell[data-route="home"] .rs-overlay,
+  .rs-shell[data-route="page"] .rs-overlay {
+    inset: 0;
+    width: auto;
+  }
+  .rs-shell .rs-scroll {
+    padding: 20px 20px 32px;
+  }
+
+  /* home: bento instead of the floating HUD */
+  .rs-home__hud {
+    display: none;
+  }
+  .rs-home__panel {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .rs-shell[data-route="home"] .rs-home {
+    padding: 0;
+  }
+
+  .rs-shell[data-inbox-wide] {
+    --panel-w: 720px;
+  }
+
+  /* room & decor live in the panel */
+  .rs-room {
+    padding: 16px;
+    justify-content: flex-start;
+    gap: 14px;
+  }
+  .rs-room__bottom {
+    flex: 1;
+    min-height: 0;
+    width: auto;
+    justify-content: flex-end;
+  }
+  .rs-room__plan-body {
+    max-height: none;
+  }
+  .rs-decor {
+    padding-top: 0;
+  }
+  .rs-decor__bar {
+    border-radius: 28px 28px 0 0;
+  }
+  .rs-decor__tool,
+  .rs-drawer {
+    width: auto;
+    align-self: stretch;
+  }
+  .rs-drawer {
+    border-radius: 0 0 28px 28px;
+    height: 188px;
+    padding-bottom: 0;
+    box-shadow: none;
+    border-top: 1px solid var(--line);
+  }
+  .rs-overlay .rs-sheet {
+    border-radius: 28px;
+  }
+  .rs-notice {
+    right: calc(var(--panel-w) + var(--float) * 2);
+    left: auto;
+  }
+  .rs-shell[data-collapsed] .rs-notice {
+    right: var(--float);
+    top: calc(var(--float) + 60px);
+  }
+  .rs-shell[data-route="adopt"] .rs-column {
+    width: 480px;
+  }
+}
+
+@media (min-width: 1440px) {
+  .rs-shell {
+    --panel-w: 460px;
+    --rail-w: 84px;
+    --float: 20px;
+  }
+  .rs-shell[data-inbox-wide] {
+    --panel-w: 780px;
+  }
+}
+
+/* inner cards stay solid on the glass panels so text keeps its contrast */
+@media (min-width: 600px) {
+  .rs-bento__pet,
+  .rs-bento__news,
+  .rs-bento__today .rs-todaycard,
+  .rs-group,
+  .rs-card,
+  .rs-profile,
+  .rs-ring-card,
+  .rs-meal,
+  .rs-prompt-card,
+  .rs-saju-card {
+    box-shadow: var(--shadow-1);
+  }
+  .rs-split__list {
+    border-right-color: var(--line-2);
+  }
+  .rs-thread-page__head,
+  .rs-composer-wrap {
+    border-color: var(--line-2);
+  }
+}
+
+/* pointer affordances */
+@media (hover: hover) and (pointer: fine) {
+  html:has(.rs-root) {
+    overscroll-behavior: none;
+  }
+  .rs-root button:not(:disabled),
+  .rs-root a[href],
+  .rs-root [role="tab"],
+  .rs-root [role="menuitem"] {
+    cursor: pointer;
+  }
+  .rs-btn--primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  .rs-btn--soft:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--brand-soft) 70%, var(--brand) 12%);
+  }
+  .rs-chip:hover:not(:disabled) {
+    border-color: var(--brand);
+    color: var(--ink);
+  }
+  .rs-dm:hover,
+  .rs-row:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--surface) 55%, transparent);
+  }
+}
+
+@media (min-width: 600px) {
+  .rs-shell .rs-composer-wrap {
+    background: transparent;
+  }
+}
+
+/* sheets (inside the column) must stack above the floating tab bar */
+.rs-shell .rs-column {
+  z-index: auto;
+}

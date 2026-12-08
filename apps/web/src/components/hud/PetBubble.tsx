@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { DialogueChip } from "@/lib/types";
 import { PixelIcon } from "./PixelIcon";
 
 export interface BubblePoint {
@@ -209,8 +208,6 @@ export interface PetBubbleProps {
   isProactive?: boolean;
   actionLabel?: string | null;
   onAction?: () => void;
-  chips?: DialogueChip[];
-  onChipSelect?: (chip: DialogueChip) => void;
   seq: number;
   anchor: BubblePoint | null;
   viewport: BubbleSize;
@@ -226,8 +223,6 @@ export function PetBubble({
   isProactive = false,
   actionLabel = null,
   onAction,
-  chips,
-  onChipSelect,
   seq,
   anchor,
   viewport,
@@ -373,24 +368,6 @@ export function PetBubble({
           <span>{visibleText}</span>
         )}
       </div>
-
-      {!isThinking && !isTyping && !hasNextPage && chips && chips.length > 0 && onChipSelect ? (
-        <div className="pet-bubble__chips" role="group" aria-label="이어서 할 이야기">
-          {chips.map((chip) => (
-            <button
-              key={`${chip.intentId}-${chip.label}`}
-              type="button"
-              className="pet-bubble__chip font-pixel"
-              onClick={(e) => {
-                e.stopPropagation();
-                onChipSelect(chip);
-              }}
-            >
-              {chip.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
 
       {!isThinking && pages.length > 0 ? (
         <div className="pet-bubble__footer font-pixel">

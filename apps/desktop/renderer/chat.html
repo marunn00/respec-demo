@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>re:spec 대화</title>
+    <link rel="stylesheet" href="./chat.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header class="head">
+        <div class="motif-stars" aria-hidden="true"></div>
+        <canvas id="avatar" class="avatar" width="64" height="64"></canvas>
+        <div class="meta">
+          <span id="pet-name" class="name">불러오는 중...</span>
+          <span id="pet-level" class="level">Lv.-</span>
+        </div>
+        <div class="actions">
+          <button id="open-main-btn" type="button" class="mini" title="메인 창 열기">메인</button>
+          <button id="recall-btn" type="button" class="mini ghost" title="바탕화면에서 내리기">내리기</button>
+          <button id="close-btn" type="button" class="icon" aria-label="닫기">×</button>
+        </div>
+      </header>
+
+      <section id="board" class="board hidden" aria-label="오늘 보드">
+        <button
+          id="board-toggle"
+          type="button"
+          class="board-toggle"
+          aria-expanded="false"
+          aria-controls="board-panel"
+        >
+          <span id="board-title" class="board-title">오늘</span>
+          <span id="board-summary" class="board-summary"></span>
+          <span id="board-chevron" class="board-chevron" aria-hidden="true"></span>
+        </button>
+        <div id="board-panel" class="board-collapse">
+          <div class="board-collapse-inner">
+            <div id="board-surface" class="board-surface"></div>
+          </div>
+        </div>
+      </section>
+
+      <ol id="messages" class="messages" aria-live="polite"></ol>
+
+      <section id="tasks" class="tasks hidden">
+        <div class="label">오늘의 할 일</div>
+        <ul id="task-list" class="task-list"></ul>
+      </section>
+
+      <div id="tool-card" class="tool-card hidden" role="region" aria-label="전용 도구"></div>
+      <div id="tool-tray" class="tool-tray hidden" role="toolbar" aria-label="전용 도구"></div>
+
+      <div id="quick-chips" class="quick-chips" role="group" aria-label="빠른 말 걸기">
+        <button type="button" class="quick-chip" data-msg="물 한 잔 마셨어">물 한 잔</button>
+        <button type="button" class="quick-chip" data-msg="오늘 기운 어때?">오늘 기운</button>
+      </div>
+
+      <form id="chat-form" class="composer">
+        <input
+          id="chat-input"
+          type="text"
+          maxlength="240"
+          placeholder="말 걸기..."
+          autocomplete="off"
+        />
+        <button id="send-btn" type="submit" class="send">전송</button>
+      </form>
+    </main>
+
+    <script type="module" src="./chat.js"></script>
+  </body>
+</html>

@@ -16,6 +16,7 @@ export async function POST(request: Request) {
       birthMinute: body.birthMinute as number | null | undefined,
       birthCalendar: body.birthCalendar as "solar" | "lunar" | undefined,
       birthIsLeapMonth: body.birthIsLeapMonth as boolean | undefined,
+      gender: body.gender,
     });
     return jsonOk(result);
   } catch (err) {

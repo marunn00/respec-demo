@@ -1,5 +1,3 @@
-import type { IslandStateSummary } from "./islandServer";
-import type { IslandTierSpec } from "./island";
 import type {
   ApplyEvolutionResult,
   EvolutionEligibility,
@@ -33,16 +31,22 @@ import type { CalendarType } from "./sajuMeta";
 import type { TaskSummary } from "./tasks";
 import type {
   CatalogItem,
-  CompanionProfile,
-  DialogueChip,
   PetCategory,
   PetTrack,
-  ScheduleProfile,
   SpeciesId,
   TimePeriod,
   WearableSlot,
 } from "./types";
 import type { TodaySummary, UserSummary } from "./users";
+import type {
+  DevClockDto,
+  InboxThreadDto,
+  PetDiaryEntryDto,
+  PetLifeStateDto,
+  UserLocationDto,
+  WeatherForecastDto,
+  WeatherNowDto,
+} from "./contracts";
 
 export interface RespecDesktopBridge {
   popOutPet(nickname: string, petId: number): Promise<void> | void;
@@ -96,13 +100,12 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   invalid_lunar_leap_month: "선택한 연·월에는 윤달이 없습니다. 윤달 체크를 확인해 주세요.",
   user_not_found: "사용자 정보를 찾을 수 없어요. 다시 입장해 주세요.",
   pet_not_found: "선택한 펫 정보를 찾을 수 없어요.",
-  pet_limit_reached: "현재 섬의 주민 정원이 가득 찼어요. 보상으로 섬을 확장하면 더 많은 주민을 초대할 수 있어요!",
-  island_max_level: "이미 가장 넓은 동화 섬(Lv.4)까지 모두 확장했어요!",
-  resident_cap_reached: "현재 섬의 주민 정원이 가득 찼어요. 보상으로 섬을 넓혀 보세요!",
-  resident_already_invited: "이미 우리 섬에 살고 있는 주민이에요!",
-  resident_not_found: "초대할 주민 정보를 찾을 수 없어요.",
+  pet_limit_reached: "활성 펫은 최대 8마리까지 키울 수 있어요.",
   invalid_pet_name: "펫 이름은 1~30자로 입력해 주세요.",
   invalid_category: "올바른 트랙/카테고리를 선택해 주세요.",
+  unknown_city: "목록에 있는 도시를 골라 주세요.",
+  location_out_of_range: "지금은 국내 위치만 쓸 수 있어요.",
+  invalid_outing_time: "외출 시각을 다시 골라 주세요.",
   invalid_species: "올바른 펫 종족을 선택해 주세요.",
   insufficient_points: "보유 포인트가 부족해요. 목표를 달성해 포인트를 모아 보세요!",
   item_not_owned: "보유하지 않은 아이템이에요.",
@@ -122,6 +125,20 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   cannot_add_self: "자기 자신은 친구로 추가할 수 없어요.",
   birthdate_required_for_saju: "사주/궁합 풀이를 위해 생년월일을 먼저 등록해 주세요.",
   network_error: "서버와 연결할 수 없어요. 네트워크 상태를 확인해 주세요.",
+  minor_mode: "만 19세 미만은 감량·증량 모드 대신 균형 모드를 쓸 수 있어요.",
+  minor_weight: "체중 기록은 만 19세부터 쓸 수 있어요.",
+  invalid_meal_profile: "키·활동량을 다시 확인해 주세요.",
+  meal_profile_required: "먼저 식단 설정을 마쳐 주세요.",
+  invalid_custom_food: "음식 이름과 숫자를 다시 확인해 주세요.",
+  custom_food_needs_numbers: "칼로리나 탄수화물·단백질·지방 중 하나는 입력해 주세요.",
+  custom_food_exists: "이미 기본 목록에 있는 음식이에요. 검색해서 추가해 주세요.",
+  custom_food_limit: "직접 등록한 음식이 너무 많아요. 안 쓰는 음식을 지워 주세요.",
+  unknown_food: "목록에 없는 음식이에요. 다시 골라 주세요.",
+  invalid_water_ml: "물은 50~2000mL 사이로 기록할 수 있어요.",
+  invalid_weight: "체중은 30~250kg 사이로 입력해 주세요.",
+  weekly_check_not_ready: "점검에 필요한 기록이 아직 부족해요.",
+  weekly_check_changed: "기록이 바뀌어 제안이 달라졌어요. 다시 확인해 주세요.",
+  not_meal_pet: "식단 펫에서만 쓸 수 있는 기능이에요.",
 };
 
 export function formatApiError(err: unknown): string {
@@ -179,6 +196,16 @@ export interface EnterUserInput {
   birthMinute?: number | null;
   birthCalendar?: CalendarType;
   birthIsLeapMonth?: boolean;
+  gender?: "female" | "male" | null;
+}
+
+/** PATCH /api/users/me (gender for 사주 대운). */
+export async function updateMe(nickname: string, patch: { gender: "female" | "male" | null }) {
+  return requestJson<{ ok: true; user: UserSummary }>("/api/users/me", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname, ...patch }),
+  });
 }
 
 export async function enterUser(input: EnterUserInput) {
@@ -215,8 +242,6 @@ export async function createPet(
     name: string;
     species: SpeciesId;
     goalTitle?: string;
-    companion?: CompanionProfile;
-    schedule?: ScheduleProfile;
   }
 ) {
   return requestJson<{ ok: true; pet: PetSummary }>("/api/pets", {
@@ -300,35 +325,12 @@ export async function getPetChat(nickname: string, petId: number) {
 export async function sendPetChat(
   nickname: string,
   petId: number,
-  message: string,
-  opts?: { intentHint?: string; photo?: File | null; verifyCare?: boolean } | string
+  message: string
 ) {
-  const normalized =
-    typeof opts === "string" ? { intentHint: opts } : opts ?? {};
-  if (normalized.photo) {
-    const formData = new FormData();
-    formData.set("nickname", nickname);
-    formData.set("message", message);
-    if (normalized.intentHint) {
-      formData.set("intentHint", normalized.intentHint);
-    }
-    if (normalized.verifyCare) {
-      formData.set("verifyCare", "true");
-    }
-    formData.set("photo", normalized.photo);
-    return requestJson<PetDialogueResult>(`/api/pets/${petId}/chat`, {
-      method: "POST",
-      body: formData,
-    });
-  }
   return requestJson<PetDialogueResult>(`/api/pets/${petId}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      nickname,
-      message,
-      intentHint: normalized.intentHint,
-    }),
+    body: JSON.stringify({ nickname, message }),
   });
 }
 
@@ -341,11 +343,6 @@ export interface ProactiveResult {
   message: ChatMessageSummary | null;
   source: string;
   pet: PetSummary;
-  ambient?: {
-    scriptId: string;
-    chips: DialogueChip[];
-    recommendedMode: string;
-  };
 }
 
 export async function triggerProactiveGreeting(
@@ -550,7 +547,7 @@ export async function createLifeReading(
     topic?: string;
   }
 ) {
-  return requestJson<{ ok: true } & LifeReadingOutcome>(
+  return requestJson<{ ok: true; chatMessage?: ChatMessageSummary | null } & LifeReadingOutcome>(
     `/api/pets/${petId}/life/reading`,
     {
       method: "POST",
@@ -696,337 +693,451 @@ export async function postGuestbook(
   );
 }
 
-export interface ParsedScheduleFileResult {
-  ok: true;
-  fileName: string;
-  filePath: string | null;
-  kind: "image" | "text" | "ics";
-  extractedText: string;
-  ocrStatus: "parsed" | "vision" | "manual";
+/* ───────── 식단 펫 (category = "meal") ───────── */
+
+export type MealSlotKey = "breakfast" | "lunch" | "dinner" | "snack";
+
+export interface MealProfileDto {
+  sex: "F" | "M";
+  heightCm: number;
+  weightKg: number | null;
+  activity: 1 | 2 | 3 | 4;
+  mode: "balance" | "maintain" | "lose" | "gain";
+  showKcal: boolean;
+  allergies: string;
+  adjustKcal: number;
+  cupMl: number;
 }
 
-export interface PetScheduleSnapshotResult {
-  timetableSummary: string;
-  focusSubjects: string;
-  fileName: string | null;
-  filePath: string | null;
+export interface MealItemDto {
+  id: number;
+  code: string;
+  name: string;
+  portion: number;
+  grams: number;
+  kcal: number | null;
+  carbG: number;
+  proteinG: number;
+  fatG: number;
+  sugarG: number;
+  sodiumMg: number;
+  sure: boolean;
 }
 
-export async function parseScheduleFile(nickname: string, file: File) {
-  const formData = new FormData();
-  formData.set("nickname", nickname);
-  formData.set("file", file);
-  return requestJson<ParsedScheduleFileResult>("/api/schedule/parse-file", {
-    method: "POST",
-    body: formData,
-  });
-}
-
-export async function getPetSchedule(nickname: string, petId: number) {
-  return requestJson<{ ok: true; schedule: PetScheduleSnapshotResult }>(
-    `/api/pets/${petId}/schedule?nickname=${encodeURIComponent(nickname)}`
-  );
-}
-
-export async function savePetSchedule(
-  nickname: string,
-  petId: number,
-  input: {
-    file?: File | null;
-    timetableSummary?: string;
-    focusSubjects?: string;
-    fileName?: string | null;
-    filePath?: string | null;
-  }
-): Promise<{
-  ok: true;
-  schedule: PetScheduleSnapshotResult;
-  parsedFile?: Omit<ParsedScheduleFileResult, "ok"> | null;
-}> {
-  if (input.file) {
-    const formData = new FormData();
-    formData.set("nickname", nickname);
-    formData.set("file", input.file);
-    if (input.timetableSummary !== undefined) {
-      formData.set("timetableSummary", input.timetableSummary);
-    }
-    if (input.focusSubjects !== undefined) {
-      formData.set("focusSubjects", input.focusSubjects);
-    }
-    return requestJson<{
-      ok: true;
-      schedule: PetScheduleSnapshotResult;
-      parsedFile: Omit<ParsedScheduleFileResult, "ok"> | null;
-    }>(`/api/pets/${petId}/schedule`, {
-      method: "POST",
-      body: formData,
-    });
-  }
-
-  return requestJson<{ ok: true; schedule: PetScheduleSnapshotResult }>(
-    `/api/pets/${petId}/schedule`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nickname, ...input }),
-    }
-  );
-}
-
-export async function getIslandState(nickname: string) {
-  return requestJson<{ ok: true; island: IslandStateSummary }>(
-    `/api/island?nickname=${encodeURIComponent(nickname)}`
-  );
-}
-
-export async function expandIsland(nickname: string) {
-  return requestJson<{
-    ok: true;
-    island: IslandStateSummary;
-    unlockedTier: IslandTierSpec;
-  }>("/api/island", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nickname, action: "expand" }),
-  });
-}
-
-export async function inviteIslandResident(
-  nickname: string,
-  residentId: string
-) {
-  return requestJson<{
-    ok: true;
-    pet: PetSummary;
-    island: IslandStateSummary;
-  }>("/api/island", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nickname, action: "invite_resident", residentId }),
-  });
-}
-
-export interface HealthRuntimeResult {
-  ok: true;
-  version: string;
-  llm?: {
-    sparkConfigured: boolean;
-    sparkModel: string;
-    ollamaHost: string;
-    ollamaModel: string;
-    ollamaLocation: "external_server" | "local_loopback";
-    ollamaAuthConfigured: boolean;
-  };
-}
-
-export interface PetConnectorsResult {
-  ok: true;
-  petId: number;
-  category: string;
-  today: string;
-  holidayName: string | null;
-  studyMode: "school" | "exam-prep" | "vacation" | "recovery" | "academy-heavy";
-  calendarExportUrl: string;
-  petCare: {
-    species: "dog" | "cat" | "none";
-    weather: {
-      available: boolean;
-      source: "open-meteo" | "fallback";
-      latitude: number;
-      longitude: number;
-      weather: {
-        temperatureC: number;
-        apparentTempC?: number;
-        precipitationMm?: number;
-        windSpeedKmh?: number;
-        uvIndex?: number;
-        pm25?: number;
-        observedAt?: string;
-      };
-      error?: string;
-    };
-    walkSafety: {
-      level: "safe" | "caution" | "indoor_recommended";
-      score: number;
-      asphaltBurnRisk: boolean;
-      coldRisk: boolean;
-      reasons: string[];
-      guidance: string;
-      recommendedDurationMin: number;
-      indoorAlternative?: {
-        title: string;
-        schedule: string;
-        difficulty: number;
-        durationMin?: number;
-      };
-    };
-    emergencyVetMapUrl: string;
-    nearbyVets: {
-      available: boolean;
-      source: "overpass" | "fallback";
-      places: Array<{
-        id: string;
-        name: string;
-        kind: string;
-        distanceMeters: number;
-        phone?: string;
-        address?: string;
-        mapUrl: string;
-      }>;
-      fallbackMapUrl: string;
-      error?: string;
-    } | null;
-    vetSummary: {
-      petName: string;
-      species: "dog" | "cat" | "none";
-      disclaimer: string;
-      totalEntries: number;
-      hasEmergencyFlag: boolean;
-      suggestedVetQuestions: string[];
-      markdownText: string;
-    };
-  };
-  studyLocalProbes: {
-    activityWatch: {
-      available: boolean;
-      endpoint: string;
-      hostname?: string;
-      version?: string;
-      error?: string;
-    };
-    ankiConnect: {
-      available: boolean;
-      endpoint: string;
-      reviewedToday?: number;
-      error?: string;
-    };
-    macCalendar: {
-      supported: boolean;
-      status: string;
-      events: Array<{
-        calendar: string;
-        title: string;
-        start: string;
-        end: string;
-      }>;
-      fallbackGuide?: string;
-    } | null;
-  };
-}
-
-export interface StudyProfileResult {
-  ok: true;
-  today: string;
-  holidayName: string | null;
-  studyType: "cram" | "planner" | "deep-focus-by-subject" | null;
-  studyTypeMeta: {
-    id: string;
-    label: string;
-    summary: string;
-    coachingTip: string;
-    defaultBlockMin: number;
-  } | null;
-  examDates: string[];
-  isVacation: boolean;
-  mode: "school" | "exam-prep" | "vacation" | "recovery" | "academy-heavy";
-  recommendedBlockMin: number;
-  questions: Array<{
-    id: string;
-    prompt: string;
-    options: Array<{ choice: "a" | "b" | "c"; label: string }>;
-  }>;
-}
-
-export interface StudySessionResult {
-  ok: true;
-  granted: boolean;
-  reason?: string;
-  rewardPoints: number;
-  rewardXp: number;
-  userPoints?: number;
-  pet: PetSummary | null;
-}
-
-export interface VerifyPdfResult {
-  ok: true;
-  baselineCreated: boolean;
-  verified: boolean;
-  pageCount: number;
-  changedPages: number[];
-  pageCountChanged?: boolean;
-  minutesWindow: number;
+export interface MealLogDto {
+  id: number;
+  date: string;
+  slot: MealSlotKey;
+  mode: string;
   note: string;
+  hasPhoto: boolean;
+  createdAt: string;
+  items: MealItemDto[];
 }
 
-export async function getHealthStatus() {
-  return requestJson<HealthRuntimeResult>("/api/health");
+export interface FoodNutritionDto {
+  code: string;
+  name: string;
+  portion: number;
+  grams: number;
+  kcal: number;
+  carbG: number;
+  proteinG: number;
+  fatG: number;
+  sugarG: number;
+  sodiumMg: number;
 }
 
-export async function getPetConnectors(
-  nickname: string,
-  petId: number,
-  opts?: { nearby?: boolean; macCalendar?: boolean; offline?: boolean }
-) {
-  const params = new URLSearchParams({ nickname });
-  if (opts?.nearby) params.set("nearby", "1");
-  if (opts?.macCalendar) params.set("macCalendar", "1");
-  if (opts?.offline) params.set("offline", "1");
-  return requestJson<PetConnectorsResult>(
-    `/api/pets/${petId}/connectors?${params.toString()}`
+export interface MealFoodDto {
+  code: string;
+  name: string;
+  servingG: number;
+  role: string;
+  custom: boolean;
+  per1: FoodNutritionDto;
+}
+
+export interface CustomFoodFormDto {
+  name: string;
+  servingG?: number;
+  kcal?: number | null;
+  carbG?: number;
+  proteinG?: number;
+  fatG?: number;
+  sugarG?: number;
+  sodiumMg?: number;
+  isDrink?: boolean;
+}
+
+export type TasteKey =
+  | "sweet" | "spicy" | "salty" | "savory" | "light" | "hearty" | "warm"
+  | "cold" | "crispy" | "noodle" | "rice" | "meat" | "soup" | "fresh";
+
+export interface RadarAxisDto {
+  key: "carb" | "protein" | "fat" | "sugar" | "sodium" | "water";
+  label: string;
+  value: number;
+  unit: "g" | "mg" | "mL";
+  ref: number;
+  kind: "range" | "limit" | "goal";
+  pct: number;
+  band: [number, number] | null;
+}
+
+export type VisionErrorKey = "ollama_unreachable" | "model_missing" | "no_vision" | "timeout" | "bad_output";
+
+export interface VisionCheckDto {
+  ok: boolean;
+  ollamaUrl: string;
+  model: string;
+  reachable: boolean;
+  version: string | null;
+  installed: boolean;
+  vision: boolean | null;
+  error: VisionErrorKey | null;
+}
+
+/** 사진 인식 점검 (Ollama 연결·모델·이미지 지원) */
+export function checkMealVision(nickname: string, petId: number) {
+  return requestJson<{ ok: true; check: VisionCheckDto }>(`/api/pets/${petId}/meal/vision-check?nickname=${encodeURIComponent(nickname)}`);
+}
+
+export interface MealDraftDto {
+  slot: MealSlotKey | null;
+  items: { code: string; name: string; portion: number; sure: boolean; per1?: FoodNutritionDto; custom?: boolean }[];
+  unmatched: string[];
+  source: string;
+  visionSource?: "spark-vision" | "ollama-vision" | "none";
+  visionError?: VisionErrorKey | null;
+}
+
+export type MealTodayDto =
+  | { needsSetup: true; minor: boolean; date: string }
+  | {
+      needsSetup: false;
+      minor: boolean;
+      date: string;
+      profile: MealProfileDto;
+      targets: {
+        eer: number | null;
+        min: number | null;
+        max: number | null;
+        floor: number | null;
+        adjust: number;
+        waterGoalMl: number;
+        minor: boolean;
+        macros: { carbPct: [number, number]; proteinPct: [number, number]; fatPct: [number, number] };
+      };
+      totals: { kcal: number | null; carbG: number; proteinG: number; fatG: number; sugarG: number; sodiumMg: number; count: number };
+      status: "none" | "under" | "in" | "over";
+      logs: MealLogDto[];
+      water: { ml: number; plainMl: number; drinkMl: number; goalMl: number; logs: { id: number; ml: number; source: string; foodCode: string | null; createdAt: string }[] };
+      tasks: { id: number; title: string; status: string }[];
+      week: { date: string; status: "none" | "under" | "in" | "over"; waterDone: boolean }[];
+      concern: boolean;
+      radar: RadarAxisDto[];
+    };
+
+const q = (nickname: string) => `nickname=${encodeURIComponent(nickname)}`;
+const jsonPost = (body: unknown, method = "POST"): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export function getMealToday(nickname: string, petId: number) {
+  return requestJson<{ ok: true; today: MealTodayDto }>(`/api/pets/${petId}/meal?${q(nickname)}`);
+}
+
+export function saveMealProfile(nickname: string, petId: number, profile: Partial<MealProfileDto>) {
+  return requestJson<{ ok: true; profile: MealProfileDto; today: MealTodayDto }>(
+    `/api/pets/${petId}/meal`,
+    jsonPost({ nickname, profile }, "PUT")
   );
 }
 
-export async function getStudyProfile(nickname: string, petId: number) {
-  return requestJson<StudyProfileResult>(
-    `/api/pets/${petId}/study-profile?nickname=${encodeURIComponent(nickname)}`
+export function recognizeMeal(nickname: string, petId: number, text: string, photo?: File | null) {
+  type Res = { ok: true; draft?: MealDraftDto; fromPhoto?: boolean; safetyBlocked?: boolean; safetyKind?: "crisis" | "eating_disorder"; message?: string };
+  if (photo) {
+    const form = new FormData();
+    form.append("nickname", nickname);
+    if (text) form.append("text", text);
+    form.append("photo", photo);
+    return requestJson<Res>(`/api/pets/${petId}/meal/recognize`, { method: "POST", body: form });
+  }
+  return requestJson<Res>(`/api/pets/${petId}/meal/recognize`, jsonPost({ nickname, text }));
+}
+
+export interface SaveMealResultDto {
+  log: MealLogDto;
+  reward: { rewardPoints: number; rewardXp: number; bonusApplied: boolean } | null;
+  waterAddedMl: number;
+  waterReward: { rewardPoints: number; rewardXp: number } | null;
+}
+
+export async function saveMealLog(
+  nickname: string,
+  petId: number,
+  meal: { slot: MealSlotKey; items: { code: string; portion: number; sure?: boolean }[]; note?: string; mode?: string },
+  photo?: File | null
+) {
+  if (photo) {
+    const form = new FormData();
+    form.set("payload", JSON.stringify({ nickname, meal }));
+    form.set("photo", photo);
+    return requestJson<{ ok: true; result: SaveMealResultDto; chatMessage?: ChatMessageSummary | null }>(`/api/pets/${petId}/meal/logs`, { method: "POST", body: form });
+  }
+  return requestJson<{ ok: true; result: SaveMealResultDto; chatMessage?: ChatMessageSummary | null }>(`/api/pets/${petId}/meal/logs`, jsonPost({ nickname, meal }));
+}
+
+export function deleteMealLog(nickname: string, petId: number, logId: number) {
+  return requestJson<{ ok: true }>(`/api/pets/${petId}/meal/logs/${logId}?${q(nickname)}`, { method: "DELETE" });
+}
+
+export function searchMealFoods(nickname: string, petId: number, query: string) {
+  return requestJson<{ ok: true; foods: MealFoodDto[] }>(
+    `/api/pets/${petId}/meal/foods?${q(nickname)}&q=${encodeURIComponent(query)}`
   );
 }
 
-export async function saveStudyProfile(
-  nickname: string,
-  petId: number,
-  payload: {
-    answers?: ("a" | "b" | "c")[];
-    studyType?: "cram" | "planner" | "deep-focus-by-subject";
-    examDates?: string[];
-    isVacation?: boolean;
-  }
-) {
-  return requestJson<StudyProfileResult>(`/api/pets/${petId}/study-profile`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nickname, ...payload }),
-  });
+/** 못 찾은 음식 직접 등록 (서버에 저장, 다음부터 인식 후보에 들어감). */
+export function addMealFood(nickname: string, petId: number, food: CustomFoodFormDto) {
+  return requestJson<{ ok: true; food: MealFoodDto }>(`/api/pets/${petId}/meal/foods`, jsonPost({ nickname, food }));
 }
 
-export async function logStudySession(
-  nickname: string,
-  petId: number,
-  payload: {
-    blockId?: string;
-    durationMin: number;
-    proof?: boolean;
-    warmup?: boolean;
-    favoriteSubject?: boolean;
-  }
-) {
-  return requestJson<StudySessionResult>(`/api/pets/${petId}/study-session`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nickname, ...payload }),
-  });
+export function deleteMealFood(nickname: string, petId: number, code: string) {
+  return requestJson<{ ok: true }>(`/api/pets/${petId}/meal/foods?${q(nickname)}&code=${encodeURIComponent(code)}`, { method: "DELETE" });
 }
 
-export async function verifyStudyPdf(
+export function addMealWater(nickname: string, petId: number, ml?: number) {
+  return requestJson<{ logId: number; totalMl: number; reward: { rewardPoints: number } | null }>(
+    `/api/pets/${petId}/meal/water`,
+    jsonPost({ nickname, ml })
+  );
+}
+
+export function removeMealWater(nickname: string, petId: number, logId: number) {
+  return requestJson<{ ok: true }>(`/api/pets/${petId}/meal/water?${q(nickname)}&logId=${logId}`, { method: "DELETE" });
+}
+
+export interface WeightSummaryDto {
+  series: { date: string; kg: number | null; trend: number | null }[];
+  check:
+    | { ready: false; weighIns: number; foodDays: number; need: { weighIns: number; foodDays: number } }
+    | {
+        ready: true;
+        weighIns: number;
+        foodDays: number;
+        slopeKgPerWeek: number;
+        avgIntake: number;
+        estimatedTdee: number;
+        currentAdjust: number;
+        nextAdjust: number;
+        now: { min: number; max: number; floor: number };
+        preview: { min: number; max: number };
+        reason: string | null;
+      }
+    | null;
+}
+
+export function getMealWeight(nickname: string, petId: number) {
+  return requestJson<{ ok: true } & WeightSummaryDto>(`/api/pets/${petId}/meal/weight?${q(nickname)}`);
+}
+
+export function addMealWeight(nickname: string, petId: number, kg: number) {
+  return requestJson<{ ok: true } & WeightSummaryDto>(`/api/pets/${petId}/meal/weight`, jsonPost({ nickname, kg }));
+}
+
+export function applyMealWeeklyAdjust(nickname: string, petId: number, adjustKcal: number) {
+  return requestJson<{ ok: true; adjustKcal: number }>(`/api/pets/${petId}/meal/weight`, jsonPost({ nickname, adjustKcal }, "PUT"));
+}
+
+export function getMealWeekly(nickname: string, petId: number) {
+  return requestJson<{
+    ok: true;
+    weekly: {
+      days: { date: string; count: number; waterMl: number }[];
+      loggedDays: number;
+      finding: { id: string; finding: string; goal: string };
+      message: string;
+      source: string;
+    };
+  }>(`/api/pets/${petId}/meal/weekly?${q(nickname)}`);
+}
+
+export function suggestMeal(nickname: string, petId: number, context: "store" | "restaurant" | "home" | "any") {
+  return requestJson<{
+    ok: true;
+    suggestion: {
+      context: string;
+      source: string;
+      mode: "balance" | "maintain" | "lose" | "gain";
+      nutritionLed: boolean;
+      tastes: TasteKey[];
+      picks: { codes: string[]; names: string[]; tastes: TasteKey[]; angle: "taste" | "nutrition"; reason: string }[];
+    };
+  }>(`/api/pets/${petId}/meal/suggest`, jsonPost({ nickname, context }));
+}
+
+// ---------------------------------------------------------------------------
+// v3 living-pets endpoints (W4). Until those routes exist on the server, each
+// function degrades on 404 so the new app shell keeps working on older servers.
+// ---------------------------------------------------------------------------
+
+function isMissingRoute(err: unknown): boolean {
+  return (
+    err instanceof ApiClientError &&
+    (err.status === 404 || err.status === 405 || (err.code === "invalid_response" && err.status >= 400))
+  );
+}
+
+/** Life state of a pet, or null when the server has no life engine yet (caller builds a fallback). */
+export async function getLifeState(nickname: string, petId: number): Promise<PetLifeStateDto | null> {
+  try {
+    const res = await requestJson<{ ok: true; state: PetLifeStateDto }>(
+      `/api/pets/${petId}/life-state?${q(nickname)}`
+    );
+    return res.state ?? null;
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+/** Inbox threads, or null when /api/inbox is not available (caller builds threads from chat history). */
+export async function getInbox(
+  nickname: string
+): Promise<{ threads: InboxThreadDto[]; unreadTotal: number } | null> {
+  try {
+    const res = await requestJson<{ ok: true; threads: InboxThreadDto[]; unreadTotal: number }>(
+      `/api/inbox?${q(nickname)}`
+    );
+    return { threads: res.threads ?? [], unreadTotal: res.unreadTotal ?? 0 };
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+/** Marks a pet thread read. Returns false when the server has no inbox route (a local read marker is used). */
+export async function markInboxRead(nickname: string, petId: number): Promise<boolean> {
+  try {
+    await requestJson<{ ok: true }>(`/api/inbox/read`, jsonPost({ nickname, petId }));
+    return true;
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
+    throw err;
+  }
+}
+
+export async function getPushPublicKey(): Promise<string | null> {
+  try {
+    const res = await requestJson<{ ok: true; publicKey: string | null }>(`/api/push/public-key`);
+    return res.publicKey ?? null;
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+export async function subscribePush(nickname: string, subscription: PushSubscriptionJSON): Promise<boolean> {
+  try {
+    await requestJson<{ ok: true }>(`/api/push/subscribe`, jsonPost({ nickname, subscription }));
+    return true;
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
+    throw err;
+  }
+}
+
+/** Server dev clock. Returns `enabled: false` with the real time when DEV_CLOCK is off or the route is missing. */
+export async function getDevClock(): Promise<DevClockDto> {
+  try {
+    const res = await requestJson<{ ok: true } & DevClockDto>(`/api/dev/clock`);
+    return { at: res.at, overridden: res.overridden, enabled: res.enabled };
+  } catch {
+    return { at: new Date().toISOString(), overridden: false, enabled: false };
+  }
+}
+
+export async function setDevClock(at: string | null, nickname?: string): Promise<DevClockDto> {
+  const res = await requestJson<{ ok: true } & DevClockDto>(`/api/dev/clock`, jsonPost({ at, nickname }));
+  return { at: res.at, overridden: res.overridden, enabled: res.enabled };
+}
+
+/** "이런 연락 줄이기": the policy layer skips this intent for `days`. Returns false when the route is missing. */
+export async function quietPetIntent(nickname: string, petId: number, intent: string, days: 1 | 3 | 7): Promise<boolean> {
+  try {
+    await requestJson<{ ok: true }>(`/api/pets/${petId}/quiet`, jsonPost({ nickname, intent, days }));
+    return true;
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
+    throw err;
+  }
+}
+
+/** Pet diary (newest first from the server, but callers sort anyway). null when the route is missing. */
+export async function getPetDiary(nickname: string, petId: number, limit = 20): Promise<PetDiaryEntryDto[] | null> {
+  try {
+    const res = await requestJson<{ ok: true; entries: PetDiaryEntryDto[] }>(
+      `/api/pets/${petId}/diary?${q(nickname)}&limit=${limit}`
+    );
+    return res.entries ?? [];
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Weather (W4). Each call degrades to null/false when the routes are not there yet.
+// ---------------------------------------------------------------------------
+
+export interface WeatherBundle {
+  now: WeatherNowDto | null;
+  forecast: WeatherForecastDto | null;
+  location: UserLocationDto | null;
+}
+
+export async function getWeather(nickname: string): Promise<WeatherBundle | null> {
+  try {
+    const res = await requestJson<{ ok: true } & Partial<WeatherBundle>>(`/api/weather?${q(nickname)}`);
+    return { now: res.now ?? null, forecast: res.forecast ?? null, location: res.location ?? null };
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+export interface WeatherCityDto {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export async function getWeatherCities(): Promise<WeatherCityDto[] | null> {
+  try {
+    const res = await requestJson<{ ok: true; cities: WeatherCityDto[] }>(`/api/weather/cities`);
+    return res.cities ?? [];
+  } catch (err) {
+    if (isMissingRoute(err)) return null;
+    throw err;
+  }
+}
+
+/** PUT /api/users/me/location { nickname, city } | { nickname, lat, lon } (+ outingTime). false when missing. */
+export async function saveUserLocation(
   nickname: string,
-  petId: number,
-  file: File
-) {
-  const formData = new FormData();
-  formData.set("nickname", nickname);
-  formData.set("file", file);
-  return requestJson<VerifyPdfResult>(`/api/pets/${petId}/verify-pdf`, {
-    method: "POST",
-    body: formData,
-  });
+  input: { city?: string; lat?: number; lon?: number; outingTime?: string | null }
+): Promise<UserLocationDto | false> {
+  try {
+    const res = await requestJson<{ ok: true; location?: UserLocationDto }>(
+      `/api/users/me/location`,
+      jsonPost({ nickname, ...input }, "PUT")
+    );
+    return res.location ?? { name: input.city ?? "현재 위치", lat: input.lat ?? 0, lon: input.lon ?? 0, source: input.city ? "city" : "device", outingTime: input.outingTime ?? null };
+  } catch (err) {
+    if (isMissingRoute(err)) return false;
+    throw err;
+  }
 }

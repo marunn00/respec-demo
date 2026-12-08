@@ -1,0 +1,357 @@
+/* Weather: header chip, sheet, chat card, records row, location picker. Sea-glass, own icon set. */
+
+.rs-avatar--tile.rs-tone-weather {
+  background: var(--water-soft);
+}
+
+/* header chip */
+.rs-wx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 10px 0 8px;
+  margin-left: 4px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: var(--glass-edge);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.rs-wx-chip svg {
+  color: var(--water);
+}
+/* the chip already says day/night (sun vs moon icons): drop the period icon, keep one line on phones */
+.rs-home-head__when > span,
+.rs-home-head__when .rs-dev-pill {
+  white-space: nowrap;
+}
+.rs-home-head__when:has(.rs-wx-chip) > svg {
+  display: none;
+}
+.rs-bento__head .rs-wx-chip {
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+/* sheet */
+.rs-wx {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rs-wx__now {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 18px;
+  border-radius: var(--r-md);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--water) 22%, var(--surface)) 0%, var(--surface) 70%);
+  box-shadow: var(--shadow-1);
+}
+.rs-wx__now-icon {
+  color: var(--water);
+  grid-row: span 2;
+}
+.rs-wx__now-main {
+  display: flex;
+  flex-direction: column;
+}
+.rs-wx__now-main strong {
+  font-size: 44px;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.rs-wx__now-main span {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.rs-wx__air {
+  justify-self: start;
+  grid-column: 2;
+  padding: 3px 10px;
+  border-radius: var(--r-full);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.rs-wx__air.is-good {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.rs-wx__air.is-ok {
+  background: var(--water-soft);
+  color: var(--water);
+}
+.rs-wx__air.is-bad,
+.rs-wx__air.is-worst {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.rs-wx__hours {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 10px 6px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  overscroll-behavior-x: contain;
+}
+.rs-wx__hours::-webkit-scrollbar {
+  display: none;
+}
+.rs-wx__hour {
+  flex: none;
+  width: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  color: var(--ink-2);
+}
+.rs-wx__hour-t {
+  font-size: var(--fs-12);
+  color: var(--muted);
+  font-weight: 600;
+}
+.rs-wx__hour strong {
+  font-size: var(--fs-15);
+  font-variant-numeric: tabular-nums;
+}
+.rs-wx__rain {
+  min-height: 16px;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.rs-wx__rain.is-high {
+  color: var(--water);
+}
+.rs-wx__days {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.rs-wx__day {
+  display: grid;
+  grid-template-columns: 56px 24px 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  color: var(--ink-2);
+}
+.rs-wx__day + .rs-wx__day {
+  border-top: 1px solid var(--line);
+}
+.rs-wx__day-l {
+  font-weight: 700;
+  color: var(--ink);
+}
+.rs-wx__day-c {
+  font-size: var(--fs-13);
+  color: var(--muted);
+}
+.rs-wx__day-t {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rs-wx__day-t em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--muted);
+}
+.rs-wx__sun {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.rs-wx__sun span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rs-wx__sun svg {
+  color: var(--accent);
+}
+.rs-wx__place {
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.rs-wx__src {
+  margin: 0;
+  text-align: center;
+  font-size: var(--fs-12);
+  color: var(--faint);
+}
+
+/* chat card (v5: one flat box, no inner boxes or pills) */
+.rs-wx-card {
+  width: min(300px, 72vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+}
+.rs-wx-card__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rs-wx-card__main svg {
+  flex: none;
+  color: var(--water);
+}
+.rs-wx-card__main strong {
+  display: block;
+  font-size: var(--fs-16, 16px);
+}
+.rs-wx-card__main span {
+  font-size: var(--fs-13);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rs-wx-card__tip {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+}
+.rs-wx-card__more {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.rs-wx-card__more:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+
+/* records row */
+.rs-wx-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rs-wx-row > svg:first-child {
+  color: var(--water);
+  flex: none;
+}
+.rs-wx-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rs-wx-row__text strong {
+  font-size: var(--fs-15);
+}
+.rs-wx-row__text small {
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+/* location picker */
+.rs-loc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rs-loc__device {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rs-loc__list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.rs-loc__city {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.rs-loc__city svg:first-child {
+  color: var(--muted);
+}
+.rs-loc__city.is-on {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.rs-loc__check {
+  margin-left: auto;
+}
+.rs-loc__actions {
+  display: grid;
+  gap: 6px;
+}

@@ -1,0 +1,468 @@
+/* 별숲 한판 (Daily Star-Gathering Pixel Cards): calm Sea-Glass v4, zero violence/red loss language */
+
+.clash {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 4px;
+}
+
+.challengerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  box-shadow: var(--glass-edge);
+}
+
+.challengerText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.challengerText small {
+  font-size: var(--fs-11, 0.6875rem);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.challengerText strong {
+  font-size: var(--fs-15, 0.9375rem);
+  font-weight: 750;
+  color: var(--ink);
+  word-break: keep-all;
+}
+
+.sectionLead {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sectionLead h3 {
+  margin: 0;
+  font-size: var(--fs-17, 1.0625rem);
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.sectionLead p {
+  margin: 0;
+  font-size: var(--fs-13, 0.8125rem);
+  color: var(--muted);
+  word-break: keep-all;
+  line-height: 1.45;
+}
+
+.rulePillRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.rulePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--r-full, 999px);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--fs-12, 0.75rem);
+  font-weight: 650;
+}
+
+.elPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--r-full, 999px);
+  font-size: var(--fs-12, 0.75rem);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.pixelCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 2px solid color-mix(in srgb, var(--el-color, var(--line-2)) 42%, transparent);
+  background: var(--surface);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--el-color, var(--ink)) 16%, transparent), var(--shadow-1);
+  text-align: left;
+  color: var(--ink);
+  font: inherit;
+  transition: transform var(--dur-fast, 140ms) var(--ease-out, ease), border-color 160ms ease,
+    box-shadow 160ms ease, opacity 160ms ease;
+}
+
+.pixelCardBtn {
+  cursor: pointer;
+  min-height: 112px;
+}
+
+.pixelCardBtn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.pixelCardBtn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.pixelCardBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pixelCard.isPicked {
+  border-color: var(--el-color, var(--brand));
+  background: color-mix(in srgb, var(--el-soft, var(--brand-soft)) 65%, var(--surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--el-color, var(--brand)) 35%, transparent), var(--shadow-1);
+}
+
+.cardTopBar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sourceTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--fs-11, 0.6875rem);
+  font-weight: 700;
+}
+
+.starPips {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--lantern, #d9822b);
+  font-size: var(--fs-12, 0.75rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardName {
+  margin: 0;
+  font-family: var(--font-pixel);
+  font-size: var(--fs-15, 0.9375rem);
+  font-weight: 700;
+  color: var(--ink);
+  word-break: keep-all;
+}
+
+.cardDesc {
+  margin: 0;
+  font-size: var(--fs-12, 0.75rem);
+  line-height: 1.4;
+  color: var(--muted);
+  word-break: keep-all;
+}
+
+.cardFoot {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.elChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--r-full, 999px);
+  background: var(--el-soft, var(--surface-2));
+  color: var(--el-color, var(--ink));
+  font-size: var(--fs-11, 0.6875rem);
+  font-weight: 750;
+}
+
+.pickedBadge {
+  font-size: var(--fs-11, 0.6875rem);
+  font-weight: 800;
+  color: var(--brand-ink, var(--brand));
+}
+
+.actionsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.actionsRow > button {
+  flex: 1;
+}
+
+/* Auto-run jar stage */
+.jarStage {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--surface-2);
+  box-shadow: var(--glass-edge);
+}
+
+.jarBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 10px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.jarLabel {
+  font-size: var(--fs-12, 0.75rem);
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+  word-break: keep-all;
+}
+
+.jarStars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-24, 1.5rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--lantern, #d9822b);
+}
+
+.jarStars.isPop {
+  animation: starPop 280ms cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes starPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.24, 0.86);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.vsBadge {
+  font-size: var(--fs-12, 0.75rem);
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.roundBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--lantern-soft, #fdf0db);
+  color: var(--ink);
+  font-size: var(--fs-13, 0.8125rem);
+  font-weight: 700;
+}
+
+.eventFeed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.eventItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  font-size: var(--fs-13, 0.8125rem);
+  animation: feedIn 220ms var(--ease-out, ease) both;
+}
+
+@keyframes feedIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.eventMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.eventMain strong {
+  font-size: var(--fs-12, 0.75rem);
+  color: var(--ink);
+}
+
+.eventMain span {
+  font-size: var(--fs-13, 0.8125rem);
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+
+.eventDelta {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: var(--r-full, 999px);
+  background: var(--lantern-soft, #fdf0db);
+  color: var(--lantern, #d9822b);
+  font-size: var(--fs-12, 0.75rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Result & reward */
+.resultHero {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--lantern-soft, #fdf0db) 60%, var(--surface));
+  box-shadow: var(--glass-edge), var(--shadow-1);
+}
+
+.resultBadge {
+  font-size: var(--fs-12, 0.75rem);
+  font-weight: 750;
+  color: var(--lantern, #d9822b);
+}
+
+.resultHero h3 {
+  margin: 0;
+  font-size: var(--fs-20, 1.25rem);
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.resultHero p {
+  margin: 0;
+  font-size: var(--fs-13, 0.8125rem);
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+
+.rewardRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rewardPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: var(--r-full, 999px);
+  background: var(--surface-2);
+  font-size: var(--fs-13, 0.8125rem);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.memoryCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--brand-soft, rgba(108, 203, 156, 0.16));
+  border: 1px solid color-mix(in srgb, var(--brand) 38%, transparent);
+}
+
+.memoryCardText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.memoryCardText small {
+  font-size: var(--fs-11, 0.6875rem);
+  font-weight: 750;
+  color: var(--brand-ink, var(--brand));
+}
+
+.memoryCardText strong {
+  font-size: var(--fs-15, 0.9375rem);
+  color: var(--ink);
+}
+
+.seeYouNote {
+  margin: 2px 0 0;
+  text-align: center;
+  font-size: var(--fs-13, 0.8125rem);
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.roundSummaryList {
+  display: grid;
+  gap: 6px;
+}
+
+.roundSummaryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: var(--fs-12, 0.75rem);
+  color: var(--ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jarStars.isPop,
+  .eventItem,
+  .pixelCard {
+    animation: none !important;
+    transition: none !important;
+  }
+}

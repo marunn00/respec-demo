@@ -1,0 +1,597 @@
+/*
+ * YardEditor — Sea-Glass HUD overlay for 3x2 front yard & house skin decorating.
+ * Adapts automatically between [data-time="day"] (light) and [data-time="night"] (dark)
+ * using only semantic tokens from styles/tokens.css.
+ */
+
+.yardOverlay.yardOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--safe-top);
+  pointer-events: none;
+}
+
+.topBar {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 6px 12px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.65);
+  backdrop-filter: blur(22px) saturate(1.65);
+  box-shadow: var(--glass-edge), var(--shadow-1);
+}
+
+.titleGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs-17);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subtitle {
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.subControls {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 0;
+}
+
+.historyRow {
+  display: flex;
+  gap: 8px;
+}
+
+.historyRow button {
+  width: 42px;
+  height: 42px;
+}
+
+.historyRow button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.frontBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--r-full);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: var(--glass-edge), var(--shadow-1);
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 650;
+}
+
+.errorBanner {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 12px 0;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1.5px solid color-mix(in srgb, var(--danger) 55%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  color: var(--ink);
+  box-shadow: var(--shadow-2);
+}
+
+.errorText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-13);
+  line-height: 1.4;
+}
+
+.errorText strong {
+  color: var(--danger);
+  font-size: var(--fs-12);
+  font-weight: 750;
+}
+
+.errorActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.spacer {
+  flex: 1;
+  min-height: 12px;
+  pointer-events: none;
+}
+
+.toolCard {
+  pointer-events: auto;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  max-width: calc(100% - 24px);
+  border-radius: 20px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.65);
+  backdrop-filter: blur(22px) saturate(1.65);
+  box-shadow: var(--glass-edge), var(--shadow-2);
+  animation: yard-pop 160ms var(--ease-out) both;
+}
+
+.toolCardInvalid {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 65%, transparent), var(--shadow-2);
+  animation: yard-shake 220ms ease both;
+}
+
+@keyframes yard-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+@keyframes yard-shake {
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+.toolLabel {
+  font-size: var(--fs-13);
+  font-weight: 650;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.toolCardInvalid .toolLabel {
+  color: var(--danger);
+}
+
+.toolRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.toolRow button {
+  min-height: 40px;
+}
+
+.toolBtnActive {
+  background: var(--brand) !important;
+  color: #ffffff !important;
+}
+
+.drawer {
+  pointer-events: auto;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-radius: 24px 24px 0 0;
+  padding-bottom: var(--safe-bottom);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(26px) saturate(1.7);
+  backdrop-filter: blur(26px) saturate(1.7);
+  box-shadow: var(--glass-edge), 0 -10px 32px rgba(21, 45, 34, 0.16);
+}
+
+/* Interactive 3x2 yard tile strip inside drawer */
+.yardMapSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.yardMapHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-11);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.yardMapDoor {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+}
+
+.yardGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.yardCell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--line-2);
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+
+.yardCell:active {
+  transform: scale(0.96);
+}
+
+.yardCellOccupied {
+  border-style: solid;
+  border-color: var(--line-2);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.yardCellSelected {
+  border-style: solid;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.yardCellTarget {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.yardCellGhostValid {
+  border-style: dashed;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.yardCellGhostInvalid {
+  border-style: dashed;
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  color: var(--danger);
+}
+
+.yardCellThumb {
+  width: 22px;
+  height: 22px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  flex: none;
+}
+
+.yardCellLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+  height: 42px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.tabs button.tabActive {
+  color: var(--ink);
+  border-bottom-color: var(--brand);
+}
+
+.pointsPill {
+  margin-left: auto;
+  font-size: var(--fs-12);
+  font-weight: 750;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  padding: 3px 9px;
+  border-radius: var(--r-full);
+}
+
+.drawerItems {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 12px 12px;
+  min-height: 126px;
+  scrollbar-width: none;
+}
+
+.drawerItems::-webkit-scrollbar {
+  display: none;
+}
+
+.card {
+  position: relative;
+  flex: none;
+  width: 100px;
+  min-height: 104px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 8px 6px;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+
+.card:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.cardOut {
+  opacity: 0.52;
+  cursor: default;
+}
+
+.cardCurrent {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.cardLocked {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.cardElsewhere {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface-2));
+}
+
+.thumbBox {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  flex: none;
+}
+
+.thumbImg {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.16);
+}
+
+.name {
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.24;
+  text-align: center;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: keep-all;
+}
+
+.qty {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: var(--r-full);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 10.5px;
+  font-weight: 750;
+  line-height: 20px;
+  text-align: center;
+}
+
+.pill {
+  margin-top: auto;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: var(--r-full);
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pillBrand {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.pillAccent {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.pillMuted {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.emptyState {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 6px;
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+
+/* Tablet framing */
+@media (min-width: 600px) and (max-width: 1023px) {
+  .yardOverlay.yardOverlay {
+    padding-left: calc(var(--dock-w, 64px) + var(--float, 16px) * 2 + var(--safe-left));
+    padding-right: calc(var(--float, 16px) + var(--safe-right));
+    padding-bottom: calc(var(--float, 16px) + var(--safe-bottom));
+  }
+
+  .topBar,
+  .toolCard,
+  .drawer {
+    width: min(560px, 100%);
+    align-self: center;
+  }
+
+  .topBar {
+    border-radius: 20px;
+    margin-top: 12px;
+  }
+
+  .drawer {
+    border-radius: var(--r-lg, 28px);
+    padding-bottom: 0;
+  }
+}
+
+/* Desktop right floating panel (lives inside #rs-overlay inside .rs-column) */
+@media (min-width: 1024px) {
+  .yardOverlay.yardOverlay {
+    position: absolute;
+    inset: 0;
+    padding-top: 0;
+    border-radius: 28px;
+    overflow: hidden;
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(28px) saturate(1.7);
+    backdrop-filter: blur(28px) saturate(1.7);
+    box-shadow: var(--glass-edge), var(--shadow-2);
+    pointer-events: auto;
+  }
+
+  .topBar {
+    border-radius: 28px 28px 0 0;
+    box-shadow: none;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .spacer {
+    display: none;
+  }
+
+  .frontBadge {
+    font-size: 11px;
+  }
+
+  .toolCard {
+    align-self: stretch;
+    margin: 10px 12px 0;
+    max-width: none;
+    box-shadow: var(--shadow-1);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+
+  .drawer {
+    flex: 1;
+    min-height: 0;
+    border-radius: 0 0 28px 28px;
+    padding-bottom: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .yardCell {
+    min-height: 46px;
+  }
+
+  .drawerItems {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    gap: 10px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 12px 14px 16px;
+    align-content: start;
+  }
+
+  .card {
+    width: auto;
+    min-height: 114px;
+    padding: 10px 6px;
+  }
+}
