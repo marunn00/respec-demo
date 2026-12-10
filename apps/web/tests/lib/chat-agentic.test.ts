@@ -105,7 +105,7 @@ describe("chat photo endpoint", () => {
     expect(res.status).toBe(200);
     expect(body.visionUsed).toBe(false);
     expect(body.draftsCreated).toBeGreaterThan(0);
-    expect(body.reply).toContain("/connect");
+    expect(body.reply).toContain("일정 연결");
     expect(await prisma.ingestionDraft.count({ where: { userId: user.id, status: "pending" } })).toBe(body.draftsCreated);
     expect(Array.isArray(body.suggestions)).toBe(true);
   });
