@@ -26,11 +26,11 @@ export type OnboardingStep =
   | "birthday"
   | "done";
 
-/** "goal" = a goal the user writes themselves (custom goal-track pet), apart from the 3 recommended kinds. */
-export type AdoptType = "saju" | "meal" | "exercise" | "weather" | "goal";
+/** "goal" = a goal the user writes themselves (custom goal-track pet), apart from the recommended kinds. */
+export type AdoptType = "saju" | "meal" | "exercise" | "study" | "weather" | "goal";
 
 /** Server category for an adoption type. */
-export function categoryForAdopt(t: AdoptType): "saju" | "meal" | "exercise" | "weather" | "custom" {
+export function categoryForAdopt(t: AdoptType): "saju" | "meal" | "exercise" | "study" | "weather" | "custom" {
   return t === "goal" ? "custom" : t;
 }
 

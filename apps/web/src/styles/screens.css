@@ -563,6 +563,9 @@
 .rs-type-card--exercise .rs-type-card__text strong {
   color: var(--exercise);
 }
+.rs-type-card--study .rs-type-card__text strong {
+  color: var(--study);
+}
 .rs-type-card--weather .rs-type-card__text strong {
   color: var(--weather);
 }

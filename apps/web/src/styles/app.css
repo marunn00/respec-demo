@@ -288,6 +288,12 @@
 .rs-avatar--tile.rs-tone-meal {
   background: var(--meal-soft);
 }
+.rs-avatar--tile.rs-tone-exercise {
+  background: var(--exercise-soft);
+}
+.rs-avatar--tile.rs-tone-study {
+  background: var(--study-soft);
+}
 .rs-avatar__img {
   width: 118%;
   height: 118%;

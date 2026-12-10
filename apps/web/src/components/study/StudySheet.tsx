@@ -622,7 +622,7 @@ function Evidence({
   return (
     <div className={styles.diag}>
       <label className={styles.fieldLabel}>
-        {habit ? "오늘 공부 한 줄 돌아보기" : `펫에게 가르치기 · 오늘 배운 ${today.concept ?? "것"}을 네 말로 한두 문장`}
+        {habit ? "오늘 공부 한 줄 돌아보기" : `펫에게 가르치기 · 오늘 배운 ${josa(today.concept ?? "것", "을/를")} 네 말로 한두 문장`}
         <textarea
           className={styles.input}
           rows={3}

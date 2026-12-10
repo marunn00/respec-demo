@@ -117,7 +117,7 @@ export function OnboardingFlow({
     setBusy(true);
     try {
       const res = await createPet(nickname, {
-        track: s.type === "meal" || s.type === "exercise" || s.type === "goal" ? "goal" : "life",
+        track: s.type === "meal" || s.type === "exercise" || s.type === "study" || s.type === "goal" ? "goal" : "life",
         category: categoryForAdopt(s.type),
         name: s.petName.trim(),
         species: s.species,

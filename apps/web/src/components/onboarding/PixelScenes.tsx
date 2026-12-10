@@ -96,10 +96,13 @@ function useScene(
 const ISLAND_W = 240;
 const ISLAND_H = 150;
 export const WELCOME_RESIDENTS = [
-  { species: "spirit", x: 52, line: "오늘 기운 알려 줄게", role: "기운" },
-  { species: "panda", x: 98, line: "끼니랑 물 챙겨 줄게", role: "식단" },
-  { species: "penguin", x: 144, line: "비 오기 전에 말해 줄게", role: "날씨" },
-  { species: "fox", x: 190, line: "네 목표도 같이 할래", role: "내 목표" },
+  { species: "spirit", x: 30, line: "오늘 기운 알려 줄게", role: "기운" },
+  { species: "panda", x: 64, line: "끼니랑 물 챙겨 줄게", role: "식단" },
+  { species: "penguin", x: 98, line: "비 오기 전에 말해 줄게", role: "날씨" },
+  // 은지's exercise pet (shiba) and 이수용's study pet (fox) live on the island too (team integration 2026-12-11)
+  { species: "shiba", x: 132, line: "3분만 같이 움직이자", role: "운동" },
+  { species: "fox", x: 166, line: "오늘 분량만 같이 하자", role: "공부" },
+  { species: "cat", x: 200, line: "네 목표도 같이 할래", role: "내 목표" },
 ] as const;
 
 function drawIsland(ctx: Ctx, scratch: HTMLCanvasElement, tick: number) {
@@ -150,7 +153,7 @@ function drawIsland(ctx: Ctx, scratch: HTMLCanvasElement, tick: number) {
   });
 }
 
-/** Welcome step art: the island with the four kinds of residents waving, each saying what it does. */
+/** Welcome step art: the island with the six kinds of residents waving, each saying what it does. */
 export function WelcomeIsland() {
   const ref = useScene(ISLAND_W, ISLAND_H, drawIsland, 180);
   return (

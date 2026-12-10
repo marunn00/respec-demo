@@ -6,6 +6,7 @@ export function categoryColor(category: PetCategory | string): string {
   if (isSajuCategory(category)) return "#5b5fc7";
   if (isMealCategory(category)) return "#e2674f";
   if (isExerciseCategory(category)) return "#1f9a8f";
+  if (category === "study") return "#8a4fb0";
   return "#4f8a6b";
 }
 
@@ -31,5 +32,6 @@ export function roomName(name: string, category: PetCategory | string): string {
   if (isSajuCategory(category)) return `${name}의 관측실`;
   if (isMealCategory(category)) return `${name}의 부엌집`;
   if (isExerciseCategory(category)) return `${name}의 운동방`;
+  if (category === "study") return `${name}의 공부방`;
   return `${name}의 방`;
 }

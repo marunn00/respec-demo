@@ -480,6 +480,34 @@ a.rs-btn:visited {
   color: var(--ink-2);
   font-size: var(--fs-13);
 }
+/* 직접 정하기 → specialist pet hint (study fox / exercise shiba), team integration 2026-12-11 */
+.rs-goal-hint {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-2, var(--surface));
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--brand) 35%, transparent);
+}
+.rs-goal-hint p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.rs-goal-hint p strong {
+  color: var(--ink);
+}
+.rs-goal-hint__actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.rs-goal-hint__actions .rs-btn {
+  min-height: 44px;
+}
 .rs-goal-own__row {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -902,7 +930,8 @@ a.rs-btn:visited {
   position: absolute;
   /* above each resident's head (canvas 150 px tall, heads near y ≈ 78) */
   top: 12%;
-  width: 24%;
+  /* six residents since the study/exercise pets moved in: neighbours alternate rows, same-row bubbles sit 28% apart */
+  width: 22%;
   transform: translate(-50%, -100%);
   display: grid;
   gap: 2px;

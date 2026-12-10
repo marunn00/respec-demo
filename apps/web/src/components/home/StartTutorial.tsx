@@ -10,11 +10,12 @@ import { josa } from "@/components/shell/josa";
 const GENERAL_KEY = "respec.tutorial.general";
 const catKey = (group: string) => `respec.tutorial.${group}`;
 
-export type TutorialGroup = "meal" | "exercise" | "saju" | "weather" | "goal";
+export type TutorialGroup = "meal" | "exercise" | "study" | "saju" | "weather" | "goal";
 
 export function tutorialGroup(category: string): TutorialGroup {
   if (category === "meal" || category === "diet") return "meal";
   if (category === "exercise") return "exercise";
+  if (category === "study") return "study";
   if (category === "saju" || category === "compat" || category === "love") return "saju";
   if (category === "weather") return "weather";
   return "goal";
@@ -65,6 +66,12 @@ const BY_GROUP: Record<TutorialGroup, Slide[]> = {
     { icon: "bolt", title: "바쁜 날은 플랜 B", body: "3분이면 충분해요. 짧아도 움직인 건 움직인 거예요." },
     { icon: "heart", title: "아프면 쉬어요", body: "펫을 길게 누르거나 '아파서 쉬기'를 누르면 이번 주 횟수가 하나 줄어요. 난이도를 낮춰도 펫은 작아지지 않아요." },
   ],
+  // 공부 펫 (이수용 기획서의 말 그대로: 오늘 분량 · 가르치기 · 복귀)
+  study: [
+    { icon: "book", title: "오늘 분량만 정해요", body: "처음에 과목과 하루 시간을 고르면 펫이 단원을 나눠 오늘 할 만큼만 꺼내 줘요." },
+    { icon: "chat", title: "펫에게 가르쳐 주세요", body: "공부한 걸 펫에게 설명하면 공부로 인정돼요. 단원을 마치면 펫이 학생이 되는 미니 선생님 시간이 와요." },
+    { icon: "heart", title: "쉬다 와도 괜찮아요", body: "연속 기록은 없어요. 며칠 쉬고 와도 10분짜리 복귀 퀘스트로 반겨 주고, 돌아온 만큼 일용 → 이룡 → 삼룡으로 자라요." },
+  ],
   saju: [
     { icon: "sun", title: "아침마다 오늘 기운", body: "펫이 사주로 오늘의 흐름과 하면 좋을 일 하나를 먼저 알려 줘요." },
     { icon: "clock", title: "태어난 시간이 있으면 더 정확해요", body: "펫을 눌러 '사주용 생일·태어난 시간'에서 시간과 음력 여부를 넣을 수 있어요." },
@@ -82,7 +89,7 @@ const BY_GROUP: Record<TutorialGroup, Slide[]> = {
   ],
 };
 
-const GROUP_LABEL: Record<TutorialGroup, string> = { meal: "식단 펫", exercise: "운동 펫", saju: "사주 펫", weather: "날씨 펫", goal: "목표 펫" };
+const GROUP_LABEL: Record<TutorialGroup, string> = { meal: "식단 펫", exercise: "운동 펫", study: "공부 펫", saju: "사주 펫", weather: "날씨 펫", goal: "목표 펫" };
 
 /** Full-screen tutorial over a dark scrim (portal to <body>, never inside the side panel). */
 export function StartTutorial({

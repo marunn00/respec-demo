@@ -40,10 +40,12 @@ export function petSpriteUrl(
   return url;
 }
 
-export function categoryTone(category: PetCategory | string): "saju" | "meal" | "weather" | "brand" {
+export function categoryTone(category: PetCategory | string): "saju" | "meal" | "weather" | "exercise" | "study" | "brand" {
   if (category === "saju" || category === "compat" || category === "love" || category === "custom_life") return "saju";
   if (category === "meal" || category === "diet") return "meal";
   if (category === "weather") return "weather";
+  if (category === "exercise") return "exercise";
+  if (category === "study") return "study";
   return "brand";
 }
 
