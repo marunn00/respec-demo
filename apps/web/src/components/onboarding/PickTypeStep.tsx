@@ -12,6 +12,8 @@ const GOAL_EXAMPLES = ["자격증 공부", "매일 30분 걷기", "책 한 권 �
 const OPTIONS: { type: AdoptType; title: string; body: string; species: string }[] = [
   { type: "saju", title: "오늘의 기운", body: "아침마다 사주로 하루 흐름을 알려 줘요", species: "spirit" },
   { type: "meal", title: "밥 챙기기", body: "사진 한 장으로 끼니와 물을 챙겨요", species: "panda" },
+  // 운동 펫 (eunji 프로토타입): 시바와 함께, 하루는 버튼 하나
+  { type: "exercise", title: "같이 움직이기", body: "하루 버튼 하나, 바쁜 날은 3분이면 충분해요", species: "shiba" },
   { type: "weather", title: "날씨 챙기기", body: "비 오기 전에, 옷 입기 전에 알려 줘요", species: "penguin" },
 ];
 

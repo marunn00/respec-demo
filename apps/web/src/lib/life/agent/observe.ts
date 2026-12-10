@@ -6,6 +6,7 @@
 import type { AgendaStatus, PetPreferencesDto, RoutineSlot } from "../../contracts";
 import { prisma } from "../../db";
 import { ageFromBirthYear, isMealMinor, mealTargets, type MealMode, type MealSex } from "../../meal/targets";
+import { exerciseNudgeFacts } from "../../exercise/service";
 import { computeDailyFortune, computeFourPillars } from "../../saju";
 import { kstDateKey, kstHHMM, kstInstant, kstTime, shiftKstDate } from "../clock";
 import { routineSlotAt } from "../routine";
@@ -84,6 +85,8 @@ export interface Observation {
   lastContactAt: string | null;
   lastAction: LastAction | null;
   meal: MealFacts | null;
+  /** 운동 펫 (eunji 프로토타입): 저녁 넛지가 필요할 때만 채워짐 — 18시 이후, 이번 주 미달, 7일 미만 공백. */
+  exercise?: { goal: string; week: { done: number; target: number }; planB: string } | null;
   saju: SajuFacts | null;
   memories: { key: string; content: string }[];
   /** Notes the pet wrote about yesterday at its sleep slot (feed today's agenda). */
@@ -307,6 +310,7 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     lastContactAt: state.lastContactAt?.toISOString() ?? null,
     lastAction: parseLastAction(state.lastActionJson),
     meal,
+    exercise: pet.category === "exercise" ? await exerciseNudgeFacts(petId, at) : null,
     saju: isSaju
       ? { readingToday: readingsToday > 0, fortune: sajuFortune(pet.user, date) }
       : null,

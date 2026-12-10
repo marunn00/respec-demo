@@ -25,6 +25,9 @@ export async function resetDb(): Promise<void> {
   await prisma.petLifeState.deleteMany();
   await prisma.petDiaryEntry.deleteMany();
   await prisma.petActivity.deleteMany();
+  await prisma.exerciseSuggestion.deleteMany();
+  await prisma.exerciseDay.deleteMany();
+  await prisma.exerciseProfile.deleteMany();
   await prisma.mealSignal.deleteMany();
   await prisma.weightLog.deleteMany();
   await prisma.waterLog.deleteMany();

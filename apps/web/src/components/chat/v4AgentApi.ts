@@ -12,6 +12,7 @@ export const INTENT_LABELS: Record<string, string> = {
   all: "펫 소식 전체",
   water_nudge: "물 한 잔 이야기",
   meal_lunch_nudge: "점심 기록",
+  exercise_evening_nudge: "저녁 운동 안부",
   saju_morning_reading: "오늘의 기운",
   saju_evening_review: "하루 돌아보기",
   agenda: "함께한 약속",

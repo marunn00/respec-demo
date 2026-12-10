@@ -60,6 +60,7 @@ export const PIXEL_ICONS: Record<string, string> = {
   "fog": "<path d=\"M4 7h16v2h-16zM2 11h20v2h-20zM6 15h14v2h-14z\"/>",
   "bowl": "<path d=\"M10 2h2v2h-2zM13 3h2v2h-2zM9 6h6v2h-6zM7 8h10v2h-10zM3 10h18v2h-18zM3 12h2v2h-2zM19 12h2v2h-2zM5 14h2v2h-2zM17 14h2v2h-2zM7 16h10v2h-10zM9 18h6v2h-6z\"/>",
   "crystal": "<path d=\"M9 2h6v2h-6zM7 4h2v2h-2zM15 4h2v2h-2zM5 6h2v6h-2zM17 6h2v6h-2zM7 12h2v2h-2zM15 12h2v2h-2zM9 14h6v2h-6zM10 6h2v2h-2zM12 8h1v1h-1zM9 16h6v2h-6zM7 18h10v2h-10zM5 20h14v2h-14z\"/>",
+  "dumbbell": "<path d=\"M2 9h2v6H2zm2-2h3v10H4zm3 4h10v2H7zm10-4h3v10h-3zm3 2h2v6h-2z\"/>",
   "slots": "<path d=\"M5 4h14v2H5zm0 16h14v2H5zM3 10h2v10H3zm0-4h2v2H3zm16 0h2v2h-2zm0 4h2v10h-2zM3 8h18v2H3zm12-6h2v2h-2zM7 2h2v2H7z\"/>"
 };
 
@@ -83,6 +84,7 @@ export const PIXEL_ICON_ALIASES: Record<string, string> = {
   "droplet": "water",
   "drop": "water",
   "meal": "bowl",
+  "exercise": "dumbbell",
   "saju": "crystal",
   "weather": "umbrella",
   "pencil": "notes",

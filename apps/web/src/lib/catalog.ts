@@ -583,6 +583,14 @@ export const STARTER_ROOM_BY_CATEGORY: Record<PetCategory, StarterRoomConfig> = 
       { itemId: "dumbbell_rack", x: 1, y: 1, rotation: 0 },
     ],
   },
+  // 운동 펫(시바, eunji): 홈트 스튜디오 + 매트·덤벨
+  exercise: {
+    themeId: "theme_gym",
+    furniture: [
+      { itemId: "yoga_mat", x: 3, y: 3, rotation: 0 },
+      { itemId: "dumbbell_rack", x: 1, y: 1, rotation: 0 },
+    ],
+  },
   meal: {
     themeId: "theme_kitchen",
     furniture: [

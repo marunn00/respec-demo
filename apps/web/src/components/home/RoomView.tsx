@@ -88,6 +88,8 @@ export function RoomView({ pet }: { pet: PetSummary }) {
     ? { label: "오늘 날씨", icon: "umbrella", run: () => sheets.openWeather() }
     : isMealCategory(pet.category)
     ? { label: "사진 기록", icon: "camera", run: () => sheets.openChat(pet.id, { action: "camera" }) }
+    : pet.category === "exercise"
+    ? { label: "인증하기", icon: "camera", run: () => sheets.openPanel("exercise", pet.id) }
     : isSajuCategory(pet.category)
       ? { label: "오늘 기운", icon: "sparkle", run: () => sheets.openSaju(pet.id, "today") }
       : { label: "할 일", icon: "list", run: () => sheets.openPanel(recordPanelFor(pet), pet.id) };

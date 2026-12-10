@@ -1,0 +1,334 @@
+/* Ported from eunji's exercise-pet prototype (branch eunji, docs/prototypes/exercise-pet).
+   Sea-Glass sheet look shared with mealSheet.module.css; the prototype's mint becomes --exercise. */
+
+.sheet,
+.setup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 22px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.cardToday {
+  background: var(--surface);
+  border-color: var(--exercise);
+  box-shadow: var(--shadow-1);
+}
+
+.cardAsk {
+  background: var(--exercise-soft);
+  border-color: transparent;
+}
+
+.cardWarn {
+  border-color: var(--danger);
+}
+
+.cardHeader,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cardHeader {
+  justify-content: space-between;
+}
+
+.rowCenter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.eyebrow {
+  font-size: var(--fs-12);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-17);
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.accent {
+  color: var(--exercise);
+}
+
+.muted,
+.note,
+.legend,
+.ladder {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.note {
+  padding: 8px 10px;
+  border: 1px dashed var(--line-2);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.say {
+  margin: 0;
+  font-size: var(--fs-15);
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: var(--exercise-soft);
+  color: var(--exercise);
+  font-size: var(--fs-12);
+  font-weight: 700;
+}
+
+.goalLine {
+  font-size: var(--fs-20, 20px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.goal {
+  font-size: var(--fs-17);
+  font-weight: 760;
+  color: var(--ink);
+}
+
+.big {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 54px;
+  border-radius: 16px;
+  font-size: var(--fs-17);
+  font-weight: 800;
+}
+
+.promise {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-13);
+  font-weight: 650;
+  color: var(--ink-2);
+}
+
+.sickLink {
+  align-self: center;
+  margin-top: -6px;
+}
+
+/* pet + speech bubble */
+.petRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.petBtn {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.bubble {
+  position: relative;
+  flex: 1;
+  padding: 10px 14px;
+  border-radius: 16px 16px 16px 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: var(--fs-15);
+  line-height: 1.45;
+}
+
+.press {
+  display: flex;
+  gap: 6px;
+  margin-top: -6px;
+}
+
+/* 3-tap setup */
+.setupHead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.step {
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--exercise);
+}
+
+.setupTitle {
+  margin: 0;
+  text-align: center;
+  font-size: var(--fs-20, 20px);
+  font-weight: 760;
+  color: var(--ink);
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.choicesOne {
+  grid-template-columns: 1fr;
+}
+
+.choice {
+  min-height: 56px;
+  padding: 12px 10px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-15);
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) ease;
+}
+
+.choice:hover,
+.choice:focus-visible {
+  border-color: var(--exercise);
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+}
+
+.inputRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-15);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* 2-week calendar */
+.cal {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.calDow,
+.calCell {
+  text-align: center;
+  font-size: var(--fs-11, 11px);
+  color: var(--muted);
+}
+
+.calDot {
+  display: block;
+  height: 26px;
+  margin-bottom: 2px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1.5px solid transparent;
+}
+
+.calMain {
+  background: var(--exercise);
+}
+
+.calLight {
+  background: color-mix(in srgb, var(--exercise) 40%, transparent);
+}
+
+.calSick {
+  background: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.calToday {
+  border-color: var(--accent, #f3c15a);
+}
+
+.calFuture {
+  opacity: 0.35;
+}
+
+.key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin: 0 2px 0 6px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+
+.key:first-child {
+  margin-left: 0;
+}

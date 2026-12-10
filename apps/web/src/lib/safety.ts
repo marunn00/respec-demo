@@ -338,6 +338,24 @@ function hasEatingDisorderContext(text: string): boolean {
 }
 
 /**
+ * Physical emergency signals (chest pain, fainting, can't breathe) — merged from eunji's exercise-pet
+ * prototype (branch eunji, docs/prototypes/exercise-pet). Used by the exercise pet before any LLM call:
+ * the pet stops acting and shows the fixed 119 guidance. Kept separate from checkRisk so a plain
+ * "가슴이 답답해" to a study pet is not answered with 119.
+ */
+export const EMERGENCY_KEYWORDS = ["흉통", "호흡곤란", "호흡 곤란", "실신", "기절", "쓰러졌", "쓰러질 것"] as const;
+const EMERGENCY_RE =
+  /(가슴.{0,6}(아파|아프|통증|조여|답답|쥐어)|흉통|심하게 어지|어지러워서 (못|쓰러)|눈앞이 (하얘|캄캄)|숨이 (안 ?쉬|막혀|차서 못)|숨쉬기 (힘들|어려)|호흡 ?곤란|기절|실신|쓰러졌|쓰러질 것)/;
+
+export function checkEmergency(text: string): boolean {
+  if (!text || typeof text !== "string") return false;
+  return EMERGENCY_RE.test(stripInvisibleChars(text).replace(/\s+/g, " "));
+}
+
+export const EMERGENCY_MESSAGE =
+  "지금 바로 운동을 멈추고 편하게 앉거나 누워 줘. 가슴 통증, 심한 어지럼, 숨이 차서 힘듦, 정신을 잃는 증상은 119에 바로 도움을 요청해야 해. 주변 사람에게도 알려 줘.";
+
+/**
  * Runs 2-tier Korean crisis and eating-disorder pre-filtering before any LLM call.
  */
 export function checkRisk(text: string): RiskCheckResult {

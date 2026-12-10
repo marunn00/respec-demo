@@ -39,6 +39,14 @@ import type {
 } from "./types";
 import type { TodaySummary, UserSummary } from "./users";
 import type {
+  ExerciseCalendarCell,
+  ExerciseCompleteResult,
+  ExerciseDayDto,
+  ExerciseHomeDto,
+  ExerciseProfileDto,
+} from "./exercise/service";
+import type { WeekStat } from "./exercise/rules";
+import type {
   DevClockDto,
   InboxThreadDto,
   PetDiaryEntryDto,
@@ -140,6 +148,12 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   weekly_check_not_ready: "점검에 필요한 기록이 아직 부족해요.",
   weekly_check_changed: "기록이 바뀌어 제안이 달라졌어요. 다시 확인해 주세요.",
   not_meal_pet: "식단 펫에서만 쓸 수 있는 기능이에요.",
+  not_exercise_pet: "운동 펫에서만 쓸 수 있는 기능이에요.",
+  exercise_setup_required: "먼저 같이 할 운동을 정해 주세요.",
+  invalid_exercise_setup: "운동 설정을 다시 골라 주세요.",
+  invalid_sport_name: "운동 이름을 적어 주세요.",
+  suggestion_not_found: "이미 답한 제안이에요.",
+  invalid_photo: "사진을 다시 골라 주세요.",
   poll_not_found: "투표를 찾을 수 없어요. 링크를 다시 확인해 주세요.",
   poll_closed: "이미 마감된 투표예요.",
   poll_full: "응답 인원이 가득 찼어요.",
@@ -1414,4 +1428,63 @@ export async function getMeetingIcs(nickname: string, id: number): Promise<strin
     throw new ApiClientError(response.status, code);
   }
   return response.text();
+}
+
+
+/* ───────── 운동 펫 (Ported from eunji's exercise-pet prototype, branch eunji, docs/prototypes/exercise-pet) ───────── */
+
+export type { ExerciseCalendarCell, ExerciseCompleteResult, ExerciseDayDto, ExerciseHomeDto, ExerciseProfileDto };
+type ExerciseActionRes<R> = { ok: true; result: R; line: string; today: ExerciseHomeDto };
+
+export function getExerciseToday(nickname: string, petId: number) {
+  return requestJson<{ ok: true; today: ExerciseHomeDto }>(`/api/pets/${petId}/exercise?${q(nickname)}`);
+}
+export function judgeExerciseSport(nickname: string, petId: number, text: string) {
+  return requestJson<{ ok: true; isExercise?: boolean; name?: string; message?: string | null; safetyBlocked?: boolean; safetyLevel?: "emergency" | "crisis" | "eating" }>(
+    `/api/pets/${petId}/exercise/sport`,
+    jsonPost({ nickname, text })
+  );
+}
+export function setupExercise(
+  nickname: string,
+  petId: number,
+  setup: { sport: "gym" | "run" | "home" | "custom"; sportName?: string; answer: "none" | "some" | "often"; level?: number; weekly?: number }
+) {
+  return requestJson<ExerciseActionRes<{ profile: ExerciseProfileDto }>>(`/api/pets/${petId}/exercise/setup`, jsonPost({ nickname, setup }));
+}
+export function completeExerciseSelf(nickname: string, petId: number, kind?: "main" | "planB") {
+  return requestJson<ExerciseActionRes<ExerciseCompleteResult>>(`/api/pets/${petId}/exercise/complete`, jsonPost({ nickname, kind }));
+}
+export function verifyExercisePhotoApi(nickname: string, petId: number, photo: File, kind?: "main" | "planB") {
+  const form = new FormData();
+  form.append("nickname", nickname);
+  form.append("photo", photo);
+  if (kind) form.append("kind", kind);
+  return requestJson<{ ok: true; photoFail?: boolean; result?: ExerciseCompleteResult; line: string; today: ExerciseHomeDto }>(
+    `/api/pets/${petId}/exercise/verify`,
+    { method: "POST", body: form }
+  );
+}
+export function setExerciseModeApi(nickname: string, petId: number, mode: "planB" | "main", next = false) {
+  return requestJson<ExerciseActionRes<{ day: ExerciseDayDto; line: string }>>(`/api/pets/${petId}/exercise/mode`, jsonPost({ nickname, mode, next }));
+}
+export function markExerciseSickApi(nickname: string, petId: number, ongoing = false) {
+  return requestJson<ExerciseActionRes<{ afterDone: boolean; again: boolean; line: string }>>(`/api/pets/${petId}/exercise/sick`, jsonPost({ nickname, ongoing }));
+}
+export function resumeExerciseApi(nickname: string, petId: number) {
+  return requestJson<ExerciseActionRes<{ line: string }>>(`/api/pets/${petId}/exercise/resume`, jsonPost({ nickname }));
+}
+export function saveExerciseReflectionApi(nickname: string, petId: number, note: string | null) {
+  return requestJson<ExerciseActionRes<{ day: ExerciseDayDto; line: string }>>(`/api/pets/${petId}/exercise/reflection`, jsonPost({ nickname, note }));
+}
+export function respondExerciseSuggestionApi(nickname: string, petId: number, id: number, yes: boolean) {
+  return requestJson<ExerciseActionRes<{ profile: ExerciseProfileDto; line: string }>>(`/api/pets/${petId}/exercise/suggestion`, jsonPost({ nickname, id, yes }));
+}
+export function adjustExercisePlanApi(nickname: string, petId: number, action: "easier" | "harder" | "weekly", weekly?: number) {
+  return requestJson<ExerciseActionRes<{ changed: boolean; profile: ExerciseProfileDto; line: string }>>(`/api/pets/${petId}/exercise/plan`, jsonPost({ nickname, action, weekly }));
+}
+export function getExerciseCalendarApi(nickname: string, petId: number, weeks = 2) {
+  return requestJson<{ ok: true; calendar: { cells: (ExerciseCalendarCell & { note: string | null })[]; weeks: WeekStat[]; streakWeeks: number; weekly: number } }>(
+    `/api/pets/${petId}/exercise/calendar?${q(nickname)}&weeks=${weeks}`
+  );
 }

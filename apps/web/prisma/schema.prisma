@@ -8,48 +8,48 @@ datasource db {
 }
 
 model User {
-  id                    Int              @id @default(autoincrement())
-  nickname              String           @unique
-  birthYear             Int
-  birthDate             String?
-  birthHour             Int?
-  birthMinute           Int?
-  birthCalendar         String           @default("solar")
-  birthIsLeapMonth      Boolean          @default(false)
+  id                   Int                   @id @default(autoincrement())
+  nickname             String                @unique
+  birthYear            Int
+  birthDate            String?
+  birthHour            Int?
+  birthMinute          Int?
+  birthCalendar        String                @default("solar")
+  birthIsLeapMonth     Boolean               @default(false)
   /// "female" | "male" | null — optional, used only for 대운 direction
-  gender                String?
+  gender               String?
   /// User-chosen village name ("○○ 마을"); null = default 별숲
-  villageName           String?
+  villageName          String?
   /// Weather location (rounded to 0.1°; only the cell ever leaves the server). Default 서울.
-  locationName          String           @default("서울")
-  locationLat           Float            @default(37.6)
-  locationLon           Float            @default(127.0)
+  locationName         String                @default("서울")
+  locationLat          Float                 @default(37.6)
+  locationLon          Float                 @default(127.0)
   /// "city" | "device"
-  locationSource        String           @default("city")
+  locationSource       String                @default("city")
   /// "HH:MM" KST usual leaving time, for umbrella alerts
-  outingTime            String?
-  points                Int              @default(0)
-  clovers               Int              @default(0)
-  warmth                Int              @default(0)
-  warmthLastDate        String           @default("")
-  streakShields         Int              @default(1)
-  shieldRefillWeek      String           @default("")
-  welcomeBackDate       String           @default("")
-  activePetId           Int?
-  createdAt             DateTime         @default(now())
-  updatedAt             DateTime         @updatedAt
-  pets                  Pet[]
-  inventory             InventoryItem[]
-  pointLogs             PointLog[]
-  friendshipsInitiated  Friendship[]     @relation("FriendshipUser")
-  friendshipsReceived   Friendship[]     @relation("FriendshipFriend")
-  guestbookReceived     GuestbookEntry[] @relation("GuestbookTarget")
-  pushSubscriptions     PushSubscription[]
-  ritualDays            DailyRitualProgress[]
-  collections           CollectionEntry[]
-  gifts                 PetGift[]
-  worldCollectibles     WorldCollectible[]
-  cardMatches           CardMatch[]
+  outingTime           String?
+  points               Int                   @default(0)
+  clovers              Int                   @default(0)
+  warmth               Int                   @default(0)
+  warmthLastDate       String                @default("")
+  streakShields        Int                   @default(1)
+  shieldRefillWeek     String                @default("")
+  welcomeBackDate      String                @default("")
+  activePetId          Int?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  pets                 Pet[]
+  inventory            InventoryItem[]
+  pointLogs            PointLog[]
+  friendshipsInitiated Friendship[]          @relation("FriendshipUser")
+  friendshipsReceived  Friendship[]          @relation("FriendshipFriend")
+  guestbookReceived    GuestbookEntry[]      @relation("GuestbookTarget")
+  pushSubscriptions    PushSubscription[]
+  ritualDays           DailyRitualProgress[]
+  collections          CollectionEntry[]
+  gifts                PetGift[]
+  worldCollectibles    WorldCollectible[]
+  cardMatches          CardMatch[]
 }
 
 model Friendship {
@@ -64,28 +64,28 @@ model Friendship {
 }
 
 model Pet {
-  id               Int              @id @default(autoincrement())
+  id               Int                  @id @default(autoincrement())
   userId           Int
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   track            String
   category         String
   name             String
   species          String
-  formStage        Int              @default(1)
-  rarity           String           @default("common")
-  archetype        String           @default("균형 잡힌 동반자")
+  formStage        Int                  @default(1)
+  rarity           String               @default("common")
+  archetype        String               @default("균형 잡힌 동반자")
   genomeJson       String
-  wearablesJson    String           @default("{\"head\":null,\"face\":null,\"back\":null}")
-  xp               Int              @default(0)
-  level            Int              @default(1)
-  bondXp           Int              @default(0)
-  bondLevel        Int              @default(1)
-  streak           Int              @default(0)
-  mood             String           @default("calm")
-  isOnDesktop      Boolean          @default(false)
+  wearablesJson    String               @default("{\"head\":null,\"face\":null,\"back\":null}")
+  xp               Int                  @default(0)
+  level            Int                  @default(1)
+  bondXp           Int                  @default(0)
+  bondLevel        Int                  @default(1)
+  streak           Int                  @default(0)
+  mood             String               @default("calm")
+  isOnDesktop      Boolean              @default(false)
   lastProactiveAt  DateTime?
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
   memories         PetMemory[]
   goalPlans        GoalPlan[]
   tasks            Task[]
@@ -99,6 +99,9 @@ model Pet {
   waterLogs        WaterLog[]
   weightLogs       WeightLog[]
   mealSignals      MealSignal[]
+  exerciseProfile  ExerciseProfile?
+  exerciseDays     ExerciseDay[]
+  exerciseAsks     ExerciseSuggestion[]
   lifeState        PetLifeState?
   agendas          PetAgenda[]
   followups        PetFollowup[]
@@ -262,13 +265,13 @@ model EvolutionLog {
 }
 
 model ChatMessage {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   petId       Int
-  pet         Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  pet         Pet       @relation(fields: [petId], references: [id], onDelete: Cascade)
   role        String
   content     String
   factBadge   String?
-  isProactive Boolean  @default(false)
+  isProactive Boolean   @default(false)
   /// Why the pet reached out (agent reason, <=40 chars). Null for normal replies.
   agentReason String?
   /// "agent" (LLM decided) | "rules" (deterministic fallback). Null for normal replies.
@@ -280,7 +283,7 @@ model ChatMessage {
   surfaceJson String?
   /// Set when the user has seen this message (inbox unread = proactive && readAt null).
   readAt      DateTime?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
   @@index([petId, readAt])
 }
@@ -298,6 +301,62 @@ model GuestbookEntry {
 
 // ───────────── 식단 펫 (category = "meal") ─────────────
 // 날짜는 모두 서울 기준 "YYYY-MM-DD" 문자열.
+
+// Ported from eunji's exercise-pet prototype (branch eunji, docs/prototypes/exercise-pet).
+// 운동 펫(시바): 설정은 탭 3번, 하루는 버튼 1개. 목표치·보상·난이도는 규칙(src/lib/exercise/rules.ts)이 정한다.
+model ExerciseProfile {
+  id          Int      @id @default(autoincrement())
+  petId       Int      @unique
+  pet         Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  sport       String // gym | run | home | custom
+  sportName   String
+  unit        String   @default("min") // min | km
+  startAnswer String   @default("some") // none | some | often
+  level       Int      @default(3) // 1..6 (LADDER 단계)
+  weekly      Int      @default(3) // 1..7 (주간 횟수)
+  startDate   String
+  basisDate   String // 난이도 판단 기록을 모으기 시작한 날 (복귀 첫날이면 다시 시작)
+  painHold    Boolean  @default(false) // 통증이 계속돼 운동 제안을 멈춤
+  noUpUntil   String? // '늘려 볼까?' 거절 → 이 날까지 안 물음 (4주)
+  lastAskDate String? // 2주에 한 번 이내
+  memoryNote  String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ExerciseDay {
+  id        Int      @id @default(autoincrement())
+  petId     Int
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  date      String
+  mode      String   @default("main") // main | planB (오늘 보여 줄 카드)
+  planB     Int      @default(0) // PLAN_B 후보 인덱스
+  done      String? // null | main | planB
+  sick      Boolean  @default(false)
+  proof     String? // gym | record | trace | self | chat
+  km        Float?
+  minutes   Float?
+  returnDay Boolean  @default(false) // 7일 이상 쉬고 돌아온 첫날 → 플랜 B
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([petId, date])
+}
+
+model ExerciseSuggestion {
+  id        Int      @id @default(autoincrement())
+  petId     Int
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  date      String
+  rule      Int // ①~④
+  change    String // level-1 | weekly-1 | level+1
+  message   String
+  answer    String? // null(열림) | yes | no | ignored
+  createdAt DateTime @default(now())
+
+  @@index([petId, date])
+}
 
 model MealProfile {
   id         Int      @id @default(autoincrement())
@@ -709,21 +768,21 @@ model PetMemoryDetail {
 
 // One concrete favour, not a social graph. The event log records every transition.
 model PetSocialPlan {
-  id              Int       @id @default(autoincrement())
-  userId          Int
-  requesterId     Int
-  helperId        Int
-  commitmentId    Int
-  date            String
-  key             String    @unique
-  kind            String
-  status          String
-  baselineProgress Int      @default(0)
-  startedAt       DateTime
-  endsAt          DateTime
-  favourAt        DateTime?
-  thanksAt        DateTime?
-  thanksStartedAt DateTime?
+  id               Int       @id @default(autoincrement())
+  userId           Int
+  requesterId      Int
+  helperId         Int
+  commitmentId     Int
+  date             String
+  key              String    @unique
+  kind             String
+  status           String
+  baselineProgress Int       @default(0)
+  startedAt        DateTime
+  endsAt           DateTime
+  favourAt         DateTime?
+  thanksAt         DateTime?
+  thanksStartedAt  DateTime?
 
   @@index([userId, status])
   @@index([requesterId, startedAt])

@@ -97,7 +97,7 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
   const time = data.outing_time ?? data.time;
   if (name === "set_outing_time" && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(time))) throw new ApiError(400, "invalid_outing_time");
   if (name === "send_message" && (typeof data.text !== "string" || !data.text.trim() || data.text.length > 1000)) throw new ApiError(400, "invalid_message");
-  if (name === "open_sheet" && data.sheet !== "meal") throw new ApiError(400, "invalid_sheet");
+  if (name === "open_sheet" && data.sheet !== "meal" && data.sheet !== "exercise") throw new ApiError(400, "invalid_sheet");
   let draft: MealDraft | undefined;
   if (name === "log_meal_quick") {
     if (!Array.isArray(data.foods) || !data.foods.length || data.foods.length > 8 || !data.foods.every(c => typeof c === "string") || new Set(data.foods).size !== data.foods.length || !MEAL_SLOTS.includes(data.slot as MealSlot)) throw new ApiError(400, "invalid_meal_form");
@@ -190,7 +190,11 @@ export async function handleRoomAction(userId: number, petId: number, body: Reco
         next = { surface: weekSurface(randomUUID(), saju, at), suggestions: contextSuggestions(pet.category, name, petId) };
       } else {
         const photo = data.mode === "photo";
-        userLine = photo ? "사진으로 식사 남기기" : "식단 설정 열기"; reply = photo ? "먹은 걸 찍어줘. 음식과 양은 저장 전에 확인할 수 있어." : "컵 크기와 식사 목표를 골라줘."; label = photo ? "사진 기록을 열었어요" : "식단 설정을 열었어요";
+        if (data.sheet === "exercise") {
+          userLine = "운동 인증 열기"; reply = "오늘 움직였으면 사진 한 장이면 돼. 바쁘면 3분도 인정이야."; label = "운동 시트를 열었어요";
+        } else {
+          userLine = photo ? "사진으로 식사 남기기" : "식단 설정 열기"; reply = photo ? "먹은 걸 찍어줘. 음식과 양은 저장 전에 확인할 수 있어." : "컵 크기와 식사 목표를 골라줘."; label = photo ? "사진 기록을 열었어요" : "식단 설정을 열었어요";
+        }
         clientAction = { name: "open_sheet", context: { ...data, petId } };
       }
       next ??= await buildReplySurface(userId, petId, { intent: name, at });

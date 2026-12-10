@@ -57,6 +57,10 @@ export function isWeatherCategory(c: PetCategory | string) {
 export function isMealCategory(c: PetCategory | string) {
   return c === "meal";
 }
+/** 운동 펫 (시바, eunji 프로토타입 이식) */
+export function isExerciseCategory(c: PetCategory | string) {
+  return c === "exercise";
+}
 
 export function kstHour(now: Date): number {
   return (now.getUTCHours() + 9) % 24;

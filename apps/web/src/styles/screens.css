@@ -560,6 +560,9 @@
 .rs-type-card--meal .rs-type-card__text strong {
   color: var(--meal);
 }
+.rs-type-card--exercise .rs-type-card__text strong {
+  color: var(--exercise);
+}
 .rs-type-card--weather .rs-type-card__text strong {
   color: var(--weather);
 }

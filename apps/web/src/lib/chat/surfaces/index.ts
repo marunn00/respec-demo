@@ -109,6 +109,7 @@ export function contextSuggestions(category: string, intent: string, petId: numb
   if (category === "weather") return [message("내일은?", "내일 날씨 어때?"), message("뭐 입을까?"), message("미세먼지는?")];
   if (["saju", "compat", "love"].includes(category)) return [message("오늘 할 일 하나", "오늘 하면 좋을 일 하나 알려줘"), message("조심할 건?", "오늘 조심할 것 알려줘"), message("내일은?", "내일 운세 어때?")];
   // the room's tool row already has 사진 · 빠른 기록 · +1 물 · 뭐 먹지; chips add what it does not (audit P1)
+  if (category === "exercise") return [message("다 했어!", "오늘 운동 다 했어"), message("오늘 바빠", "오늘은 바빠서 가볍게 할래"), { label: "운동 기록 보기", action: { name: "open_sheet", context: { sheet: "exercise", petId } } }];
   if (category === "meal") return [message(intent === "meal_saved" ? "다음 끼니는?" : "가볍게 먹고 싶어"), { label: "오늘 기록 보기", action: { name: "open_sheet", context: { sheet: "meal", petId } } }];
   return [message("할 일 같이 볼까?", "오늘 할 일 알려줘"), message("잠깐 쉬고 싶어"), message("오늘 다짐 남기기", "오늘 다짐을 기록하고 싶어")];
 }
