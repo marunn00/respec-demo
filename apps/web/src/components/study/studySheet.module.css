@@ -1,4 +1,5 @@
-/* 공부 펫 시트 — Sea-Glass sheet language shared with mealSheet.module.css, warm desk-lamp accent. */
+/* Ported from LeesuY008(이수용)'s study-pet MVP (branch LEESUYONG, study-pet/apps/web/src/styles.css), restyled to Sea-Glass.
+   공부 펫 시트 — Sea-Glass sheet language shared with mealSheet.module.css, warm desk-lamp accent. */
 
 .sheet {
   --study: var(--accent-ink);
