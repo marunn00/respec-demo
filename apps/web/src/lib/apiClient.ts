@@ -171,6 +171,18 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   invalid_duration: "집중 시간은 15~180분 사이여야 해요.",
   focus_daily_cap: "오늘 집중 보상은 모두 받았어요. 내일 또 만나요.",
   focus_duplicate: "방금 같은 일로 집중 보상을 받았어요. 10분 뒤에 다시 눌러 주세요.",
+  focus_covered_by_study_timer: "이 시간은 공부 펫 타이머로 이미 셌어요. 같은 시간은 한 번만 세요.",
+  not_study_pet: "공부 펫에서만 쓸 수 있어요.",
+  study_setup_required: "먼저 공부 펫 설정을 마쳐 주세요.",
+  study_profile_exists: "이미 공부 계획이 있어요.",
+  study_no_units: "공부할 단원이 하나는 있어야 해요.",
+  study_task_not_today: "지난 날의 분량이에요. 오늘 분량으로 이어 가자.",
+  study_task_closed: "오늘 분량은 이미 정리됐어요.",
+  study_task_later: "오늘은 여기까지 하고 내일 이어서 하자.",
+  study_teacher_done: "이 마일스톤의 선생님 모드는 이미 끝났어요.",
+  study_teacher_not_asked: "먼저 질문을 받아 주세요.",
+  invalid_study_input: "입력 값을 다시 확인해 주세요.",
+  confirm_required: "삭제하려면 확인이 필요해요.",
 };
 
 export function formatApiError(err: unknown): string {

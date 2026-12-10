@@ -101,7 +101,13 @@ export function checkEvolutionEligible(pet: {
   formStage: number;
   streak?: number;
   completedTasksCount?: number;
+  category?: string;
 }): EvolutionEligibility {
+  // Study pets grow only from 이수용's study ledger (돌아온 횟수 + 이룬 목표, src/lib/study/rules.ts
+  // computeStage): no level/streak evolution for them.
+  if (pet.category === "study") {
+    return { eligible: false, reason: "study_ledger_stage" };
+  }
   const effectiveLevel = Math.max(pet.level, computeLevelFromXp(pet.xp));
 
   if (pet.formStage >= 3) {
@@ -354,6 +360,7 @@ export async function getPetEvolutionStatus(
     formStage: pet.formStage,
     streak: pet.streak,
     completedTasksCount,
+    category: pet.category,
   });
 
   return {
@@ -419,6 +426,7 @@ export async function applyPetEvolution(
       formStage: pet.formStage,
       streak: pet.streak,
       completedTasksCount: doneTasks.length,
+      category: pet.category,
     });
 
     if (!eligibility.eligible || !eligibility.nextStage) {
