@@ -222,10 +222,13 @@ export default function HomePage() {
       <div className="rs-home__hud">
         <HomeHeader now={now} devClock={devClock.overridden} canAdopt={!loading && pets.length > 0 && pets.length < MAX_LOTS} />
         {pets.length > 0 ? <PetRadio className="rs-radio--hud" /> : null}
-        <div className="rs-home__deadlines">
-          <DeadlineBlock state={dl} limit={3} />
-          <BriefCard state={dl} />
-        </div>
+        {/* phone/tablet HUD: deadlines only when there are some, so an empty week doesn't cover the village (PC panel keeps the full block) */}
+        {dl.deadlines?.length ? (
+          <div className="rs-home__deadlines">
+            <DeadlineBlock state={dl} limit={3} />
+            <BriefCard state={dl} />
+          </div>
+        ) : null}
         <div className="rs-home__spacer" />
         <div className="rs-home__dock">
           <PetDock />
