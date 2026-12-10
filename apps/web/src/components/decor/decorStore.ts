@@ -12,6 +12,8 @@ export interface DecorStudioState {
   scope: StudioScope;
   initialItemId: string | null;
   seq: number;
+  /** Where the studio was opened from, so closing returns there (2026-12-10 flow review). */
+  origin: { roomPetId: number | null; returnTo: "shop" | null } | null;
 }
 
 const SERVER_SNAPSHOT: DecorStudioState = {
@@ -20,6 +22,7 @@ const SERVER_SNAPSHOT: DecorStudioState = {
   scope: "room",
   initialItemId: null,
   seq: 0,
+  origin: null,
 };
 
 let state: DecorStudioState = { ...SERVER_SNAPSHOT };
@@ -52,6 +55,10 @@ export function openDecorStudio(opts: {
   petId: number;
   scope?: StudioScope;
   initialItemId?: string | null;
+  /** the room open when the studio started (null = village) */
+  fromRoomPetId?: number | null;
+  /** reopen this after closing (the shop's "바로 배치" sends you back to the shop) */
+  returnTo?: "shop" | null;
 }): void {
   if (!Number.isInteger(opts.petId) || opts.petId <= 0) return;
   const resolvedScope = opts.scope ?? inferScopeFromItem(opts.initialItemId, "room");
@@ -61,6 +68,12 @@ export function openDecorStudio(opts: {
     scope: resolvedScope,
     initialItemId: opts.initialItemId ?? null,
     seq: state.seq + 1,
+    origin:
+      opts.fromRoomPetId !== undefined || opts.returnTo
+        ? { roomPetId: opts.fromRoomPetId ?? null, returnTo: opts.returnTo ?? null }
+        : state.open
+          ? state.origin
+          : null,
   };
   emit();
 }

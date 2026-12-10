@@ -1,5 +1,6 @@
 "use client";
 
+import { useVillageName } from "@/components/shell/AppSession";
 import React from "react";
 import type { ShopCategoryKey } from "@/lib/decor/types";
 import { BottomSheet } from "@/components/shell/BottomSheet";
@@ -18,8 +19,9 @@ export function ShopSheet({
   initialCategory?: ShopCategoryKey;
   onClose: () => void;
 }) {
+  const village = useVillageName();
   return (
-    <BottomSheet open={open} onClose={onClose} snaps={[0.92]} title="별숲 상점" ariaLabel="꾸미기 상점">
+    <BottomSheet open={open} onClose={onClose} snaps={[0.92]} title={`${village} 상점`} ariaLabel="꾸미기 상점">
       {open ? (
         <ShopScreen
           mode="sheet"
@@ -27,7 +29,7 @@ export function ShopSheet({
           initialCategory={initialCategory}
           onAfterPlaceNow={(targetPetId, scope, itemId) => {
             onClose();
-            openDecorStudio({ petId: targetPetId, scope, initialItemId: itemId || null });
+            openDecorStudio({ petId: targetPetId, scope, initialItemId: itemId || null, returnTo: "shop" });
           }}
         />
       ) : null}

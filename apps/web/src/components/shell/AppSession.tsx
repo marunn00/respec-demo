@@ -453,3 +453,9 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
+
+/** The user's village name ("별숲" until they name it). Labels read "{name} 도감", "{name} 라디오"… */
+export function useVillageName(): string {
+  const { user } = useSession();
+  return user?.villageName?.trim() || "별숲";
+}

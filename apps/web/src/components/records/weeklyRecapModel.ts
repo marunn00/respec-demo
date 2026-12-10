@@ -170,7 +170,7 @@ export function resolveSuggestionAction(key: WeeklyRecapDto["suggestionKey"]): {
     case "commitment":
       return { lampLabel: "함께하는 약속", ctaLabel: "약속 정하러 가기", icon: "check" };
     case "clash":
-      return { lampLabel: "별숲 한판", ctaLabel: "오늘의 한판 펼쳐 보기", icon: "star" };
+      return { lampLabel: "오늘의 한판", ctaLabel: "오늘의 한판 펼쳐 보기", icon: "star" };
     case "collectible":
       return { lampLabel: "섬 산책", ctaLabel: "별숲 도감 구경하기", icon: "leaf" };
     default:

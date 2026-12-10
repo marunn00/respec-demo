@@ -18,6 +18,8 @@ model User {
   birthIsLeapMonth      Boolean          @default(false)
   /// "female" | "male" | null — optional, used only for 대운 direction
   gender                String?
+  /// User-chosen village name ("○○ 마을"); null = default 별숲
+  villageName           String?
   /// Weather location (rounded to 0.1°; only the cell ever leaves the server). Default 서울.
   locationName          String           @default("서울")
   locationLat           Float            @default(37.6)

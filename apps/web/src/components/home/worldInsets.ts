@@ -89,7 +89,8 @@ function readInsets(): Insets {
     desktopOrPanel(document.querySelector(".rs-column")),
     desktopOrPanel(document.querySelector(".rs-overlay .rs-sheet")),
     visibleBox(document.querySelector(".rs-home__hud .rs-home-head")),
-    visibleBox(document.querySelector(".rs-home__hud .rs-home__dock .rs-todaycard")),
+    visibleBox(document.querySelector(".rs-home__hud .rs-home__dock")),
+    visibleBox(document.querySelector(".rs-radio")),
     visibleBox(document.querySelector(".rs-room__bar")),
     visibleBox(document.querySelector(".rs-room__bottom")),
   ].filter((b): b is Box => Boolean(b));

@@ -398,12 +398,26 @@ export function DecorStudio({
     toast,
   ]);
 
+  const syncedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) syncedKeyRef.current = null;
+  }, [open]);
   // Camera + Engine Scope sync (v4.1 contracts + v4 fallbacks)
   useEffect(() => {
     if (!open || !pet || hidden) return;
     let cancelled = false;
 
+    // Move between room and village only when the studio opens or its 방/마당 tab changes. If something
+    // else took the user out of the room (e.g. the 마을 button), do not drag them back in: that looped
+    // the room forever ("펫 방에서 마을로 못 나가는 버그", 2026-12-10).
+    const key = `${pet.id}|${scope}`;
+    const scopeChanged = syncedKeyRef.current !== key;
+    syncedKeyRef.current = key;
     const syncEngine = async () => {
+      if (!scopeChanged && !switchingRoomRef.current) {
+        if (api?.setDecorScope) api.setDecorScope(scope === "room" || scope === "yard" ? { scope, petId: pet.id } : null);
+        return;
+      }
       if (scope === "room" && roomPetId !== pet.id && !switchingRoomRef.current) {
         switchingRoomRef.current = true;
         try {
@@ -1670,6 +1684,37 @@ export function DecorStudioHost({
   onOpenShop: (petId: number, category: ShopCategoryKey) => void;
 }) {
   const studio = useDecorStudioState();
+  const village = useVillage();
+  // Closing goes back to where the studio was opened (room or village, and the shop after "바로 배치"),
+  // instead of leaving the user wherever the 방/마당 tabs moved the camera (2026-12-10 flow review).
+  const origin = useRef<{ roomPetId: number | null; returnTo: "shop" | null; petId: number | null } | null>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (studio.open && !wasOpen.current) {
+      origin.current = {
+        roomPetId: studio.origin ? studio.origin.roomPetId : village.roomPetId,
+        returnTo: studio.origin?.returnTo ?? null,
+        petId: studio.petId,
+      };
+    }
+    if (!studio.open && wasOpen.current && origin.current) {
+      const o = origin.current;
+      origin.current = null;
+      const pet = o.roomPetId;
+      if (pet !== village.roomPetId) {
+        if (pet === null) void village.exitRoom();
+        else void village.enterRoom(pet, "#4f8a6b");
+      }
+      if (o.returnTo === "shop" && o.petId) onOpenShop(o.petId, "room_furniture");
+    }
+    wasOpen.current = studio.open;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studio.open]);
+  // the app chrome (tab rail, radio, zoom) steps aside while decorating: × / Esc are the way out
+  useEffect(() => {
+    if (studio.open) document.documentElement.dataset.studio = "";
+    else delete document.documentElement.dataset.studio;
+  }, [studio.open]);
   return (
     <DecorStudio
       open={studio.open}

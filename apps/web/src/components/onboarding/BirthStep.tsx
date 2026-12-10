@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { StepFrame } from "./StepFrame";
+import { CalendarResident } from "./PixelScenes";
 
 /** UX §7.1 step 2: birth year only (4 digits, numeric keypad). */
 export function BirthStep({
@@ -25,6 +26,7 @@ export function BirthStep({
     <StepFrame
       title="태어난 해를 알려 주세요"
       subtitle="만 14세 이상부터 쓸 수 있어요"
+      art={<CalendarResident />}
       onBack={onBack}
       progress={progress ?? { index: 1, total: 5 }}
       cta={
@@ -220,9 +222,11 @@ export function BirthdayStep({
 export function GenderSeg({
   value,
   onChange,
+  label = "성별 (선택 · 대운 방향에만 써요)",
 }: {
   value: "female" | "male" | null;
   onChange: (v: "female" | "male" | null) => void;
+  label?: string;
 }) {
   const opts: Array<["female" | "male" | null, string]> = [
     ["female", "여"],
@@ -232,7 +236,7 @@ export function GenderSeg({
   return (
     <div className="rs-field">
       <span className="rs-field__label" id="gender-label">
-        성별 (선택 · 대운 방향에만 써요)
+        {label}
       </span>
       <div className="rs-seg rs-seg--block" role="radiogroup" aria-labelledby="gender-label">
         {opts.map(([v, label]) => (

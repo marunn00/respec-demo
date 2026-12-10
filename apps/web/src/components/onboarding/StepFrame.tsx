@@ -13,7 +13,10 @@ export function StepFrame({
   children,
   wide = false,
   backIsClose = false,
+  art,
 }: {
+  /** Illustration shown in the open space above the card (onboarding layout, 2026-12-10). */
+  art?: React.ReactNode;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   onBack?: () => void;
@@ -43,7 +46,8 @@ export function StepFrame({
         ) : null}
         <span className="rs-step__spacer" />
       </div>
-      <div className="rs-step__body">
+      <div className={`rs-step__body ${art ? "has-art" : ""}`}>
+        {art ? <div className="rs-step__art">{art}</div> : null}
         <div className="rs-step__card">
           <header className="rs-step__head">
             <h1>{title}</h1>

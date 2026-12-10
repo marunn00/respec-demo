@@ -12,10 +12,10 @@ describe("village pixel density", () => {
     expect(worldUnitsPerPixel(VILLAGE_DENSITY)).toBeCloseTo(1 / 32);
   });
 
-  it("pet group scale keeps 1 sprite px = 1 RT px (64-px sprite = 2 tiles at 32 px/tile)", () => {
+  it("pet group scale: 1 sprite px = 1.25 RT px (64-px sprite = 2.5 tiles at 32 px/tile)", () => {
     const SPRITE_WORLD_SIZE = 1.66;
-    expect(SPRITE_WORLD_SIZE * petScaleFor(32)).toBeCloseTo(2);
-    expect(SPRITE_WORLD_SIZE * petScaleFor(16)).toBeCloseTo(4);
+    expect(SPRITE_WORLD_SIZE * petScaleFor(32)).toBeCloseTo(2.5);
+    expect(SPRITE_WORLD_SIZE * petScaleFor(16)).toBeCloseTo(5);
     // typical body is ~42 px tall → ≈1.3 tiles at 32 px/tile
     expect(42 / VILLAGE_DENSITY).toBeGreaterThan(1.25);
     expect(42 / VILLAGE_DENSITY).toBeLessThan(1.5);

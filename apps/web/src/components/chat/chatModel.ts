@@ -28,6 +28,8 @@ export type ChatAttachment =
   | { kind: "commitment"; commitment: CommitmentDto };
 
 export interface ChatItem {
+  /** Never sent to the server (e.g. a meal line held back until setup): keep it across history reloads. */
+  local?: boolean;
   key: string;
   id?: number;
   role: "pet" | "user";
@@ -178,7 +180,7 @@ export function mergeLocalItems(server: ChatItem[], local: ChatItem[]): ChatItem
       }
       continue;
     }
-    if (l.role === "user" && !l.photoUrl) continue; // the server stored the user's text
+    if (l.role === "user" && !l.photoUrl && !l.local) continue; // the server stored the user's text
     const idx = merged.findIndex((m) => m.createdAt > l.createdAt);
     if (idx < 0) merged.push(l);
     else merged.splice(idx, 0, l);

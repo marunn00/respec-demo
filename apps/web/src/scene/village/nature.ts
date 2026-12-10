@@ -96,12 +96,15 @@ export function buildNature(
       if (layout.blocked[z][x]) continue;
       const c = tileToWorld(x, z);
       if (t === "grass") {
-        const n = Math.floor(hash2(x, z, 31) * 3.2);
+        // a young village has sparse grass and no wild flowers; both fill in as it grows
+        const lv = layout.level ?? 4;
+        const n = Math.floor(hash2(x, z, 31) * (lv === 0 ? 1.6 : lv === 1 ? 2.4 : 3.2));
+        const flowerP = lv === 0 ? 0 : lv === 1 ? 0.06 : lv === 2 ? 0.12 : 0.18;
         for (let i = 0; i < n; i++) {
           const ox = (hash2(x, z, 40 + i) - 0.5) * 0.85;
           const oz = (hash2(x, z, 50 + i) - 0.5) * 0.85;
           const r = hash2(x, z, 60 + i);
-          put(r < 0.18 ? flowerNames[Math.floor(r * 22) % 4] : r < 0.6 ? "tuft0" : "tuft1", c.x + ox, c.z + oz, 1);
+          put(r < flowerP ? flowerNames[Math.floor(r * 22) % 4] : r < 0.6 ? "tuft0" : "tuft1", c.x + ox, c.z + oz, 1);
         }
       } else if (t === "flower") {
         for (let i = 0; i < 4; i++) {

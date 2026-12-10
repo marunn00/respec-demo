@@ -91,6 +91,7 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   invalid_nickname: "닉네임은 1~20자 이내로 입력해 주세요.",
   birthyear_required: "처음 방문하셨다면 출생연도를 입력해 주세요.",
   invalid_birthyear: "유효한 출생연도(1900~현재)를 입력해 주세요.",
+  invalid_village_name: "마을 이름은 8자 안의 한글·영문·숫자로 지어 주세요.",
   under_age: "만 14세 미만은 안전 및 보호자 동의 정책상 이용할 수 없어요.",
   invalid_birthdate: "생년월일 형식이 올바르지 않습니다. (예: 1998-05-14)",
   invalid_birthhour: "태어난 시각은 0~23시 사이의 숫자여야 해요.",
@@ -197,6 +198,8 @@ export interface EnterUserInput {
   birthCalendar?: CalendarType;
   birthIsLeapMonth?: boolean;
   gender?: "female" | "male" | null;
+  /** "○○" of "○○ 마을"; null resets to 별숲 */
+  villageName?: string | null;
 }
 
 /** PATCH /api/users/me (gender for 사주 대운). */

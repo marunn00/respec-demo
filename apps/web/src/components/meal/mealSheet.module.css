@@ -429,3 +429,42 @@
   font-size: 11px;
   font-weight: 700;
 }
+
+/* audit: thumb-sized save, plain-language photo bonus, no empty radar on day one */
+.photoAttach {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px dashed var(--line-2);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  cursor: pointer;
+  align-self: flex-start;
+}
+.saveBar {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+.saveBar :global(.rs-btn) {
+  min-height: 48px;
+}
+.findBtn {
+  min-height: 44px;
+  min-width: 64px;
+}
+.radarEmpty {
+  margin: 8px 0 4px;
+  padding: 18px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--fs-13);
+  text-align: center;
+}

@@ -3,12 +3,14 @@
 import React, { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { VillageCanvas } from "@/components/home/VillageCanvas";
-import { ActionRing } from "@/components/home/ActionRing";
-import { categoryColor } from "@/components/home/petColors";
-import { isMealCategory, isSajuCategory } from "@/components/home/homeModel";
 import { useVillage } from "@/components/home/VillageProvider";
 import { kstHour } from "@/components/home/homeModel";
 import { PetAvatar } from "./PetAvatar";
+import { PetRadio } from "@/components/home/PetRadio";
+import { PetLocator } from "@/components/home/PetLocator";
+import { BirthdayCelebration } from "@/components/home/BirthdayCelebration";
+import { closeDecorStudio } from "@/components/decor/decorStore";
+import { VillageBoard } from "@/components/home/VillageBoard";
 import { TabBar } from "./TabBar";
 import { useSession } from "./AppSession";
 import { useSheets } from "./sheetsContext";
@@ -26,6 +28,7 @@ const COLLAPSE_KEY = "respec.panelCollapsed";
 import {
   bumpVisitCount,
   captureInstallPrompt,
+  isEngaged,
   isInstallDismissed,
   readPwaEnv,
   shouldShowInstallGuide,
@@ -155,7 +158,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [collapsed]);
   const currentTab = TABS.find((t) => pathname === t.href || pathname.startsWith(`${t.href}/`)) ?? TABS[0];
 
-  // Shell flags on <html>: Electron (PC app), view-transition support, theme for color-scheme.
+  // Tapping a pet (or 찾기 in the dock) opens its quick sheet; the circular action ring is gone.
+  useEffect(() => {
+    if (!ringPet || village.decorOn) return;
+    village.selectPet(null);
+    sheets.openPet(ringPet.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ringPet?.id]);
+
+  // A tap on the world (not a drag) while a sheet is open closes it, like tapping outside a sidebar.
+  // A tap on another pet still opens that pet's sheet right after (the engine's tap handler runs too).
+  useEffect(() => {
+    const world = document.querySelector<HTMLElement>(".rs-stage__world");
+    if (!world) return;
+    let down: { x: number; y: number } | null = null;
+    const onDown = (e: PointerEvent) => {
+      down = { x: e.clientX, y: e.clientY };
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!down) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8;
+      down = null;
+      if (moved || village.decorOn || village.roomPetId) return;
+      const overlay = document.getElementById("rs-overlay");
+      if (overlay && overlay.childElementCount > 0) sheets.closeAll();
+    };
+    world.addEventListener("pointerdown", onDown, true);
+    world.addEventListener("pointerup", onUp, true);
+    return () => {
+      world.removeEventListener("pointerdown", onDown, true);
+      world.removeEventListener("pointerup", onUp, true);
+    };
+  }, [sheets, village.decorOn, village.roomPetId]);
+
+    // Shell flags on <html>: Electron (PC app), view-transition support, theme for color-scheme.
   useEffect(() => {
     const root = document.documentElement;
     if ((window as unknown as { respecDesktop?: unknown }).respecDesktop || /Electron/i.test(navigator.userAgent)) {
@@ -245,10 +281,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     void registerServiceWorker();
     const visits = bumpVisitCount();
     const env = readPwaEnv();
-    if (shouldShowInstallGuide(env, visits, isInstallDismissed())) {
-      const t = window.setTimeout(() => sheets.openInstall(), 1800);
-      return () => window.clearTimeout(t);
-    }
+    let t = 0;
+    let shown = false;
+    const tryShow = (delay: number) => {
+      if (shown || !shouldShowInstallGuide(env, visits, isInstallDismissed(), isEngaged())) return;
+      shown = true;
+      t = window.setTimeout(() => sheets.openInstall(), delay);
+    };
+    tryShow(1800);
+    // first record in this visit: ask a little later, once the save toast is gone
+    const onEngaged = () => tryShow(4000);
+    window.addEventListener("respec:engaged", onEngaged);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("respec:engaged", onEngaged);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -256,6 +303,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const color = night ? "#0b1626" : "#eef3f1";
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", color));
   }, [night]);
+
+  // 마을 tab: leave the room, close sheets, frame the village; on PC a second tap folds the panel away.
+  useEffect(() => {
+    const onGo = () => {
+      closeDecorStudio();
+      village.selectPet(null);
+      sheets.closeAll();
+      if (village.roomPetId) void village.exitRoom();
+      village.api?.resetView?.();
+    };
+    window.addEventListener("respec:go-village", onGo);
+    return () => window.removeEventListener("respec:go-village", onGo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [village, sheets, isHome, desktop]);
 
   useEffect(() => {
     if (!isHome) return;
@@ -297,25 +358,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
         ) : null}
-        {ringPet && (isHome || desktop) && !village.decorOn ? (
-          <ActionRing
-            pet={ringPet}
-            inRoom={Boolean(roomPetId)}
-            onClose={() => village.selectPet(null)}
-            onAction={(key) => {
-              village.selectPet(null);
-              if (key === "chat") sheets.openChat(ringPet.id);
-              else if (key === "more") sheets.openPet(ringPet.id);
-              else if (key === "room") void village.enterRoom(ringPet.id, categoryColor(ringPet.category));
-              else if (key === "decor") village.setDecorOn(true);
-              else if (key === "record") {
-                if (ringPet.category === "weather") sheets.openWeather();
-                else if (isMealCategory(ringPet.category)) sheets.openChat(ringPet.id, { action: "camera" });
-                else if (isSajuCategory(ringPet.category)) sheets.openSaju(ringPet.id, "today");
-                else sheets.openPanel("goal", ringPet.id);
-              }
-            }}
-          />
+        {isHome && !roomPetId && !village.decorOn ? <PetLocator /> : null}
+        {isHome && !roomPetId && !village.decorOn && village.api?.zoomBy ? (
+          <div className="rs-zoom" role="group" aria-label="마을 확대·축소" data-interactive>
+            <button type="button" aria-label="확대" title="확대 (휠 위로)" onClick={() => village.api?.zoomBy?.(1)}>
+              <Icon name="plus" size={18} stroke={2.4} />
+            </button>
+            <button type="button" aria-label="축소" title="축소 (휠 아래로)" onClick={() => village.api?.zoomBy?.(-1)}>
+              <Icon name="minus" size={18} stroke={2.4} />
+            </button>
+          </div>
         ) : null}
       </div>
 
@@ -345,6 +397,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {unread > 0 ? <span className="rs-badge rs-badge--amber">{unread > 9 ? "9+" : unread}</span> : null}
         <Icon name="back" size={16} stroke={2.2} />
       </button>
+      {/* the side panel's pet news, as a radio ticker over the world while the panel is folded away */}
+      {collapsed && pets.length > 0 && !roomPetId && !isAdopt && (desktop || !isHome) ? (
+        <PetRadio className="rs-radio--float" />
+      ) : null}
+      <BirthdayCelebration />
+      <VillageBoard />
       {/* bottom pill on phones, floating dock on tablets, floating rail on desktop */}
       <TabBar unread={unread} />
 

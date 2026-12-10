@@ -1,0 +1,1281 @@
+/*
+ * UX pass (2026-12-10 audit): fixes that cut across screens.
+ * Loaded last so it can adjust earlier rules without touching them.
+ */
+
+/* 1단계 알: the tile crop is tuned for chibi heads; frame the whole egg + wings instead */
+.rs-avatar--stage1 .rs-avatar__img,
+.rs-avatar--tile.rs-avatar--stage1 .rs-avatar__img {
+  width: 128%;
+  height: 128%;
+  transform: translateY(-11%);
+}
+.rs-avatar:not(.rs-avatar--tile).rs-avatar--stage1 .rs-avatar__img {
+  width: 112%;
+  height: 112%;
+  transform: translateY(-8%);
+}
+
+.rs-suggest-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  margin-right: 4px;
+  border-radius: var(--r-full);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-11);
+  font-weight: 700;
+}
+
+/* ======================= 별숲 라디오 (pet news ticker) ======================= */
+.rs-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 4px 0 4px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: var(--glass-edge), var(--shadow-1);
+  pointer-events: auto;
+  animation: rs-radio-in 320ms var(--ease-out) both;
+}
+@keyframes rs-radio-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.rs-radio__label {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 9px;
+  border-radius: var(--r-full);
+  background: #1d2a24;
+  color: #f6e7c8;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.rs-radio__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff6b4a;
+  box-shadow: 0 0 0 0 rgba(255, 107, 74, 0.6);
+  animation: rs-onair 1.6s ease-out infinite;
+}
+@keyframes rs-onair {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 107, 74, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(255, 107, 74, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 107, 74, 0);
+  }
+}
+.rs-radio__window {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 24px), transparent 100%);
+}
+.rs-radio__track {
+  display: flex;
+  width: max-content;
+  height: 100%;
+  animation: rs-radio-scroll var(--radio-dur, 30s) linear infinite;
+}
+.rs-radio:hover .rs-radio__track,
+.rs-radio:focus-within .rs-radio__track {
+  animation-play-state: paused;
+}
+@keyframes rs-radio-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.rs-radio__run {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-right: 8px;
+}
+.rs-radio__still {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-left: 12px;
+  animation: rs-card-swap 260ms var(--ease-std) both;
+}
+.rs-radio__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 16px 0 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rs-radio__item + .rs-radio__item::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  margin-right: 10px;
+  border-radius: 1px;
+  background: var(--faint);
+  transform: rotate(45deg);
+}
+.rs-radio__item .rs-avatar {
+  flex: none;
+}
+.rs-radio__item:hover span,
+.rs-radio__item:focus-visible span {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rs-radio__item.is-message span {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rs-root[data-time="night"] .rs-radio__item {
+  color: var(--ink-2);
+}
+
+/* phone & tablet 마을: second row under the date pill */
+.rs-radio--hud {
+  margin: 8px 14px 0;
+}
+@media (min-width: 600px) and (max-width: 1023px) {
+  .rs-shell[data-route="home"] .rs-radio--hud {
+    margin-left: calc(var(--dock-w) + var(--float) * 2 + var(--safe-left));
+    margin-right: var(--float);
+    max-width: 560px;
+  }
+}
+/* tablet & desktop with the side panel folded: floats at the top of the world */
+.rs-radio--float {
+  position: fixed;
+  z-index: 34;
+  top: calc(var(--float) + var(--safe-top) + var(--titlebar-h, 0px) + 6px);
+  left: calc(var(--float) * 2 + var(--dock-w) + var(--safe-left));
+  right: calc(var(--float) * 2 + 210px);
+  max-width: 640px;
+  margin: 0 auto;
+}
+@media (min-width: 1024px) {
+  .rs-radio--float {
+    left: calc(var(--float) * 2 + var(--rail-w));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rs-radio,
+  .rs-radio__dot {
+    animation: none;
+  }
+}
+
+/* ======================= phone/tablet pet dock ======================= */
+.rs-home__dock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rs-dock-pets {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  margin: 0 -14px;
+  padding: 2px 14px;
+}
+.rs-dock-pets::-webkit-scrollbar {
+  display: none;
+}
+.rs-dock-pet {
+  flex: 0 0 100%;
+  scroll-snap-align: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 60px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow: var(--glass-edge), var(--shadow-2);
+  pointer-events: auto;
+}
+.rs-dock-pets.is-multi .rs-dock-pet {
+  flex-basis: calc(100% - 52px);
+}
+.rs-dock-pet__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rs-dock-pet__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rs-dock-pet__name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.rs-dock-pet__name strong {
+  font-size: var(--fs-15);
+  font-weight: 400;
+}
+.rs-dock-pet__name small {
+  color: var(--pet-color, var(--muted));
+  font-size: var(--fs-11);
+  font-weight: 700;
+}
+.rs-dock-pet__doing {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.rs-dock-pet__doing span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rs-dock-pet__find {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.rs-dock-pet__talk {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font: inherit;
+  font-size: var(--fs-15);
+  font-weight: 700;
+  cursor: pointer;
+}
+.rs-dock-pet__talk .rs-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+}
+.rs-dock-pet__main:focus-visible,
+.rs-dock-pet__talk:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ======================= off-screen pet markers ======================= */
+.rs-locator {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+}
+.rs-locator__pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, #1d2a24 78%, transparent);
+  pointer-events: auto;
+  cursor: pointer;
+  animation: rs-locator-in 240ms var(--ease-out) both;
+}
+@keyframes rs-locator-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.rs-locator__arrow {
+  position: absolute;
+  inset: 0;
+  transform: rotate(var(--angle));
+  pointer-events: none;
+}
+.rs-locator__arrow::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -7px;
+  margin-top: -5px;
+  border-style: solid;
+  border-width: 5px 0 5px 7px;
+  border-color: transparent transparent transparent color-mix(in srgb, #1d2a24 78%, transparent);
+}
+
+.rs-day__month {
+  margin-right: 1px;
+  color: var(--muted);
+  font-size: 0.7em;
+  font-weight: 600;
+}
+.rs-ring-card__ml {
+  color: var(--muted);
+  font-size: var(--fs-11);
+}
+
+/* ======================= touch targets (audit P1: ≥ 44px hit areas) ======================= */
+.rs-wx-chip {
+  position: relative;
+}
+.rs-wx-chip::after {
+  content: "";
+  position: absolute;
+  inset: -6px -2px;
+}
+.rs-dock-pet__next {
+  color: var(--faint);
+  font-size: var(--fs-11);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* phones/tablets: the pet card already says what is next, so the today line only appears when it has news */
+.rs-home__dock .rs-todaycard.is-next,
+.rs-home__dock .rs-todaycard.is-rest {
+  display: none;
+}
+
+/* ======================= design pass ======================= */
+/* buttons rendered as links never pick up the link underline */
+a.rs-btn,
+a.rs-btn:hover,
+a.rs-btn:visited {
+  text-decoration: none;
+}
+/* records: "no pet yet" invitations are quieter one-liners, not full ad cards */
+.rs-empty-card {
+  align-items: center;
+}
+.rs-empty-card p {
+  color: var(--muted);
+}
+
+/* ======================= zoom ± (village) ======================= */
+.rs-zoom {
+  position: fixed;
+  z-index: 17;
+  right: calc(12px + var(--safe-right, 0px));
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--glass-edge), var(--shadow-1);
+  overflow: hidden;
+  transform: translateY(-50%);
+}
+.rs-zoom button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.rs-zoom button + button {
+  border-top: 1px solid var(--line);
+}
+.rs-zoom button:hover {
+  background: var(--surface-2);
+}
+@media (min-width: 1024px) {
+  /* left of the right panel */
+  .rs-zoom {
+    right: calc(var(--panel-w) + var(--float) * 2 + 4px);
+    top: auto;
+    bottom: calc(var(--float) + 8px);
+    transform: none;
+  }
+  .rs-shell[data-collapsed] .rs-zoom {
+    right: calc(var(--float) + 4px);
+  }
+}
+
+/* ======================= onboarding: recommended vs. my own goal ======================= */
+.rs-type-section {
+  margin: 4px 2px 8px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.rs-type-section + .rs-type-list {
+  margin-bottom: 18px;
+}
+.rs-goal-own {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1.5px dashed var(--line-2);
+  border-radius: 20px;
+  background: var(--surface);
+}
+.rs-goal-own__lead {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.rs-goal-own__row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.rs-goal-own__row .rs-btn {
+  min-height: 48px;
+}
+
+/* ======================= species picker: stage above, grid below ======================= */
+.rs-species-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+.rs-species-grid__item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 4px 2px 6px;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-11);
+  cursor: pointer;
+}
+.rs-species-grid__item.is-on {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--ink);
+  font-weight: 700;
+}
+.rs-species-grid__rec {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ======================= start tutorial ======================= */
+.rs-tutorial {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 20px 16px calc(var(--safe-bottom, 0px) + 20px);
+  background: rgba(0, 0, 0, 0.58);
+  animation: rs-fade-in 220ms ease both;
+}
+@keyframes rs-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.rs-tutorial__card {
+  width: min(420px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 22px 20px 18px;
+  border-radius: 28px;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  text-align: center;
+  animation: rs-card-swap 260ms var(--ease-std) both;
+}
+.rs-tutorial__art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 120px;
+  height: 104px;
+  border-radius: 28px;
+  background: var(--brand-soft);
+}
+.rs-tutorial__badge {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--on-brand);
+  box-shadow: 0 0 0 4px var(--surface);
+}
+.rs-tutorial__card h2 {
+  margin: 10px 0 0;
+  font-size: var(--fs-20);
+}
+.rs-tutorial__card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-15);
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.rs-tutorial__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+}
+.rs-tutorial__name input {
+  flex: 1;
+}
+.rs-tutorial__name span {
+  font-weight: 700;
+}
+.rs-tutorial__dots {
+  display: flex;
+  gap: 5px;
+  margin: 6px 0 4px;
+}
+.rs-tutorial__dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line-2);
+}
+.rs-tutorial__dots i.is-on {
+  width: 16px;
+  border-radius: 3px;
+  background: var(--brand);
+}
+.rs-tutorial__actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  width: 100%;
+}
+.rs-tutorial__actions .rs-btn {
+  min-height: 48px;
+}
+
+/* pet sheet: this pet's own settings, folded */
+.rs-quick__settings {
+  margin-top: 4px;
+  border-radius: 18px;
+  background: var(--surface-2);
+}
+.rs-quick__settings > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 48px;
+  padding: 14px 16px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+.rs-quick__settings > summary::-webkit-details-marker {
+  display: none;
+}
+.rs-quick__settings > summary::after {
+  content: "›";
+  margin-left: auto;
+  color: var(--faint);
+  transform: rotate(90deg);
+}
+.rs-quick__settings[open] > summary::after {
+  transform: rotate(-90deg);
+}
+.rs-quick__settings > summary small {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: var(--fs-12);
+}
+.rs-quick__settings .rs-group {
+  margin: 0;
+  padding: 0 12px 12px;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ======================= birthday party ======================= */
+.rs-bday {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: color-mix(in srgb, #0b1626 45%, transparent);
+  animation: rs-fade-in 240ms ease both;
+}
+.rs-bday__card {
+  position: relative;
+  width: min(380px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 20px 18px;
+  border-radius: 28px;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  text-align: center;
+  animation: rs-card-swap 320ms var(--ease-out) both;
+}
+.rs-bday__pets {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-top: -6px;
+}
+.rs-bday__card h2 {
+  margin: 0;
+  font-size: var(--fs-20);
+}
+.rs-bday__card p {
+  margin: 0 0 6px;
+  color: var(--muted);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.rs-bday__confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.rs-bday__confetti i {
+  position: absolute;
+  top: -12px;
+  left: calc(var(--i) * 5.5% + 2%);
+  width: 8px;
+  height: 8px;
+  background: hsl(calc(var(--i) * 47), 80%, 62%);
+  animation: rs-confetti 2.4s linear infinite;
+  animation-delay: calc(var(--i) * -0.17s);
+}
+@keyframes rs-confetti {
+  to {
+    transform: translateY(110vh) rotate(540deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rs-bday__confetti {
+    display: none;
+  }
+}
+
+/* ======================= 기록: last 7 days at a glance ======================= */
+.rs-week {
+  padding: 16px 16px 12px;
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.rs-week__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.rs-week__head h2 {
+  margin: 0;
+  font-size: var(--fs-17);
+}
+.rs-week__head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.rs-week__head strong {
+  color: var(--ink);
+  font-size: var(--fs-15);
+}
+.rs-week__cols {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+.rs-week__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+.rs-week__day.is-selected {
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 700;
+}
+.rs-week__bar {
+  width: 100%;
+  max-width: 30px;
+  height: 46px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rs-week__bar.is-in {
+  background: var(--brand);
+  box-shadow: none;
+}
+.rs-week__bar.is-under {
+  background: var(--accent);
+  box-shadow: none;
+}
+.rs-week__bar.is-over {
+  background: var(--meal);
+  box-shadow: none;
+}
+.rs-week__drop {
+  width: 10px;
+  height: 10px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  box-shadow: inset 0 0 0 1.5px var(--water);
+}
+.rs-week__drop.is-full {
+  background: var(--water);
+}
+.rs-week__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: var(--fs-11);
+}
+.rs-week__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rs-week__legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.rs-week__legend .is-in {
+  background: var(--brand);
+}
+.rs-week__legend .is-under {
+  background: var(--accent);
+}
+.rs-week__legend .is-over {
+  background: var(--meal);
+}
+.rs-week__legend .is-drop {
+  border-radius: 50% 50% 50% 0;
+  background: var(--water);
+  transform: rotate(-45deg);
+}
+/* 기록: bigger day dots so the strip itself reads at a glance */
+.rs-day__dot {
+  width: 7px;
+  height: 7px;
+}
+
+/* ======================= onboarding: illustration above the card ======================= */
+.rs-step__body.has-art {
+  display: flex;
+  flex-direction: column;
+}
+.rs-step__art {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 8px 0 14px;
+}
+.rs-step__body.has-art .rs-step__card {
+  flex: none;
+}
+@media (max-height: 640px) {
+  .rs-step__art {
+    display: none;
+  }
+}
+.rs-scene {
+  position: relative;
+  width: min(100%, 420px);
+  margin: 0;
+}
+.rs-scene__canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 22px;
+  image-rendering: pixelated;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--surface) 85%, transparent), var(--shadow-2);
+}
+.rs-scene--calendar {
+  width: min(100%, 340px);
+}
+.rs-scene__bubbles {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+.rs-scene__bubble {
+  position: absolute;
+  /* above each resident's head (canvas 150 px tall, heads near y ≈ 78) */
+  top: 12%;
+  width: 24%;
+  transform: translate(-50%, -100%);
+  display: grid;
+  gap: 2px;
+  padding: 5px 6px 4px;
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--ink);
+  color: var(--ink);
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: center;
+  word-break: keep-all;
+  animation: rs-cast-in 420ms var(--ease-out) both;
+  animation-delay: calc(var(--i) * 140ms);
+}
+.rs-scene__bubble:nth-child(even) {
+  top: 38%;
+}
+.rs-scene__bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  background: var(--surface);
+  box-shadow: 1.5px 1.5px 0 0 var(--ink);
+  transform: rotate(45deg);
+}
+.rs-scene__bubble small {
+  color: var(--brand-ink);
+  font-size: 9px;
+}
+@keyframes rs-cast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-100% + 8px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rs-scene__bubble {
+    animation: none;
+  }
+}
+/* the egg on the name step sits in the art space now */
+.rs-step__art .rs-name-pet {
+  margin: 0;
+}
+
+/* village-name step: the name on a wooden sign above the island */
+.rs-scene__sign {
+  position: absolute;
+  left: 50%;
+  top: 10%;
+  z-index: 1;
+  max-width: 80%;
+  padding: 6px 14px 7px;
+  border-radius: 6px;
+  background: #c58a52;
+  box-shadow: 0 0 0 2px #5a3a22, 0 3px 0 2px #5a3a22;
+  color: #fff8ea;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateX(-50%);
+  animation: rs-sign-pop 260ms var(--ease-out) both;
+}
+@keyframes rs-sign-pop {
+  from {
+    transform: translate(-50%, 4px) scale(0.96);
+  }
+}
+.rs-input-unit--lg .rs-input {
+  font-size: var(--fs-17);
+}
+
+.rs-tutorial__kind {
+  margin-top: 8px;
+  padding: 2px 10px;
+  border-radius: var(--r-full);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-12);
+  font-weight: 700;
+}
+
+/* ======================= 마을 sub-bar (도감 · 상점) ======================= */
+.rs-shell .rs-tabbar {
+  overflow: visible;
+}
+.rs-subbar {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 20px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  backdrop-filter: blur(24px) saturate(1.7);
+  box-shadow: var(--glass-edge), var(--shadow-2);
+  animation: rs-subbar-in 200ms var(--ease-out) both;
+}
+.rs-subbar.is-up {
+  left: 0;
+  bottom: calc(100% + 8px);
+  flex-direction: row;
+}
+.rs-subbar.is-side {
+  left: calc(100% + 10px);
+  top: 8px;
+  flex-direction: column;
+  min-width: 150px;
+}
+@keyframes rs-subbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.rs-subbar.is-side {
+  animation-name: rs-subbar-in-side;
+}
+@keyframes rs-subbar-in-side {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+.rs-subbar__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rs-subbar__item:hover,
+.rs-subbar__item:focus-visible {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+/* ======================= pet room: the pet's own records ======================= */
+.rs-room__records {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .rs-room__records {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 12px -4px;
+    padding: 0 4px;
+  }
+  /* the plan toggle duplicates the records here */
+  .rs-room .rs-room__plan {
+    display: none;
+  }
+}
+.rs-precord {
+  display: grid;
+  gap: 12px;
+}
+.rs-precord__card {
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.rs-precord__card.is-loading {
+  min-height: 120px;
+  background: var(--surface-2);
+}
+.rs-precord__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.rs-precord__card h3 {
+  margin: 0;
+  font-size: var(--fs-17);
+}
+.rs-precord__stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.rs-precord__stats > div {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.rs-precord__stats span {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.rs-precord__stats strong {
+  font-size: var(--fs-20);
+}
+.rs-precord__stats small {
+  color: var(--faint);
+  font-size: var(--fs-11);
+}
+.rs-precord__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rs-precord__list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+}
+.rs-precord__tag {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--pet-color, var(--brand)) 16%, var(--surface));
+  color: var(--ink);
+  font-size: var(--fs-11);
+  font-weight: 700;
+}
+.rs-precord__lead {
+  margin: 0 0 8px;
+  font-size: var(--fs-15);
+  line-height: 1.5;
+}
+.rs-precord__muted {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+
+/* ======================= plaza notice board ======================= */
+.rs-board {
+  display: grid;
+  gap: 12px;
+}
+.rs-board__card {
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--surface-2);
+}
+.rs-board__card h3 {
+  margin: 0 0 8px;
+  font-size: var(--fs-15);
+}
+.rs-board__lv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.rs-board__lv strong {
+  font-size: var(--fs-20);
+}
+.rs-board__lv span {
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.rs-board__bar {
+  height: 10px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.rs-board__bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+}
+.rs-board__hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+.rs-board__clash {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--saju-soft);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rs-board__clash span {
+  flex: 1;
+  display: grid;
+}
+.rs-board__clash small {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.rs-board__news {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rs-board__news button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: left;
+  cursor: pointer;
+}
+.rs-board__news button:hover {
+  background: var(--surface);
+}
+
+/* the panel's ‹ › handle stays on top of sheets opened inside the panel (it was hidden under them) */
+@media (min-width: 600px) {
+  .rs-shell .rs-panel-handle {
+    z-index: 45;
+    background: var(--surface);
+    box-shadow: var(--shadow-1);
+  }
+}
+.rs-precord__actions {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.rs-precord__actions .rs-btn {
+  min-height: 44px;
+  padding: 0 8px;
+}
+
+/* ======================= decor studio: focus mode ======================= */
+html[data-studio] .rs-tabbar,
+html[data-studio] .rs-radio,
+html[data-studio] .rs-zoom,
+html[data-studio] .rs-locator,
+html[data-studio] .rs-panel-pill,
+html[data-studio] .rs-subbar {
+  display: none !important;
+}

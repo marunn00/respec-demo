@@ -6,11 +6,13 @@ import { LocationPicker } from "@/components/weather/LocationPicker";
 import { StepFrame } from "./StepFrame";
 import { AgeBlocked, BirthdayStep, BirthStep } from "./BirthStep";
 import { NameStep, ReturningStep } from "./NameStep";
+import { VillageNameStep } from "./VillageNameStep";
 import { NameYourPet } from "./NameYourPet";
 import { PickTypeStep } from "./PickTypeStep";
 import { SpeciesCarousel } from "./SpeciesCarousel";
 import {
   buildOnboardingSteps,
+  categoryForAdopt,
   initialOnboarding,
   isUnderMinAge,
   needsBirthday,
@@ -96,7 +98,11 @@ export function OnboardingFlow({
     if (validateBirthYear(state.birthYear, now) || isUnderMinAge(Number(state.birthYear), now)) return;
     setBusy(true);
     try {
-      const res = await enterUser({ nickname: state.nickname.trim(), birthYear: Number(state.birthYear) });
+      const res = await enterUser({
+        nickname: state.nickname.trim(),
+        birthYear: Number(state.birthYear),
+        ...(state.villageName.trim() ? { villageName: state.villageName.trim() } : {}),
+      });
       remember(res.user.nickname);
       dispatch({ type: "entered", birthYear: res.user.birthYear, birthDate: res.user.birthDate });
     } catch (err) {
@@ -111,10 +117,11 @@ export function OnboardingFlow({
     setBusy(true);
     try {
       const res = await createPet(nickname, {
-        track: s.type === "meal" ? "goal" : "life",
-        category: s.type,
+        track: s.type === "meal" || s.type === "goal" ? "goal" : "life",
+        category: categoryForAdopt(s.type),
         name: s.petName.trim(),
         species: s.species,
+        ...(s.type === "goal" && s.goalTitle ? { goalTitle: s.goalTitle } : {}),
       });
       remember(nickname);
       dispatch({ type: "petCreated", petId: res.pet.id });
@@ -205,6 +212,18 @@ export function OnboardingFlow({
         />
       );
       break;
+    case "village":
+      content = (
+        <VillageNameStep
+          value={state.villageName}
+          error={state.error}
+          progress={progressForStep(steps, "village")}
+          onChange={(v) => dispatch({ type: "set", field: "villageName", value: v })}
+          onSubmit={() => dispatch({ type: "submitVillage" })}
+          onBack={() => dispatch({ type: "back" })}
+        />
+      );
+      break;
     case "birth":
       content = (
         <BirthStep
@@ -224,8 +243,10 @@ export function OnboardingFlow({
     case "type":
       content = (
         <PickTypeStep
-          onPick={(t) => dispatch({ type: "pickType", adopt: t })}
-          onBack={mode === "first" ? undefined : onExit}
+          onPick={(t, goalTitle) => dispatch({ type: "pickType", adopt: t, goalTitle })}
+          error={state.error}
+          onBack={mode === "first" ? () => dispatch({ type: "back" }) : onExit}
+          closeBack={mode !== "first"}
           progress={progressForStep(steps, "type")}
           existing={existing}
         />
@@ -265,6 +286,7 @@ export function OnboardingFlow({
             type={state.type}
             species={state.species}
             value={state.petName}
+            suggested={state.suggestedName}
             error={state.error}
             busy={busy}
             ctaLabel={needsBirthday(state) ? "다음" : "입양하기"}

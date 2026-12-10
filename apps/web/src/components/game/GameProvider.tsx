@@ -201,7 +201,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const unsubCol = api.onCollectibleTap?.((id) => {
       void collectItemRef.current(id);
     });
-    const unsubBoard = api.onBoardTap?.(() => openClash());
+    // the plaza board opens the village notice board (growth, news, 오늘의 한판)
+    const unsubBoard = api.onBoardTap?.(() => window.dispatchEvent(new CustomEvent("respec:open-board")));
     return () => {
       if (typeof unsubGift === "function") unsubGift();
       if (typeof unsubCol === "function") unsubCol();

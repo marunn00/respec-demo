@@ -22,6 +22,7 @@ import { haptic } from "@/components/shell/haptics";
 import { josa } from "@/components/shell/josa";
 import { useVillage } from "@/components/home/VillageProvider";
 import { isMealCategory, isSajuCategory } from "@/components/home/homeModel";
+import { WeekGlance } from "@/components/records/WeekGlance";
 import { DateStrip, type DayCell } from "@/components/records/DateStrip";
 import { MealRing } from "@/components/records/MealRing";
 import { MealCards } from "@/components/records/MealCards";
@@ -215,6 +216,17 @@ export default function RecordsPage() {
             </section>
           ) : ready && isToday ? (
             <>
+              <WeekGlance
+                week={ready.week}
+                today={todayDate}
+                selected={selected || todayDate}
+                onSelect={(d) => {
+                  setSelected(d);
+                  const url = new URL(window.location.href);
+                  url.searchParams.set("date", d);
+                  window.history.replaceState(window.history.state, "", url.pathname + url.search);
+                }}
+              />
               <section className="rs-section">
                 <MealRing
                   showKcal={ready.profile.showKcal}
@@ -224,13 +236,14 @@ export default function RecordsPage() {
                   mealsLogged={new Set(ready.logs.filter((l) => l.slot !== "snack").map((l) => l.slot)).size}
                   waterMl={ready.water.ml}
                   waterGoal={ready.water.goalMl}
+                  cupMl={ready.profile.cupMl}
                   status={ready.status}
                 />
                 <div className="rs-water-row">
-                  <div className="rs-water-cups" aria-label={`물 ${ready.water.ml}mL`}>
-                    {/* 8 glasses toward the goal (UX §7.8) */}
-                    {Array.from({ length: 8 }, (_, i) => (
-                      <i key={i} className={i < Math.floor((ready.water.ml / Math.max(1, ready.water.goalMl)) * 8) ? "is-full" : ""} />
+                  {/* the same glasses as the chat board and meal sheet: one per cup of the user's cup size */}
+                  <div className="rs-water-cups" aria-label={`물 ${Math.floor(ready.water.ml / Math.max(1, ready.profile.cupMl))}잔 / ${Math.max(1, Math.round(ready.water.goalMl / Math.max(1, ready.profile.cupMl)))}잔`}>
+                    {Array.from({ length: Math.min(12, Math.max(1, Math.round(ready.water.goalMl / Math.max(1, ready.profile.cupMl)))) }, (_, i) => (
+                      <i key={i} className={i < Math.floor(ready.water.ml / Math.max(1, ready.profile.cupMl)) ? "is-full" : ""} />
                     ))}
                   </div>
                   <button type="button" className="rs-btn rs-btn--soft rs-btn--sm" onClick={() => void drink()} disabled={busy === "water"}>

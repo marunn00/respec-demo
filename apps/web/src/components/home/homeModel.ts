@@ -354,7 +354,7 @@ export function buildTodayCard(input: {
     if (!at) continue;
     const label = agendaNext ? agendaNext.intent : state.nextEvent ? SLOT_LABEL[state.nextEvent.slot] : "";
     const t = agendaTime(at, now);
-    if (!best || t < best.at) best = { at: t, petId: pet.id, line: `${formatKstTime(at)} ${pet.name}, ${label}` };
+    if (!best || t < best.at) best = { at: t, petId: pet.id, line: `다음 ${formatKstTime(at)} · ${pet.name}, ${label}` };
   }
   if (best) return { kind: "next", petId: best.petId, text: best.line };
   return { kind: "rest", petId: null, text: "오늘은 펫들이 느긋하게 쉬는 날이에요" };

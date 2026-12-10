@@ -15,8 +15,7 @@ import { relativeTimeKo, sortThreads } from "@/components/inbox/inboxModel";
 import { useLifeState } from "@/hooks/useLifeState";
 import type { PetSummary } from "@/lib/pets";
 import { formatKstClock } from "./HomeHeader";
-import { nextPlanLine, statusLine } from "./homeModel";
-import { activityLine } from "./lifeModel";
+import { nextPlanLine } from "./homeModel";
 import { NeedsBars } from "./LifeWidgets";
 import { categoryColor, categoryLabel } from "./petColors";
 import { useDesktopToggle } from "./PetQuickActions";
@@ -49,7 +48,6 @@ function PetTile({
   const { now } = useSession();
   const sheets = useSheets();
   const life = useLifeState(pet.id);
-  const doing = activityLine(life?.activity, now);
   const next = nextPlanLine(life, now);
   const mood = moodWord(life?.needs);
   const thought = life?.activity?.thought;
@@ -63,17 +61,6 @@ function PetTile({
               <strong className="rs-pixel">{pet.name}</strong>
               <small>{categoryLabel(pet.category)}</small>
               {mood ? <small className="rs-bento__mood">{mood}</small> : null}
-            </span>
-            <span className="rs-bento__pet-doing">
-              {doing ? (
-                <>
-                  <i className="rs-activity__pulse" aria-hidden />
-                  {doing.label}
-                  {doing.left ? <em className="rs-bento__left">{doing.left}</em> : null}
-                </>
-              ) : (
-                statusLine(pet.name, life, now)
-              )}
             </span>
             {thought ? <span className="rs-bento__thought rs-pixel">“{thought}”</span> : null}
           </span>

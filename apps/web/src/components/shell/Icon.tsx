@@ -2,6 +2,13 @@ import React from "react";
 
 /** Minimal 24px stroke icon set for the app shell (original drawings). */
 const PATHS: Record<string, React.ReactNode> = {
+  minus: <path d="M5 12h14" />,
+  bag: (
+    <>
+      <path d="M5.5 8.5h13l-1 10.6a1.6 1.6 0 0 1-1.6 1.4H8.1a1.6 1.6 0 0 1-1.6-1.4l-1-10.6Z" />
+      <path d="M9 10.5V7a3 3 0 0 1 6 0v3.5" />
+    </>
+  ),
   village: (
     <>
       <path d="M3.5 11.2 12 4l8.5 7.2" />

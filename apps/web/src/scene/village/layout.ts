@@ -68,6 +68,52 @@ export interface VillageLayout {
   /** tiles occupied by houses or solid decor (indexed [z][x]) */
   blocked: boolean[][];
   decor: DecorItem[];
+  /** Village growth 0 (just founded, sparse) … 4 (full). See VILLAGE_MAX_LEVEL. */
+  level: number;
+}
+
+export const VILLAGE_MAX_LEVEL = 4;
+
+/**
+ * Village growth (2026-12-10): the island starts plain and fills in as the user keeps going.
+ * Tier = the first level a decor kind appears at. The notice board (한판) is always there.
+ */
+export const DECOR_TIER: Record<DecorKind, number> = {
+  tree: 0,
+  pine: 0,
+  rock: 0,
+  notice: 0,
+  well: 0,
+  gardenbed: 0,
+  bush: 1,
+  reeds: 1,
+  shell: 1,
+  flowers: 1,
+  lantern: 1,
+  bench: 2,
+  signpost: 2,
+  stone: 2,
+  crate: 2,
+  barrel: 2,
+  picnic: 3,
+  fountain: 2,
+  hearth: 2,
+  telescope: 2,
+};
+
+/** Share of trees kept per level (hash-picked, so the same trees stay as the village grows). */
+const TREE_KEEP = [0.5, 0.65, 0.8, 0.92, 1];
+
+/** Pure: decor visible at a growth level. */
+export function decorForLevel(decor: DecorItem[], level: number): DecorItem[] {
+  const lv = Math.max(0, Math.min(VILLAGE_MAX_LEVEL, Math.floor(level)));
+  return decor.filter((d) => {
+    if ((DECOR_TIER[d.kind] ?? 0) > lv) return false;
+    if (d.kind === "tree" || d.kind === "pine" || d.kind === "bush") {
+      return hash2(Math.floor(d.x * 7), Math.floor(d.z * 7), 77) < TREE_KEEP[lv];
+    }
+    return true;
+  });
 }
 
 export const VILLAGE_SIZE = 24 as const;
@@ -286,7 +332,7 @@ function assignLots(pets: readonly VillagePetInput[]): VillageLot[] {
 
 /* ───────────────────────── public API ───────────────────────── */
 
-export function buildVillageLayout(pets: readonly VillagePetInput[]): VillageLayout {
+export function buildVillageLayout(pets: readonly VillagePetInput[], level: number = VILLAGE_MAX_LEVEL): VillageLayout {
   const base = buildBase();
   const N = VILLAGE_SIZE;
   const tiles = base.tiles.map((r) => [...r]);
@@ -361,7 +407,20 @@ export function buildVillageLayout(pets: readonly VillagePetInput[]): VillageLay
     }
   }
 
-  return { size: VILLAGE_SIZE, tiles, heights, lots, spots: { ...SPOTS }, blocked, decor };
+  const lv = Math.max(0, Math.min(VILLAGE_MAX_LEVEL, Math.floor(level)));
+  // flower beds bloom from level 1; before that they are plain grass
+  if (lv < 1) for (const row of tiles) for (let x = 0; x < row.length; x++) if (row[x] === "flower") row[x] = "grass";
+  const shown = decorForLevel(decor, lv);
+  if (shown.length !== decor.length) {
+    // hidden solid decor no longer blocks walking
+    for (const d of decor) if (d.solid && !shown.includes(d)) blocked[Math.floor(d.z)][Math.floor(d.x)] = false;
+    for (const d of shown) if (d.solid) blocked[Math.floor(d.z)][Math.floor(d.x)] = true;
+    for (const lot of lots) {
+      if (lot.houseKind === "empty") continue;
+      for (let z = lot.z; z < lot.z + HOUSE_D; z++) for (let x = lot.x; x < lot.x + HOUSE_W; x++) blocked[z][x] = true;
+    }
+  }
+  return { size: VILLAGE_SIZE, tiles, heights, lots, spots: { ...SPOTS }, blocked, decor: shown, level: lv };
 }
 
 function add(list: DecorItem[], kind: DecorKind, x: number, z: number, solid: boolean, variant = 0): void {

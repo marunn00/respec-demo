@@ -16,6 +16,7 @@ export const PET_NAME_MAX = 12;
 export type OnboardingStep =
   | "name"
   | "returning"
+  | "village"
   | "birth"
   | "age_blocked"
   | "type"
@@ -25,7 +26,16 @@ export type OnboardingStep =
   | "birthday"
   | "done";
 
-export type AdoptType = "saju" | "meal" | "weather";
+/** "goal" = a goal the user writes themselves (custom goal-track pet), apart from the 3 recommended kinds. */
+export type AdoptType = "saju" | "meal" | "weather" | "goal";
+
+/** Server category for an adoption type. */
+export function categoryForAdopt(t: AdoptType): "saju" | "meal" | "weather" | "custom" {
+  return t === "goal" ? "custom" : t;
+}
+
+export const GOAL_TITLE_MAX = 40;
+export const VILLAGE_NAME_MAX = 8;
 export type MealMode = MealProfileDto["mode"];
 
 export function buildOnboardingSteps(opts: {
@@ -33,7 +43,7 @@ export function buildOnboardingSteps(opts: {
   adoptType: AdoptType | null;
   needsBirthday: boolean;
 }): OnboardingStep[] {
-  const base: OnboardingStep[] = opts.mode === "first" ? ["name", "birth", "type", "species"] : ["type", "species"];
+  const base: OnboardingStep[] = opts.mode === "first" ? ["name", "village", "birth", "type", "species"] : ["type", "species"];
   if (opts.adoptType === "weather") {
     return [...base, "location", "petName"];
   }
@@ -59,6 +69,12 @@ export interface OnboardingState {
   type: AdoptType | null;
   species: SpeciesId | null;
   petName: string;
+  /** "○○" of "○○ 마을" (empty = 별숲), asked right after the nickname. */
+  villageName: string;
+  /** Free-text goal for a "goal" pet ("매일 30분 걷기"). */
+  goalTitle: string;
+  /** The name the carousel suggested; shown as "추천" while the field still holds it. */
+  suggestedName: string;
   error: string | null;
   /** Known after the server accepted the user (or for /adopt). */
   userBirthYear: number | null;
@@ -67,13 +83,14 @@ export interface OnboardingState {
 }
 
 export type OnboardingAction =
-  | { type: "set"; field: "nickname" | "birthYear" | "petName"; value: string }
+  | { type: "set"; field: "nickname" | "birthYear" | "petName" | "villageName"; value: string }
+  | { type: "submitVillage" }
   | { type: "submitName" }
   | { type: "nameChecked"; exists: boolean }
   | { type: "submitBirth"; now: Date }
   | { type: "entered"; birthYear: number; birthDate: string | null }
   | { type: "serverError"; code: string; message: string }
-  | { type: "pickType"; adopt: AdoptType }
+  | { type: "pickType"; adopt: AdoptType; goalTitle?: string }
   | { type: "pickSpecies"; species: SpeciesId; defaultName: string }
   | { type: "submitPetName" }
   /** weather pets: location (and optional outing time) saved → name the pet */
@@ -95,6 +112,9 @@ export function initialOnboarding(
     type: null,
     species: null,
     petName: "",
+    villageName: "",
+    goalTitle: "",
+    suggestedName: "",
     error: null,
     userBirthYear: user?.birthYear ?? null,
     userBirthDate: user?.birthDate ?? null,
@@ -143,7 +163,9 @@ export function needsBirthday(state: Pick<OnboardingState, "type" | "userBirthDa
 }
 
 const PREV: Partial<Record<OnboardingStep, OnboardingStep>> = {
-  birth: "name",
+  village: "name",
+  birth: "village",
+  type: "birth",
   returning: "name",
   species: "type",
   location: "species",
@@ -166,7 +188,14 @@ export function onboardingReducer(state: OnboardingState, action: OnboardingActi
       if (action.exists) return { ...state, step: "returning", error: null };
       const err = validateNickname(state.nickname, true);
       if (err) return { ...state, error: err };
-      return { ...state, step: "birth", error: null };
+      return { ...state, step: "village", error: null };
+    }
+
+    case "submitVillage": {
+      const v = state.villageName.trim().replace(/\s*마을$/, "");
+      if (v.length > VILLAGE_NAME_MAX) return { ...state, error: `${VILLAGE_NAME_MAX}자 안으로 지어 주세요` };
+      if (v && !/^[0-9A-Za-z가-힣 ]+$/.test(v)) return { ...state, error: "한글·영문·숫자로 지어 주세요" };
+      return { ...state, villageName: v, step: "birth", error: null };
     }
 
     case "submitBirth": {
@@ -183,14 +212,18 @@ export function onboardingReducer(state: OnboardingState, action: OnboardingActi
       if (action.code === "under_age") return { ...state, step: "age_blocked", error: null };
       return { ...state, error: action.message };
 
-    case "pickType":
-      return { ...state, type: action.adopt, species: null, step: "species", error: null };
+    case "pickType": {
+      const goalTitle = action.adopt === "goal" ? (action.goalTitle ?? "").trim().slice(0, GOAL_TITLE_MAX) : "";
+      if (action.adopt === "goal" && !goalTitle) return { ...state, error: "목표를 한 줄로 적어 주세요" };
+      return { ...state, type: action.adopt, goalTitle, species: null, step: "species", error: null };
+    }
 
     case "pickSpecies":
       return {
         ...state,
         species: action.species,
         petName: state.species === action.species && state.petName ? state.petName : action.defaultName,
+        suggestedName: action.defaultName,
         step: state.type === "weather" ? "location" : "petName",
         error: null,
       };

@@ -6,6 +6,7 @@ import {
   trimRamp,
   type ShadeRamp,
 } from "./primitives";
+import { drawEggLayers } from "./eggSprites";
 import type { FacingView, FormStage, SpeciesId } from "./types";
 
 /*
@@ -42,6 +43,8 @@ export interface DirectionalAnchors {
   hovering?: boolean;
   /** species drew its own face; the shared face pass in parts.ts is skipped */
   customFace?: boolean;
+  /** 성장 1단계 알 (얼굴·꼬리·날개 특성·얼굴 착용 아이템을 그리지 않음) */
+  egg?: boolean;
 }
 
 export interface FrameMotion {
@@ -1247,8 +1250,12 @@ export function drawSpeciesLayers(
   view: FacingView,
   palette: PetPalette,
   motion: FrameMotion,
-  q: 0 | 1 = 0
+  q: 0 | 1 = 0,
+  /** 1단계 알의 날개를 그릴지 (3D 복셀 몸통을 깎을 때만 false) */
+  eggWings = true
 ): SpeciesLayers {
+  // 성장 1단계(Form I)는 작은 천사 날개가 달린 알
+  if (formStage === 1) return drawEggLayers(species, view, palette, motion, q === 1 && DIAGONAL_SPECIES.includes(species), eggWings);
   const behindBody = new PixelGrid();
   const torso = new PixelGrid();
   const head = new PixelGrid();

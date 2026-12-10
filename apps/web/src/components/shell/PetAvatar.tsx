@@ -79,7 +79,8 @@ export function PetAvatar({
   alt = "",
 }: PetAvatarProps) {
   const g = useMemo(
-    () => genome ?? previewGenome(species ?? "spirit", formStage ?? 1),
+    // species-only previews (pickers, showcases) show the grown look; a real pet passes its own stage
+    () => genome ?? previewGenome(species ?? "spirit", formStage ?? 2),
     [genome, species, formStage]
   );
   const [frame, setFrame] = useState(0);
@@ -97,7 +98,7 @@ export function PetAvatar({
 
   return (
     <span
-      className={`rs-avatar ${tile ? `rs-avatar--tile rs-tone-${tone}` : ""} ${className ?? ""}`}
+      className={`rs-avatar ${tile ? `rs-avatar--tile rs-tone-${tone}` : ""} ${g.formStage === 1 ? "rs-avatar--stage1" : ""} ${className ?? ""}`}
       style={{ width: size, height: size }}
     >
       {src ? (

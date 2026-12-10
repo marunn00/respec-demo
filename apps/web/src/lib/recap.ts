@@ -238,10 +238,16 @@ function buildNextWeekSuggestion(params: {
   missedCommitments: number;
   clashPlays: number;
   collectiblesFound: number;
+  /** categories of the user's pets: suggestions only point at things those pets do (2026-12-10) */
+  categories?: string[];
 }): { suggestion: string; suggestionKey: WeeklyRecapDto["suggestionKey"] } {
+  const cats = params.categories ?? ["saju", "meal", "weather"];
+  const hasSaju = cats.some((c) => ["saju", "compat", "love"].includes(c));
+  const hasWeather = cats.includes("weather");
+  const hasMeal = cats.some((c) => c === "meal" || c === "diet");
   const lamps: Array<{ key: "energy" | "meal" | "talk"; days: number }> = [
-    { key: "energy", days: params.energyDays },
-    { key: "meal", days: params.mealDays },
+    ...(hasSaju || hasWeather ? [{ key: "energy" as const, days: params.energyDays }] : []),
+    ...(hasMeal ? [{ key: "meal" as const, days: params.mealDays }] : []),
     { key: "talk", days: params.talkDays },
   ];
   const minLamp = lamps.reduce((best, cur) => (cur.days < best.days ? cur : best), lamps[0]);
@@ -261,7 +267,7 @@ function buildNextWeekSuggestion(params: {
     }
     return {
       suggestionKey: "energy",
-      suggestion: "기운 등불이 가장 적게 켜졌어요. 다음 주엔 아침에 오늘 기운이나 날씨를 확인해 보세요.",
+      suggestion: `기운 등불이 가장 적게 켜졌어요. 다음 주엔 아침에 ${hasSaju && hasWeather ? "오늘 기운이나 날씨를" : hasSaju ? "오늘 기운을" : "오늘 날씨를"} 확인해 보세요.`,
     };
   }
 
@@ -275,7 +281,7 @@ function buildNextWeekSuggestion(params: {
   if (params.clashPlays === 0) {
     return {
       suggestionKey: "clash",
-      suggestion: "이번 주엔 별숲 한판을 안 했어요. 광장 게시판에서 한 판 해 보세요.",
+      suggestion: "이번 주엔 오늘의 한판을 안 했어요. 마을 메뉴나 광장 게시판에서 한 판 해 보세요.",
     };
   }
 
@@ -288,7 +294,7 @@ function buildNextWeekSuggestion(params: {
 
   return {
     suggestionKey: "keep_going",
-    suggestion: "세 등불이 모두 주 5일 이상 켜졌어요. 다음 주도 이대로면 돼요.",
+    suggestion: `${lamps.length === 3 ? "세" : lamps.length === 2 ? "두" : "한"} 등불이 모두 주 5일 이상 켜졌어요. 다음 주도 이대로면 돼요.`,
   };
 }
 
@@ -565,6 +571,7 @@ export async function getWeeklyRecap(
     missedCommitments: missed,
     clashPlays: clashMatches.length,
     collectiblesFound: collectiblesFoundCount,
+    categories: user.pets.map((p) => p.category),
   });
 
   return {

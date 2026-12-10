@@ -31,7 +31,7 @@ export function MealProfileCard({
   done?: boolean;
   onSave: (p: Partial<MealProfileDto>) => Promise<void>;
 }) {
-  const [sex, setSex] = useState<"F" | "M">("F");
+  const [sex, setSex] = useState<"F" | "M" | null>(null);
   const [height, setHeight] = useState("");
   const [activity, setActivity] = useState<1 | 2 | 3 | 4>(2);
   const [mode, setMode] = useState<MealProfileDto["mode"]>("balance");
@@ -92,8 +92,9 @@ export function MealProfileCard({
       <button
         type="button"
         className="rs-btn rs-btn--primary rs-btn--sm rs-btn--block"
-        disabled={busy || !height}
+        disabled={busy || !height || !sex}
         onClick={async () => {
+          if (!sex) return;
           const h = Number(height);
           if (h < 100 || h > 230) {
             setError("키를 cm로 적어 주세요");

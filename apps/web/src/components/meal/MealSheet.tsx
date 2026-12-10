@@ -34,6 +34,7 @@ import { josa } from "@/components/shell/josa";
 import { Skeleton, LoadingLine } from "@/components/shell/Skeleton";
 import { useToast } from "@/components/shell/Toast";
 import { useVillage } from "@/components/home/VillageProvider";
+import { markEngaged } from "@/lib/pwa/installPrompt";
 import { isMealCategory } from "@/components/home/homeModel";
 import { SafetyModal } from "@/components/modals/SafetyModal";
 import { TokenNutrientRadar, TokenWeightChart, WeeklyMealBars } from "./MealCharts";
@@ -122,8 +123,12 @@ export function MealSheet({
     void load();
   }, [open, resolvedPetId, isMeal, load]);
 
+  // The draft this sheet was opened with (from a chat card). Saving it here marks that card as saved.
+  const originDraft = useRef<MealDraftDto | null>(null);
   useEffect(() => {
+    if (!open) originDraft.current = null;
     if (!open || !draft) return;
+    originDraft.current = draft;
     setEditing({
       slot: draft.slot ?? guessSlotNow(now),
       items: toDraftItems(draft.items),
@@ -228,11 +233,21 @@ export function MealSheet({
         reward ? `${MEAL_SLOT_LABEL[editing.slot]} 기록했어요 · +${reward.rewardPoints}P` : `${MEAL_SLOT_LABEL[editing.slot]} 기록했어요`,
         "success"
       );
+      markEngaged();
+      const origin = originDraft.current;
+      originDraft.current = null;
+      window.dispatchEvent(
+        new CustomEvent("respec:meal-saved", {
+          detail: { petId: pet.id, draft: origin, slot: editing.slot, names: editing.items.map((i) => i.name) },
+        })
+      );
       setEditing(null);
       setPhoto(null);
       setExpanded(null);
       setRecognizeNote(null);
       await Promise.all([load(), refresh(), refreshLife(pet.id)]);
+      // opened from a chat card: go back to the chat, where that card now reads "기록 완료"
+      if (origin) onClose();
     } catch (err) {
       toast.show(formatApiError(err), "error");
     } finally {
@@ -528,44 +543,47 @@ export function MealSheet({
                   </button>
                 ) : null}
 
-                <div className={styles.actionsRow} style={{ justifyContent: "space-between", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className={styles.photoAttach}
+                  onClick={() => editPhotoRef.current?.click()}
+                >
+                  <Icon name="camera" size={16} />
+                  <span>{photo ? `사진 붙임 · ${photo.name}` : "사진을 붙이면 보상 1.5배"}</span>
+                </button>
+                <input
+                  ref={editPhotoRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                  onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
+                />
+                {/* the sheet's main action: full width, thumb-height (audit P1) */}
+                <div className={styles.saveBar}>
                   <button
                     type="button"
-                    className="rs-btn rs-btn--ghost rs-btn--sm"
-                    onClick={() => editPhotoRef.current?.click()}
+                    className="rs-btn rs-btn--ghost"
+                    onClick={() => {
+                      setEditing(null);
+                      setPhoto(null);
+                      setRecognizeNote(null);
+                      setRegistering(null);
+                    }}
                   >
-                    <Icon name="camera" size={16} />
-                    <span>{photo ? `사진: ${photo.name}` : "사진 첨부 (+50%)"}</span>
+                    취소
                   </button>
-                  <input
-                    ref={editPhotoRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
-                  />
-                  <div className={styles.actionsRow}>
-                    <button
-                      type="button"
-                      className="rs-btn rs-btn--ghost rs-btn--sm"
-                      onClick={() => {
-                        setEditing(null);
-                        setPhoto(null);
-                        setRecognizeNote(null);
-                        setRegistering(null);
-                      }}
-                    >
-                      취소
-                    </button>
-                    <button
-                      type="button"
-                      className="rs-btn rs-btn--primary rs-btn--sm"
-                      disabled={busy === "save" || editing.items.length === 0}
-                      onClick={() => void saveDraft()}
-                    >
-                      {busy === "save" ? "저장 중…" : "저장"}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="rs-btn rs-btn--primary rs-btn--block"
+                    disabled={busy === "save" || editing.items.length === 0}
+                    onClick={() => void saveDraft()}
+                  >
+                    {busy === "save"
+                      ? "저장 중…"
+                      : editing.items.length === 0
+                        ? "음식을 하나 이상 넣어 주세요"
+                        : `${MEAL_SLOT_LABEL[editing.slot]} 저장`}
+                  </button>
                 </div>
               </div>
             ) : (
@@ -631,7 +649,7 @@ export function MealSheet({
                   />
                   <button
                     type="button"
-                    className="rs-btn rs-btn--primary rs-btn--sm"
+                    className={`rs-btn rs-btn--primary ${styles.findBtn}`}
                     disabled={busy === "recognize" || !lineInput.trim()}
                     onClick={() => void recognize()}
                   >
@@ -656,7 +674,11 @@ export function MealSheet({
                   <div className={styles.progressFill} style={{ width: `${kcalPct}%` }} />
                 </div>
               ) : null}
-              <TokenNutrientRadar axes={t.radar} />
+              {t.logs.length > 0 ? (
+                <TokenNutrientRadar axes={t.radar} />
+              ) : (
+                <p className={styles.radarEmpty}>첫 끼를 남기면 여기 영양 균형 그래프가 채워져요</p>
+              )}
               <WeeklyMealBars week={t.week} />
             </div>
 
@@ -1091,9 +1113,10 @@ function MealSetupView({
   onSaved: (t: MealTodayDto) => void;
   onError: (msg: string) => void;
 }) {
+  // no pre-filled sex/height: defaults read like real answers and get skipped (audit P2)
   const [form, setForm] = useState<Partial<MealProfileDto>>({
-    sex: "F",
-    heightCm: 162,
+    sex: undefined,
+    heightCm: undefined,
     weightKg: null,
     activity: 2,
     mode: "balance",
@@ -1126,8 +1149,10 @@ function MealSetupView({
         <input
           className={styles.input}
           type="number"
+          inputMode="numeric"
+          placeholder="예: 165"
           value={form.heightCm ?? ""}
-          onChange={(e) => set("heightCm", Number(e.target.value))}
+          onChange={(e) => set("heightCm", e.target.value ? Number(e.target.value) : (undefined as unknown as number))}
         />
       </label>
       {!minor ? (
@@ -1193,8 +1218,12 @@ function MealSetupView({
       <button
         type="button"
         className="rs-btn rs-btn--primary rs-btn--block"
-        disabled={busy || !form.heightCm}
+        disabled={busy || !form.heightCm || !form.sex}
         onClick={async () => {
+          if (!form.heightCm || form.heightCm < 100 || form.heightCm > 230) {
+            onError("키를 cm로 적어 주세요 (100~230)");
+            return;
+          }
           setBusy(true);
           try {
             const res = await saveMealProfile(nickname, petId, form);
@@ -1206,7 +1235,7 @@ function MealSetupView({
           }
         }}
       >
-        {busy ? "저장 중…" : "시작하기"}
+        {busy ? "저장 중…" : !form.sex ? "성별을 골라 주세요" : !form.heightCm ? "키를 적어 주세요" : "시작하기"}
       </button>
     </div>
   );

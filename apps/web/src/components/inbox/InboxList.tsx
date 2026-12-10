@@ -15,7 +15,21 @@ import { relativeTimeKo, sortThreads } from "./inboxModel";
 export function InboxList({ activeId = null }: { activeId?: number | null }) {
   const { threads, pets, inboxLoaded, now, lifeStates } = useSession();
   const router = useRouter();
-  const sorted = sortThreads(threads);
+  // Every pet gets a row, even before its first message, so a conversation can always be started here.
+  const sorted = sortThreads([
+    ...threads,
+    ...pets
+      .filter((p) => !threads.some((t) => t.petId === p.id))
+      .map((p) => ({
+        petId: p.id,
+        petName: p.name,
+        species: p.species,
+        formStage: p.formStage,
+        category: p.category,
+        lastMessage: null,
+        unread: 0,
+      })),
+  ]);
 
   if (!inboxLoaded) {
     return (
@@ -27,19 +41,17 @@ export function InboxList({ activeId = null }: { activeId?: number | null }) {
     );
   }
 
-  if (sorted.length === 0 || sorted.every((t) => !t.lastMessage)) {
+  if (sorted.length === 0) {
     return (
       <div className="rs-empty">
         <span className="rs-empty__icon">
           <Icon name="inbox" size={28} />
         </span>
         <h3>아직 소식이 없어요</h3>
-        <p>펫들이 아침이나 점심때 먼저 연락해 올 거예요</p>
-        {pets.length === 0 ? (
-          <Link href="/adopt" className="rs-btn rs-btn--soft rs-btn--sm">
-            입양하기
-          </Link>
-        ) : null}
+        <p>펫을 입양하면 여기서 대화할 수 있어요</p>
+        <Link href="/adopt" className="rs-btn rs-btn--soft rs-btn--sm">
+          입양하기
+        </Link>
       </div>
     );
   }
@@ -82,7 +94,7 @@ export function InboxList({ activeId = null }: { activeId?: number | null }) {
                   {last ? <span className="rs-dm__time">{relativeTimeKo(last.createdAt, now)}</span> : null}
                 </span>
                 <span className="rs-dm__preview">
-                  <span className={`rs-dm__text ${last ? "" : "is-muted"}`}>{last ? last.content : "대화를 시작해 보세요"}</span>
+                  <span className={`rs-dm__text ${last ? "" : "is-muted"}`}>{last ? last.content : `${t.petName}에게 먼저 말을 걸어 보세요`}</span>
                   {t.unread ? <span className="rs-badge rs-badge--amber">{t.unread > 9 ? "9+" : t.unread}</span> : null}
                 </span>
                 {reason ? <span className="rs-dm__why">{reason}</span> : null}

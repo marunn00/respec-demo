@@ -121,6 +121,12 @@ export interface VillageEngineApi {
    *  Home framing, focusHouse and panToPet (screenYRatio is measured inside this area) respect it. */
   setViewportInsets?(insets: { top: number; right: number; bottom: number; left: number }): void;
   panToPet(petId: number, screenYRatio?: number): Promise<void>;
+  /** One zoom step in (+1) or out (-1) between integer pixel scales (wheel, pinch and ± buttons). */
+  zoomBy?(dir: 1 | -1): void;
+  /** Village growth 0 (just founded) … 4 (full): decor, flowers and wild grass fill in as it grows. */
+  setVillageLevel?(level: number): void;
+  /** Animate back to the default village view (the 마을 tab). */
+  resetView?(): void;
   playHouseBuild(petId: number): Promise<void>;
   // Room decorating (P0: grid + highlight, P1: ghost mesh)
   setDecorMode(on: boolean): void;

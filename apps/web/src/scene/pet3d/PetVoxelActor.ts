@@ -20,6 +20,7 @@ import {
   type PetGenome,
   type PetWearables,
 } from "@respec/pixel-engine";
+import { EggWings } from "./eggWings";
 
 export type PetVoxelState = AnimState;
 export type PetVoxelReaction = "happy" | "surprise" | "nod" | "shake" | "spin";
@@ -310,6 +311,8 @@ export class PetVoxelActor {
   private blinkLeft = 0;
   private blinkTimer = 1.5 + Math.random() * 3;
   private eyesClosed = false;
+  /** 성장 1단계 알의 천사 날개 (따로 파닥이는 얇은 판) */
+  private eggWings: EggWings | null = null;
 
   constructor(genome: PetGenome, wearables: PetWearables, opts: PetVoxelActorOptions = {}) {
     this.opts = opts;
@@ -324,6 +327,7 @@ export class PetVoxelActor {
     this.mesh.receiveShadow = false;
     if (opts.petId !== undefined) this.mesh.userData.petId = opts.petId;
     this.body.add(this.mesh);
+    this.syncEggWings(genome);
     this.turn.add(this.body);
     this.view.add(this.turn);
     this.view.matrixAutoUpdate = false;
@@ -439,8 +443,24 @@ export class PetVoxelActor {
     this.reaction = { kind, t: 0, dur: REACTION_SEC[kind] };
   }
 
+  /** 1단계(알)면 날개를 붙이고, 진화하면 뗀다. */
+  private syncEggWings(genome: PetGenome): void {
+    const want = genome.formStage === 1;
+    if (this.eggWings && (!want || this.eggWings.group.userData.species !== genome.species)) {
+      this.body.remove(this.eggWings.group);
+      this.eggWings.dispose();
+      this.eggWings = null;
+    }
+    if (want && !this.eggWings) {
+      this.eggWings = new EggWings(genome.species, this.vs, this.opts.depthScale ?? 1);
+      this.eggWings.group.userData.species = genome.species;
+      this.body.add(this.eggWings.group);
+    }
+  }
+
   /** Swap genome/wearables (evolution, outfit change). */
   setAppearance(genome: PetGenome, wearables: PetWearables): void {
+    this.syncEggWings(genome);
     const next = getPetVoxelAsset(genome, wearables, this.opts.roundness ?? 3);
     if (next === this.asset) return;
     this.asset = next;
@@ -481,6 +501,7 @@ export class PetVoxelActor {
       }
     }
     this.blinkLeft = Math.max(0, this.blinkLeft - d);
+    this.eggWings?.update(d, this.state, this.reducedMotion);
     this.setEyes(this.state === "rest" || this.blinkLeft > 0);
 
     // body motion in voxels (quantised) + rotations
@@ -605,6 +626,7 @@ export class PetVoxelActor {
 
   dispose(): void {
     // geometry is shared through the cache
+    this.eggWings?.dispose();
     this.material.dispose();
     this.map.dispose();
     this.alt.dispose();

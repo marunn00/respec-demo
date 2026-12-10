@@ -197,7 +197,7 @@ export function ClashSheet() {
   };
 
   return (
-    <BottomSheet open={open} onClose={closeSheet} snaps={[0.72, 0.92]} title="별숲 한판">
+    <BottomSheet open={open} onClose={closeSheet} snaps={[0.72, 0.92]} title="오늘의 한판">
       {!clash ? (
         <p className="rs-help">오늘의 카드 패를 불러오는 중이에요…</p>
       ) : (

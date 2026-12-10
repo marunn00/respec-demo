@@ -37,6 +37,7 @@ import { CozyAudio } from "../audio/CozyAudio";
 import { insetShift, panTargetFor, PixelPipeline, quantizeZoom } from "./pixelPipeline";
 import { setVillageTexScale } from "./pixelArt";
 import { ROOM_DENSITY, VILLAGE_DENSITY } from "./density";
+import { HouseSigns } from "./houseSigns";
 
 export interface VillageEngineOptions {
   reducedMotion: boolean;
@@ -84,8 +85,13 @@ interface CamState {
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
+/** Inside the house only room activities play; outdoor ones (gardening, fishing…) are not mimed indoors. */
+function roomActivityOf<T extends { spot: string }>(a: T | null | undefined): T | null {
+  return a && a.spot.startsWith("room:") ? a : null;
+}
+
 function lotsSignature(layout: VillageLayout): string {
-  return layout.lots.map((l) => `${l.lotId}:${l.petId ?? "-"}:${l.houseKind}`).join("|");
+  return `L${layout.level}|` + layout.lots.map((l) => `${l.lotId}:${l.petId ?? "-"}:${l.houseKind}`).join("|");
 }
 
 /** Where a reaction plays: in the open room, on the village actor, or nowhere (unknown pet). */
@@ -376,6 +382,8 @@ class VillageEngine implements VillageEngineApi {
   private cam: CamState = { x: 0, y: 0, z: 1, dist: 30, yaw: 0 };
   private camAnim: { from: CamState; to: CamState; t0: number; ms: number; done?: () => void } | null = null;
   private zoomStop: 0 | 1 = 0;
+  /** Multi-step zoom (2026-12-10): integer pixel scales from one step wider than "far" to four steps closer. */
+  private zoomLevel = 0;
   private savedVillageCam: CamState | null = null;
 
   private wipe: { mesh: THREE.Mesh; scene: THREE.Scene; cam: THREE.OrthographicCamera; mat: THREE.ShaderMaterial };
@@ -529,7 +537,7 @@ class VillageEngine implements VillageEngineApi {
     },
       this.densityVillage
     );
-    this.world.scene.add(this.pets.group, this.villageVfx.root, this.pickups.group);
+    this.world.scene.add(this.pets.group, this.villageVfx.root, this.pickups.group, this.houseSigns.group);
     this.villageBursts = new Bursts(this.world.scene);
     this.pets.setBursts(this.villageBursts);
     this.pets.setReducedMotion(!!opts.reducedMotion);
@@ -594,7 +602,7 @@ class VillageEngine implements VillageEngineApi {
     if (this.disposed) return;
     const first = this.layout === null;
     this.petInputs = pets.map((p) => ({ ...p }));
-    const layout = buildVillageLayout(this.petInputs);
+    const layout = buildVillageLayout(this.petInputs, this.villageLevel);
     const sig = lotsSignature(layout);
     if (sig !== this.lotsSig) {
       this.lotsSig = sig;
@@ -610,6 +618,7 @@ class VillageEngine implements VillageEngineApi {
       this.pickups.setLayout(layout, doors);
     }
     this.pets.setPets(this.petInputs, !first);
+    if (this.world.props) this.houseSigns.update(this.world.props.houses.values(), this.petInputs);
     this.dialogue.setPets(this.petInputs);
     this.updateHomeFocus();
     if (this.room) {
@@ -617,7 +626,7 @@ class VillageEngine implements VillageEngineApi {
       if (me) {
         this.room.setPetAppearance(me);
         this.room.setRoutine(me.routineSlot, true);
-        this.room.setActivity(me.activity ?? null);
+        this.room.setActivity(roomActivityOf(me.activity));
       }
     }
   }
@@ -638,6 +647,7 @@ class VillageEngine implements VillageEngineApi {
     const target = house ? house.center : this.pets.get(petId)?.group.position;
     if (!target) return Promise.resolve();
     this.zoomStop = 1;
+    this.zoomLevel = this.zoomStop;
     this.pets.showTag(petId);
     return this.animateCam({ x: target.x, y: target.y, z: target.z + 0.9, dist: this.nearDist(), yaw: 0 }, CAMERA_MS);
   }
@@ -672,7 +682,8 @@ class VillageEngine implements VillageEngineApi {
       const house = lot ? this.world.props?.houses.get(lot.lotId) : null;
       const door = house?.door ?? this.pets.get(petId)?.group.position;
       if (door) {
-        const to = { x: door.x, y: door.y + 0.4, z: door.z - 0.2, dist: this.nearDist() * 0.45, yaw: 0 };
+        // dive right up to the door: the swap to the room reads as walking in, not as a cut
+        const to = { x: door.x, y: door.y + 0.4, z: door.z - 0.2, dist: this.nearDist() * 0.28, yaw: 0 };
         if (this.opts.builtInWipe) {
           await Promise.all([this.animateCam(to, CAMERA_MS), this.delay(400).then(() => this.wipeIfBuiltIn(true, input.category))]);
         } else await this.animateCam(to, CAMERA_MS);
@@ -722,7 +733,7 @@ class VillageEngine implements VillageEngineApi {
     this.room.scene.add(this.roomVfx.root);
     this.roomBursts = new Bursts(this.room.scene);
     this.room.setBursts(this.roomBursts);
-    this.room.setActivity(input.activity ?? null);
+    this.room.setActivity(roomActivityOf(input.activity));
     this.mode = "room";
     this.camAnim = null;
     this.cam = restoreCam ? { ...restoreCam } : this.roomCam(enableDecor);
@@ -744,7 +755,7 @@ class VillageEngine implements VillageEngineApi {
     const house = lot ? this.world.props?.houses.get(lot.lotId) : null;
     const back = this.savedVillageCam ?? this.homeCam();
     if (house && !this.opts.reducedMotion) {
-      this.cam = { x: house.door.x, y: house.door.y + 0.4, z: house.door.z - 0.2, dist: this.nearDist() * 0.45, yaw: 0 };
+      this.cam = { x: house.door.x, y: house.door.y + 0.4, z: house.door.z - 0.2, dist: this.nearDist() * 0.28, yaw: 0 };
       if (this.opts.builtInWipe) void this.wipeIfBuiltIn(false, input?.category ?? "");
       await this.animateCam(back, CAMERA_MS);
     } else {
@@ -1029,9 +1040,11 @@ class VillageEngine implements VillageEngineApi {
         if (this.mode === "room") {
           this.savedVillageCam = { ...pre.cam };
           this.zoomStop = pre.zoomStop;
+          this.zoomLevel = this.zoomStop;
           void this.exitRoom();
         } else {
           this.zoomStop = pre.zoomStop;
+          this.zoomLevel = this.zoomStop;
           void this.animateCam(pre.cam, 380);
         }
         return;
@@ -1516,6 +1529,7 @@ class VillageEngine implements VillageEngineApi {
     const focus = this.world.props?.setYardEditMode(petId) ?? null;
     if (petId !== null && focus && this.mode === "village") {
       this.zoomStop = 1;
+      this.zoomLevel = this.zoomStop;
       void this.animateCam(this.clampCam({ x: focus.center.x, y: focus.center.y, z: focus.center.z - 0.5, dist: this.nearDist(), yaw: 0 }), 360);
     }
   }
@@ -1558,6 +1572,7 @@ class VillageEngine implements VillageEngineApi {
     const spots = plazaBoardGatherSpots(props.boardPos, actors.length);
     const jarPos = props.boardJarPos?.clone() ?? props.boardPos.clone().add(new THREE.Vector3(0.84, 0.56, 0.24));
     this.zoomStop = 1;
+    this.zoomLevel = this.zoomStop;
     void this.animateCam(
       this.clampCam({ x: props.boardPos.x + 0.3, y: props.boardPos.y, z: props.boardPos.z + 0.85, dist: this.nearDist(), yaw: 0 }),
       480
@@ -1794,6 +1809,7 @@ class VillageEngine implements VillageEngineApi {
     this.disposed = true;
     this.clearActiveDecorGestures();
     this.cancelPlazaCelebration();
+    this.houseSigns.dispose();
     this.yardEditPetId = null;
     this.decorScope = null;
     this.preStudioState = null;
@@ -1859,7 +1875,7 @@ class VillageEngine implements VillageEngineApi {
       if (yCam) this.cam = yCam;
     } else if (this.mode === "room") this.cam = this.roomCam();
     else if (!this.userMovedCamera) this.cam = this.homeCam();
-    else this.cam = this.clampCam({ ...this.cam, dist: this.zoomStop ? this.nearDist() : this.farDist() });
+    else this.cam = this.clampCam({ ...this.cam, dist: this.currentDist() });
   }
 
   /** Visible (un-covered) area in CSS px. */
@@ -1917,15 +1933,19 @@ class VillageEngine implements VillageEngineApi {
   private homeCam(): CamState {
     // wide screens show the whole island; tall screens start between the user's pet houses
     const f = this.aspect >= 1 ? { x: 0, z: -3.4 } : this.homeFocus;
-    return this.clampCam({ x: f.x, y: 0, z: f.z, dist: this.zoomStop ? this.nearDist() : this.farDist(), yaw: 0 });
+    return this.clampCam({ x: f.x, y: 0, z: f.z, dist: this.currentDist(), yaw: 0 });
   }
 
   private roomCam(decor = this.decorMode): CamState {
     const t = Math.tan((FOV * Math.PI) / 360);
     // portrait: leave room for the header and the dock (spec 6.2/6.7)
-    const dist = this.aspect >= 1 ? this.distForWidth(11.6, 11.2) : this.distForWidth(10.2, 0);
+    // 2026-12-10: frame the room tighter (it read as a small box in a big empty screen)
+    // (decorating keeps the wider view so every wall and corner is reachable)
+    const dist = decor
+      ? this.aspect >= 1 ? this.distForWidth(10.4, 9.8) : this.distForWidth(9, 0)
+      : this.aspect >= 1 ? this.distForWidth(10, 9.6) : this.distForWidth(7.4, 0);
     // ~18° yaw: the ortho camera then sees the left wall instead of meeting it edge-on
-    return { x: 0.2, y: 0.7, z: -0.75, dist: this.quantDist(dist, DENSITY_ROOM, "out"), yaw: decor ? 0 : 0.32 };
+    return { x: 0.2, y: 0.7, z: -0.75, dist: this.quantDist(dist, DENSITY_ROOM, "nearest"), yaw: decor ? 0 : 0.32 };
   }
 
   private yardStudioCam(petId: number): CamState | null {
@@ -1955,8 +1975,9 @@ class VillageEngine implements VillageEngineApi {
     if (this.mode === "room") return { minX: -1.5, maxX: 1.5, minZ: -1.5, maxZ: 1.5 };
     const t = Math.tan((FOV * Math.PI) / 360);
     const halfW = dist * t * this.aspect;
-    const limX = Math.max(0, 11 - halfW * 0.75);
-    const limZ = this.aspect >= 1 ? Math.max(1.5, 9 - dist * t * 0.6) : 8;
+    // keep the screen over the island: a drag may not reveal more than a sliver of open sea (audit P2)
+    const limX = Math.max(0, 10.5 - halfW);
+    const limZ = this.aspect >= 1 ? Math.max(1.5, 9 - dist * t * 0.6) : Math.max(1.5, 8.5 - dist * t * 0.35);
     return { minX: -limX, maxX: limX, minZ: -limZ, maxZ: limZ + 1 };
   }
 
@@ -2045,6 +2066,12 @@ class VillageEngine implements VillageEngineApi {
     }
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, shift: e.shiftKey });
     if (this.pointers.size === 1) this.moved = false;
+    // a walking pet may have stepped out from under the finger by pointerup: remember who was under it
+    if (this.pointers.size === 1 && this.mode === "village") {
+      const r = this.canvas.getBoundingClientRect();
+      const hit = this.pickPetHit(e.clientX - r.left, e.clientY - r.top);
+      this.downPet = hit ? { id: hit.id, at: performance.now() } : null;
+    }
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       this.gesture = { dist: Math.hypot(a.x - b.x, a.y - b.y), angle: Math.atan2(b.y - a.y, b.x - a.x), zoomed: false };
@@ -2179,9 +2206,11 @@ class VillageEngine implements VillageEngineApi {
       const angle = Math.atan2(b.y - a.y, b.x - a.x);
       const ratio = dist / Math.max(1, this.gesture.dist);
       if (this.mode === "room" && this.decorMode) return;
-      if (!this.gesture.zoomed && (ratio > 1.22 || ratio < 0.82)) {
+      // every ~20% of pinch is one zoom step, so a long pinch keeps zooming
+      if (ratio > 1.2 || ratio < 0.83) {
         this.gesture.zoomed = true;
-        this.setZoom(ratio > 1 ? 1 : 0);
+        this.zoomBy(ratio > 1 ? 1 : -1);
+        this.gesture.dist = dist;
       }
       let da = angle - this.gesture.angle;
       if (da > Math.PI) da -= Math.PI * 2;
@@ -2421,8 +2450,8 @@ class VillageEngine implements VillageEngineApi {
     e.preventDefault();
     if (this.decorScope !== null) return;
     this.wheelAcc += e.deltaY;
-    if (Math.abs(this.wheelAcc) > 60) {
-      this.setZoom(this.wheelAcc < 0 ? 1 : 0);
+    if (Math.abs(this.wheelAcc) > 50) {
+      this.zoomBy(this.wheelAcc < 0 ? 1 : -1);
       this.wheelAcc = 0;
     }
   };
@@ -2430,9 +2459,57 @@ class VillageEngine implements VillageEngineApi {
   private setZoom(stop: 0 | 1): void {
     if (this.mode !== "village") return;
     this.userMovedCamera = true;
-    if (stop === this.zoomStop) return;
+    if (stop === this.zoomStop && this.zoomLevel === stop) return;
     this.zoomStop = stop;
-    void this.animateCam(this.clampCam({ ...this.cam, dist: stop ? this.nearDist() : this.farDist() }), 380);
+    this.zoomLevel = stop;
+    void this.animateCam(this.clampCam({ ...this.cam, dist: this.currentDist() }), 380);
+  }
+
+  private kFar(): number {
+    const t = Math.tan((FOV * Math.PI) / 360);
+    return Math.max(1, Math.round(this.deviceH / (2 * this.farDist() * t * this.densityVillage)));
+  }
+  private zoomRange(): { min: number; max: number } {
+    return { min: this.kFar() > 1 ? -1 : 0, max: 3 };
+  }
+  /** Camera distance for the current zoom step (level 0 = the classic far view, 1 = near). */
+  private currentDist(level = this.zoomLevel): number {
+    if (level === 0) return this.farDist();
+    if (level === 1) return this.nearDist();
+    const t = Math.tan((FOV * Math.PI) / 360);
+    const kNear = Math.round(this.deviceH / (2 * this.nearDist() * t * this.densityVillage));
+    const k = level < 0 ? Math.max(1, this.kFar() + level) : kNear + (level - 1);
+    return this.deviceH / k / this.densityVillage / 2 / t;
+  }
+
+  private villageLevel = 4;
+  /** Village growth 0–4 (sparse → full). Rebuilds the island when it changes. */
+  setVillageLevel(level: number): void {
+    const lv = Math.max(0, Math.min(4, Math.floor(level)));
+    if (lv === this.villageLevel) return;
+    this.villageLevel = lv;
+    if (this.petInputs.length || this.layout) this.setVillagePets(this.petInputs);
+  }
+
+  /** Back to the classic home view of the village (the 마을 tab). */
+  resetView(): void {
+    if (this.mode !== "village" || this.decorScope !== null) return;
+    this.userMovedCamera = false;
+    this.zoomLevel = 0;
+    this.zoomStop = 0;
+    void this.animateCam(this.homeCam(), 420);
+  }
+
+  /** One zoom step in (+1) or out (-1); wheel, pinch and the on-screen ± buttons all use this. */
+  zoomBy(dir: 1 | -1): void {
+    if (this.mode !== "village" || this.decorScope !== null) return;
+    const { min, max } = this.zoomRange();
+    const next = Math.max(min, Math.min(max, this.zoomLevel + dir));
+    if (next === this.zoomLevel) return;
+    this.userMovedCamera = true;
+    this.zoomLevel = next;
+    this.zoomStop = next > 0 ? 1 : 0;
+    void this.animateCam(this.clampCam({ ...this.cam, dist: this.currentDist() }), 260);
   }
 
   private handleTap(clientX: number, clientY: number): void {
@@ -2481,7 +2558,9 @@ class VillageEngine implements VillageEngineApi {
       }
     }
     const pickupHit = this.pickPickup(cssX, cssY);
-    const petHit = this.pickPetHit(cssX, cssY);
+    const downPet = this.downPet && performance.now() - this.downPet.at < 700 ? this.downPet : null;
+    this.downPet = null;
+    const petHit = this.pickPetHit(cssX, cssY) ?? (downPet ? { id: downPet.id, dist: PET_TAP_RADIUS_PX } : null);
     if (pickupHit && (!petHit || pickupHit.dist - 4 <= petHit.dist)) {
       if (pickupHit.kind === "gift") {
         this.audio.playCelebrate();
@@ -2524,6 +2603,7 @@ class VillageEngine implements VillageEngineApi {
       const nextStop: 0 | 1 = this.zoomStop === 0 ? 1 : 0;
       this.userMovedCamera = true;
       this.zoomStop = nextStop;
+      this.zoomLevel = this.zoomStop;
       if (nextStop === 1) {
         const hit = new THREE.Vector3();
         const hasHit = this.raycaster.ray.intersectPlane(this.groundPlane, hit) !== null;
@@ -2568,6 +2648,10 @@ class VillageEngine implements VillageEngineApi {
   }
 
   /** Nearest pet whose feet→head segment lies within the tap radius (CSS px, canvas-relative). */
+  private downPet: { id: number; at: number } | null = null;
+  /** owner signs in front of each house (pet face on a wooden board) */
+  private readonly houseSigns = new HouseSigns(VILLAGE_DENSITY);
+
   private pickPetHit(px: number, py: number): { id: number; dist: number } | null {
     let best: { id: number; dist: number } | null = null;
     for (const h of this.pets.hitPoints()) {

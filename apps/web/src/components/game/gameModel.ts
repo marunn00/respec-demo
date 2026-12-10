@@ -252,3 +252,16 @@ export function isHudWithinBudget(hudHeightPx: number, viewportHeightPx: number)
 export function shouldFetchInitialGame(nickname: string | null, devClockLoaded: boolean): boolean {
   return Boolean(nickname && devClockLoaded);
 }
+
+/**
+ * Lamps the user can actually light with the pets they have (2026-12-10 feedback: a meal-only user
+ * should not be told to check 사주·날씨). 기운 needs a saju or weather pet, 끼니 needs a meal pet.
+ */
+export function lampsForPets<T extends { id: string }>(lamps: T[], categories: string[]): T[] {
+  const has = (c: string[]) => categories.some((x) => c.includes(x));
+  return lamps.filter((l) => {
+    if (l.id === "energy") return has(["saju", "compat", "love", "weather"]);
+    if (l.id === "meal") return has(["meal", "diet"]);
+    return true;
+  });
+}

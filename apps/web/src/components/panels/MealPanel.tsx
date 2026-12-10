@@ -1010,7 +1010,7 @@ function MealSetup({
   onSaved: (t: MealTodayDto) => void;
   onError: (msg: string) => void;
 }) {
-  const [form, setForm] = useState<Partial<MealProfileDto>>({ sex: "F", heightCm: 162, weightKg: null, activity: 2, mode: "balance", cupMl: 250 });
+  const [form, setForm] = useState<Partial<MealProfileDto>>({ sex: undefined, heightCm: undefined, weightKg: null, activity: 2, mode: "balance", cupMl: 250 });
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof MealProfileDto>(k: K, v: MealProfileDto[K]) => setForm((f) => ({ ...f, [k]: v }));
   return (

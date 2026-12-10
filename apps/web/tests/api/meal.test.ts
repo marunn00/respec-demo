@@ -241,8 +241,9 @@ describe("meal pet API (local LLM chain + rewards via tasks)", () => {
     expect(wantWater.intent).not.toBe("meal_water");
     expect(await prisma.waterLog.count({ where: { petId } })).toBe(0);
 
+    // everyday talk goes through the shared pet dialogue (like the weather pet), not the meal module
     const hello = await say("안녕 오늘 좀 피곤하다");
-    expect(hello.intent).toBe("meal_chat");
+    expect(hello.intent).toBe("chat");
     expect(hello.reply.length).toBeGreaterThan(0);
 
     const info = await say("떡볶이 칼로리 얼마야?");

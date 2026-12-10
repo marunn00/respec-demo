@@ -33,7 +33,6 @@ export function useVillage(): VillageValue {
   return v;
 }
 
-const WIPE_OUT_MS = 300;
 
 /** Keep `?room=` in the URL while a room is open (UX §5.1 T1r) without adding history entries. */
 function setRoomQuery(petId: number | null) {
@@ -77,22 +76,17 @@ export function VillageProvider({ children }: { children: React.ReactNode }) {
    * UX §9: the engine moves the camera for 600 ms and resolves; the pet-colour wipe starts at 240 ms and
    * covers the screen exactly when the engine resolves (scene swap hidden), then opens again.
    */
+  // No full-screen colour wipe any more (user feedback 2026-12-10: the orange cover hurt the eyes).
+  // The engine dives the camera into the house's door, then the scene swaps under a short soft fade.
   const runWipe = useCallback(
-    async (color: string, engineCall: () => Promise<void> | undefined, after: () => void) => {
-      if (reducedMotion()) {
-        await engineCall();
-        after();
-        return;
-      }
-      const startWipe = window.setTimeout(() => setWipe((w) => ({ phase: "in", color, seq: w.seq + 1 })), 240);
-      await Promise.all([engineCall(), new Promise((r) => window.setTimeout(r, 600))]);
-      window.clearTimeout(startWipe);
-      setWipe((w) => (w.phase === "in" ? w : { phase: "in", color, seq: w.seq + 1 }));
+    async (_color: string, engineCall: () => Promise<void> | undefined, after: () => void) => {
+      await engineCall();
       after();
-      await new Promise((r) => window.setTimeout(r, 60));
-      setWipe((w) => ({ phase: "out", color, seq: w.seq + 1 }));
-      await new Promise((r) => window.setTimeout(r, WIPE_OUT_MS));
-      setWipe((w) => ({ ...w, phase: "idle" }));
+      if (!reducedMotion()) {
+        document
+          .querySelector<HTMLElement>(".rs-stage__world")
+          ?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+      }
     },
     []
   );

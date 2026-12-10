@@ -39,6 +39,8 @@ export function WeeklyRecapSheet({
   onClose: () => void;
 }) {
   const { nickname, pets } = useSession();
+  const hasSaju = pets.some((p) => ["saju", "compat", "love"].includes(p.category));
+  const hasWeather = pets.some((p) => p.category === "weather");
   const sheets = useSheets();
   const game = useGame();
   const currentWeekStart = kstMondayOf(now);
@@ -414,12 +416,12 @@ export function WeeklyRecapSheet({
                 </div>
 
                 <div className={styles.statTile}>
-                  <span className={styles.statLabel}>별숲 한판</span>
+                  <span className={styles.statLabel}>오늘의 한판</span>
                   <strong className={styles.statVal}>{recap.clash.plays}판</strong>
                   <span className={styles.statSub}>
                     {recap.clash.plays > 0
                       ? `앞섬 ${recap.clash.aheadCount} · 비김 ${recap.clash.tiedCount} · 다음 기회에 ${recap.clash.behindCount}`
-                      : "광장 게시판에서 한 판 해 보세요"}
+                      : "마을 메뉴나 광장 게시판에서 한 판 해 보세요"}
                   </span>
                 </div>
 
@@ -429,7 +431,10 @@ export function WeeklyRecapSheet({
                   <span className={styles.statSub}>
                     {recap.isMinor
                       ? "양은 따로 세지 않아요"
-                      : mealCopy?.secondary ?? `기운 ${recap.sajuReadings}번, 날씨 ${recap.weatherCheckins}번`}
+                      : mealCopy?.secondary ??
+                        ([hasSaju ? `기운 ${recap.sajuReadings}번` : null, hasWeather ? `날씨 ${recap.weatherCheckins}번` : null]
+                          .filter(Boolean)
+                          .join(", ") || "기록이 쌓이면 여기 보여요")}
                   </span>
                 </div>
               </div>

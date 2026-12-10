@@ -1,5 +1,6 @@
 "use client";
 
+import { useVillageName } from "@/components/shell/AppSession";
 import React, { useEffect, useMemo, useState } from "react";
 import type { CollectionKind } from "@/lib/contracts";
 import { BottomSheet } from "@/components/shell/BottomSheet";
@@ -29,6 +30,7 @@ const KIND_ICONS: Record<CollectionKind, string> = {
 
 /** 「별숲 도감」 BottomSheet showing collected entries with memos and undiscovered hint cards. */
 export function CollectionSheet() {
+  const village = useVillageName();
   const { activeSheet, collections, closeSheet } = useGame();
   const open = activeSheet?.kind === "collection";
   const initialFilter = activeSheet?.kind === "collection" ? activeSheet.filter : "all";
@@ -59,7 +61,7 @@ export function CollectionSheet() {
   }, [collections, filter, ownedMap]);
 
   return (
-    <BottomSheet open={open} onClose={closeSheet} snaps={[0.6, 0.92]} title="별숲 도감">
+    <BottomSheet open={open} onClose={closeSheet} snaps={[0.6, 0.92]} title={`${village} 도감`}>
       <div className={s.collectionSheet}>
         <div className={s.collectionSummary}>
           <span>모은 조각</span>
