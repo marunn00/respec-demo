@@ -544,6 +544,9 @@ async function seedLegacy(): Promise<void> {
       birthHour: 10,
       points: 500,
       clovers: 3,
+      villageName: "별숲",
+      // joined 10 days ago: the growing village (villageGrowth.ts) opens at level 3 with level 4 still to reach
+      createdAt: new Date(Date.now() - 10 * 86_400_000),
     },
   });
 
