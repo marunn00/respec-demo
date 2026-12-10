@@ -318,10 +318,12 @@ describe("study pet API (ported from 이수용's api.test.ts)", () => {
     it("진화 조건은 설정값으로 조정 가능 · 연속 기록 진화는 공부 펫에 쓰지 않는다", async () => {
       setStudyRules({ ...DEFAULT_RULES, stage2: { returns: 1, milestones: 0, points: 1 } });
       const petId = await makeStudyPet("h");
+      const s = await adopt("h", petId);
+      // Once the study plan exists, streak/level evolution no longer applies (goal-track study pets
+      // without a plan keep it).
       await prisma.pet.update({ where: { id: petId }, data: { streak: 30, xp: 1000, level: 20 } });
       const ev = await evolvePost(createJsonRequest(`http://localhost/api/pets/${petId}/evolve`, { nickname: "h" }), ctx(petId));
       expect(ev.status).toBe(400);
-      const s = await adopt("h", petId);
       await timerDone("h", petId, s.today.id);
       await teach("h", petId, s.today.id, `${s.today.concept} 정리`);
       const st = await state("h", petId);

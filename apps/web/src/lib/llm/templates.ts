@@ -507,6 +507,15 @@ export function warmChatReply(category: string, msg: string, tail = ""): string 
         : thanks
           ? pick(["별말을. 감기 안 걸리게 따뜻하게 지내, 알겠지?", "나야말로 고마워. 나갈 때 겉옷 꼭 챙겨."])
           : pick(["그랬구나. 더 얘기해 줘, 듣고 있어.", "오, 그래서 어떻게 됐어?", "응응, 그 얘기 궁금하다."]);
+  } else if (category === "study") {
+    // 옆자리 공부 친구 (이수용's study pet): small next step, never shame.
+    line = tired
+      ? pick(["오늘 고생 많았어. 10분만 하고 쉬어도 충분해.", "많이 지쳤구나. 오늘은 하나만 같이 하자."])
+      : hello
+        ? pick(["왔구나! 오늘 분량 같이 볼래?", "안녕! 오늘은 뭐부터 해 볼까?"])
+        : thanks
+          ? pick(["나도 고마워! 방금 한 거 한 줄로 설명해 주면 더 좋고.", "별말을! 내일도 같이 하자."])
+          : pick(["그랬구나. 더 얘기해 줘.", "응응, 그 부분 나한테 한 줄로 설명해 줄래?"]);
   } else {
     line = tired
       ? pick(["오늘 고생 많았어. 잠깐 쉬어 가자.", "많이 지쳤구나. 내가 옆에 있을게."])
@@ -548,6 +557,10 @@ export function buildTemplateProactiveGreeting(params: {
       night: "오늘 하루 고생 많았어. 내일 아침 날씨는 내가 먼저 챙겨 둘게.",
     };
     return `${periodPrefix[params.period]} ${weatherLine[params.period]}`;
+  }
+
+  if (params.category === "study") {
+    return `${periodPrefix[params.period]} 오늘 분량 같이 볼래? 10분만 해도 충분해.`;
   }
 
   if (params.category === "meal") {

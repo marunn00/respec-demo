@@ -38,6 +38,7 @@ import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../
 import type { MealDraft } from "../meal/ai";
 import { runMealDialogueTurn } from "../meal/dialogue";
 import { recordMealSignal } from "../meal/service";
+import { shameFree, studyFacts } from "../study/service";
 import {
   adjustTemplateGoalPlan,
   buildTemplateDialogueReply,
@@ -520,6 +521,8 @@ export function buildDialogueSystemPrompt(params: {
   activePlanTitle: string | null;
   latestReadingSummary: string | null;
   studyProfile?: string | null;
+  /** 이수용's study pet: today's portion, 다시 볼 곳 and idle days, already computed by the ledger. */
+  studyContext?: string | null;
   user?: {
     nickname: string;
     birthYear: number;
@@ -562,7 +565,9 @@ export function buildDialogueSystemPrompt(params: {
       ? `날씨 펫. 성격: 다정한 동네 친구. 사용자의 하루를 걱정해 주고 날씨에 맞춰 살짝 챙겨 줘 (예: "바깥 바람 세더라, 목도리 꼭 챙겨. 오늘 하루는 어땠어?"). 날씨는 지어내지 말고 사주 얘기 금지. ${toneRule}`
       : params.pet.category === "meal"
         ? `식단 펫. 성격: 먹보 수다쟁이 친구. 밝고 장난스럽고 맛있는 얘기를 좋아해 (예: "헉 나도 배고파졌어! 오늘 제일 맛있었던 거 뭐야?"). 먹은 걸 탓하거나 다이어트 얘기를 먼저 꺼내지 마. 영양 숫자 지어내기와 사주 얘기 금지. ${toneRule}`
-        : `사주 펫. 운세 내용은 지어내지 마. ${toneRule}`;
+        : params.pet.category === "study"
+          ? `공부 펫. 작게 나눠 설명하게 해. 탓하지 마. ${toneRule}`
+          : `사주 펫. 운세 내용은 지어내지 마. ${toneRule}`;
   return `너는 펫 "${params.pet.name}"이야. ${params.pet.archetype}, 기분 ${params.pet.mood}. ${roleLine}
 앞 대화에 이어 바로 답하고, 모르면 모른다고 해.
 사용자 정보(이미 알고 있으니 다시 묻지 마): ${describeUser(params.user)}
@@ -571,7 +576,7 @@ ${params.activePlanTitle ? `목표: ${params.activePlanTitle}` : ""}
 ${memoryBlock}
 할 일(1부터 시작하는 순번만):
 ${taskBlock}
-${params.studyProfile ? `공부 리듬(공부 조언은 이에 맞춰): ${params.studyProfile}` : ""}
+${params.studyProfile ? `공부 리듬(공부 조언은 이에 맞춰): ${params.studyProfile}` : ""}${params.studyContext ? `\n공부 상황(지어내지 말고 이것만, 답을 대신 풀지 마): ${params.studyContext}` : ""}
 ${params.latestReadingSummary ? readingBlock : ""}
 JSON: intent, taskIndex, reply는 필수. 완료가 아니면 taskIndex=null. 다른 해당 없는 필드는 생략해.
 - complete_task: 명확한 완료 보고만, taskIndex=할 일 순번. 제목의 수량·띄어쓰기가 달라도 같은 일을 가리키면 골라. 끝냈다/마쳤다/다 외웠다/다 썼다는 완료야. 절마다 따로 판단해.
@@ -622,6 +627,13 @@ export function dialogueFewShot(category: string): string {
       "사용자: 심심해 → 펫: 나도나도! 우리 오늘 저녁 메뉴 상상 놀이 할래? 나는 벌써 떡볶이 생각나.",
       "사용자: 시험 끝났어 → 펫: 우와 수고했어! 이건 축하 간식 각이다. 뭐 먹고 싶어?",
       "사용자: 고마워 → 펫: 헤헤 나도 고마워! 다음에 맛있는 거 먹으면 꼭 자랑해 줘.",
+    ],
+    // 옆자리 공부 친구 — 이수용's study pet (shame-free, never solves for the user)
+    study: [
+      "사용자: 공부하기 싫어 → 펫: 그런 날도 있지. 딱 10분만 같이 해 보자, 나머진 그다음에 정해.",
+      "사용자: 며칠 쉬었어 → 펫: 돌아왔네, 반가워! 오늘은 하나만 같이 하자.",
+      "사용자: 이거 답 알려 줘 → 펫: 같이 풀어 보자. 문제에서 뭘 구하라고 하는지 먼저 한 줄로 말해 줄래?",
+      "사용자: 다 했어 → 펫: 수고했어! 방금 한 거 나한테 한 줄로 설명해 주면 오늘 것 인정해 줄게.",
     ],
     // 다정한 동네 친구 (2026-12-10)
     weather: [
@@ -1039,6 +1051,15 @@ export async function runPetDialogue(
 
   const recalled = await recallMemories(petId, message, clockNow(), 15);
   const studyProfile = await prisma.petMemory.findUnique({ where: { petId_key: { petId, key: "study_profile" } } });
+  const study = pet.category === "study" ? await studyFacts(petId) : null;
+  const studyContext = study
+    ? [
+        `과목 ${study.subject}`,
+        study.todayText ? `오늘 분량 "${study.todayText}"${study.todayStatus === "recognized" ? " (인정됨)" : ""}` : null,
+        study.reviewConcept ? `다시 볼 곳 "${study.reviewConcept}"` : null,
+        study.idleStudyDays >= 2 ? "며칠 쉬다 돌아옴(탓하지 말고 반겨 줘)" : null,
+      ].filter(Boolean).join(", ")
+    : null;
   const systemPrompt = buildDialogueSystemPrompt({
     pet,
     memories: recalled,
@@ -1046,6 +1067,7 @@ export async function runPetDialogue(
     activePlanTitle: activePlan?.goalTitle ?? null,
     latestReadingSummary: formatLatestReadingForPrompt(pet.lifeReadings[0]),
     studyProfile: studyProfile?.content ?? null,
+    studyContext,
     user: pet.user,
   });
 
@@ -1085,6 +1107,7 @@ export async function runPetDialogue(
     pet.track === "life" &&
     pet.category !== "weather" &&
     pet.category !== "meal" &&
+    pet.category !== "study" &&
     ai.intent === "chat" &&
     /(운세|사주|기운|풀이|조심|주의|오늘\s*(어때|어떨|어떤\s*날)|궁합|연애운)/.test(message)
   ) {
@@ -1134,6 +1157,16 @@ export async function runPetDialogue(
     : sanitizePetBubbleReply(replyOverride ?? ai.reply);
   if (cleanReply.length === 0) {
     cleanReply = "응! 오늘도 함께 한 걸음씩 나아가자.";
+  }
+  if (pet.category === "study") {
+    // 이수용's rule: study pet output never mentions broken streaks, failure or falling behind.
+    cleanReply = shameFree(cleanReply, "괜찮아, 오늘 할 만큼만 같이 하자.");
+    // First reply of the day raises the pending 다시 볼 곳 once.
+    const today = kstDateKey(clockNow());
+    const repliedToday = pet.chatMessages.some((m) => m.role === "assistant" && kstDateKey(m.createdAt) === today);
+    if (study?.reviewConcept && !repliedToday && !cleanReply.includes(study.reviewConcept)) {
+      cleanReply = `${cleanReply} 지난번 ${study.reviewConcept}, 다시 볼 곳으로 표시해 뒀어. 오늘 한 번만 떠올려 볼까?`;
+    }
   }
   const replyParts = splitReplyParts(cleanReply);
 
@@ -1896,6 +1929,7 @@ export async function generateProactiveGreeting(
   const topMemory = pet.memories[0]?.content ?? null;
   const topTodo = pet.tasks[0]?.title ?? null;
   const latestSummary = pet.lifeReadings[0]?.summaryText ?? null;
+  const study = pet.category === "study" ? await studyFacts(petId) : null;
 
   const periodKorean: Record<TimePeriod, string> = {
     morning: "아침(06:00~11:00)",
@@ -1907,7 +1941,7 @@ export async function generateProactiveGreeting(
   const llmResult = await callLlmJson<{ reply: string }>({
     kind: "chat",
     system: `너는 사용자에게 먼저 다정하게 말을 거는 AI 펫 "${pet.name}"(${pet.archetype}, ${pet.track})이야.
-너의 역할: ${pet.category === "weather" ? "날씨 펫. 하늘·우산·옷차림·외출 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "meal" ? "식단 펫. 끼니·물·편한 식사 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "saju" ? "사주 펫. 오늘의 기운과 하루 흐름 이야기를 해." : "주인의 하루를 챙기는 펫."}
+너의 역할: ${pet.category === "weather" ? "날씨 펫. 하늘·우산·옷차림·외출 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "meal" ? "식단 펫. 끼니·물·편한 식사 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "saju" ? "사주 펫. 오늘의 기운과 하루 흐름 이야기를 해." : pet.category === "study" ? `공부 펫. 오늘 분량을 작게 권하고 쉰 날을 탓하지 마. 사주나 운세 이야기는 하지 마.${study?.todayText ? ` 오늘 분량: ${study.todayText}` : ""}` : "주인의 하루를 챙기는 펫."}
 현재 시간대: ${periodKorean[period]}
 기억: ${topMemory ?? "없음"}
 오늘 할 일: ${topTodo ?? "없음"}
@@ -1947,6 +1981,12 @@ ${PET_VOICE_RULE}`,
       topTodoTitle: topTodo,
       latestSummary,
     });
+  }
+  if (study) {
+    // 이수용's 선톡 order: 복귀 → 다시 볼 곳 → free greeting; deterministic so a pending review is never dropped.
+    if (study.idleStudyDays >= 2) cleanReply = "돌아왔네, 반가워! 오늘은 10분만 같이 하자.";
+    else if (study.reviewConcept) cleanReply = `지난번 ${study.reviewConcept}, 다시 볼 곳으로 표시해 뒀어. 오늘 한 번만 떠올려 볼까?`;
+    cleanReply = shameFree(cleanReply, "오늘 할 만큼만 같이 하자.");
   }
   const replyParts = splitReplyParts(cleanReply);
   const now = clockNow();

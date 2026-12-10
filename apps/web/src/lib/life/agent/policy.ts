@@ -4,6 +4,7 @@
  * same-trigger dedupe per KST date, max 2 open follow-ups.
  */
 import { checkRisk, sanitizeReply } from "../../safety";
+import { BANNED_PHRASES } from "../../study/rules";
 import { stillFormal, tamePetText, toBanmal } from "../../llm/voice";
 import { numbersFromWeather } from "../../weather/petCopy";
 import { kstDateKey, kstInstant, shiftKstDate } from "../clock";
@@ -57,7 +58,9 @@ export function checkPetText(
   if (cleaned.length > 220) return { ok: false, reason: "too_long" };
   if (checkRisk(cleaned).risk) return { ok: false, reason: "risky_text" };
   if (obs.minor && MINOR_DIET_RE.test(cleaned)) return { ok: false, reason: "minor_diet" };
-  if ((trigger?.rule === "absence_hello" || trigger?.rule === "ritual_gentle_nudge" || isDeadlineRule(trigger?.rule)) && GUILT_WORDS_RE.test(cleaned)) return { ok: false, reason: "guilt_words" };
+  if ((trigger?.rule === "absence_hello" || trigger?.rule === "ritual_gentle_nudge" || trigger?.rule === "study_return_quest" || isDeadlineRule(trigger?.rule)) && GUILT_WORDS_RE.test(cleaned)) return { ok: false, reason: "guilt_words" };
+  // 이수용's study pet never says 연속 기록이 끊겼다 / 실패 / 뒤처졌다.
+  if (obs.category === "study" && BANNED_PHRASES.some((p) => cleaned.includes(p))) return { ok: false, reason: "guilt_words" };
   return { ok: true, text: cleaned };
 }
 

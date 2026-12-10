@@ -29,6 +29,7 @@ import { getSeasonNow } from "../../calendar/solarTerms";
 import { countLitLamps } from "../../rituals";
 import type { SeasonDto } from "../../contracts";
 import type { DeadlineFact } from "../../deadlines/schedule";
+import { studyFacts } from "../../study/service";
 
 export interface AgendaItem {
   at: string; // "HH:MM" KST
@@ -108,6 +109,8 @@ export interface Observation {
   /** Owner-wide morning brief facts (tasks due today/tomorrow, confirmed meetings). */
   brief?: { dueCount: number; meetingCount: number; sentToday: boolean };
   onDesktop?: boolean;
+  /** Study pets only (이수용's ledger): idle planned study days and today's state. */
+  study?: { idleStudyDays: number; reviewConcept: string | null; todayStatus: string | null } | null;
 }
 
 export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
@@ -334,6 +337,7 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     deadlines,
     brief: { dueCount: dueSoon, meetingCount: meetingsSoon, sentToday: briefSent > 0 },
     onDesktop: pet.isOnDesktop,
+    study: pet.category === "study" ? await studyFacts(petId) : null,
   };
   obs.triggers = collectTriggers(obs);
   return obs;

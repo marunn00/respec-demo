@@ -239,11 +239,11 @@ function buildNextFormHint(pet: {
   level: number;
   xp: number;
   streak: number;
-  category?: string;
+  studyLedger?: boolean;
 }, stats: { nightCompletions: number; proofCount: number }): string | null {
   if (pet.formStage >= 3) return null;
   // Study pets: 이수용's ledger decides the form (일용 → 이룡 → 삼룡), not XP.
-  if (pet.category === "study") return pet.formStage === 1 ? "돌아온 날과 이룬 목표가 쌓이면 이룡으로 자라요" : "더 많이 돌아오고 마일스톤을 마치면 삼룡으로 자라요";
+  if (pet.studyLedger) return pet.formStage === 1 ? "돌아온 날과 이룬 목표가 쌓이면 이룡으로 자라요" : "더 많이 돌아오고 마일스톤을 마치면 삼룡으로 자라요";
   const effectiveLevel = Math.max(pet.level, computeLevelFromXp(pet.xp));
   const eligible = checkEvolutionEligible(pet);
   if (eligible.eligible) {
@@ -356,7 +356,7 @@ export async function getPetProgression(userId: number, petId: number): Promise<
     bondXp: pet.bondXp,
     bondToNext: bondToNextLevel(pet.bondXp),
     formStage: pet.formStage,
-    nextFormHint: buildNextFormHint({ formStage: pet.formStage, level, xp: pet.xp, streak: pet.streak, category: pet.category }, { nightCompletions, proofCount }),
+    nextFormHint: buildNextFormHint({ formStage: pet.formStage, level, xp: pet.xp, streak: pet.streak, studyLedger: (await prisma.studyProfile.count({ where: { petId } })) > 0 }, { nightCompletions, proofCount }),
     recent: logs.map((l) => ({
       label: formatRecentLabel(l.source, l.reason),
       xp: l.xpDelta,
