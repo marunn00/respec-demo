@@ -6,6 +6,7 @@ import { now, kstDateKey, shiftKstDate } from "../life/clock";
 import { sajuSurfaceGuidance } from "../life/sajuVoice";
 import { guessSlot, getMealTargetsFor, type MealProfileSummary } from "../meal/service";
 import { ageFromBirthYear, isMealMinor } from "../meal/targets";
+import { getExerciseToday } from "../exercise/service";
 import { makeSurface, sajuSurface } from "./surfaces";
 import { sajuForUser, weatherFactsFor } from "./surfaces/reply";
 import { airSurface, mealSlots, quickMealSurface, roomWeatherSurface, weekSurface } from "./surfaces/room";
@@ -56,6 +57,37 @@ export async function getChatRoomHome(userId: number, petId: number, at = now())
       tool("meal_quick", "빠른 기록", "plus", quickMealSurface(id("meal_quick"), guessSlot(at))),
       tool("meal_water", "+1 물", "water", makeSurface(waterId, "meal", [{ id: "save", type: "Button", label: "한 잔 기록", action: { name: "log_water" }, variant: "primary" }])),
       tool("meal_suggest", "뭐 먹지", "star", makeSurface(suggestId, "meal", [{ id: "ask", type: "Button", label: "메뉴 추천", variant: "primary", action: { name: "send_message", context: { text: "오늘 뭐 먹을까?" } } }])),
+    ];
+  } else if (pet.category === "exercise") {
+    // 운동 펫 (eunji 프로토타입): 이번 주 7칸 + 횟수 · 연속 주. 하루는 버튼 하나(인증하기)라 도구도 적게.
+    // 오늘 기록 줄(ensureDay)과 2주 제안 줄은 생길 수 있지만, 메시지·보상은 만들지 않는다.
+    const home = await getExerciseToday(userId, petId, at);
+    const parts: ChatComponentDto[] = [{ id: "title", type: "Text", style: "title", text: "이번 주 운동" }];
+    if (home.needsSetup) {
+      parts.push({ id: "setup_hint", type: "Text", style: "caption", text: "같이 할 운동을 정해 주세요. 탭 세 번이면 돼요." });
+      parts.push({ id: "setup", type: "Button", label: "운동 정하기", variant: "primary", action: { name: "open_sheet", context: { sheet: "exercise", petId } } });
+    } else {
+      const ws = home.calendar.slice(7);
+      parts.push({
+        id: "week",
+        type: "Slots",
+        layout: "strip",
+        items: ws.map((c, i) => ({
+          label: ["월", "화", "수", "목", "금", "토", "일"][i],
+          caption: c.state === "main" ? "메인" : c.state === "planB" ? "B" : c.state === "sick" ? "쉼" : String(Number(c.date.slice(8))),
+          state: c.state === "main" || c.state === "planB" ? "done" : c.today ? "now" : "empty",
+        })),
+      });
+      parts.push({ id: "count", type: "Stat", label: "이번 주", value: `${home.week.done} / ${home.week.target}번` });
+      if (home.streakWeeks) parts.push({ id: "streak", type: "Stat", label: "연속", value: `${home.streakWeeks}주` });
+      parts.push({ id: "goal", type: "Text", style: "caption", text: home.status === "planB" ? `오늘은 가볍게: ${home.today.planB}` : `오늘 목표: ${home.profile.goal}` });
+    }
+    board = makeSurface(id("board"), "neutral", parts);
+    tools = [
+      { id: "exercise_certify", label: "인증하기", icon: "camera", surface: null, action: { name: "open_sheet", context: { sheet: "exercise", petId } } },
+      tool("exercise_planb", "플랜 B", "zap", makeSurface(id("exercise_planb"), "neutral", [{ id: "ask", type: "Button", label: "오늘은 3분만", variant: "primary", action: { name: "send_message", context: { text: "오늘은 바빠서 가볍게 할래" } } }])),
+      tool("exercise_sick", "아파서 쉬기", "heart", makeSurface(id("exercise_sick"), "neutral", [{ id: "rest", type: "Button", label: "오늘은 쉴게", variant: "primary", action: { name: "send_message", context: { text: "몸이 아파서 오늘은 쉴래" } } }])),
+      { id: "exercise_plan", label: "플랜", icon: "calendar", surface: null, action: { name: "open_sheet", context: { sheet: "exercise", petId } } },
     ];
   } else if (pet.category === "weather") {
     const facts = await weatherFactsFor(pet.user);

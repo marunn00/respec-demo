@@ -213,6 +213,8 @@ export const RECOMMENDED_SPECIES: Partial<Record<PetCategory, string[]>> = {
   saju: ["spirit", "owl", "deer", "axolotl"],
   weather: ["penguin", "redpanda", "cat", "tiger"],
   meal: ["panda", "koala", "penguin", "puppy"],
+  // 운동 펫: eunji 프로토타입의 시바가 기본
+  exercise: ["shiba", "puppy", "fox", "tiger"],
 };
 
 /** Max pets shown on the desktop at once (spec §10.2). */

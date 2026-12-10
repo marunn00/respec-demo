@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { addMealWater, formatApiError, getLifeReadings, getMealToday, getPetTasks, type MealTodayDto } from "@/lib/apiClient";
+import { addMealWater, formatApiError, getExerciseToday, getLifeReadings, getMealToday, getPetTasks, type ExerciseHomeDto, type MealTodayDto } from "@/lib/apiClient";
 import { useToast } from "@/components/shell/Toast";
 import { haptic } from "@/components/shell/haptics";
 import { useVillage } from "./VillageProvider";
@@ -16,7 +16,7 @@ import { WeatherPetCard } from "@/components/weather/WeatherPetCard";
 import { useLifeState } from "@/hooks/useLifeState";
 import { AgendaList } from "./AgendaList";
 import { DiaryFeed } from "./LifeWidgets";
-import { isMealCategory, isSajuCategory } from "./homeModel";
+import { isExerciseCategory, isMealCategory, isSajuCategory } from "./homeModel";
 import { recordPanelFor } from "./PetQuickActions";
 
 type MealReady = Extract<MealTodayDto, { needsSetup: false }>;
@@ -127,6 +127,68 @@ function MealToday({ pet }: { pet: PetSummary }) {
   );
 }
 
+/** 운동 펫 (eunji 프로토타입): 오늘 목표 하나 + 이번 주 횟수 · 연속 주. 인증은 운동 시트에서. */
+function ExerciseToday({ pet }: { pet: PetSummary }) {
+  const { nickname, lastEvent } = useSession();
+  const sheets = useSheets();
+  const [home, setHome] = useState<ExerciseHomeDto | null>(null);
+  const tick = lastEvent && lastEvent.type === "pet_progressed" ? lastEvent : null;
+  useEffect(() => {
+    if (!nickname) return;
+    let cancelled = false;
+    void getExerciseToday(nickname, pet.id)
+      .then((r) => !cancelled && setHome(r.today))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [nickname, pet.id, tick]);
+  if (!home) return <div className="rs-precord__card is-loading" />;
+  if (home.needsSetup) {
+    return (
+      <section className="rs-precord__card">
+        <h3>오늘의 운동</h3>
+        <p className="rs-precord__muted">같이 할 운동을 정해 주세요. 탭 세 번이면 돼요.</p>
+        <button type="button" className="rs-btn rs-btn--soft rs-btn--sm" onClick={() => sheets.openPanel("exercise", pet.id)}>
+          운동 정하기
+        </button>
+      </section>
+    );
+  }
+  const done = home.status === "done-main" || home.status === "done-planB";
+  return (
+    <section className="rs-precord__card">
+      <div className="rs-precord__head">
+        <h3>오늘의 운동</h3>
+        <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel("exercise", pet.id)}>
+          자세히 <Icon name="chevron" size={14} />
+        </button>
+      </div>
+      <div className="rs-precord__stats">
+        <div>
+          <span>이번 주</span>
+          <strong>
+            {home.week.done} / {home.week.target}번
+          </strong>
+          {home.streakWeeks ? <small>연속 {home.streakWeeks}주</small> : null}
+        </div>
+        <div>
+          <span>오늘</span>
+          <strong>{done ? "인증 완료" : home.status === "sick" || home.status === "painHold" ? "쉬는 날" : home.status === "planB" ? "플랜 B" : "아직"}</strong>
+          <small>{home.status === "planB" ? home.today.planB : home.profile.goal}</small>
+        </div>
+      </div>
+      {!done && home.status !== "sick" && home.status !== "painHold" ? (
+        <div className="rs-precord__actions">
+          <button type="button" className="rs-btn rs-btn--primary" onClick={() => sheets.openPanel("exercise", pet.id)}>
+            <Icon name="camera" size={17} /> 인증하기
+          </button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function SajuToday({ pet }: { pet: PetSummary }) {
   const { nickname } = useSession();
   const sheets = useSheets();
@@ -208,6 +270,8 @@ export function PetRecords({ pet }: { pet: PetSummary }) {
     <div className="rs-precord">
       {isMealCategory(pet.category) ? (
         <MealToday pet={pet} />
+      ) : isExerciseCategory(pet.category) ? (
+        <ExerciseToday pet={pet} />
       ) : isSajuCategory(pet.category) ? (
         <SajuToday pet={pet} />
       ) : pet.category === "weather" ? (

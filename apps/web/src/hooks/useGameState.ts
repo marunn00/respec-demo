@@ -70,7 +70,8 @@ export function resolveDialogueResultAction(
 
 export interface SafetyModalState {
   open: boolean;
-  kind: "crisis" | "eating_disorder";
+  /** emergency = 운동 펫의 몸 응급 신호 (흉통·호흡곤란·실신 → 119) */
+  kind: "crisis" | "eating_disorder" | "emergency";
   message: string;
 }
 

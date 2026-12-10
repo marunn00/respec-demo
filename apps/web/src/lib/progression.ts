@@ -20,6 +20,7 @@ const MEAL_EXTRA_DAILY_CAP = 4;
 export type ProgressSource =
   | "saju"
   | "meal"
+  | "exercise"
   | "water"
   | "weather"
   | "chat"
@@ -72,6 +73,7 @@ export interface GrantPetProgressResult {
 const SOURCE_LABELS: Record<ProgressSource, string> = {
   saju: "오늘의 기운",
   meal: "식사 기록",
+  exercise: "운동 인증",
   water: "물 마시기",
   weather: "날씨 확인",
   chat: "대화 교감",

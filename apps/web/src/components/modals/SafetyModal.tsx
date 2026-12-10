@@ -5,7 +5,7 @@ import { PixelIcon } from "../hud/PixelIcon";
 
 export interface SafetyModalProps {
   open: boolean;
-  kind: "crisis" | "eating_disorder";
+  kind: "crisis" | "eating_disorder" | "emergency";
   message: string;
   onClose: () => void;
 }
@@ -45,7 +45,9 @@ export function SafetyModal({
           <div className="pixel-modal__title-wrap">
             <PixelIcon name="alert" size={16} />
             <h2 id="safety-modal-title" className="pixel-modal__title font-pixel">
-              {kind === "eating_disorder"
+              {kind === "emergency"
+                ? "운동을 멈춰 주세요"
+                : kind === "eating_disorder"
                 ? "건강과 안전을 위한 안내"
                 : "도움이 필요할 때 언제든 연락해 주세요"}
             </h2>
@@ -56,6 +58,12 @@ export function SafetyModal({
           <p className="safety-modal__message">{message}</p>
 
           <div className="safety-modal__hotlines">
+            {kind === "emergency" ? (
+              <div className="safety-hotline-card">
+                <span className="safety-hotline-card__num font-pixel">119</span>
+                <span className="safety-hotline-card__desc">응급 신고 (가슴 통증 · 심한 어지럼 · 숨참 · 실신)</span>
+              </div>
+            ) : null}
             <div className="safety-hotline-card">
               <span className="safety-hotline-card__num font-pixel">109</span>
               <span className="safety-hotline-card__desc">

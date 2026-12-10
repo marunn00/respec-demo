@@ -32,6 +32,7 @@ import { WeeklyRecapSheet } from "@/components/records/WeeklyRecapSheet";
 import { WeatherPetCard } from "@/components/weather/WeatherPetCard";
 import { WeatherRow } from "@/components/weather/WeatherRow";
 import { SajuTimeline } from "@/components/records/SajuTimeline";
+import { ExerciseWeek } from "@/components/records/ExerciseWeek";
 import { SajuTodaySummary } from "@/components/saju/SajuTodaySummary";
 
 type MealReady = Extract<MealTodayDto, { needsSetup: false }>;
@@ -51,6 +52,7 @@ export default function RecordsPage() {
   const mealPets = pets.filter((p) => isMealCategory(p.category));
   const sajuPets = pets.filter((p) => isSajuCategory(p.category));
   const weatherPets = pets.filter((p) => p.category === "weather");
+  const exercisePet = pets.find((p) => p.category === "exercise") ?? null;
   const [mealPetId, setMealPetId] = useState<number | null>(null);
   const [today, setToday] = useState<MealTodayDto | null>(null);
   const [readings, setReadings] = useState<LifeReadingSummary[] | null>(null);
@@ -279,6 +281,9 @@ export default function RecordsPage() {
               </button>
             </section>
           )}
+
+          {/* Exercise (eunji's exercise-pet): weekly ring + week streak, next to meal */}
+          {exercisePet ? <ExerciseWeek pet={exercisePet} /> : null}
 
           {/* Weather */}
           <section className="rs-section">

@@ -27,6 +27,9 @@
   --meal-soft: #fde7df;
   --weather: #1e7c96;
   --weather-soft: #dff2f8;
+  /* 운동 펫 (eunji 프로토타입의 민트) */
+  --exercise: #1a8a80;
+  --exercise-soft: #dcf2ef;
   --lantern: #d9822b;
   --lantern-soft: #fdf0db;
   --water: #2d8ccb;
@@ -118,6 +121,8 @@
   --meal-soft: rgba(255, 139, 102, 0.16);
   --weather: #5cc8e8;
   --weather-soft: rgba(92, 200, 232, 0.16);
+  --exercise: #62d2c8;
+  --exercise-soft: rgba(98, 210, 200, 0.16);
   --lantern: #f6b962;
   --lantern-soft: rgba(246, 185, 98, 0.18);
   --water: #7ab8ec;

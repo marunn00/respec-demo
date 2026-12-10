@@ -10,10 +10,11 @@ import { josa } from "@/components/shell/josa";
 const GENERAL_KEY = "respec.tutorial.general";
 const catKey = (group: string) => `respec.tutorial.${group}`;
 
-export type TutorialGroup = "meal" | "saju" | "weather" | "goal";
+export type TutorialGroup = "meal" | "exercise" | "saju" | "weather" | "goal";
 
 export function tutorialGroup(category: string): TutorialGroup {
   if (category === "meal" || category === "diet") return "meal";
+  if (category === "exercise") return "exercise";
   if (category === "saju" || category === "compat" || category === "love") return "saju";
   if (category === "weather") return "weather";
   return "goal";
@@ -58,6 +59,12 @@ const BY_GROUP: Record<TutorialGroup, Slide[]> = {
     { icon: "camera", title: "사진 한 장도 돼요", body: "밥 사진을 보내면 펫이 음식을 알아봐요. 사진을 붙이면 보상이 1.5배예요." },
     { icon: "water", title: "물도 같이 챙겨요", body: "대화방 아래 '+1 물'이나 \"물 한 잔 마셨어\"로 남겨요. 펫이 물통 앞에서 같이 마셔요." },
   ],
+  // 운동 펫 (eunji 프로토타입의 말 그대로)
+  exercise: [
+    { icon: "camera", title: "하루는 버튼 하나", body: "움직였으면 '인증하기'로 사진 한 장. 사진이 없으면 '그래도 했어'도 괜찮아요." },
+    { icon: "bolt", title: "바쁜 날은 플랜 B", body: "3분이면 충분해요. 짧아도 움직인 건 움직인 거예요." },
+    { icon: "heart", title: "아프면 쉬어요", body: "펫을 길게 누르거나 '아파서 쉬기'를 누르면 이번 주 횟수가 하나 줄어요. 난이도를 낮춰도 펫은 작아지지 않아요." },
+  ],
   saju: [
     { icon: "sun", title: "아침마다 오늘 기운", body: "펫이 사주로 오늘의 흐름과 하면 좋을 일 하나를 먼저 알려 줘요." },
     { icon: "clock", title: "태어난 시간이 있으면 더 정확해요", body: "펫을 눌러 '사주용 생일·태어난 시간'에서 시간과 음력 여부를 넣을 수 있어요." },
@@ -75,7 +82,7 @@ const BY_GROUP: Record<TutorialGroup, Slide[]> = {
   ],
 };
 
-const GROUP_LABEL: Record<TutorialGroup, string> = { meal: "식단 펫", saju: "사주 펫", weather: "날씨 펫", goal: "목표 펫" };
+const GROUP_LABEL: Record<TutorialGroup, string> = { meal: "식단 펫", exercise: "운동 펫", saju: "사주 펫", weather: "날씨 펫", goal: "목표 펫" };
 
 /** Full-screen tutorial over a dark scrim (portal to <body>, never inside the side panel). */
 export function StartTutorial({

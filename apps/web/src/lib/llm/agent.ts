@@ -18,7 +18,7 @@ import {
   type DailyFortuneSummary,
   type SajuProfile,
 } from "../sajuMeta";
-import { checkRisk, fixedSafetyMessage, sanitizeReply, validateDietSafety } from "../safety";
+import { checkEmergency, checkRisk, EMERGENCY_MESSAGE, fixedSafetyMessage, sanitizeReply, validateDietSafety } from "../safety";
 import {
   completeTaskWithProof,
   createPetTask,
@@ -37,6 +37,8 @@ import { futureWeatherReply } from "../chat/surfaces/room";
 import { compatWords, parseCard, sajuAnswer, sajuCard, type ChatCard } from "../life/sajuVoice";
 import type { MealDraft } from "../meal/ai";
 import { runMealDialogueTurn } from "../meal/dialogue";
+import { runExerciseDialogueTurn } from "../exercise/dialogue";
+import { markExerciseSick } from "../exercise/service";
 import { recordMealSignal } from "../meal/service";
 import {
   adjustTemplateGoalPlan,
@@ -330,7 +332,7 @@ export interface GoalPlanSummary {
 export interface PetDialogueResult {
   ok: true;
   safetyBlocked?: boolean;
-  safetyKind?: "crisis" | "eating_disorder";
+  safetyKind?: "crisis" | "eating_disorder" | "emergency";
   reply: string;
   replyParts: string[];
   factBadge: string | null;
@@ -560,6 +562,8 @@ export function buildDialogueSystemPrompt(params: {
   const roleLine =
     params.pet.category === "weather"
       ? `날씨 펫. 성격: 다정한 동네 친구. 사용자의 하루를 걱정해 주고 날씨에 맞춰 살짝 챙겨 줘 (예: "바깥 바람 세더라, 목도리 꼭 챙겨. 오늘 하루는 어땠어?"). 날씨는 지어내지 말고 사주 얘기 금지. ${toneRule}`
+      : params.pet.category === "exercise"
+        ? `운동 펫(시바견). 성격: 다정이. 짧은 반말로 응원해 (예: "바빴구나. 3분만 해도 충분해!"). 혼내기·죄책감·남과 비교·몸매나 체중 얘기·통증을 참으라는 말·의학적 진단 금지. 숫자는 지어내지 마. ${toneRule}`
       : params.pet.category === "meal"
         ? `식단 펫. 성격: 먹보 수다쟁이 친구. 밝고 장난스럽고 맛있는 얘기를 좋아해 (예: "헉 나도 배고파졌어! 오늘 제일 맛있었던 거 뭐야?"). 먹은 걸 탓하거나 다이어트 얘기를 먼저 꺼내지 마. 영양 숫자 지어내기와 사주 얘기 금지. ${toneRule}`
         : `사주 펫. 운세 내용은 지어내지 마. ${toneRule}`;
@@ -964,6 +968,25 @@ export async function runPetDialogue(
     throw new ApiError(404, "pet_not_found");
   }
 
+  // Exercise pet (eunji's prototype): physical emergency signals stop the pet act first — fixed 119 text,
+  // no LLM, and exercise suggestions pause (painHold) until the owner says they are fine again.
+  if (pet.category === "exercise" && checkEmergency(message)) {
+    await markExerciseSick(userId, petId, true).catch(() => null);
+    return {
+      ok: true,
+      surface: null,
+      suggestions: [],
+      safetyBlocked: true,
+      safetyKind: "emergency",
+      reply: EMERGENCY_MESSAGE,
+      replyParts: splitReplyParts(EMERGENCY_MESSAGE),
+      factBadge: null,
+      intent: "safety_block",
+      source: "safety",
+      pet: serializePet(pet),
+    };
+  }
+
   const risk = checkRisk(message);
   if (risk.risk) {
     if (pet.category === "meal") {
@@ -1030,6 +1053,42 @@ export async function runPetDialogue(
         source: mealTurn.source,
         pet: await getUserPet(userId, petId),
         mealDraft: mealTurn.draft ?? null,
+      };
+    }
+  }
+
+  // Exercise pet: every turn goes through eunji's shiba persona + intent JSON, re-checked against the
+  // owner's own words (confirmIntent) before the rules record, rest or adjust anything.
+  if (pet.category === "exercise" && !ownerPlan) {
+    const recentTurns: ChatTurn[] = [...pet.chatMessages].reverse().map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
+    const turn = await runExerciseDialogueTurn({ userId, petId, message, recentTurns, config: opts?.llmConfig });
+    if (turn?.safety) {
+      return {
+        ok: true,
+        surface: null,
+        suggestions: [],
+        safetyBlocked: true,
+        safetyKind: turn.safety.level === "eating" ? "eating_disorder" : turn.safety.level,
+        reply: turn.reply,
+        replyParts: splitReplyParts(turn.reply),
+        factBadge: null,
+        intent: "safety_block",
+        source: "safety",
+        pet: serializePet(pet),
+      };
+    }
+    if (turn) {
+      const exReply = sanitizePetBubbleReply(turn.reply) || turn.reply;
+      const sent = await persistDialogue(userId, petId, message, exReply, turn.factBadge, null, { intent: turn.intent });
+      return {
+        ok: true,
+        reply: exReply,
+        replyParts: splitReplyParts(exReply),
+        factBadge: turn.factBadge,
+        ...sent,
+        intent: turn.intent,
+        source: turn.source === "safety" ? "safety" : turn.source,
+        pet: await getUserPet(userId, petId),
       };
     }
   }
@@ -1907,7 +1966,7 @@ export async function generateProactiveGreeting(
   const llmResult = await callLlmJson<{ reply: string }>({
     kind: "chat",
     system: `너는 사용자에게 먼저 다정하게 말을 거는 AI 펫 "${pet.name}"(${pet.archetype}, ${pet.track})이야.
-너의 역할: ${pet.category === "weather" ? "날씨 펫. 하늘·우산·옷차림·외출 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "meal" ? "식단 펫. 끼니·물·편한 식사 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "saju" ? "사주 펫. 오늘의 기운과 하루 흐름 이야기를 해." : "주인의 하루를 챙기는 펫."}
+너의 역할: ${pet.category === "weather" ? "날씨 펫. 하늘·우산·옷차림·외출 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "meal" ? "식단 펫. 끼니·물·편한 식사 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "exercise" ? "운동 펫(시바견, 다정이). 오늘 움직이기·플랜 B(3분)·쉬기 이야기만 해. 혼내기·남과 비교·몸매나 체중 얘기·통증을 참으라는 말은 하지 마." : pet.category === "saju" ? "사주 펫. 오늘의 기운과 하루 흐름 이야기를 해." : "주인의 하루를 챙기는 펫."}
 현재 시간대: ${periodKorean[period]}
 기억: ${topMemory ?? "없음"}
 오늘 할 일: ${topTodo ?? "없음"}
