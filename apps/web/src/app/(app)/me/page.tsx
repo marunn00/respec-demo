@@ -9,13 +9,14 @@ import { Skeleton } from "@/components/shell/Skeleton";
 import { Profile } from "@/components/me/Profile";
 import { NotificationSettings } from "@/components/me/NotificationSettings";
 import { DesktopSection } from "@/components/me/DesktopSection";
+import { ConnectSection } from "@/components/me/ConnectSection";
 import { DevClockPanel } from "@/components/me/DevClockPanel";
 
 export default function MePage() {
   const { user, nickname, signOut } = useSession();
   const sheets = useSheets();
 
-  // /me#notifications, /me#desktop deep links
+  // /me#notifications, /me#connect, /me#desktop deep links
   useEffect(() => {
     const id = window.location.hash.slice(1);
     if (!id) return;
@@ -41,6 +42,7 @@ export default function MePage() {
       )}
 
       <NotificationSettings />
+      <ConnectSection />
       <DesktopSection />
       <DevClockPanel />
 
