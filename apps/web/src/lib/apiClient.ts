@@ -1427,3 +1427,98 @@ export async function getMeetingIcs(nickname: string, id: number): Promise<strin
   }
   return response.text();
 }
+
+/* ───────── 공부 펫 (port of LeesuY008(이수용)'s study-pet MVP, branch LEESUYONG) ───────── */
+
+export type StudyStateDto = import("./study/service").StudyStateDto;
+export type StudyReadyStateDto = Extract<StudyStateDto, { needsSetup: false }>;
+export type StudySetupProfileDto = import("./study/ai").StudySetupProfile;
+export type StudyUnitDraftDto = import("./study/ai").UnitDraft;
+export type StudySourceDto = import("./study/ai").JudgeSource | "cached";
+export interface StudyEvaluationDto {
+  recognized: boolean;
+  need: "time" | "content" | "reflection" | null;
+  awarded: string[];
+}
+export interface StudyTeachResultDto {
+  duplicate: boolean;
+  verdict: "recognized" | "retry" | "later";
+  reply?: string;
+  emotion?: string;
+  reviewConcepts?: string[];
+  source?: StudySourceDto;
+  accepted?: boolean;
+  evaluation: StudyEvaluationDto;
+}
+export interface StudyTeacherJudgeDto {
+  verdict: "correct" | "partial" | "wrong" | "unsure";
+  missing: string;
+  correction: string;
+  reply: string;
+  unitTitle: string;
+  source: StudySourceDto;
+}
+
+const studyUrl = (petId: number, path = "") => `/api/pets/${petId}/study${path}`;
+
+export function getStudyState(nickname: string, petId: number) {
+  return requestJson<{ ok: true; state: StudyStateDto }>(`${studyUrl(petId)}?nickname=${encodeURIComponent(nickname)}`);
+}
+export function studyGoalCandidates(nickname: string, petId: number, subject: string, purpose: string) {
+  return requestJson<{ candidates: { title: string; kind: string; levels: string[] }[]; source: StudySourceDto }>(
+    studyUrl(petId, "/setup/goal-candidates"),
+    jsonPost({ nickname, subject, purpose })
+  );
+}
+export function studyDiagnostic(nickname: string, petId: number, subject: string, gradeStage: string) {
+  return requestJson<{
+    questions: { difficulty: string; question: string; choices: string[]; answerIndex: number }[] | null;
+    source: StudySourceDto;
+  }>(studyUrl(petId, "/setup/diagnostic"), jsonPost({ nickname, subject, gradeStage }));
+}
+export function studyCurriculum(nickname: string, petId: number, profile: StudySetupProfileDto) {
+  return requestJson<{
+    units: StudyUnitDraftDto[];
+    feasibility: { ok: boolean; neededDailyMinutes: number; totalMinutes: number; suggestion: string | null };
+    source: StudySourceDto;
+  }>(studyUrl(petId, "/setup/curriculum"), jsonPost({ nickname, profile }));
+}
+export function studySetup(nickname: string, petId: number, profile: StudySetupProfileDto, units: StudyUnitDraftDto[], idempotencyKey: string) {
+  return requestJson<{ duplicate: boolean; state: StudyStateDto }>(studyUrl(petId), jsonPost({ nickname, profile, units, idempotencyKey }));
+}
+export function studySeenStage(nickname: string, petId: number) {
+  return requestJson<{ stage: number }>(studyUrl(petId, "/seen-stage"), jsonPost({ nickname }));
+}
+export function studyTenMinute(nickname: string, petId: number, taskId: number) {
+  return requestJson<{ state: StudyStateDto }>(studyUrl(petId, `/tasks/${taskId}/ten-minute`), jsonPost({ nickname }));
+}
+export function studyTimerStart(nickname: string, petId: number, taskId: number, minutes: number) {
+  return requestJson<{ sessionId: number; startedAt: string; plannedMinutes: number }>(studyUrl(petId, "/timer"), jsonPost({ nickname, taskId, minutes }));
+}
+export function studyTimerFinish(nickname: string, petId: number, sessionId: number, awaySegments: number[], idempotencyKey: string) {
+  return requestJson<{ valid: boolean; effectiveSeconds: number; evaluation: StudyEvaluationDto }>(
+    studyUrl(petId, `/timer/${sessionId}/finish`),
+    jsonPost({ nickname, awaySegments, idempotencyKey })
+  );
+}
+export function studyTeach(nickname: string, petId: number, taskId: number, text: string, idempotencyKey: string) {
+  return requestJson<StudyTeachResultDto>(studyUrl(petId, "/teach"), jsonPost({ nickname, taskId, text, idempotencyKey }));
+}
+export function studyReflection(nickname: string, petId: number, taskId: number, text: string, idempotencyKey: string) {
+  return requestJson<{ accepted: boolean; evaluation: StudyEvaluationDto }>(studyUrl(petId, "/reflection"), jsonPost({ nickname, taskId, text, idempotencyKey }));
+}
+export function studyTeacherStart(nickname: string, petId: number, sessionId: number) {
+  return requestJson<{ question: string; unitTitle: string | null; source: StudySourceDto }>(studyUrl(petId, `/teacher/${sessionId}/start`), jsonPost({ nickname }));
+}
+export function studyTeacherAnswer(nickname: string, petId: number, sessionId: number, text: string) {
+  return requestJson<StudyTeacherJudgeDto>(studyUrl(petId, `/teacher/${sessionId}/answer`), jsonPost({ nickname, text }));
+}
+export function studyTeacherObjection(nickname: string, petId: number, sessionId: number) {
+  return requestJson<{ verdict: "unsure" }>(studyUrl(petId, `/teacher/${sessionId}/objection`), jsonPost({ nickname }));
+}
+export function studyResolveReview(nickname: string, petId: number, reviewId: number) {
+  return requestJson<{ state: StudyStateDto }>(studyUrl(petId, `/review/${reviewId}/resolve`), jsonPost({ nickname }));
+}
+export function deleteStudyData(nickname: string, petId: number) {
+  return requestJson<{ deleted: true }>(studyUrl(petId), jsonPost({ nickname, confirmed: true }, "DELETE"));
+}

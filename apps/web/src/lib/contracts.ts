@@ -213,6 +213,8 @@ export const RECOMMENDED_SPECIES: Partial<Record<PetCategory, string[]>> = {
   saju: ["spirit", "owl", "deer", "axolotl"],
   weather: ["penguin", "redpanda", "cat", "tiger"],
   meal: ["panda", "koala", "penguin", "puppy"],
+  // 이수용's study pet is a fox (일용 → 이룡 → 삼룡).
+  study: ["fox", "owl", "cat", "redpanda"],
 };
 
 /** Max pets shown on the desktop at once (spec §10.2). */

@@ -25,8 +25,9 @@ import { AgentPreferencesSection } from "@/components/me/AgentPreferencesSection
 import { SajuBirthSheet } from "@/components/me/Profile";
 import { WeatherSettings } from "@/components/me/WeatherSettings";
 
-export function recordPanelFor(pet: PetSummary): "meal" | "life" | "goal" {
+export function recordPanelFor(pet: PetSummary): "meal" | "life" | "goal" | "study" {
   if (isMealCategory(pet.category)) return "meal";
+  if (pet.category === "study") return "study";
   if (isSajuCategory(pet.category)) return "life";
   return "goal";
 }
@@ -227,7 +228,7 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
           className="rs-text-btn"
           onClick={() => (saju ? sheets.openSaju(pet.id, "today") : pet.category === "weather" ? sheets.openWeather() : sheets.openPanel(recordPanelFor(pet), pet.id))}
         >
-          {meal ? "식단 자세히" : saju ? "사주 자세히" : pet.category === "weather" ? "날씨 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
+          {meal ? "식단 자세히" : pet.category === "study" ? "공부 자세히" : saju ? "사주 자세히" : pet.category === "weather" ? "날씨 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
         </button>
       </div>
     </div>
