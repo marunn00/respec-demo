@@ -110,6 +110,13 @@ model Pet {
   gifts            PetGift[]
   collections      CollectionEntry[]
   pointLogs        PointLog[]
+  studyProfile         StudyProfile?
+  studyGoals           StudyGoal[]
+  studyUnits           StudyUnit[]
+  studyDailyTasks      StudyDailyTask[]
+  studyRewardEvents    StudyRewardEvent[]
+  studyReviewPoints    StudyReviewPoint[]
+  studyTeacherSessions StudyTeacherSession[]
 }
 
 model PetMemory {
@@ -896,4 +903,153 @@ model MeetingResponse {
   updatedAt     DateTime @updatedAt
 
   @@unique([pollId, name])
+}
+
+// ───────── 공부 펫 (Ported from LeesuY008(이수용)'s study-pet MVP, branch LEESUYONG, study-pet/db/migrations/001_init.sql) ─────────
+// Dates (`date`) are Asia/Seoul YYYY-MM-DD. The reward ledger is append-only and unique per (pet, kind, ref).
+
+model StudyProfile {
+  id            Int      @id @default(autoincrement())
+  petId         Int      @unique
+  pet           Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  subject       String
+  gradeStage    String // middle | high | univ
+  explainLevel  String // easy | textbook | expert
+  level         String // beginner | basic | intermediate
+  purpose       String // school | entrance | career | hobby
+  periodEnd     DateTime
+  dailyMinutes  Int
+  studyDaysJson String // JSON [0..6], 0 = Sunday
+  seenStage     Int      @default(1)
+  setupKey      String   @unique
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model StudyGoal {
+  id          Int    @id @default(autoincrement())
+  petId       Int
+  pet         Pet    @relation(fields: [petId], references: [id], onDelete: Cascade)
+  title       String
+  kind        String // exam | language | reading | skill | habit
+  targetLevel String
+  position    Int
+
+  @@index([petId])
+}
+
+model StudyUnit {
+  id              Int                   @id @default(autoincrement())
+  petId           Int
+  pet             Pet                   @relation(fields: [petId], references: [id], onDelete: Cascade)
+  position        Int
+  title           String
+  learn           String                @default("")
+  conceptsJson    String
+  estMinutes      Int
+  goalTagsJson    String                @default("[]")
+  milestone       Int
+  skipped         Boolean               @default(false)
+  sessionsNeeded  Int
+  doneAt          DateTime?
+  dailyTasks      StudyDailyTask[]
+  reviewPoints    StudyReviewPoint[]
+  teacherSessions StudyTeacherSession[]
+
+  @@index([petId, position])
+}
+
+model StudyDailyTask {
+  id            Int                 @id @default(autoincrement())
+  petId         Int
+  pet           Pet                 @relation(fields: [petId], references: [id], onDelete: Cascade)
+  date          String
+  unitId        Int?
+  unit          StudyUnit?          @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  concept       String?
+  text          String
+  minutes       Int
+  mode          String // normal | ten | return
+  status        String              @default("open") // open | recognized | later
+  teachAttempts Int                 @default(0)
+  recognizedAt  DateTime?
+  createdAt     DateTime            @default(now())
+  timers        StudyTimerSession[]
+  evidence      StudyEvidence[]
+
+  @@unique([petId, date])
+}
+
+model StudyTimerSession {
+  id               Int            @id @default(autoincrement())
+  taskId           Int
+  task             StudyDailyTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  plannedMinutes   Int
+  startedAt        DateTime
+  finishedAt       DateTime?
+  effectiveSeconds Int?
+  valid            Boolean?
+  finishKey        String?        @unique
+
+  @@index([taskId])
+}
+
+model StudyEvidence {
+  id             Int            @id @default(autoincrement())
+  taskId         Int
+  task           StudyDailyTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  kind           String // time | teach | reflection
+  accepted       Boolean
+  text           String?
+  judgeSource    String // raon | ollama | template | rule
+  idempotencyKey String         @unique
+  createdAt      DateTime       @default(now())
+
+  @@index([taskId])
+}
+
+model StudyRewardEvent {
+  id           Int      @id @default(autoincrement())
+  petId        Int
+  pet          Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  kind         String // return | daily | weekly | milestone
+  ref          String
+  returnsDelta Int
+  pointsDelta  Int
+  rulesVersion String
+  createdAt    DateTime @default(now())
+
+  @@unique([petId, kind, ref])
+}
+
+model StudyReviewPoint {
+  id         Int        @id @default(autoincrement())
+  petId      Int
+  pet        Pet        @relation(fields: [petId], references: [id], onDelete: Cascade)
+  unitId     Int?
+  unit       StudyUnit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  concept    String
+  source     String // teach | teacher
+  createdAt  DateTime   @default(now())
+  resolvedAt DateTime?
+
+  @@index([petId, resolvedAt])
+}
+
+model StudyTeacherSession {
+  id          Int        @id @default(autoincrement())
+  petId       Int
+  pet         Pet        @relation(fields: [petId], references: [id], onDelete: Cascade)
+  milestone   Int
+  unitId      Int?
+  unit        StudyUnit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  status      String // pending | asked | answered
+  question    String?
+  answer      String?
+  verdict     String? // correct | partial | wrong | unsure
+  objection   Boolean    @default(false)
+  judgeSource String?
+  createdAt   DateTime   @default(now())
+
+  @@unique([petId, milestone])
 }

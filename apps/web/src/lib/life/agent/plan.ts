@@ -197,6 +197,7 @@ const RULE_KEYWORDS: [RegExp, RuleId][] = [
   [/점심/, "meal_lunch_nudge"],
   [/(운동|움직)/, "exercise_evening_nudge"],
   [/물/, "water_nudge"],
+  [/복귀/, "study_return_quest"],
   [/(응원|시험|면접|발표)/, "memory_event_today"],
 ];
 
@@ -254,6 +255,7 @@ function ruleFitsCategory(rule: RuleId, obs: Observation): boolean {
   if (rule === "meal_lunch_nudge" || rule === "water_nudge") return obs.category === "meal";
   if (rule === "exercise_evening_nudge") return obs.category === "exercise" && Boolean(obs.exercise);
   if (rule === "memory_event_today") return obs.todayMemories.length > 0;
+  if (rule === "study_return_quest") return obs.category === "study";
   return true;
 }
 

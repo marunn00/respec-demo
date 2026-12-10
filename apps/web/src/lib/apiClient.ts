@@ -185,6 +185,18 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   invalid_duration: "집중 시간은 15~180분 사이여야 해요.",
   focus_daily_cap: "오늘 집중 보상은 모두 받았어요. 내일 또 만나요.",
   focus_duplicate: "방금 같은 일로 집중 보상을 받았어요. 10분 뒤에 다시 눌러 주세요.",
+  focus_covered_by_study_timer: "이 시간은 공부 펫 타이머로 이미 셌어요. 같은 시간은 한 번만 세요.",
+  not_study_pet: "공부 펫에서만 쓸 수 있어요.",
+  study_setup_required: "먼저 공부 펫 설정을 마쳐 주세요.",
+  study_profile_exists: "이미 공부 계획이 있어요.",
+  study_no_units: "공부할 단원이 하나는 있어야 해요.",
+  study_task_not_today: "지난 날의 분량이에요. 오늘 분량으로 이어 가자.",
+  study_task_closed: "오늘 분량은 이미 정리됐어요.",
+  study_task_later: "오늘은 여기까지 하고 내일 이어서 하자.",
+  study_teacher_done: "이 마일스톤의 선생님 모드는 이미 끝났어요.",
+  study_teacher_not_asked: "먼저 질문을 받아 주세요.",
+  invalid_study_input: "입력 값을 다시 확인해 주세요.",
+  confirm_required: "삭제하려면 확인이 필요해요.",
 };
 
 export function formatApiError(err: unknown): string {
@@ -1487,4 +1499,99 @@ export function getExerciseCalendarApi(nickname: string, petId: number, weeks = 
   return requestJson<{ ok: true; calendar: { cells: (ExerciseCalendarCell & { note: string | null })[]; weeks: WeekStat[]; streakWeeks: number; weekly: number } }>(
     `/api/pets/${petId}/exercise/calendar?${q(nickname)}&weeks=${weeks}`
   );
+}
+
+/* ───────── 공부 펫 (port of LeesuY008(이수용)'s study-pet MVP, branch LEESUYONG) ───────── */
+
+export type StudyStateDto = import("./study/service").StudyStateDto;
+export type StudyReadyStateDto = Extract<StudyStateDto, { needsSetup: false }>;
+export type StudySetupProfileDto = import("./study/ai").StudySetupProfile;
+export type StudyUnitDraftDto = import("./study/ai").UnitDraft;
+export type StudySourceDto = import("./study/ai").JudgeSource | "cached";
+export interface StudyEvaluationDto {
+  recognized: boolean;
+  need: "time" | "content" | "reflection" | null;
+  awarded: string[];
+}
+export interface StudyTeachResultDto {
+  duplicate: boolean;
+  verdict: "recognized" | "retry" | "later";
+  reply?: string;
+  emotion?: string;
+  reviewConcepts?: string[];
+  source?: StudySourceDto;
+  accepted?: boolean;
+  evaluation: StudyEvaluationDto;
+}
+export interface StudyTeacherJudgeDto {
+  verdict: "correct" | "partial" | "wrong" | "unsure";
+  missing: string;
+  correction: string;
+  reply: string;
+  unitTitle: string;
+  source: StudySourceDto;
+}
+
+const studyUrl = (petId: number, path = "") => `/api/pets/${petId}/study${path}`;
+
+export function getStudyState(nickname: string, petId: number) {
+  return requestJson<{ ok: true; state: StudyStateDto }>(`${studyUrl(petId)}?nickname=${encodeURIComponent(nickname)}`);
+}
+export function studyGoalCandidates(nickname: string, petId: number, subject: string, purpose: string) {
+  return requestJson<{ candidates: { title: string; kind: string; levels: string[] }[]; source: StudySourceDto }>(
+    studyUrl(petId, "/setup/goal-candidates"),
+    jsonPost({ nickname, subject, purpose })
+  );
+}
+export function studyDiagnostic(nickname: string, petId: number, subject: string, gradeStage: string) {
+  return requestJson<{
+    questions: { difficulty: string; question: string; choices: string[]; answerIndex: number }[] | null;
+    source: StudySourceDto;
+  }>(studyUrl(petId, "/setup/diagnostic"), jsonPost({ nickname, subject, gradeStage }));
+}
+export function studyCurriculum(nickname: string, petId: number, profile: StudySetupProfileDto) {
+  return requestJson<{
+    units: StudyUnitDraftDto[];
+    feasibility: { ok: boolean; neededDailyMinutes: number; totalMinutes: number; suggestion: string | null };
+    source: StudySourceDto;
+  }>(studyUrl(petId, "/setup/curriculum"), jsonPost({ nickname, profile }));
+}
+export function studySetup(nickname: string, petId: number, profile: StudySetupProfileDto, units: StudyUnitDraftDto[], idempotencyKey: string) {
+  return requestJson<{ duplicate: boolean; state: StudyStateDto }>(studyUrl(petId), jsonPost({ nickname, profile, units, idempotencyKey }));
+}
+export function studySeenStage(nickname: string, petId: number) {
+  return requestJson<{ stage: number }>(studyUrl(petId, "/seen-stage"), jsonPost({ nickname }));
+}
+export function studyTenMinute(nickname: string, petId: number, taskId: number) {
+  return requestJson<{ state: StudyStateDto }>(studyUrl(petId, `/tasks/${taskId}/ten-minute`), jsonPost({ nickname }));
+}
+export function studyTimerStart(nickname: string, petId: number, taskId: number, minutes: number) {
+  return requestJson<{ sessionId: number; startedAt: string; plannedMinutes: number }>(studyUrl(petId, "/timer"), jsonPost({ nickname, taskId, minutes }));
+}
+export function studyTimerFinish(nickname: string, petId: number, sessionId: number, awaySegments: number[], idempotencyKey: string) {
+  return requestJson<{ valid: boolean; effectiveSeconds: number; evaluation: StudyEvaluationDto }>(
+    studyUrl(petId, `/timer/${sessionId}/finish`),
+    jsonPost({ nickname, awaySegments, idempotencyKey })
+  );
+}
+export function studyTeach(nickname: string, petId: number, taskId: number, text: string, idempotencyKey: string) {
+  return requestJson<StudyTeachResultDto>(studyUrl(petId, "/teach"), jsonPost({ nickname, taskId, text, idempotencyKey }));
+}
+export function studyReflection(nickname: string, petId: number, taskId: number, text: string, idempotencyKey: string) {
+  return requestJson<{ accepted: boolean; evaluation: StudyEvaluationDto }>(studyUrl(petId, "/reflection"), jsonPost({ nickname, taskId, text, idempotencyKey }));
+}
+export function studyTeacherStart(nickname: string, petId: number, sessionId: number) {
+  return requestJson<{ question: string; unitTitle: string | null; source: StudySourceDto }>(studyUrl(petId, `/teacher/${sessionId}/start`), jsonPost({ nickname }));
+}
+export function studyTeacherAnswer(nickname: string, petId: number, sessionId: number, text: string) {
+  return requestJson<StudyTeacherJudgeDto>(studyUrl(petId, `/teacher/${sessionId}/answer`), jsonPost({ nickname, text }));
+}
+export function studyTeacherObjection(nickname: string, petId: number, sessionId: number) {
+  return requestJson<{ verdict: "unsure" }>(studyUrl(petId, `/teacher/${sessionId}/objection`), jsonPost({ nickname }));
+}
+export function studyResolveReview(nickname: string, petId: number, reviewId: number) {
+  return requestJson<{ state: StudyStateDto }>(studyUrl(petId, `/review/${reviewId}/resolve`), jsonPost({ nickname }));
+}
+export function deleteStudyData(nickname: string, petId: number) {
+  return requestJson<{ deleted: true }>(studyUrl(petId), jsonPost({ nickname, confirmed: true }, "DELETE"));
 }

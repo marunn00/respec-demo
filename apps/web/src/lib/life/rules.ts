@@ -39,6 +39,7 @@ export type RuleId =
   | "weather_evening_preview"
   | "seasonal_term"
   | "ritual_gentle_nudge"
+  | "study_return_quest"
   | DeadlineRuleId;
 
 /** Priority order for the fallback planner. */
@@ -62,6 +63,7 @@ export const RULE_PRIORITY: RuleId[] = [
   "saju_evening_review",
   "weather_evening_preview",
   "ritual_gentle_nudge",
+  "study_return_quest",
   "absence_hello",
 ];
 
@@ -309,6 +311,19 @@ export function ruleTriggers(obs: Observation): Trigger[] {
     for (const t of weatherTriggers(obs, obs.weather)) add(t);
   }
 
+  // 이수용's 복귀 퀘스트: after 2+ planned study days without a recognized day, one gentle
+  // invitation per day (caps, quiet hours and mute still go through policy).
+  if (obs.category === "study" && obs.study && obs.study.idleStudyDays >= 2 && obs.study.todayStatus !== "recognized" && m >= 10 * 60 && m < 21 * 60) {
+    add({
+      id: "rule:study_return_quest",
+      kind: "rule",
+      rule: "study_return_quest",
+      dedupeKey: `study_return_quest:${d}`,
+      label: `공부하는 날 ${obs.study.idleStudyDays}번째 쉬는 중, 복귀 퀘스트 제안`,
+      suggested: "send_message",
+    });
+  }
+
   if (obs.daysAway >= 3 && m >= 10 * 60 && m < 21 * 60 && !absenceFiredWithin3Days(obs)) {
     add({
       id: "rule:absence_hello",
@@ -419,6 +434,8 @@ export function ruleTemplateText(trigger: Trigger, obs: Observation): string {
       return `오늘은 ${obs.exercise?.goal ?? "가볍게"}만 같이 움직여 볼까? 바쁘면 3분도 좋아.`;
     case "saju_evening_review":
       return "오늘 하루 어땠어? 제일 기억에 남는 순간 하나만 들려줘.";
+    case "study_return_quest":
+      return "복귀 퀘스트 하나 준비해 뒀어. 오늘은 딱 하나만 같이 해 볼래?";
     case "absence_hello":
       return "오랜만이야. 그동안 잘 지냈어? 편할 때 한마디만 남겨 줘도 좋아.";
     case "weather_morning_brief":
@@ -453,6 +470,7 @@ export const RULE_REASONS: Record<RuleId, string> = {
   exercise_evening_nudge: "저녁에 같이 조금 움직이고 싶어서",
   saju_evening_review: "오늘 하루가 어땠는지 듣고 싶어서",
   absence_hello: "오랜만에 안부가 궁금해서",
+  study_return_quest: "다시 같이 공부할 작은 한 걸음을 주고 싶어서",
   weather_morning_brief: "아침에 오늘 날씨를 알려 주고 싶어서",
   umbrella_alert: "나갈 때 비 맞을까 봐",
   rain_soon: "곧 비가 올 것 같아서",

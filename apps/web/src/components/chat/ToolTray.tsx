@@ -12,6 +12,7 @@ const TOOL_ICON: Record<string, string> = {
   meal_photo: "camera", meal_quick: "plus", meal_water: "water", meal_suggest: "bowl",
   exercise_certify: "camera", exercise_planb: "zap", exercise_sick: "heart", exercise_plan: "calendarWeeks",
   weather_outing: "clock", weather_forecast: "partlyCloudy", weather_city: "mapPin", weather_air: "wind",
+  study_today: "book", study_ten: "hourglass", study_teach: "lightbulb", study_review: "notes",
 };
 import styles from "./room.module.css";
 

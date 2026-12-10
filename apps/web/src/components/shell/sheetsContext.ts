@@ -4,7 +4,7 @@ import { createContext, useContext } from "react";
 import type { MealDraftDto } from "@/lib/apiClient";
 import type { SajuTab } from "./sheetUrl";
 
-export type LegacyPanelKind = "meal" | "exercise" | "life" | "goal" | "evolution" | "shop";
+export type LegacyPanelKind = "meal" | "exercise" | "life" | "goal" | "evolution" | "shop" | "study";
 export type ChatAutoAction = "camera" | "saju" | null;
 
 export interface ConfirmOptions {

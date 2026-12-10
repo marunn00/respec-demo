@@ -215,6 +215,8 @@ export const RECOMMENDED_SPECIES: Partial<Record<PetCategory, string[]>> = {
   meal: ["panda", "koala", "penguin", "puppy"],
   // 운동 펫: eunji 프로토타입의 시바가 기본
   exercise: ["shiba", "puppy", "fox", "tiger"],
+  // 이수용's study pet is a fox (일용 → 이룡 → 삼룡).
+  study: ["fox", "owl", "cat", "redpanda"],
 };
 
 /** Max pets shown on the desktop at once (spec §10.2). */
