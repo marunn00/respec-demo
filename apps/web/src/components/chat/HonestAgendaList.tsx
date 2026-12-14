@@ -79,7 +79,7 @@ export function HonestAgendaList({
       ) : (
         <p className="rs-agenda__empty">
           {state?.nextEvent
-            ? `${formatKstTime(state.nextEvent.at)}에 ${SLOT_LABEL[state.nextEvent.slot]} 시간이에요. ${josa(name, "은/는")} 하루를 스스로 계획하는 중이에요.`
+            ? `${formatKstTime(state.nextEvent.at)}에는 ${josa(SLOT_LABEL[state.nextEvent.slot], "이에요/예요")}. ${josa(name, "은/는")} 하루를 스스로 계획하는 중이에요.`
             : `${josa(name, "이/가")} 오늘 계획을 세우는 중이에요.`}
         </p>
       )}

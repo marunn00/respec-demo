@@ -117,9 +117,20 @@ export async function ensureAgenda(obs: Observation, at: Date, _opts: LifeTickOp
   const row = await prisma.petAgenda.findUnique({ where: { petId_date: { petId: obs.petId, date: obs.date } } });
   const promises = commitmentAgenda(await refreshCommitments(obs.petId, at), at);
   if (row) {
-    const old = parseAgendaItems(row.itemsJson).filter(i => !i.commitmentId);
+    const saved = parseAgendaItems(row.itemsJson);
+    let old = saved.filter(i => !i.commitmentId);
+    // A book or reminder may change after today's agenda was made. Preserve unrelated commitments.
+    if (obs.category === "book") {
+      const previous = old.find(i => i.rule === "reading_reminder");
+      if (!previous?.done) {
+        old = old.filter(i => i.rule !== "reading_reminder");
+        const reminder = fallbackAgenda(obs).find(i => i.rule === "reading_reminder");
+        if (reminder) old.push(reminder);
+        old.sort((a, b) => a.at.localeCompare(b.at));
+      }
+    }
     const itemsJson = JSON.stringify([...promises, ...old].slice(0, 6));
-    if ((promises.length || parseAgendaItems(row.itemsJson).some(i => i.commitmentId)) && itemsJson !== row.itemsJson) {
+    if ((promises.length || obs.category === "book" || saved.some(i => i.commitmentId)) && itemsJson !== row.itemsJson) {
       await prisma.petAgenda.update({ where: { id: row.id }, data: { itemsJson, revision: { increment: 1 } } });
       return true;
     }

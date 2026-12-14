@@ -11,9 +11,10 @@ const GOAL_EXAMPLES = ["자격증 공부", "매일 30분 걷기", "책 한 권 �
 
 /**
  * A written goal that a specialist pet already covers: offer that pet first (이수용's study fox,
- * 은지's exercise shiba), keeping Yujin's "직접 정하기" as the other choice.
+ * 은지's exercise shiba, Anita909's reading rabbit), keeping Yujin's "직접 정하기" as the other choice.
  */
 const SPECIALIST_HINTS: { type: AdoptType; re: RegExp }[] = [
+  { type: "book", re: /독서(?!실)|완독|(?:^|\s)(?:책|소설|에세이|그림책|원서)(?:을|를|\s).*읽|(?:한|두|세|\d+)\s*권\s*읽|책읽기/ },
   { type: "study", re: /공부|시험|자격증|토익|토플|오픽|수능|내신|과제|강의|단어|영어|수학|코딩|어학|일본어|중국어/ },
   { type: "exercise", re: /운동|걷기|걷|러닝|달리기|조깅|헬스|스쿼트|푸시업|요가|필라테스|산책|만보|홈트|수영|자전거|스트레칭/ },
 ];
@@ -28,6 +29,7 @@ const OPTIONS: { type: AdoptType; title: string; body: string; species: string }
   { type: "exercise", title: "같이 움직이기", body: "하루 버튼 하나, 바쁜 날은 3분이면 충분해요", species: "shiba" },
   { type: "study", title: "공부 짝꿍", body: "오늘 분량만 정하고, 쉬다 와도 반겨 줘요", species: "fox" },
   { type: "weather", title: "날씨 챙기기", body: "비 오기 전에, 옷 입기 전에 알려 줘요", species: "penguin" },
+  { type: "book", title: "책 읽기", body: "하루 분량을 정해 주고, 다 읽으면 책장을 채워요", species: "rabbit" },
 ];
 
 /** UX §7.1 step 3: two big cards, tapping one moves on immediately (no confirm button). */
@@ -50,8 +52,12 @@ export function PickTypeStep({
   /** Names of pets the user already has per type ("별이가 이미 있어요"). */
   existing?: Partial<Record<AdoptType, string>>;
 }) {
+  const hintRef = React.useRef<HTMLDivElement>(null);
   const [goal, setGoal] = useState("");
   const [hint, setHint] = useState<AdoptType | null>(null);
+  React.useEffect(() => {
+    if (hint) hintRef.current?.scrollIntoView({ block: "nearest" });
+  }, [hint]);
   const submitGoal = () => {
     const g = goal.trim();
     if (!g) return;
@@ -127,7 +133,7 @@ export function PickTypeStep({
           ))}
         </div>
         {hinted ? (
-          <div className="rs-goal-hint" role="status">
+          <div ref={hintRef} className="rs-goal-hint" role="status">
             <PetAvatar species={hinted.species} category={hinted.type} size={44} animate tile />
             <p>
               이 목표라면 <strong>‘{hinted.title}’</strong>

@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { kstDateKey, kstInstant, now as clockNow, shiftKstDate } from "./life/clock";
 import { publishUserEvent } from "./events";
@@ -193,6 +194,7 @@ export async function updateTask(
     throw new ApiError(404, "task_not_found");
   }
 
+  if (existing.sourceKind === "reading") throw new ApiError(409, "reading_log_required");
   const isCompleted = existing.status === "done" || existing.pointLog !== null;
 
   const data: {
@@ -239,11 +241,12 @@ export async function updateTask(
 export async function deleteTask(userId: number, taskId: number): Promise<void> {
   const existing = await prisma.task.findFirst({
     where: { id: taskId, pet: { userId } },
-    select: { id: true },
+    select: { id: true, sourceKind: true },
   });
   if (!existing) {
     throw new ApiError(404, "task_not_found");
   }
+  if (existing.sourceKind === "reading") throw new ApiError(409, "reading_log_required");
   await prisma.task.delete({ where: { id: taskId } });
 }
 
@@ -304,11 +307,16 @@ async function readAlreadyCompletedResult(
   };
 }
 
-export async function completeTaskWithProof(
+type TaskProof = { reflectionText?: string; proofImagePath?: string };
+
+/** A reading log and its first reward of the day commit together. Emit events only after commit. */
+export async function completeTaskTx(
+  tx: Prisma.TransactionClient,
   userId: number,
   taskId: number,
-  proof?: { reflectionText?: string; proofImagePath?: string }
-): Promise<CompleteTaskResult> {
+  proof?: TaskProof,
+  fromReadingLog = false
+) {
   const trimmedReflection =
     typeof proof?.reflectionText === "string" && proof.reflectionText.trim().length > 0
       ? proof.reflectionText.trim()
@@ -318,166 +326,178 @@ export async function completeTaskWithProof(
       ? proof.proofImagePath.trim()
       : undefined;
 
+  const task = await tx.task.findFirst({
+    where: { id: taskId, pet: { userId } },
+    include: {
+      pointLog: true,
+      pet: {
+        include: {
+          user: { select: { id: true, nickname: true, points: true } },
+          room: { include: { furniture: { orderBy: { id: "asc" } } } },
+        },
+      },
+    },
+  });
+
+  if (!task) {
+    throw new ApiError(404, "task_not_found");
+  }
+
+  const isReading = task.sourceKind === "reading";
+  if (isReading !== fromReadingLog) throw new ApiError(409, "reading_log_required");
+
+  if (task.pointLog) {
+    return {
+      nickname: task.pet.user.nickname,
+      result: {
+        ok: true as const,
+        alreadyCompleted: true,
+        points: task.pet.user.points,
+        xp: task.pet.xp,
+        bonusApplied: false,
+        rewardPoints: 0,
+        rewardXp: 0,
+        pet: serializePet(task.pet),
+        streak: task.pet.streak,
+      },
+    };
+  }
+
+  const diff = (
+    task.difficulty === 2 || task.difficulty === 3 ? task.difficulty : 1
+  ) as 1 | 2 | 3;
+  const base = DIFFICULTY_REWARDS[diff];
+  const bonusApplied = Boolean(trimmedReflection || proofImagePath);
+  const points = isReading ? task.points : base.points;
+  const rewardPoints = bonusApplied ? Math.round(points * 1.5) : points;
+  const rewardXp = bonusApplied ? Math.round(base.xp * 1.5) : base.xp;
+  const rewardBond = bonusApplied ? 15 : 10;
+  const isMealTask = task.title.startsWith("식단:");
+  const source: ProgressSource = isReading ? "reading" : isMealTask ? "meal" : "task";
+
+  const now = clockNow();
+  const todayKey = kstDateKey(now);
+  const startOfToday = kstInstant(todayKey, "00:00");
+  const startOfYesterday = kstInstant(shiftKstDate(todayKey, -1), "00:00");
+  const startOfTomorrow = kstInstant(shiftKstDate(todayKey, 1), "00:00");
+
+  const completedEarlierToday = await tx.task.count({
+    where: {
+      petId: task.petId,
+      id: { not: taskId },
+      status: "done",
+      completedAt: { gte: startOfToday, lt: startOfTomorrow },
+    },
+  });
+
+  let nextStreak: number;
+  if (completedEarlierToday > 0) {
+    nextStreak = Math.max(1, task.pet.streak);
+  } else {
+    const latestPriorDone = await tx.task.findFirst({
+      where: {
+        petId: task.petId,
+        id: { not: taskId },
+        status: "done",
+        completedAt: { lt: startOfToday },
+      },
+      orderBy: { completedAt: "desc" },
+      select: { completedAt: true },
+    });
+    nextStreak =
+      latestPriorDone?.completedAt &&
+      latestPriorDone.completedAt >= startOfYesterday
+        ? task.pet.streak + 1
+        : 1;
+  }
+
+  const progressed = await grantPetProgress(tx, {
+    petId: task.petId,
+    source,
+    xp: rewardXp,
+    bondXp: rewardBond,
+    points: rewardPoints,
+    label: isMealTask || isReading ? task.title : `task:${taskId}`,
+    taskId,
+    at: now,
+  });
+
+  await tx.task.update({
+    where: { id: taskId },
+    data: {
+      status: "done",
+      completedAt: now,
+      ...(trimmedReflection ? { reflectionText: trimmedReflection } : {}),
+      ...(proofImagePath ? { proofImagePath } : {}),
+    },
+  });
+
+  const updatedPet = await tx.pet.update({
+    where: { id: task.petId },
+    data: {
+      streak: nextStreak,
+      mood: "happy",
+    },
+    include: PET_WITH_ROOM_INCLUDE,
+  });
+
+  const ritualOutcome = isMealTask
+    ? await recordRitualLampTx(tx, userId, "meal", task.petId, now)
+    : null;
+
+  return {
+    nickname: progressed.userNickname,
+    source,
+    progressed: { ...progressed, pet: serializePet(updatedPet) },
+    ritualOutcome,
+    result: {
+      ok: true as const,
+      alreadyCompleted: false,
+      points: progressed.points,
+      xp: updatedPet.xp,
+      bonusApplied,
+      rewardPoints,
+      rewardXp,
+      pet: serializePet(updatedPet),
+      streak: updatedPet.streak,
+    },
+  };
+}
+
+export function emitTaskCompletion(taskId: number, outcome: Awaited<ReturnType<typeof completeTaskTx>>) {
+  if (!outcome.result.alreadyCompleted) {
+    const ts = clockNow().toISOString();
+    publishUserEvent({
+      type: "task_completed",
+      nickname: outcome.nickname,
+      petId: outcome.result.pet.id,
+      payload: {
+        taskId,
+        rewardPoints: outcome.result.rewardPoints,
+        rewardXp: outcome.result.rewardXp,
+        bonusApplied: outcome.result.bonusApplied,
+      },
+      ts,
+    });
+    if ("progressed" in outcome && outcome.progressed && "source" in outcome && outcome.source) {
+      emitPetProgressed(outcome.progressed, outcome.source);
+    }
+    if ("ritualOutcome" in outcome && outcome.ritualOutcome && (outcome.ritualOutcome.litTransition || outcome.ritualOutcome.welcomeBackGranted)) {
+      emitRitualUpdated(outcome.ritualOutcome.nickname, outcome.ritualOutcome.dto);
+    }
+  }
+}
+
+export async function completeTaskWithProof(
+  userId: number,
+  taskId: number,
+  proof?: TaskProof
+): Promise<CompleteTaskResult> {
   const maxAttempts = 6;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      const outcome = await prisma.$transaction(async (tx) => {
-        const task = await tx.task.findFirst({
-          where: { id: taskId, pet: { userId } },
-          include: {
-            pointLog: true,
-            pet: {
-              include: {
-                user: { select: { id: true, nickname: true, points: true } },
-                room: { include: { furniture: { orderBy: { id: "asc" } } } },
-              },
-            },
-          },
-        });
-
-        if (!task) {
-          throw new ApiError(404, "task_not_found");
-        }
-
-        if (task.pointLog) {
-          return {
-            nickname: task.pet.user.nickname,
-            result: {
-              ok: true as const,
-              alreadyCompleted: true,
-              points: task.pet.user.points,
-              xp: task.pet.xp,
-              bonusApplied: false,
-              rewardPoints: 0,
-              rewardXp: 0,
-              pet: serializePet(task.pet),
-              streak: task.pet.streak,
-            },
-          };
-        }
-
-        const diff = (
-          task.difficulty === 2 || task.difficulty === 3 ? task.difficulty : 1
-        ) as 1 | 2 | 3;
-        const base = DIFFICULTY_REWARDS[diff];
-        const bonusApplied = Boolean(trimmedReflection || proofImagePath);
-        const rewardPoints = bonusApplied ? Math.round(base.points * 1.5) : base.points;
-        const rewardXp = bonusApplied ? Math.round(base.xp * 1.5) : base.xp;
-        const rewardBond = bonusApplied ? 15 : 10;
-        const isMealTask = task.title.startsWith("식단:");
-        const source: ProgressSource = isMealTask ? "meal" : "task";
-
-        const now = clockNow();
-        const todayKey = kstDateKey(now);
-        const startOfToday = kstInstant(todayKey, "00:00");
-        const startOfYesterday = kstInstant(shiftKstDate(todayKey, -1), "00:00");
-        const startOfTomorrow = kstInstant(shiftKstDate(todayKey, 1), "00:00");
-
-        const completedEarlierToday = await tx.task.count({
-          where: {
-            petId: task.petId,
-            id: { not: taskId },
-            status: "done",
-            completedAt: { gte: startOfToday, lt: startOfTomorrow },
-          },
-        });
-
-        let nextStreak: number;
-        if (completedEarlierToday > 0) {
-          nextStreak = Math.max(1, task.pet.streak);
-        } else {
-          const latestPriorDone = await tx.task.findFirst({
-            where: {
-              petId: task.petId,
-              id: { not: taskId },
-              status: "done",
-              completedAt: { lt: startOfToday },
-            },
-            orderBy: { completedAt: "desc" },
-            select: { completedAt: true },
-          });
-          nextStreak =
-            latestPriorDone?.completedAt &&
-            latestPriorDone.completedAt >= startOfYesterday
-              ? task.pet.streak + 1
-              : 1;
-        }
-
-        const progressed = await grantPetProgress(tx, {
-          petId: task.petId,
-          source,
-          xp: rewardXp,
-          bondXp: rewardBond,
-          points: rewardPoints,
-          label: isMealTask ? task.title : `task:${taskId}`,
-          taskId,
-          at: now,
-        });
-
-        await tx.task.update({
-          where: { id: taskId },
-          data: {
-            status: "done",
-            completedAt: now,
-            ...(trimmedReflection ? { reflectionText: trimmedReflection } : {}),
-            ...(proofImagePath ? { proofImagePath } : {}),
-          },
-        });
-
-        const updatedPet = await tx.pet.update({
-          where: { id: task.petId },
-          data: {
-            streak: nextStreak,
-            mood: "happy",
-          },
-          include: PET_WITH_ROOM_INCLUDE,
-        });
-
-        const ritualOutcome = isMealTask
-          ? await recordRitualLampTx(tx, userId, "meal", task.petId, now)
-          : null;
-
-        return {
-          nickname: progressed.userNickname,
-          source,
-          progressed: { ...progressed, pet: serializePet(updatedPet) },
-          ritualOutcome,
-          result: {
-            ok: true as const,
-            alreadyCompleted: false,
-            points: progressed.points,
-            xp: updatedPet.xp,
-            bonusApplied,
-            rewardPoints,
-            rewardXp,
-            pet: serializePet(updatedPet),
-            streak: updatedPet.streak,
-          },
-        };
-      });
-
-      if (!outcome.result.alreadyCompleted) {
-        const ts = clockNow().toISOString();
-        publishUserEvent({
-          type: "task_completed",
-          nickname: outcome.nickname,
-          petId: outcome.result.pet.id,
-          payload: {
-            taskId,
-            rewardPoints: outcome.result.rewardPoints,
-            rewardXp: outcome.result.rewardXp,
-            bonusApplied: outcome.result.bonusApplied,
-          },
-          ts,
-        });
-        if ("progressed" in outcome && outcome.progressed && "source" in outcome && outcome.source) {
-          emitPetProgressed(outcome.progressed, outcome.source);
-        }
-        if ("ritualOutcome" in outcome && outcome.ritualOutcome && (outcome.ritualOutcome.litTransition || outcome.ritualOutcome.welcomeBackGranted)) {
-          emitRitualUpdated(outcome.ritualOutcome.nickname, outcome.ritualOutcome.dto);
-        }
-      }
-
+      const outcome = await prisma.$transaction(tx => completeTaskTx(tx, userId, taskId, proof));
+      emitTaskCompletion(taskId, outcome);
       return outcome.result;
     } catch (err) {
       if (err instanceof ApiError) {

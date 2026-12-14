@@ -31,6 +31,7 @@ const SPECIES: SpeciesId[] = [
   "tiger",
   "puppy",
   "shiba",
+  "rabbit",
 ];
 const STATES: PetVoxelState[] = ["idle", "walk", "talk", "happy", "rest"];
 const REACTIONS: PetVoxelReaction[] = ["happy", "surprise", "nod", "shake", "spin"];

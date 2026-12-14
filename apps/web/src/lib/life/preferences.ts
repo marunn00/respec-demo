@@ -14,7 +14,7 @@ export async function readPreferences(petId: number, at: Date = now()): Promise<
   const row = await prisma.petAgentPreferences.findUnique({ where: { petId } });
   if (!row) return { ...DEFAULT_PREFERENCES, mutedIntents: [] };
   return { autonomyLevel: row.autonomyLevel as PetPreferencesDto["autonomyLevel"], quietStartHour: row.quietStartHour, quietEndHour: row.quietEndHour,
-    mutedIntents: Object.entries(parseFired(row.mutedJson)).filter(([, until]) => Date.parse(until) > at.getTime()).map(([intent, until]) => ({ intent, label: ({ water_nudge: "물 한 잔 이야기", meal_lunch_nudge: "점심 기록", exercise_evening_nudge: "저녁 운동 안부", saju_morning_reading: "오늘의 기운", saju_evening_review: "하루 돌아보기", agenda: "함께한 약속", followup: "나중에 안부 묻기", all: "펫 소식 전체" } as Record<string, string>)[intent] ?? "펫 소식", until })) };
+    mutedIntents: Object.entries(parseFired(row.mutedJson)).filter(([, until]) => Date.parse(until) > at.getTime()).map(([intent, until]) => ({ intent, label: ({ water_nudge: "물 한 잔 이야기", meal_lunch_nudge: "점심 기록", reading_reminder: "독서 알림", exercise_evening_nudge: "저녁 운동 안부", saju_morning_reading: "오늘의 기운", saju_evening_review: "하루 돌아보기", agenda: "함께한 약속", followup: "나중에 안부 묻기", all: "펫 소식 전체" } as Record<string, string>)[intent] ?? "펫 소식", until })) };
 }
 export async function getPreferences(userId: number, petId: number): Promise<PetPreferencesDto> {
   await requirePet(userId, petId); return readPreferences(petId);

@@ -197,6 +197,25 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   study_teacher_not_asked: "먼저 질문을 받아 주세요.",
   invalid_study_input: "입력 값을 다시 확인해 주세요.",
   confirm_required: "삭제하려면 확인이 필요해요.",
+  reading_log_required: "독서 기록에서 읽은 쪽을 알려 주세요.",
+  reading_book_changed: "읽은 곳이 바뀌었어요. 서재를 다시 열어 확인해 주세요.",
+  invalid_reading_log: "읽은 쪽 번호와 내용을 확인해 주세요.",
+  quiz_exists: "이 사진으로 만든 퀴즈가 이미 있어요.",
+  not_book_pet: "독서 펫에서만 쓸 수 있는 기능이에요.",
+  invalid_book: "책 제목과 쪽수를 다시 확인해 주세요.",
+  invalid_book_target: "목표일은 오늘이나 그 뒤로 골라 주세요.",
+  book_required: "먼저 읽을 책을 등록해 주세요.",
+  page_required: "어디까지 읽었는지 쪽 번호를 적어 주세요.",
+  page_over_total: "책의 전체 쪽수보다 큰 쪽이에요.",
+  page_not_advanced: "지난 기록보다 뒤쪽까지 읽었을 때 인증할 수 있어요.",
+  photo_required: "페이지 사진을 골라 주세요.",
+  duplicate_photo: "이미 인증에 쓴 사진이에요. 새로 찍어 주세요.",
+  duplicate_summary: "전에 쓴 요약과 같아요. 오늘 읽은 내용으로 다시 적어 주세요.",
+  not_book_page: "책 페이지가 아닌 것 같아요. 읽은 쪽을 찍어 주세요.",
+  quiz_text_short: "문장을 조금 더 길게 적어 주세요.",
+  quiz_already_answered: "이 퀴즈는 이미 풀었어요.",
+  book_not_finished: "다 읽은 책만 책장에 꽂을 수 있어요.",
+  invalid_reminder: "알림 시간을 다시 골라 주세요.",
 };
 
 export function formatApiError(err: unknown): string {
@@ -1594,4 +1613,56 @@ export function studyResolveReview(nickname: string, petId: number, reviewId: nu
 }
 export function deleteStudyData(nickname: string, petId: number) {
   return requestJson<{ deleted: true }>(studyUrl(petId), jsonPost({ nickname, confirmed: true }, "DELETE"));
+}
+
+/* ───────── 독서 펫 (category = "book") ───────── */
+
+export type { ReadingTodayDto, ReadingLogDto, ReadingLogResult } from "./reading/service";
+import type { ReadingTodayDto, ReadingLogDto, ReadingLogResult } from "./reading/service";
+
+export function getReadingToday(nickname: string, petId: number) {
+  return requestJson<{ ok: true; today: ReadingTodayDto }>(`/api/pets/${petId}/reading?${q(nickname)}`);
+}
+
+export function saveReadingBook(
+  nickname: string,
+  petId: number,
+  book: { title: string; totalPages: number; currentPage?: number; targetDate: string; reminderTime?: string }
+) {
+  return requestJson<{ ok: true; today: ReadingTodayDto }>(`/api/pets/${petId}/reading`, jsonPost({ nickname, book }, "PUT"));
+}
+
+export function saveReadingReminder(nickname: string, petId: number, reminder: { on: boolean; time: string }) {
+  return requestJson<{ ok: true; today: ReadingTodayDto }>(`/api/pets/${petId}/reading`, jsonPost({ nickname, reminder }, "PATCH"));
+}
+
+export function postReadingLog(
+  nickname: string,
+  petId: number,
+  log: { method: "summary" | "photo" | "manual"; toPage?: number | null; summary?: string; quote?: string; pageText?: string },
+  photo?: File | null
+) {
+  type Res = { ok: true; result: ReadingLogResult };
+  if (photo) {
+    const form = new FormData();
+    form.set("payload", JSON.stringify({ nickname, log }));
+    form.set("photo", photo);
+    return requestJson<Res>(`/api/pets/${petId}/reading/logs`, { method: "POST", body: form });
+  }
+  return requestJson<Res>(`/api/pets/${petId}/reading/logs`, jsonPost({ nickname, log }));
+}
+
+export function answerReadingQuiz(nickname: string, petId: number, logId: number, answerIndex: number) {
+  return requestJson<{ ok: true; answer: { correct: boolean; answer: string; source: string; bonus: number; reply: string } }>(
+    `/api/pets/${petId}/reading/quiz`,
+    jsonPost({ nickname, logId, answerIndex })
+  );
+}
+
+export function addReadingQuizText(nickname: string, petId: number, logId: number, text: string) {
+  return requestJson<{ ok: true; log: ReadingLogDto }>(`/api/pets/${petId}/reading/quiz`, jsonPost({ nickname, logId, text }));
+}
+
+export function shelveReadingBook(nickname: string, petId: number, bookId: number) {
+  return requestJson<{ ok: true; today: ReadingTodayDto; reply: string }>(`/api/pets/${petId}/reading/shelf`, jsonPost({ nickname, bookId }));
 }

@@ -135,7 +135,7 @@ export interface VillageEngineApi {
   ): void;
   setDecorPreview(draft: {
     themeId: string | null;
-    items: { key: string; itemId: string; x: number; y: number; rotation: 0 | 90 | 180 | 270 }[];
+    items: { key: string; itemId: string; x: number; y: number; rotation: 0 | 90 | 180 | 270; bookColors?: string[] }[];
   }): void;
   selectDecorItem(key: string | null): void;
   onDecorTileTap(cb: (x: number, y: number) => void): () => void;
@@ -217,6 +217,7 @@ export const RECOMMENDED_SPECIES: Partial<Record<PetCategory, string[]>> = {
   exercise: ["shiba", "puppy", "fox", "tiger"],
   // 이수용's study pet is a fox (일용 → 이룡 → 삼룡).
   study: ["fox", "owl", "cat", "redpanda"],
+  book: ["rabbit", "owl", "cat", "deer"],
 };
 
 /** Max pets shown on the desktop at once (spec §10.2). */

@@ -497,6 +497,7 @@ export function openSheetFromContext(
     case "meal":
     case "exercise":
     case "study":
+    case "book":
     case "goal":
     case "evolution":
     case "shop":

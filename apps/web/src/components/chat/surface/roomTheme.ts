@@ -55,6 +55,7 @@ export function resolveRoomTheme(
       motifKind: "sky",
     };
   }
+  if (category === "book") return { theme: "neutral", boardTitle: "오늘의 독서", motifKind: "none" };
   if (category && isMealCategory(category)) {
     return { theme: "meal", boardTitle: "오늘의 식단", motifKind: "kitchen" };
   }
@@ -62,6 +63,7 @@ export function resolveRoomTheme(
 }
 
 export const BOARD_REFRESH_EVENTS = new Set<string>([
+  "reading_logged",
   "meal_logged",
   "water_logged",
   "weather_updated",

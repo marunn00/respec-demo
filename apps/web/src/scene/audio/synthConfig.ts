@@ -127,6 +127,7 @@ export const SPECIES_VOICE: Record<SpeciesId, VoiceProfile> = {
   fox: { baseHz: 560, endHz: 690, wave: "triangle", syllables: 2, stepMs: 62 },
   dragon: { baseHz: 300, endHz: 390, wave: "triangle", syllables: 3, stepMs: 74 },
   shiba: { baseHz: 440, endHz: 560, wave: "triangle", syllables: 2, stepMs: 64 },
+  rabbit: { baseHz: 560, endHz: 640, wave: "sine", syllables: 2, stepMs: 70 },
 };
 
 export function voiceProfileFor(species: string): VoiceProfile {

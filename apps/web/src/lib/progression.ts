@@ -21,6 +21,7 @@ export type ProgressSource =
   | "saju"
   | "meal"
   | "exercise"
+  | "reading"
   | "water"
   | "weather"
   | "chat"
@@ -75,6 +76,7 @@ const SOURCE_LABELS: Record<ProgressSource, string> = {
   saju: "오늘의 기운",
   meal: "식사 기록",
   exercise: "운동 인증",
+  reading: "독서 인증",
   water: "물 마시기",
   weather: "날씨 확인",
   chat: "대화 교감",

@@ -19,16 +19,17 @@ import { openDecorStudio } from "@/components/decor";
 import { AgendaList, Meter } from "./AgendaList";
 import { ActivityNow, DiaryFeed, NeedsBars } from "./LifeWidgets";
 import { categoryColor, categoryLabel } from "./petColors";
-import { isExerciseCategory, isMealCategory, isSajuCategory, statusLine } from "./homeModel";
+import { isBookCategory, isExerciseCategory, isMealCategory, isSajuCategory, statusLine } from "./homeModel";
 import { useVillage } from "./VillageProvider";
 import { AgentPreferencesSection } from "@/components/me/AgentPreferencesSection";
 import { SajuBirthSheet } from "@/components/me/Profile";
 import { WeatherSettings } from "@/components/me/WeatherSettings";
 
-export function recordPanelFor(pet: PetSummary): "meal" | "exercise" | "life" | "goal" | "study" {
+export function recordPanelFor(pet: PetSummary): "meal" | "book" | "exercise" | "life" | "goal" | "study" {
   if (isMealCategory(pet.category)) return "meal";
   if (isExerciseCategory(pet.category)) return "exercise";
   if (pet.category === "study") return "study";
+  if (isBookCategory(pet.category)) return "book";
   if (isSajuCategory(pet.category)) return "life";
   return "goal";
 }
@@ -229,7 +230,7 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
           className="rs-text-btn"
           onClick={() => (saju ? sheets.openSaju(pet.id, "today") : pet.category === "weather" ? sheets.openWeather() : sheets.openPanel(recordPanelFor(pet), pet.id))}
         >
-          {meal ? "식단 자세히" : isExerciseCategory(pet.category) ? "운동 자세히" : pet.category === "study" ? "공부 자세히" : saju ? "사주 자세히" : pet.category === "weather" ? "날씨 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
+          {meal ? "식단 자세히" : isExerciseCategory(pet.category) ? "운동 자세히" : pet.category === "study" ? "공부 자세히" : isBookCategory(pet.category) ? "독서 자세히" : saju ? "사주 자세히" : pet.category === "weather" ? "날씨 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
         </button>
       </div>
     </div>

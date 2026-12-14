@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma, runSqliteTx } from "../db";
 import { now as clockNow, kstDateKey, kstHHMM, shiftKstDate } from "../life/clock";
+import { readingChatAnswer } from "../reading/service";
 import { computeDailyFortune } from "../saju";
 import { persistDialogue } from "../chat/messages";
 import { buildReplySurface } from "../chat/surfaces/reply";
@@ -569,6 +570,8 @@ export function buildDialogueSystemPrompt(params: {
         ? `운동 펫(시바견). 성격: 다정이. 짧은 반말로 응원해 (예: "바빴구나. 3분만 해도 충분해!"). 혼내기·죄책감·남과 비교·몸매나 체중 얘기·통증을 참으라는 말·의학적 진단 금지. 숫자는 지어내지 마. ${toneRule}`
       : params.pet.category === "meal"
         ? `식단 펫. 성격: 먹보 수다쟁이 친구. 밝고 장난스럽고 맛있는 얘기를 좋아해 (예: "헉 나도 배고파졌어! 오늘 제일 맛있었던 거 뭐야?"). 먹은 걸 탓하거나 다이어트 얘기를 먼저 꺼내지 마. 영양 숫자 지어내기와 사주 얘기 금지. ${toneRule}`
+        : params.pet.category === "book"
+          ? `독서 펫. 차분하고 호기심 많은 책벌레. 읽은 내용을 궁금해하며 질문을 하나 던지고, 기억 속 좋아한 문장이 있으면 가끔 꺼내. 책 내용은 지어내지 마. 사주 얘기 금지. ${toneRule}`
         : params.pet.category === "study"
           ? `공부 펫. 작게 나눠 설명하게 해. 탓하지 마. ${toneRule}`
           : `사주 펫. 운세 내용은 지어내지 마. ${toneRule}`;
@@ -962,7 +965,7 @@ export async function runPetDialogue(
         take: 3,
       },
       tasks: {
-        where: { status: "todo" },
+        where: { status: "todo", OR: [{ sourceKind: null }, { sourceKind: { not: "reading" } }] },
         orderBy: [{ phase: "asc" }, { id: "asc" }],
       },
       lifeReadings: {
@@ -1018,6 +1021,15 @@ export async function runPetDialogue(
       source: "safety",
       pet: serializePet(pet),
     };
+  }
+
+  if (pet.category === "book") {
+    const answer = await readingChatAnswer(petId, message);
+    if (answer) {
+      const sent = await persistDialogue(userId, petId, message, answer, null, null, { intent: "chat" });
+      return { ok: true, reply: answer, replyParts: splitReplyParts(answer), factBadge: null,
+        ...sent, intent: "chat", source: "template", pet: await getUserPet(userId, petId) };
+    }
   }
 
   // Weather pet: weather questions are answered from cached data only — no invented numbers.
@@ -1952,7 +1964,7 @@ export async function generateProactiveGreeting(
         take: 5,
       },
       tasks: {
-        where: { status: "todo" },
+        where: { status: "todo", OR: [{ sourceKind: null }, { sourceKind: { not: "reading" } }] },
         orderBy: [{ phase: "asc" }, { id: "asc" }],
         take: 3,
       },
@@ -2000,7 +2012,7 @@ export async function generateProactiveGreeting(
   const llmResult = await callLlmJson<{ reply: string }>({
     kind: "chat",
     system: `너는 사용자에게 먼저 다정하게 말을 거는 AI 펫 "${pet.name}"(${pet.archetype}, ${pet.track})이야.
-너의 역할: ${pet.category === "weather" ? "날씨 펫. 하늘·우산·옷차림·외출 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "meal" ? "식단 펫. 끼니·물·편한 식사 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "exercise" ? "운동 펫(시바견, 다정이). 오늘 움직이기·플랜 B(3분)·쉬기 이야기만 해. 혼내기·남과 비교·몸매나 체중 얘기·통증을 참으라는 말은 하지 마." : pet.category === "saju" ? "사주 펫. 오늘의 기운과 하루 흐름 이야기를 해." : pet.category === "study" ? `공부 펫. 오늘 분량을 작게 권하고 쉰 날을 탓하지 마. 사주나 운세 이야기는 하지 마.${study?.todayText ? ` 오늘 분량: ${study.todayText}` : ""}` : "주인의 하루를 챙기는 펫."}
+너의 역할: ${pet.category === "weather" ? "날씨 펫. 하늘·우산·옷차림·외출 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "meal" ? "식단 펫. 끼니·물·편한 식사 이야기만 해. 사주나 운세 이야기는 하지 마." : pet.category === "book" ? "독서 펫. 오늘 읽은 내용을 궁금해해. 책 내용과 쪽수는 지어내지 마. 사주나 운세 이야기는 하지 마." : pet.category === "exercise" ? "운동 펫(시바견, 다정이). 오늘 움직이기·플랜 B(3분)·쉬기 이야기만 해. 혼내기·남과 비교·몸매나 체중 얘기·통증을 참으라는 말은 하지 마." : pet.category === "saju" ? "사주 펫. 오늘의 기운과 하루 흐름 이야기를 해." : pet.category === "study" ? `공부 펫. 오늘 분량을 작게 권하고 쉰 날을 탓하지 마. 사주나 운세 이야기는 하지 마.${study?.todayText ? ` 오늘 분량: ${study.todayText}` : ""}` : "주인의 하루를 챙기는 펫."}
 현재 시간대: ${periodKorean[period]}
 기억: ${topMemory ?? "없음"}
 오늘 할 일: ${topTodo ?? "없음"}

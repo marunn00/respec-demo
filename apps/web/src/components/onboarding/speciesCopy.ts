@@ -15,6 +15,7 @@ export const SPECIES_COPY: Record<string, { line: string; name: string }> = {
   redpanda: { line: "수줍지만 다정한 친구", name: "레서" },
   tiger: { line: "씩씩하게 앞장서는 친구", name: "범이" },
   dragon: { line: "꿈이 큰 작은 용", name: "미르" },
+  rabbit: { line: "좋아하는 문장을 기억해 주는 책벌레", name: "책콩" },
   shiba: { line: "산책을 좋아하는 친구", name: "시바" },
 };
 

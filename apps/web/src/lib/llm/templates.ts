@@ -507,6 +507,11 @@ export function warmChatReply(category: string, msg: string, tail = ""): string 
         : thanks
           ? pick(["별말을. 감기 안 걸리게 따뜻하게 지내, 알겠지?", "나야말로 고마워. 나갈 때 겉옷 꼭 챙겨."])
           : pick(["그랬구나. 더 얘기해 줘, 듣고 있어.", "오, 그래서 어떻게 됐어?", "응응, 그 얘기 궁금하다."]);
+  } else if (category === "book") {
+    line = tired ? "오늘은 책갈피만 꽂아 두자. 내일 같이 이어 읽으면 돼."
+      : hello ? "왔구나! 오늘은 어떤 책을 펼쳐 볼까?"
+      : thanks ? "나도 네가 들려주는 책 얘기가 좋아."
+      : pick(["그 부분에서 어떤 생각이 들었어?", "네 마음에 남은 문장이 궁금해."]);
   } else if (category === "study") {
     // 옆자리 공부 친구 (이수용's study pet): small next step, never shame.
     line = tired
@@ -557,6 +562,10 @@ export function buildTemplateProactiveGreeting(params: {
       night: "오늘 하루 고생 많았어. 내일 아침 날씨는 내가 먼저 챙겨 둘게.",
     };
     return `${periodPrefix[params.period]} ${weatherLine[params.period]}`;
+  }
+
+  if (params.category === "book") {
+    return `${periodPrefix[params.period]} 같이 한 장 읽을까? 마음에 남는 문장이 있으면 들려줘.`;
   }
 
   if (params.category === "study") {

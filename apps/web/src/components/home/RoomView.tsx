@@ -21,6 +21,8 @@ import { categoryColor, roomName } from "./petColors";
 import { isMealCategory, isSajuCategory, nextPlanLine } from "./homeModel";
 import { recordPanelFor } from "./PetQuickActions";
 import { useVillage } from "./VillageProvider";
+import { useReadingStatus } from "@/components/reading/ReadingCard";
+import { spineColor } from "@/lib/reading/model";
 import { PetRecords } from "./PetRecords";
 
 function moodDots(mood: number): { on: number; label: string } {
@@ -37,6 +39,7 @@ export function RoomView({ pet }: { pet: PetSummary }) {
   const life = useLifeState(pet.id);
   const [planOpen, setPlanOpen] = useState(false);
   const [contextTick, setContextTick] = useState(0);
+  const reading = useReadingStatus(pet.category === "book" ? pet.id : null);
   const next = nextPlanLine(life, now);
   const color = categoryColor(pet.category);
   const mood = moodDots(life?.mood ?? 60);
@@ -77,8 +80,15 @@ export function RoomView({ pet }: { pet: PetSummary }) {
   useEffect(() => {
     if (village.decorOn) return;
     const d = draftFromRoom(pet.room);
-    village.api?.setDecorPreview({ themeId: d.themeId, items: d.items.map(({ key, itemId, x, y, rotation }) => ({ key, itemId, x, y, rotation })) });
-  }, [village.api, village.decorOn, pet.room]);
+    const colors = pet.category === "book" ? (reading.today?.shelf ?? []).map(b => spineColor(b.title)) : undefined;
+    village.api?.setDecorPreview({
+      themeId: d.themeId,
+      items: d.items.map(({ key, itemId, x, y, rotation }) => ({
+        key, itemId, x, y, rotation,
+        ...(colors && itemId === "bookshelf_tall" ? { bookColors: colors } : {}),
+      })),
+    });
+  }, [village.api, village.decorOn, pet.room, pet.category, reading.today]);
 
   if (village.decorOn) {
     return <DecorEditor pet={pet} onExit={() => village.setDecorOn(false)} />;
@@ -88,6 +98,8 @@ export function RoomView({ pet }: { pet: PetSummary }) {
     ? { label: "오늘 날씨", icon: "umbrella", run: () => sheets.openWeather() }
     : isMealCategory(pet.category)
     ? { label: "사진 기록", icon: "camera", run: () => sheets.openChat(pet.id, { action: "camera" }) }
+    : pet.category === "book"
+    ? { label: "독서 기록", icon: "book", run: () => sheets.openPanel("book", pet.id) }
     : pet.category === "exercise"
     ? { label: "인증하기", icon: "camera", run: () => sheets.openPanel("exercise", pet.id) }
     : isSajuCategory(pet.category)
@@ -116,7 +128,7 @@ export function RoomView({ pet }: { pet: PetSummary }) {
 
       {/* side panel (tablet/PC): this pet's own records come first (2026-12-10) */}
       <div className="rs-room__records" data-interactive>
-        <PetRecords pet={pet} />
+        <PetRecords pet={pet} reading={reading} />
       </div>
       <div className="rs-room__bottom" data-interactive>
         <div className={`rs-room__plan ${planOpen ? "is-open" : ""}`}>
@@ -130,7 +142,7 @@ export function RoomView({ pet }: { pet: PetSummary }) {
           {planOpen ? (
             <div className="rs-room__plan-body">
               {life?.needs ? <NeedsBars needs={life.needs} /> : null}
-              <PetRecords pet={pet} />
+              <PetRecords pet={pet} reading={reading} />
             </div>
           ) : null}
         </div>

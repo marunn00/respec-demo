@@ -5,6 +5,7 @@
  */
 import type { AgendaStatus, PetPreferencesDto, RoutineSlot } from "../../contracts";
 import { prisma } from "../../db";
+import { dailyPlan } from "../../reading/model";
 import { ageFromBirthYear, isMealMinor, mealTargets, type MealMode, type MealSex } from "../../meal/targets";
 import { exerciseNudgeFacts } from "../../exercise/service";
 import { computeDailyFortune, computeFourPillars } from "../../saju";
@@ -54,6 +55,16 @@ export interface MealFacts {
   riskAlert: boolean;
 }
 
+/** Book pets: today's reading plan and the owner's reminder setting. */
+export interface ReadingFacts {
+  title: string;
+  reminderOn: boolean;
+  reminderTime: string;
+  fromPage: number;
+  toPage: number;
+  doneToday: boolean;
+}
+
 export interface SajuFacts {
   readingToday: boolean;
   fortune: { dayPillar: string; theme: string; advice: string } | null;
@@ -89,6 +100,7 @@ export interface Observation {
   /** 운동 펫 (eunji 프로토타입): 저녁 넛지가 필요할 때만 채워짐 — 18시 이후, 이번 주 미달, 7일 미만 공백. */
   exercise?: { goal: string; week: { done: number; target: number }; planB: string } | null;
   saju: SajuFacts | null;
+  reading?: ReadingFacts | null;
   memories: { key: string; content: string }[];
   /** Notes the pet wrote about yesterday at its sleep slot (feed today's agenda). */
   reflections: string[];
@@ -114,6 +126,14 @@ export interface Observation {
   onDesktop?: boolean;
   /** Study pets only (이수용's ledger): idle planned study days and today's state. */
   study?: { idleStudyDays: number; reviewConcept: string | null; todayStatus: string | null } | null;
+}
+
+async function readingFacts(petId: number, date: string): Promise<ReadingFacts | null> {
+  const book = await prisma.readingBook.findFirst({ where: { petId, finishedAt: null }, orderBy: { id: "desc" } });
+  if (!book) return null;
+  const doneToday = (await prisma.readingLog.count({ where: { petId, bookId: book.id, date, verdict: { not: "retry" } } })) > 0;
+  const plan = dailyPlan(book, date);
+  return { title: book.title, reminderOn: book.reminderOn, reminderTime: book.reminderTime, fromPage: plan.fromPage, toPage: plan.toPage, doneToday };
 }
 
 export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
@@ -318,6 +338,7 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
       ? { readingToday: readingsToday > 0, fortune: sajuFortune(pet.user, date) }
       : null,
     weather: pet.category === "weather" ? await weatherFacts(pet.user) : null,
+    reading: pet.category === "book" ? await readingFacts(petId, date) : null,
     memories: memories.slice(0, 5),
     reflections,
     todayMemories,

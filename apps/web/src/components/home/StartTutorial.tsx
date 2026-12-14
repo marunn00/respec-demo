@@ -10,11 +10,12 @@ import { josa } from "@/components/shell/josa";
 const GENERAL_KEY = "respec.tutorial.general";
 const catKey = (group: string) => `respec.tutorial.${group}`;
 
-export type TutorialGroup = "meal" | "exercise" | "study" | "saju" | "weather" | "goal";
+export type TutorialGroup = "meal" | "book" | "exercise" | "study" | "saju" | "weather" | "goal";
 
 export function tutorialGroup(category: string): TutorialGroup {
   if (category === "meal" || category === "diet") return "meal";
   if (category === "exercise") return "exercise";
+  if (category === "book") return "book";
   if (category === "study") return "study";
   if (category === "saju" || category === "compat" || category === "love") return "saju";
   if (category === "weather") return "weather";
@@ -67,6 +68,11 @@ const BY_GROUP: Record<TutorialGroup, Slide[]> = {
     { icon: "heart", title: "아프면 쉬어요", body: "펫을 길게 누르거나 '아파서 쉬기'를 누르면 이번 주 횟수가 하나 줄어요. 난이도를 낮춰도 펫은 작아지지 않아요." },
   ],
   // 공부 펫 (이수용 기획서의 말 그대로: 오늘 분량 · 가르치기 · 복귀)
+  book: [
+    { icon: "book", title: "한 권을 같이 읽어요", body: "독서 자세히에서 책 제목과 쪽수, 다 읽고 싶은 날을 알려 주세요. 남은 날에 맞춰 오늘 읽을 쪽을 정해 줘요." },
+    { icon: "camera", title: "마지막 쪽을 찍어 보세요", body: "사진 속 문장으로 퀴즈를 내요. 감상을 들려주거나 읽은 쪽수만 적어도 돼요." },
+    { icon: "heart", title: "내 책장을 채워요", body: "좋아하는 문장은 펫이 기억해요. 마지막 쪽까지 읽으면 직접 책장에 꽂아 보세요." },
+  ],
   study: [
     { icon: "book", title: "오늘 분량만 정해요", body: "처음에 과목과 하루 시간을 고르면 펫이 단원을 나눠 오늘 할 만큼만 꺼내 줘요." },
     { icon: "chat", title: "펫에게 가르쳐 주세요", body: "공부한 걸 펫에게 설명하면 공부로 인정돼요. 단원을 마치면 펫이 학생이 되는 미니 선생님 시간이 와요." },
@@ -89,7 +95,7 @@ const BY_GROUP: Record<TutorialGroup, Slide[]> = {
   ],
 };
 
-const GROUP_LABEL: Record<TutorialGroup, string> = { meal: "식단 펫", exercise: "운동 펫", study: "공부 펫", saju: "사주 펫", weather: "날씨 펫", goal: "목표 펫" };
+const GROUP_LABEL: Record<TutorialGroup, string> = { meal: "식단 펫", exercise: "운동 펫", study: "공부 펫", book: "독서 펫", saju: "사주 펫", weather: "날씨 펫", goal: "목표 펫" };
 
 /** Full-screen tutorial over a dark scrim (portal to <body>, never inside the side panel). */
 export function StartTutorial({

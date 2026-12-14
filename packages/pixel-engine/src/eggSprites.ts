@@ -1,7 +1,7 @@
 /**
- * 성장 1단계(Form I) = 작은 천사 날개가 달린 알. (v4 14종)
+ * 성장 1단계(Form I) = 작은 천사 날개가 달린 알. (v4 15종)
  *
- * - 14종 모두 같은 달걀꼴에, 종의 털빛·무늬를 껍질 무늬로 옮겨 그린다. 눈·코·입은 없다.
+ * - 15종 모두 같은 달걀꼴에, 종의 털빛·무늬를 껍질 무늬로 옮겨 그린다. 눈·코·입은 없다.
  * - 양옆에 작은 천사 날개. 프레임마다 날개 자세(위·가운데·아래)가 바뀌어 파닥인다.
  *   걷기 = 날갯짓하며 통통 떠오르기(내려칠 때 뜨고, 올릴 때 내려앉음), 대기·말하기 = 살랑살랑,
  *   기쁨 = 점프하며 크게 파닥, 잠 = 날개를 접고 내려앉음.
@@ -87,6 +87,13 @@ function patternFor(species: SpeciesId, pal: PetPalette): PatternFn {
   const accent = (p: ShellPoint) => shade(p, pal.accentLight, pal.accentMain, pal.accentShadow, pal.accentShadow);
   const belly = (p: ShellPoint, w = 0.42, h = 0.3, cu = 0.42) => (p.v * p.v) / w + ((p.u - cu) * (p.u - cu)) / h < 1;
   switch (species) {
+    case "rabbit":
+      // A pair of pink ears above a mint book cover.
+      return (p, base) => {
+        if (p.u > 0.26 - 0.13 * Math.abs(p.v)) return accent(p);
+        if (Math.abs(p.v) > 0.16 && Math.abs(p.v) < 0.42 && p.u > -0.6 && p.u < 0.06) return pal.trimMain;
+        return base;
+      };
     case "fox":
       return (p, base) => {
         const zig = Math.abs(((p.x + 64) % 6) - 3) * 0.06;
