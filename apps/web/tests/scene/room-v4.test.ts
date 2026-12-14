@@ -29,6 +29,14 @@ const NEW_BE2_FURNITURE = [
 ] as const;
 
 describe("room v4 visuals, toon banding, saju elements & meal persistence", () => {
+  it("grows the reading room shelf by one spine and label per book, up to three rows", () => {
+    const count = (n: number) => buildFurnitureMesh("bookshelf_tall", 0, MOCK_TEXTURES, undefined, Array(n).fill("#905e2b")).group.children.length;
+    expect(count(1)).toBe(count(0) + 2);
+    expect(count(24)).toBe(count(0) + 48);
+    expect(count(25)).toBe(count(24));
+    expect(buildFurnitureMesh("bookshelf_tall", 0, MOCK_TEXTURES).group.children.length).toBe(count(0) + 3);
+  });
+
   it("uses sky-matched bright room backdrops by day and indigo at night", () => {
     const dayCol = new THREE.Color(roomBackdropColor("day"));
     const morningCol = new THREE.Color(roomBackdropColor("morning"));

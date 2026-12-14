@@ -2,13 +2,27 @@
 
 인사이드 아웃식 멀티 AI 펫 · 2.5D HD-2D 테라리움 · KASI 만세력 사주/목표 코칭 · macOS 바탕화면 동반자 펫 플랫폼.
 
-사용자의 목표(`goal`: 공부·자격증·건강·여행·커스텀)와 일상(`life`: 사주·궁합·연애)마다 개별 AI 펫을 최대 8마리까지 입양할 수 있습니다. 2.5D 마인드 허브와 8×8 개별 펫방에서 64×64 4방향 픽셀 펫과 함께 성장·진화하며, 원하는 펫을 macOS 바탕화면 투명 창으로 꺼내 웹과 SSE로 실시간 동기화합니다.
+사용자의 목표(`goal`: 공부·독서·운동·자격증·건강·여행·커스텀)와 일상(`life`: 사주·궁합·연애)마다 개별 AI 펫을 최대 8마리까지 입양할 수 있습니다. 2.5D 마인드 허브와 8×8 개별 펫방에서 64×64 4방향 픽셀 펫과 함께 성장·진화하며, 원하는 펫을 macOS 바탕화면 투명 창으로 꺼내 웹과 SSE로 실시간 동기화합니다.
 
 ---
 
-## 🗓️ v5 추가 기능: 마감을 대신 챙기는 펫
+## 👥 팀이 함께 만든 부분
 
-이 저장소는 [YeByeol/respecDev](https://github.com/YeByeol/respecDev) `main`(`e0ad5bc`)을 그대로 두고, v5 기능을 새 폴더로 붙인 구조입니다. API 규칙은 `docs/CONTRACT-v5.md`에 있습니다.
+| 팀원 | 맡은 부분 |
+| :--- | :--- |
+| Yujin (KYJ131) | 처음 시작하는 흐름과 마을 UI: 섬 인사 그림, 마을 이름, 별숲 라디오, 알과 날개, 자라는 마을, 메뉴 구조 |
+| marunn00 | 마감을 대신 챙기는 펫: 마감 가져오기·알림, 회의 잡기, 시간표 (아래 v5 섹션) |
+| 이수용 (LeesuY008) | 공부 펫(여우): 진단·커리큘럼, 가르치기, 미니 선생님, 복귀 퀘스트, 일용 → 이룡 → 삼룡 |
+| 은지 (eunji) | 운동 펫(시바): 하루 버튼 하나, 3분 플랜 B, 아파서 쉬기, 연속 '주', 세 겹 안전장치 |
+| [Anita909](https://github.com/Anita909/Projects/tree/4d9f44fa9c2a8c23f203d974856bcfb69dbc5089/ReSpec) | [독서 펫 책콩](docs/team/anita909/README.md) · 안경 쓴 토끼 그림, 하루 분량과 알림, 감상·사진 인증, 독서 퀴즈, 문장 기억과 완독 책장 |
+
+누가 무엇을 어디에 만들었는지와 원본 설계 문서는 [`docs/team/README.md`](docs/team/README.md)에 있습니다.
+
+---
+
+## 🗓️ v5 추가 기능: 마감을 대신 챙기는 펫 (marunn00)
+
+marunn00이 [marunn00/respec-demo](https://github.com/marunn00/respec-demo)에서 `main`(`e0ad5bc`) 위에 새 폴더로 붙여 만든 기능이며, 커밋 작성자를 그대로 두고 이 저장소로 합쳤습니다. API 규칙은 `docs/CONTRACT-v5.md`에 있습니다.
 
 | 기능 | 새 폴더 |
 | :--- | :--- |
@@ -27,7 +41,7 @@ npm run start:demo        # macOS: deploy/start-demo.command 더블클릭, Windo
 npm run reset:db          # 데모 데이터 초기화
 ```
 
-### Render 무료 호스팅
+### Render 무료 호스팅 (marunn00/respec-demo 기준)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/marunn00/respec-demo)
 

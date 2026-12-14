@@ -118,6 +118,16 @@ const CHAT_SCHEMA: Record<string, unknown> = {
   required: ["intent", "reply", "memoryNote"],
 };
 
+/** Does this message ask the meal pet for meal things (record, crave, water, weight, food info, weekly)? */
+export function isMealTalk(message: string): boolean {
+  return (
+    ATE_RE.test(message) ||
+    CRAVING_RE.test(message) ||
+    FOOD_QUESTION_RE.test(message) ||
+    /(물\s*\d|물\s*(한|두|세)\s*잔|\d\s*(잔|ml|mL)|끼니|식단|칼로리|kcal|영양|체중|몸무게|kg|이번\s*주|주간|일주일|뭐\s*먹|먹을까|메뉴|입이\s*(좀\s*)?(궁금|심심)|군것질|당기|아침|점심|저녁|간식|야식|배고|출출|기록)/i.test(message)
+  );
+}
+
 const BODY_TALK_RE = /(살\s*빼|살\s*쪄|살찐|뚱뚱|날씬|체중\s*감량|다이어트\s*해야|몸매)/;
 
 export async function runMealDialogueTurn(params: {
@@ -138,10 +148,13 @@ export async function runMealDialogueTurn(params: {
     return { intent: "meal_gentle", reply: GENTLE_REPLY, factBadge: null, source: "safety" };
   }
 
+  // Only meal talk is handled here. Everyday chat (기분, 하루, 잡담) returns null so the meal pet answers
+  // through the same LLM dialogue every other pet uses (memories, voice, history) — 2026-12-10.
+  if (!isMealTalk(message)) return null;
   if (!pet.mealProfile) {
     return {
       intent: "meal_setup",
-      reply: "먼저 식단 패널에서 키랑 활동량을 알려 줘. 그래야 기록을 같이 볼 수 있어.",
+      reply: "기록하기 전에 키랑 활동량만 알려 줘. 아래 '설정하기'를 누르면 바로 할 수 있어.",
       factBadge: null,
       source: "template",
     };
@@ -286,16 +299,20 @@ async function mealChat(params: {
 }) {
   const { pet, message } = params;
   const date = kstDateKey();
-  const [logs, water, history] = await Promise.all([
+  const [logs, water, history, activity] = await Promise.all([
     prisma.mealLog.findMany({ where: { petId: pet.id, date }, include: { items: true }, orderBy: { createdAt: "asc" } }),
     prisma.waterLog.aggregate({ where: { petId: pet.id, date }, _sum: { ml: true } }),
     prisma.chatMessage.findMany({ where: { petId: pet.id }, orderBy: { createdAt: "desc" }, take: 8 }),
+    prisma.petActivity.findUnique({ where: { petId: pet.id } }).catch(() => null),
   ]);
+  const doing = activity && activity.endsAt.getTime() > Date.now() ? `${activity.kind}${activity.thought ? ` ("${activity.thought}")` : ""}` : "쉬는 중";
   const todayMeals =
     logs.map((l) => `${MEAL_SLOT_LABEL[l.slot as keyof typeof MEAL_SLOT_LABEL] ?? l.slot}: ${l.items.map((i) => i.name).join(", ")}`).join(" / ") ||
     "아직 기록 없음";
-  const system = `너는 사용자와 함께 사는 식단 관리 펫 "${pet.name}"이야. 친구처럼 한국어 반말로 1~2문장 답해. 이모지 금지. ${PET_VOICE_RULE}
-지금 대화는 식단 펫과의 대화야. 사용자의 말을 먼저 이해하고, 그 말에 맞게 답해. 엉뚱하게 할 일·목표 얘기를 꺼내지 마.
+  const system = `너는 사용자와 함께 마을에 사는 펫 "${pet.name}"이야. 성격은 먹보 수다쟁이 친구: 밝고 장난스럽고 맛있는 얘기를 좋아해. 퉁명하거나 비꼬지 마.
+한국어 반말로 1~3문장, 이모지 금지. ${PET_VOICE_RULE}
+사용자의 말을 먼저 이해하고 그 말에 맞게 답해. 일상 잡담(날씨, 기분, 학교·일, 취미, 농담)이면 음식 얘기로 억지로 돌리지 말고 친구처럼 반응하고, 가끔 짧게 되물어도 좋아.
+너도 마을에서 지내는 중이라 네 하루 얘기를 살짝 곁들여도 돼 (지금: ${doing}). 엉뚱하게 할 일·목표 얘기를 꺼내지 마.
 
 ## intent 고르기
 - "craving": 뭔가 먹고/마시고 싶다, 배고프다, 뭐 먹을지 모르겠다 (예: "달달한 거 먹고 싶어", "출출하다")
@@ -328,14 +345,19 @@ ${pet.memories.slice(0, 8).map((m) => `- ${m.content}`).join("\n") || "- 없음"
       return v;
     },
     fallback: () => ({ intent: "chat", reply: templateChat(message, logs.length), memoryNote: null }),
-    config: params.config,
+    // small talk wants some variety and a cold local model can take a while on the first turn
+    config: { temperature: 0.7, timeoutMs: 25_000, ...params.config },
   });
 }
 
 function templateChat(message: string, mealsToday: number): string {
-  if (/안녕|하이|hi|hello/i.test(message)) return "안녕! 오늘 뭐 맛있는 거 먹었어?";
-  if (/고마|땡큐|thx/i.test(message)) return "헤헤, 나도 고마워!";
-  if (/피곤|힘들|지쳐/.test(message)) return "오늘 고생 많았어. 따뜻한 거 한 잔 마시면서 쉬자.";
-  if (mealsToday === 0) return "응응! 오늘 먹은 게 있으면 한 줄로 알려 줘, 같이 기록하자.";
-  return "그랬구나! 또 먹은 거나 먹고 싶은 거 생기면 말해 줘.";
+  // used only when no local LLM answers; vary the line so it does not feel canned
+  const pick = (lines: string[]) => lines[[...message].reduce((a, c) => a + c.charCodeAt(0), 0) % lines.length];
+  if (/안녕|하이|hi|hello/i.test(message)) return pick(["안녕! 오늘 하루 어땠어?", "왔구나! 기다리고 있었어.", "안녕안녕, 오늘은 뭐 하고 지냈어?"]);
+  if (/고마|땡큐|thx/i.test(message)) return pick(["헤헤, 나도 고마워!", "별말씀을. 언제든 불러!"]);
+  if (/피곤|힘들|지쳐|우울|속상/.test(message)) return pick(["오늘 고생 많았어. 따뜻한 거 한 잔 마시면서 쉬자.", "많이 지쳤구나. 오늘은 일찍 쉬어도 괜찮아.", "그럴 땐 잠깐 쉬어 가자. 내가 옆에 있을게."]);
+  if (/심심|놀자|뭐해/.test(message)) return pick(["나 방금 마을 한 바퀴 돌고 왔어. 너는 뭐 하고 있었어?", "심심하면 나랑 얘기하자. 오늘 제일 재밌었던 일 하나만 말해 줘."]);
+  if (/날씨|비|눈|춥|덥/.test(message)) return pick(["오늘 날씨에 맞게 따뜻하게 챙겨 입어.", "창밖 봤어? 마을도 오늘 날씨랑 똑같아."]);
+  if (mealsToday === 0) return pick(["응응! 오늘 먹은 게 있으면 한 줄로 알려 줘, 같이 기록하자.", "그랬구나. 참, 오늘 밥은 먹었어?"]);
+  return pick(["그랬구나! 더 얘기해 줘.", "오, 그거 궁금하다. 그래서 어떻게 됐어?", "듣고 있어. 또 무슨 일 있었어?"]);
 }

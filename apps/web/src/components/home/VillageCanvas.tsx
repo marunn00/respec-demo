@@ -15,6 +15,8 @@ import { useVillage } from "./VillageProvider";
 import { categoryColor } from "./petColors";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { consumeFirstValue } from "./firstValue";
+import { useToast } from "@/components/shell/Toast";
+import { GROWTH_UNLOCKS, villageLevel, villageScore } from "./villageGrowth";
 import { measureWorldInsets } from "./worldInsets";
 
 type RoomContextEngine = {
@@ -32,6 +34,7 @@ type RoomContextEngine = {
 export function VillageCanvas() {
   const router = useRouter();
   const { nickname, user, pets, lifeStates, threads, now, devClock, weather, lastEvent } = useSession();
+  const toast = useToast();
   const { setApi, api, selectPet, enterRoom, roomPetId } = useVillage();
   const { clash, activeSheet } = useGame();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -97,6 +100,22 @@ export function VillageCanvas() {
 
   const model = useMemo(() => buildHomeModel({ pets, lifeStates, threads, now }), [pets, lifeStates, threads, now]);
   const villageKey = JSON.stringify(model.villagePets);
+
+  // village growth: set the level before the pets so the island is built once at the right density
+  const growth = villageLevel(villageScore({ createdAt: user?.createdAt, pets, now }));
+  useEffect(() => {
+    if (!api?.setVillageLevel || !user) return;
+    api.setVillageLevel(growth);
+    try {
+      const key = `respec.villageLevel.${user.nickname}`;
+      const prev = Number(window.localStorage.getItem(key) ?? "-1");
+      window.localStorage.setItem(key, String(growth));
+      if (prev >= 0 && growth > prev) toast.show(`마을이 자랐어요! ${GROWTH_UNLOCKS[growth] ?? ""}`, "success");
+    } catch {
+      // ignore
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, growth, user?.nickname]);
 
   useEffect(() => {
     api?.setVillagePets(model.villagePets);
@@ -319,7 +338,7 @@ export function VillageCanvas() {
   }, [api]);
 
   return (
-    <div className={`rs-village ${shown ? "is-shown" : ""}`} aria-label="별숲 섬 마을">
+    <div className={`rs-village ${shown ? "is-shown" : ""}`} aria-label="섬 마을">
       <canvas ref={canvasRef} className="rs-village__canvas" />
       {failed ? (
         <div className="rs-village__fallback">

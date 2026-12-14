@@ -40,10 +40,13 @@ export function petSpriteUrl(
   return url;
 }
 
-export function categoryTone(category: PetCategory | string): "saju" | "meal" | "weather" | "brand" {
+export function categoryTone(category: PetCategory | string): "saju" | "meal" | "weather" | "exercise" | "study" | "book" | "brand" {
   if (category === "saju" || category === "compat" || category === "love" || category === "custom_life") return "saju";
   if (category === "meal" || category === "diet") return "meal";
   if (category === "weather") return "weather";
+  if (category === "exercise") return "exercise";
+  if (category === "book") return "book";
+  if (category === "study") return "study";
   return "brand";
 }
 
@@ -79,7 +82,8 @@ export function PetAvatar({
   alt = "",
 }: PetAvatarProps) {
   const g = useMemo(
-    () => genome ?? previewGenome(species ?? "spirit", formStage ?? 1),
+    // species-only previews (pickers, showcases) show the grown look; a real pet passes its own stage
+    () => genome ?? previewGenome(species ?? "spirit", formStage ?? 2),
     [genome, species, formStage]
   );
   const [frame, setFrame] = useState(0);
@@ -97,7 +101,7 @@ export function PetAvatar({
 
   return (
     <span
-      className={`rs-avatar ${tile ? `rs-avatar--tile rs-tone-${tone}` : ""} ${className ?? ""}`}
+      className={`rs-avatar ${g.species === "rabbit" ? "rs-avatar--rabbit" : ""} ${tile ? `rs-avatar--tile rs-tone-${tone}` : ""} ${g.formStage === 1 ? "rs-avatar--stage1" : ""} ${className ?? ""}`}
       style={{ width: size, height: size }}
     >
       {src ? (

@@ -39,6 +39,14 @@ import type {
 } from "./types";
 import type { TodaySummary, UserSummary } from "./users";
 import type {
+  ExerciseCalendarCell,
+  ExerciseCompleteResult,
+  ExerciseDayDto,
+  ExerciseHomeDto,
+  ExerciseProfileDto,
+} from "./exercise/service";
+import type { WeekStat } from "./exercise/rules";
+import type {
   DevClockDto,
   InboxThreadDto,
   PetDiaryEntryDto,
@@ -91,6 +99,7 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   invalid_nickname: "닉네임은 1~20자 이내로 입력해 주세요.",
   birthyear_required: "처음 방문하셨다면 출생연도를 입력해 주세요.",
   invalid_birthyear: "유효한 출생연도(1900~현재)를 입력해 주세요.",
+  invalid_village_name: "마을 이름은 8자 안의 한글·영문·숫자로 지어 주세요.",
   under_age: "만 14세 미만은 안전 및 보호자 동의 정책상 이용할 수 없어요.",
   invalid_birthdate: "생년월일 형식이 올바르지 않습니다. (예: 1998-05-14)",
   invalid_birthhour: "태어난 시각은 0~23시 사이의 숫자여야 해요.",
@@ -139,6 +148,12 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   weekly_check_not_ready: "점검에 필요한 기록이 아직 부족해요.",
   weekly_check_changed: "기록이 바뀌어 제안이 달라졌어요. 다시 확인해 주세요.",
   not_meal_pet: "식단 펫에서만 쓸 수 있는 기능이에요.",
+  not_exercise_pet: "운동 펫에서만 쓸 수 있는 기능이에요.",
+  exercise_setup_required: "먼저 같이 할 운동을 정해 주세요.",
+  invalid_exercise_setup: "운동 설정을 다시 골라 주세요.",
+  invalid_sport_name: "운동 이름을 적어 주세요.",
+  suggestion_not_found: "이미 답한 제안이에요.",
+  invalid_photo: "사진을 다시 골라 주세요.",
   poll_not_found: "투표를 찾을 수 없어요. 링크를 다시 확인해 주세요.",
   poll_closed: "이미 마감된 투표예요.",
   poll_full: "응답 인원이 가득 찼어요.",
@@ -170,6 +185,37 @@ const ERROR_MESSAGES_KO: Record<string, string> = {
   invalid_duration: "집중 시간은 15~180분 사이여야 해요.",
   focus_daily_cap: "오늘 집중 보상은 모두 받았어요. 내일 또 만나요.",
   focus_duplicate: "방금 같은 일로 집중 보상을 받았어요. 10분 뒤에 다시 눌러 주세요.",
+  focus_covered_by_study_timer: "이 시간은 공부 펫 타이머로 이미 셌어요. 같은 시간은 한 번만 세요.",
+  not_study_pet: "공부 펫에서만 쓸 수 있어요.",
+  study_setup_required: "먼저 공부 펫 설정을 마쳐 주세요.",
+  study_profile_exists: "이미 공부 계획이 있어요.",
+  study_no_units: "공부할 단원이 하나는 있어야 해요.",
+  study_task_not_today: "지난 날의 분량이에요. 오늘 분량으로 이어 가자.",
+  study_task_closed: "오늘 분량은 이미 정리됐어요.",
+  study_task_later: "오늘은 여기까지 하고 내일 이어서 하자.",
+  study_teacher_done: "이 마일스톤의 선생님 모드는 이미 끝났어요.",
+  study_teacher_not_asked: "먼저 질문을 받아 주세요.",
+  invalid_study_input: "입력 값을 다시 확인해 주세요.",
+  confirm_required: "삭제하려면 확인이 필요해요.",
+  reading_log_required: "독서 기록에서 읽은 쪽을 알려 주세요.",
+  reading_book_changed: "읽은 곳이 바뀌었어요. 서재를 다시 열어 확인해 주세요.",
+  invalid_reading_log: "읽은 쪽 번호와 내용을 확인해 주세요.",
+  quiz_exists: "이 사진으로 만든 퀴즈가 이미 있어요.",
+  not_book_pet: "독서 펫에서만 쓸 수 있는 기능이에요.",
+  invalid_book: "책 제목과 쪽수를 다시 확인해 주세요.",
+  invalid_book_target: "목표일은 오늘이나 그 뒤로 골라 주세요.",
+  book_required: "먼저 읽을 책을 등록해 주세요.",
+  page_required: "어디까지 읽었는지 쪽 번호를 적어 주세요.",
+  page_over_total: "책의 전체 쪽수보다 큰 쪽이에요.",
+  page_not_advanced: "지난 기록보다 뒤쪽까지 읽었을 때 인증할 수 있어요.",
+  photo_required: "페이지 사진을 골라 주세요.",
+  duplicate_photo: "이미 인증에 쓴 사진이에요. 새로 찍어 주세요.",
+  duplicate_summary: "전에 쓴 요약과 같아요. 오늘 읽은 내용으로 다시 적어 주세요.",
+  not_book_page: "책 페이지가 아닌 것 같아요. 읽은 쪽을 찍어 주세요.",
+  quiz_text_short: "문장을 조금 더 길게 적어 주세요.",
+  quiz_already_answered: "이 퀴즈는 이미 풀었어요.",
+  book_not_finished: "다 읽은 책만 책장에 꽂을 수 있어요.",
+  invalid_reminder: "알림 시간을 다시 골라 주세요.",
 };
 
 export function formatApiError(err: unknown): string {
@@ -228,6 +274,8 @@ export interface EnterUserInput {
   birthCalendar?: CalendarType;
   birthIsLeapMonth?: boolean;
   gender?: "female" | "male" | null;
+  /** "○○" of "○○ 마을"; null resets to 별숲 */
+  villageName?: string | null;
 }
 
 /** PATCH /api/users/me (gender for 사주 대운). */
@@ -1411,4 +1459,210 @@ export async function getMeetingIcs(nickname: string, id: number): Promise<strin
     throw new ApiClientError(response.status, code);
   }
   return response.text();
+}
+
+
+/* ───────── 운동 펫 (Ported from eunji's exercise-pet prototype, branch eunji, docs/prototypes/exercise-pet) ───────── */
+
+export type { ExerciseCalendarCell, ExerciseCompleteResult, ExerciseDayDto, ExerciseHomeDto, ExerciseProfileDto };
+type ExerciseActionRes<R> = { ok: true; result: R; line: string; today: ExerciseHomeDto };
+
+export function getExerciseToday(nickname: string, petId: number) {
+  return requestJson<{ ok: true; today: ExerciseHomeDto }>(`/api/pets/${petId}/exercise?${q(nickname)}`);
+}
+export function judgeExerciseSport(nickname: string, petId: number, text: string) {
+  return requestJson<{ ok: true; isExercise?: boolean; name?: string; message?: string | null; safetyBlocked?: boolean; safetyLevel?: "emergency" | "crisis" | "eating" }>(
+    `/api/pets/${petId}/exercise/sport`,
+    jsonPost({ nickname, text })
+  );
+}
+export function setupExercise(
+  nickname: string,
+  petId: number,
+  setup: { sport: "gym" | "run" | "home" | "custom"; sportName?: string; answer: "none" | "some" | "often"; level?: number; weekly?: number }
+) {
+  return requestJson<ExerciseActionRes<{ profile: ExerciseProfileDto }>>(`/api/pets/${petId}/exercise/setup`, jsonPost({ nickname, setup }));
+}
+export function completeExerciseSelf(nickname: string, petId: number, kind?: "main" | "planB") {
+  return requestJson<ExerciseActionRes<ExerciseCompleteResult>>(`/api/pets/${petId}/exercise/complete`, jsonPost({ nickname, kind }));
+}
+export function verifyExercisePhotoApi(nickname: string, petId: number, photo: File, kind?: "main" | "planB") {
+  const form = new FormData();
+  form.append("nickname", nickname);
+  form.append("photo", photo);
+  if (kind) form.append("kind", kind);
+  return requestJson<{ ok: true; photoFail?: boolean; result?: ExerciseCompleteResult; line: string; today: ExerciseHomeDto }>(
+    `/api/pets/${petId}/exercise/verify`,
+    { method: "POST", body: form }
+  );
+}
+export function setExerciseModeApi(nickname: string, petId: number, mode: "planB" | "main", next = false) {
+  return requestJson<ExerciseActionRes<{ day: ExerciseDayDto; line: string }>>(`/api/pets/${petId}/exercise/mode`, jsonPost({ nickname, mode, next }));
+}
+export function markExerciseSickApi(nickname: string, petId: number, ongoing = false) {
+  return requestJson<ExerciseActionRes<{ afterDone: boolean; again: boolean; line: string }>>(`/api/pets/${petId}/exercise/sick`, jsonPost({ nickname, ongoing }));
+}
+export function resumeExerciseApi(nickname: string, petId: number) {
+  return requestJson<ExerciseActionRes<{ line: string }>>(`/api/pets/${petId}/exercise/resume`, jsonPost({ nickname }));
+}
+export function saveExerciseReflectionApi(nickname: string, petId: number, note: string | null) {
+  return requestJson<ExerciseActionRes<{ day: ExerciseDayDto; line: string }>>(`/api/pets/${petId}/exercise/reflection`, jsonPost({ nickname, note }));
+}
+export function respondExerciseSuggestionApi(nickname: string, petId: number, id: number, yes: boolean) {
+  return requestJson<ExerciseActionRes<{ profile: ExerciseProfileDto; line: string }>>(`/api/pets/${petId}/exercise/suggestion`, jsonPost({ nickname, id, yes }));
+}
+export function adjustExercisePlanApi(nickname: string, petId: number, action: "easier" | "harder" | "weekly", weekly?: number) {
+  return requestJson<ExerciseActionRes<{ changed: boolean; profile: ExerciseProfileDto; line: string }>>(`/api/pets/${petId}/exercise/plan`, jsonPost({ nickname, action, weekly }));
+}
+export function getExerciseCalendarApi(nickname: string, petId: number, weeks = 2) {
+  return requestJson<{ ok: true; calendar: { cells: (ExerciseCalendarCell & { note: string | null })[]; weeks: WeekStat[]; streakWeeks: number; weekly: number } }>(
+    `/api/pets/${petId}/exercise/calendar?${q(nickname)}&weeks=${weeks}`
+  );
+}
+
+/* ───────── 공부 펫 (port of LeesuY008(이수용)'s study-pet MVP, branch LEESUYONG) ───────── */
+
+export type StudyStateDto = import("./study/service").StudyStateDto;
+export type StudyReadyStateDto = Extract<StudyStateDto, { needsSetup: false }>;
+export type StudySetupProfileDto = import("./study/ai").StudySetupProfile;
+export type StudyUnitDraftDto = import("./study/ai").UnitDraft;
+export type StudySourceDto = import("./study/ai").JudgeSource | "cached";
+export interface StudyEvaluationDto {
+  recognized: boolean;
+  need: "time" | "content" | "reflection" | null;
+  awarded: string[];
+}
+export interface StudyTeachResultDto {
+  duplicate: boolean;
+  verdict: "recognized" | "retry" | "later";
+  reply?: string;
+  emotion?: string;
+  reviewConcepts?: string[];
+  source?: StudySourceDto;
+  accepted?: boolean;
+  evaluation: StudyEvaluationDto;
+}
+export interface StudyTeacherJudgeDto {
+  verdict: "correct" | "partial" | "wrong" | "unsure";
+  missing: string;
+  correction: string;
+  reply: string;
+  unitTitle: string;
+  source: StudySourceDto;
+}
+
+const studyUrl = (petId: number, path = "") => `/api/pets/${petId}/study${path}`;
+
+export function getStudyState(nickname: string, petId: number) {
+  return requestJson<{ ok: true; state: StudyStateDto }>(`${studyUrl(petId)}?nickname=${encodeURIComponent(nickname)}`);
+}
+export function studyGoalCandidates(nickname: string, petId: number, subject: string, purpose: string) {
+  return requestJson<{ candidates: { title: string; kind: string; levels: string[] }[]; source: StudySourceDto }>(
+    studyUrl(petId, "/setup/goal-candidates"),
+    jsonPost({ nickname, subject, purpose })
+  );
+}
+export function studyDiagnostic(nickname: string, petId: number, subject: string, gradeStage: string) {
+  return requestJson<{
+    questions: { difficulty: string; question: string; choices: string[]; answerIndex: number }[] | null;
+    source: StudySourceDto;
+  }>(studyUrl(petId, "/setup/diagnostic"), jsonPost({ nickname, subject, gradeStage }));
+}
+export function studyCurriculum(nickname: string, petId: number, profile: StudySetupProfileDto) {
+  return requestJson<{
+    units: StudyUnitDraftDto[];
+    feasibility: { ok: boolean; neededDailyMinutes: number; totalMinutes: number; suggestion: string | null };
+    source: StudySourceDto;
+  }>(studyUrl(petId, "/setup/curriculum"), jsonPost({ nickname, profile }));
+}
+export function studySetup(nickname: string, petId: number, profile: StudySetupProfileDto, units: StudyUnitDraftDto[], idempotencyKey: string) {
+  return requestJson<{ duplicate: boolean; state: StudyStateDto }>(studyUrl(petId), jsonPost({ nickname, profile, units, idempotencyKey }));
+}
+export function studySeenStage(nickname: string, petId: number) {
+  return requestJson<{ stage: number }>(studyUrl(petId, "/seen-stage"), jsonPost({ nickname }));
+}
+export function studyTenMinute(nickname: string, petId: number, taskId: number) {
+  return requestJson<{ state: StudyStateDto }>(studyUrl(petId, `/tasks/${taskId}/ten-minute`), jsonPost({ nickname }));
+}
+export function studyTimerStart(nickname: string, petId: number, taskId: number, minutes: number) {
+  return requestJson<{ sessionId: number; startedAt: string; plannedMinutes: number }>(studyUrl(petId, "/timer"), jsonPost({ nickname, taskId, minutes }));
+}
+export function studyTimerFinish(nickname: string, petId: number, sessionId: number, awaySegments: number[], idempotencyKey: string) {
+  return requestJson<{ valid: boolean; effectiveSeconds: number; evaluation: StudyEvaluationDto }>(
+    studyUrl(petId, `/timer/${sessionId}/finish`),
+    jsonPost({ nickname, awaySegments, idempotencyKey })
+  );
+}
+export function studyTeach(nickname: string, petId: number, taskId: number, text: string, idempotencyKey: string) {
+  return requestJson<StudyTeachResultDto>(studyUrl(petId, "/teach"), jsonPost({ nickname, taskId, text, idempotencyKey }));
+}
+export function studyReflection(nickname: string, petId: number, taskId: number, text: string, idempotencyKey: string) {
+  return requestJson<{ accepted: boolean; evaluation: StudyEvaluationDto }>(studyUrl(petId, "/reflection"), jsonPost({ nickname, taskId, text, idempotencyKey }));
+}
+export function studyTeacherStart(nickname: string, petId: number, sessionId: number) {
+  return requestJson<{ question: string; unitTitle: string | null; source: StudySourceDto }>(studyUrl(petId, `/teacher/${sessionId}/start`), jsonPost({ nickname }));
+}
+export function studyTeacherAnswer(nickname: string, petId: number, sessionId: number, text: string) {
+  return requestJson<StudyTeacherJudgeDto>(studyUrl(petId, `/teacher/${sessionId}/answer`), jsonPost({ nickname, text }));
+}
+export function studyTeacherObjection(nickname: string, petId: number, sessionId: number) {
+  return requestJson<{ verdict: "unsure" }>(studyUrl(petId, `/teacher/${sessionId}/objection`), jsonPost({ nickname }));
+}
+export function studyResolveReview(nickname: string, petId: number, reviewId: number) {
+  return requestJson<{ state: StudyStateDto }>(studyUrl(petId, `/review/${reviewId}/resolve`), jsonPost({ nickname }));
+}
+export function deleteStudyData(nickname: string, petId: number) {
+  return requestJson<{ deleted: true }>(studyUrl(petId), jsonPost({ nickname, confirmed: true }, "DELETE"));
+}
+
+/* ───────── 독서 펫 (category = "book") ───────── */
+
+export type { ReadingTodayDto, ReadingLogDto, ReadingLogResult } from "./reading/service";
+import type { ReadingTodayDto, ReadingLogDto, ReadingLogResult } from "./reading/service";
+
+export function getReadingToday(nickname: string, petId: number) {
+  return requestJson<{ ok: true; today: ReadingTodayDto }>(`/api/pets/${petId}/reading?${q(nickname)}`);
+}
+
+export function saveReadingBook(
+  nickname: string,
+  petId: number,
+  book: { title: string; totalPages: number; currentPage?: number; targetDate: string; reminderTime?: string }
+) {
+  return requestJson<{ ok: true; today: ReadingTodayDto }>(`/api/pets/${petId}/reading`, jsonPost({ nickname, book }, "PUT"));
+}
+
+export function saveReadingReminder(nickname: string, petId: number, reminder: { on: boolean; time: string }) {
+  return requestJson<{ ok: true; today: ReadingTodayDto }>(`/api/pets/${petId}/reading`, jsonPost({ nickname, reminder }, "PATCH"));
+}
+
+export function postReadingLog(
+  nickname: string,
+  petId: number,
+  log: { method: "summary" | "photo" | "manual"; toPage?: number | null; summary?: string; quote?: string; pageText?: string },
+  photo?: File | null
+) {
+  type Res = { ok: true; result: ReadingLogResult };
+  if (photo) {
+    const form = new FormData();
+    form.set("payload", JSON.stringify({ nickname, log }));
+    form.set("photo", photo);
+    return requestJson<Res>(`/api/pets/${petId}/reading/logs`, { method: "POST", body: form });
+  }
+  return requestJson<Res>(`/api/pets/${petId}/reading/logs`, jsonPost({ nickname, log }));
+}
+
+export function answerReadingQuiz(nickname: string, petId: number, logId: number, answerIndex: number) {
+  return requestJson<{ ok: true; answer: { correct: boolean; answer: string; source: string; bonus: number; reply: string } }>(
+    `/api/pets/${petId}/reading/quiz`,
+    jsonPost({ nickname, logId, answerIndex })
+  );
+}
+
+export function addReadingQuizText(nickname: string, petId: number, logId: number, text: string) {
+  return requestJson<{ ok: true; log: ReadingLogDto }>(`/api/pets/${petId}/reading/quiz`, jsonPost({ nickname, logId, text }));
+}
+
+export function shelveReadingBook(nickname: string, petId: number, bookId: number) {
+  return requestJson<{ ok: true; today: ReadingTodayDto; reply: string }>(`/api/pets/${petId}/reading/shelf`, jsonPost({ nickname, bookId }));
 }

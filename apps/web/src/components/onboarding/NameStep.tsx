@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from "react";
 import { StepFrame } from "./StepFrame";
+import { WelcomeIsland } from "./PixelScenes";
 import { NICKNAME_MAX } from "./onboardingMachine";
 
 /** Welcome card (UX §7.1 step 1). In an installed app with no saved name, the copy becomes "이어하기". */
@@ -31,9 +32,10 @@ export function NameStep({
   }, []);
   return (
     <StepFrame
-      title={resume ? "다시 이름만 알려 주세요" : "별숲 섬에 온 걸 환영해요"}
+      title={resume ? "다시 이름만 알려 주세요" : "작은 섬 마을에 온 걸 환영해요"}
       subtitle={resume ? "홈 화면 앱은 이름으로 이어져요. 펫들은 그대로 있어요." : "펫과 같이 사는 마을이에요. 이름부터 알려 주세요."}
       progress={resume ? undefined : (progress ?? { index: 0, total: 5 })}
+      art={resume ? undefined : <WelcomeIsland />}
       cta={
         <>
           <button type="button" className="rs-btn rs-btn--primary rs-btn--block" disabled={!value.trim() || busy} onClick={onSubmit}>

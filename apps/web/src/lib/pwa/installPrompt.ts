@@ -49,9 +49,30 @@ export function shouldShowPushPrompt(env: PwaEnv): boolean {
 }
 
 /** Show the add-to-home-screen guide on the 2nd visit, or right before asking for push on iOS (not installed). */
-export function shouldShowInstallGuide(env: PwaEnv, visitCount: number, dismissed: boolean): boolean {
-  if (env.standalone || dismissed) return false;
+export function shouldShowInstallGuide(env: PwaEnv, visitCount: number, dismissed: boolean, engaged = true): boolean {
+  if (env.standalone || dismissed || !engaged) return false;
   return visitCount >= 2;
+}
+
+const ENGAGED_KEY = "respec.firstRecordAt";
+
+/** The install ask waits until the user has a pet and has saved a first record (audit P1). */
+export function markEngaged(): void {
+  try {
+    if (window.localStorage.getItem(ENGAGED_KEY)) return;
+    window.localStorage.setItem(ENGAGED_KEY, String(Date.now()));
+    window.dispatchEvent(new Event("respec:engaged"));
+  } catch {
+    // ignore
+  }
+}
+
+export function isEngaged(): boolean {
+  try {
+    return Boolean(window.localStorage.getItem(ENGAGED_KEY));
+  } catch {
+    return false;
+  }
 }
 
 const VISIT_KEY = "respec.visits";

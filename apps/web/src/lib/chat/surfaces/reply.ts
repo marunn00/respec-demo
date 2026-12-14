@@ -11,7 +11,7 @@ import { kstDateKey, now, shiftKstDate } from "../../life/clock";
 import { cellOf, readCachedWeather } from "../../weather/service";
 import type { WeatherFacts } from "../../weather/petCopy";
 import type { CommitmentDto } from "../../contracts";
-import { commitmentSurface, contextSuggestions, makeSurface, mealDraftSurface, mealEntrySurface, sajuSurface, weatherSurface } from ".";
+import { commitmentSurface, contextSuggestions, makeSurface, mealDraftSurface, mealSetupSurface, sajuSurface, weatherSurface } from ".";
 import type { StoredSurface } from "./store";
 import { airSurface, futureWeatherSurface } from "./room";
 
@@ -54,6 +54,7 @@ export async function buildReplySurface(userId: number, petId: number, input: { 
       { id: "water", type: "Button", label: "+1잔", action: { name: "log_water" } },
     ]), suggestions };
   }
-  if (pet.category === "meal" && ["meal_setup", "meal_entry"].includes(input.intent)) return { surface: mealEntrySurface(id, petId), suggestions };
+  // meal_entry: the room's bottom tool row is the one place for 사진/빠른 기록/+1 물, so no duplicate card here
+  if (pet.category === "meal" && input.intent === "meal_setup" && !pet.mealProfile) return { surface: mealSetupSurface(id, petId), suggestions };
   return { surface: { version: "a2ui-lite/1", surfaceId: id, root: "context", components: [{ id: "context", type: "Column", children: [] }], resolved: null }, suggestions };
 }

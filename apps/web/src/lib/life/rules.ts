@@ -29,7 +29,9 @@ export type RuleId =
   | "memory_event_today"
   | "saju_morning_reading"
   | "meal_lunch_nudge"
+  | "reading_reminder"
   | "water_nudge"
+  | "exercise_evening_nudge"
   | "saju_evening_review"
   | "absence_hello"
   | "umbrella_alert"
@@ -38,6 +40,7 @@ export type RuleId =
   | "weather_evening_preview"
   | "seasonal_term"
   | "ritual_gentle_nudge"
+  | "study_return_quest"
   | DeadlineRuleId;
 
 /** Priority order for the fallback planner. */
@@ -56,10 +59,13 @@ export const RULE_PRIORITY: RuleId[] = [
   "seasonal_term",
   "saju_morning_reading",
   "meal_lunch_nudge",
+  "reading_reminder",
   "water_nudge",
+  "exercise_evening_nudge",
   "saju_evening_review",
   "weather_evening_preview",
   "ritual_gentle_nudge",
+  "study_return_quest",
   "absence_hello",
 ];
 
@@ -290,8 +296,48 @@ export function ruleTriggers(obs: Observation): Trigger[] {
     }
   }
 
+  // 운동 펫 (eunji 프로토타입): 저녁에 하루 한 번까지만. 이번 주를 채웠거나, 이미 인증/쉬는 날이거나,
+  // 7일 이상 쉬었으면 말 걸지 않음 (그 판단은 exerciseNudgeFacts가 함). 조용한 시간·상한은 policy가 지킨다.
+  if (obs.category === "exercise" && obs.exercise && m >= 18 * 60 && m < 22 * 60) {
+    add({
+      id: "rule:exercise_evening_nudge",
+      kind: "rule",
+      rule: "exercise_evening_nudge",
+      dedupeKey: `exercise_evening_nudge:${d}`,
+      label: "저녁인데 오늘 운동이 아직이고 이번 주 횟수가 남음",
+      suggested: "send_message",
+    });
+  }
+  if (obs.category === "book" && obs.reading?.reminderOn && !obs.reading.doneToday) {
+    const at = hhmmToMinutes(obs.reading.reminderTime);
+    // 정한 시각부터 3시간 안, 하루 한 번. 조용한 시간·하루 한도는 policy가 그대로 본다.
+    if (at >= 0 && m >= at && m < at + 180) {
+      add({
+        id: "rule:reading_reminder",
+        kind: "rule",
+        rule: "reading_reminder",
+        dedupeKey: `reading_reminder:${d}`,
+        label: `${obs.reading.reminderTime} 독서 알림, 오늘 ${obs.reading.fromPage}~${obs.reading.toPage}쪽 아직 인증 전`,
+        suggested: "send_message",
+      });
+    }
+  }
+
   if (obs.category === "weather" && obs.weather) {
     for (const t of weatherTriggers(obs, obs.weather)) add(t);
+  }
+
+  // 이수용's 복귀 퀘스트: after 2+ planned study days without a recognized day, one gentle
+  // invitation per day (caps, quiet hours and mute still go through policy).
+  if (obs.category === "study" && obs.study && obs.study.idleStudyDays >= 2 && obs.study.todayStatus !== "recognized" && m >= 10 * 60 && m < 21 * 60) {
+    add({
+      id: "rule:study_return_quest",
+      kind: "rule",
+      rule: "study_return_quest",
+      dedupeKey: `study_return_quest:${d}`,
+      label: `공부하는 날 ${obs.study.idleStudyDays}번째 쉬는 중, 복귀 퀘스트 제안`,
+      suggested: "send_message",
+    });
   }
 
   if (obs.daysAway >= 3 && m >= 10 * 60 && m < 21 * 60 && !absenceFiredWithin3Days(obs)) {
@@ -397,10 +443,21 @@ export function ruleTemplateText(trigger: Trigger, obs: Observation): string {
     }
     case "meal_lunch_nudge":
       return "점심은 맛있게 먹었어? 사진 한 장 보내 주면 같이 남겨 둘게.";
+    case "reading_reminder": {
+      const r = obs.reading;
+      return r
+        ? `「${r.title}」 읽을 시간이야. 오늘은 ${r.fromPage}~${r.toPage}쪽! 다 읽으면 마지막 쪽 사진 한 장 찍어 줘.`
+        : "책 읽을 시간이야. 조금만 같이 읽어 볼까?";
+    }
     case "water_nudge":
       return "물 한 잔 같이 마실래? 한 모금만 마셔도 개운해질 거야.";
+    case "exercise_evening_nudge":
+      // 프로토타입 LINES.nudge 그대로
+      return `오늘은 ${obs.exercise?.goal ?? "가볍게"}만 같이 움직여 볼까? 바쁘면 3분도 좋아.`;
     case "saju_evening_review":
       return "오늘 하루 어땠어? 제일 기억에 남는 순간 하나만 들려줘.";
+    case "study_return_quest":
+      return "복귀 퀘스트 하나 준비해 뒀어. 오늘은 딱 하나만 같이 해 볼래?";
     case "absence_hello":
       return "오랜만이야. 그동안 잘 지냈어? 편할 때 한마디만 남겨 줘도 좋아.";
     case "weather_morning_brief":
@@ -432,8 +489,11 @@ export const RULE_REASONS: Record<RuleId, string> = {
   saju_morning_reading: "아침에 오늘 기운을 전해 주고 싶어서",
   meal_lunch_nudge: "점심은 잘 챙겼는지 궁금해서",
   water_nudge: "오후에 물 한 잔 챙겨 주고 싶어서",
+  exercise_evening_nudge: "저녁에 같이 조금 움직이고 싶어서",
+  reading_reminder: "오늘 같이 읽기로 한 시간이라서",
   saju_evening_review: "오늘 하루가 어땠는지 듣고 싶어서",
   absence_hello: "오랜만에 안부가 궁금해서",
+  study_return_quest: "다시 같이 공부할 작은 한 걸음을 주고 싶어서",
   weather_morning_brief: "아침에 오늘 날씨를 알려 주고 싶어서",
   umbrella_alert: "나갈 때 비 맞을까 봐",
   rain_soon: "곧 비가 올 것 같아서",
@@ -538,10 +598,16 @@ export function fallbackAgenda(obs: Observation): AgendaItem[] {
     items.push({ at: "07:30", intent: "오늘 날씨 알려 주기", why: "나가기 전에 알면 든든하니까", rule: "weather_morning_brief", done: false });
     items.push({ at: "16:00", intent: "구름 구경하기", why: "하늘 보는 게 제일 좋아", rule: null, done: false });
     items.push({ at: "20:30", intent: "내일 날씨 알려 주기", why: "내일 옷 고를 때 편하게", rule: "weather_evening_preview", done: false });
+  } else if (obs.category === "exercise") {
+    items.push({ at: "18:30", intent: "같이 움직이기", why: "바쁘면 3분도 괜찮으니까", rule: "exercise_evening_nudge", done: false });
+    items.push({ at: "21:00", intent: "오늘 하루 물어보기", why: "쉬는 날도 같이 쉬고 싶어서", rule: null, done: false });
   } else if (obs.category === "meal") {
     items.push({ at: "13:30", intent: "점심 챙겨 주기", why: "점심 잘 먹었는지 궁금하니까", rule: "meal_lunch_nudge", done: false });
     items.push({ at: "15:00", intent: "물 한 잔 같이 마시기", why: "오후엔 물 마시는 걸 놓치기 쉬워서", rule: "water_nudge", done: false });
     items.push({ at: "20:00", intent: "오늘 밥 얘기하기", why: "오늘 먹은 걸 같이 돌아보려고", rule: null, done: false });
+  } else if (obs.category === "book") {
+    if (obs.reading?.reminderOn && !obs.reading.doneToday) items.push({ at: obs.reading.reminderTime, intent: "오늘 읽을 분량 알려 주기", why: "정해 둔 시간에 같이 읽고 싶어서", rule: "reading_reminder", done: false });
+    items.push({ at: "15:00", intent: "책장 정리하기", why: "다 읽은 책을 보면 뿌듯하니까", rule: null, done: false });
   } else {
     items.push({ at: "09:00", intent: "할 일 하나 같이 고르기", why: "하나만 골라 두면 시작하기 쉬우니까", rule: null, done: false });
     items.push({ at: "21:00", intent: "오늘 하루 물어보기", why: "잘한 걸 하나 찾아 주고 싶어", rule: null, done: false });

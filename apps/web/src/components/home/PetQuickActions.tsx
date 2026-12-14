@@ -19,11 +19,17 @@ import { openDecorStudio } from "@/components/decor";
 import { AgendaList, Meter } from "./AgendaList";
 import { ActivityNow, DiaryFeed, NeedsBars } from "./LifeWidgets";
 import { categoryColor, categoryLabel } from "./petColors";
-import { isMealCategory, isSajuCategory, statusLine } from "./homeModel";
+import { isBookCategory, isExerciseCategory, isMealCategory, isSajuCategory, statusLine } from "./homeModel";
 import { useVillage } from "./VillageProvider";
+import { AgentPreferencesSection } from "@/components/me/AgentPreferencesSection";
+import { SajuBirthSheet } from "@/components/me/Profile";
+import { WeatherSettings } from "@/components/me/WeatherSettings";
 
-export function recordPanelFor(pet: PetSummary): "meal" | "life" | "goal" {
+export function recordPanelFor(pet: PetSummary): "meal" | "book" | "exercise" | "life" | "goal" | "study" {
   if (isMealCategory(pet.category)) return "meal";
+  if (isExerciseCategory(pet.category)) return "exercise";
+  if (pet.category === "study") return "study";
+  if (isBookCategory(pet.category)) return "book";
   if (isSajuCategory(pet.category)) return "life";
   return "goal";
 }
@@ -86,6 +92,7 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
   const [commitments, setCommitments] = useState<CommitmentDto[]>([]);
   const meal = isMealCategory(pet.category);
   const saju = isSajuCategory(pet.category);
+  const [birthOpen, setBirthOpen] = useState(false);
 
   const loadCommitments = useCallback(async () => {
     if (!nickname) return;
@@ -199,6 +206,21 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
           <Icon name="desktop" size={18} /> {pet.isOnDesktop ? "PC에 나와 있어요" : "PC로 꺼내기"}
         </button>
       </div>
+      {saju ? (
+        <button type="button" className="rs-btn rs-btn--soft rs-btn--block" onClick={() => setBirthOpen(true)}>
+          <Icon name="clock" size={18} /> 사주용 생일·태어난 시간
+        </button>
+      ) : null}
+      {/* weather pet: its location and outing time live here (moved out of 나) */}
+      {pet.category === "weather" ? <WeatherSettings /> : null}
+      {/* this pet's own settings (moved here from 나, which is account-only now) */}
+      <details className="rs-quick__settings">
+        <summary>
+          {pet.name} 설정 <small>먼저 연락하는 빈도 · 기억 노트</small>
+        </summary>
+        <AgentPreferencesSection petId={pet.id} />
+      </details>
+      {saju ? <SajuBirthSheet open={birthOpen} onClose={() => setBirthOpen(false)} /> : null}
       <div className="rs-quick__links">
         <button type="button" className="rs-text-btn" onClick={() => sheets.openPanel("evolution", pet.id)}>
           성장 기록 <Icon name="chevron" size={14} />
@@ -208,7 +230,7 @@ export function PetQuickActions({ pet, onDone }: { pet: PetSummary; onDone: () =
           className="rs-text-btn"
           onClick={() => (saju ? sheets.openSaju(pet.id, "today") : pet.category === "weather" ? sheets.openWeather() : sheets.openPanel(recordPanelFor(pet), pet.id))}
         >
-          {meal ? "식단 자세히" : saju ? "사주 자세히" : pet.category === "weather" ? "날씨 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
+          {meal ? "식단 자세히" : isExerciseCategory(pet.category) ? "운동 자세히" : pet.category === "study" ? "공부 자세히" : isBookCategory(pet.category) ? "독서 자세히" : saju ? "사주 자세히" : pet.category === "weather" ? "날씨 자세히" : "할 일 자세히"} <Icon name="chevron" size={14} />
         </button>
       </div>
     </div>

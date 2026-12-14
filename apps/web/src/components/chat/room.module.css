@@ -403,3 +403,12 @@
 .toolBtn:hover:not(:disabled) { background: var(--surface-2); }
 .toolBtnActive { background: color-mix(in srgb, var(--room-accent, var(--brand)) 12%, transparent); color: var(--ink); }
 .toolTray { gap: 4px; }
+
+/* the ⋯ menu drops below the header: the header must not clip it, and must sit above the pinned board */
+.headerThemed {
+  overflow: visible;
+  z-index: 20;
+}
+.motifLayer {
+  overflow: hidden;
+}

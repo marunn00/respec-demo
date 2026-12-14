@@ -28,7 +28,10 @@ describe("onboardingReducer", () => {
     expect(s.step).toBe("name");
     expect(s.error).toBe("2자 이상 적어 주세요");
     s = run(s, { type: "set", field: "nickname", value: "  별님  " }, { type: "submitName" }, { type: "nameChecked", exists: false });
+    expect(s.step).toBe("village");
+    s = run(s, { type: "set", field: "villageName", value: "달빛 마을" }, { type: "submitVillage" });
     expect(s.step).toBe("birth");
+    expect(s.villageName).toBe("달빛");
     expect(s.nickname).toBe("별님");
   });
 
@@ -43,6 +46,7 @@ describe("onboardingReducer", () => {
       { type: "set", field: "nickname", value: "어린이" },
       { type: "submitName" },
       { type: "nameChecked", exists: false },
+      { type: "submitVillage" },
       { type: "set", field: "birthYear", value: "2015" },
       { type: "submitBirth", now: NOW }
     );

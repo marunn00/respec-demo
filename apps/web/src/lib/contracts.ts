@@ -121,6 +121,12 @@ export interface VillageEngineApi {
    *  Home framing, focusHouse and panToPet (screenYRatio is measured inside this area) respect it. */
   setViewportInsets?(insets: { top: number; right: number; bottom: number; left: number }): void;
   panToPet(petId: number, screenYRatio?: number): Promise<void>;
+  /** One zoom step in (+1) or out (-1) between integer pixel scales (wheel, pinch and ± buttons). */
+  zoomBy?(dir: 1 | -1): void;
+  /** Village growth 0 (just founded) … 4 (full): decor, flowers and wild grass fill in as it grows. */
+  setVillageLevel?(level: number): void;
+  /** Animate back to the default village view (the 마을 tab). */
+  resetView?(): void;
   playHouseBuild(petId: number): Promise<void>;
   // Room decorating (P0: grid + highlight, P1: ghost mesh)
   setDecorMode(on: boolean): void;
@@ -129,7 +135,7 @@ export interface VillageEngineApi {
   ): void;
   setDecorPreview(draft: {
     themeId: string | null;
-    items: { key: string; itemId: string; x: number; y: number; rotation: 0 | 90 | 180 | 270 }[];
+    items: { key: string; itemId: string; x: number; y: number; rotation: 0 | 90 | 180 | 270; bookColors?: string[] }[];
   }): void;
   selectDecorItem(key: string | null): void;
   onDecorTileTap(cb: (x: number, y: number) => void): () => void;
@@ -207,6 +213,11 @@ export const RECOMMENDED_SPECIES: Partial<Record<PetCategory, string[]>> = {
   saju: ["spirit", "owl", "deer", "axolotl"],
   weather: ["penguin", "redpanda", "cat", "tiger"],
   meal: ["panda", "koala", "penguin", "puppy"],
+  // 운동 펫: eunji 프로토타입의 시바가 기본
+  exercise: ["shiba", "puppy", "fox", "tiger"],
+  // 이수용's study pet is a fox (일용 → 이룡 → 삼룡).
+  study: ["fox", "owl", "cat", "redpanda"],
+  book: ["rabbit", "owl", "cat", "deer"],
 };
 
 /** Max pets shown on the desktop at once (spec §10.2). */

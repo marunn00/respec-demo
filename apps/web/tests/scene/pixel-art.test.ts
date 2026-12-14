@@ -167,7 +167,7 @@ describe("pixel-engine 3/4 views (prototype)", () => {
   });
 
   it("blink closes the eyes without changing the silhouette", () => {
-    const g = genome("panda");
+    const g = genome("panda", 2); // 1단계 알은 눈이 없다
     const open = composePetFrame(g, w, "idle", 0, "front");
     const shut = composePetFrame(g, w, "idle", 0, "front", { blink: true });
     expect(same(open, shut)).toBe(false);

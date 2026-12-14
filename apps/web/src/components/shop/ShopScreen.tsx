@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ShopItemDetailDto } from "@/lib/contracts";
 import type { ShopCategoryKey, ShopDailyDealDetailDto } from "@/lib/decor/types";
-import { useSession } from "@/components/shell/AppSession";
+import { useSession, useVillageName } from "@/components/shell/AppSession";
 import { Icon } from "@/components/shell/Icon";
 import { PetAvatar } from "@/components/shell/PetAvatar";
 import { Skeleton } from "@/components/shell/Skeleton";
@@ -72,6 +72,7 @@ export function ShopScreen({
   onAfterPlaceNow?: (petId: number, scope: StudioScope, itemId: string) => void;
   onBack?: () => void;
 }) {
+  const villageName = useVillageName();
   const { nickname, user, pets, refresh } = useSession();
   const village = useVillage();
   const toast = useToast();
@@ -347,7 +348,7 @@ export function ShopScreen({
                 <Icon name="back" size={20} />
               </button>
             ) : null}
-            <h1 className={styles.pageTitle}>별숲 상점</h1>
+            <h1 className={styles.pageTitle}>{villageName} 상점</h1>
           </div>
           {activePet ? (
             <button
@@ -370,6 +371,9 @@ export function ShopScreen({
             <Icon name="leaf" size={14} /> 네잎 {clovers.toLocaleString()}
           </span>
         </div>
+        <p className={styles.earnHint}>
+          P는 끼니·물·할 일을 기록하면 모여요 (사진을 붙이면 1.5배). 네잎은 마을에서 줍거나 도감을 채우면 생겨요.
+        </p>
 
         {pets.length > 1 ? (
           <div className={styles.petPills} role="group" aria-label="꾸밀 펫 고르기">

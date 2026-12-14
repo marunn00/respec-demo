@@ -61,7 +61,7 @@ export async function handleChatPhoto(input: { userId: number; petId: number; fi
   const drafts = source ? await ingestMail(input.userId, input.petId, source) : [];
   const reply =
     drafts.length > 0
-      ? `사진에서 마감 후보 ${drafts.length}개 챙겨 뒀어! /connect 에서 확인하고 담아 줘`
+      ? `사진에서 마감 후보 ${drafts.length}개 챙겨 뒀어! 나 › 일정 연결에서 확인하고 담아 줘`
       : visionText
         ? "사진은 봤는데 마감 날짜는 못 찾았어. 날짜랑 과목 한 줄만 적어 줘"
         : PHOTO_FALLBACK_REPLY;

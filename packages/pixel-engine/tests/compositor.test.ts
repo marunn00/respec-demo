@@ -169,16 +169,21 @@ describe("pixel-engine compositor", () => {
       expect(countByteDiffs(base, buf)).toBeGreaterThan(20);
       renderedById.set(id, buf);
     }
+    // 1단계 알은 얼굴이 없어 얼굴 착용 아이템을 그리지 않으므로, 얼굴 슬롯은 2단계로 확인
+    const faceGenome: PetGenome = { ...genome, formStage: 2 };
+    const faceBase = composePetFrame(faceGenome, NO_WEARABLES, "idle", 0);
     for (const id of CATALOG_WEARABLES.face) {
-      const buf = composePetFrame(genome, { ...NO_WEARABLES, face: id }, "idle", 0);
+      const buf = composePetFrame(faceGenome, { ...NO_WEARABLES, face: id }, "idle", 0);
       assertBinaryAlphaAndNonEmpty(buf);
-      expect(countByteDiffs(base, buf)).toBeGreaterThan(8);
+      expect(countByteDiffs(faceBase, buf)).toBeGreaterThan(8);
       renderedById.set(id, buf);
     }
+    // 1단계 알은 등 착용 아이템이 정면에서 알 뒤에 가려지므로 뒷모습에서 확인
+    const backBase = composePetFrame(genome, NO_WEARABLES, "idle", 0, "back");
     for (const id of CATALOG_WEARABLES.back) {
-      const buf = composePetFrame(genome, { ...NO_WEARABLES, back: id }, "idle", 0);
+      const buf = composePetFrame(genome, { ...NO_WEARABLES, back: id }, "idle", 0, "back");
       assertBinaryAlphaAndNonEmpty(buf);
-      expect(countByteDiffs(base, buf)).toBeGreaterThan(20);
+      expect(countByteDiffs(backBase, buf)).toBeGreaterThan(20);
       renderedById.set(id, buf);
     }
 

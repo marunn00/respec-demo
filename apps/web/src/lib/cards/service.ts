@@ -392,7 +392,7 @@ export async function playClashToday(
           bondXp: reward.bondXp ?? 10,
           points: reward.points,
           clovers: reward.clovers,
-          label: "별숲 한판",
+          label: "오늘의 한판",
           idempotencyKey: clashKey,
           at,
         });
@@ -410,7 +410,7 @@ export async function playClashToday(
             currency: "points",
             source: "activity",
             delta: reward.points,
-            reason: "별숲 한판",
+            reason: "오늘의 한판",
             idempotencyKey: clashKey,
             createdAt: at,
           },
@@ -421,7 +421,7 @@ export async function playClashToday(
             currency: "clovers",
             source: "activity",
             delta: reward.clovers,
-            reason: "별숲 한판",
+            reason: "오늘의 한판",
             idempotencyKey: `${clashKey}:clover`,
             createdAt: at,
           },
@@ -454,7 +454,7 @@ export async function playClashToday(
           petId: targetPetId,
           kind: "saju_card",
           itemKey: pickKey,
-          note: "별숲 한판에서 모은 특별한 기억 카드야",
+          note: "오늘의 한판에서 모은 특별한 기억 카드야",
           at,
         });
         unlockedCard = unlockedInfo.entry;

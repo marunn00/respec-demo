@@ -176,7 +176,8 @@ export function DeadlineBlock({ state, limit, className }: { state: DeadlinesSta
 
 export function BriefCard({ state }: { state: DeadlinesState }) {
   const lines = state.brief?.lines ?? [];
-  if (!lines.length) return null;
+  // the brief's own empty line ("오늘과 내일은 급한 마감이 없어…") only repeats the deadline card next to it
+  if (!lines.length || (!state.brief?.deadlines?.length && !state.brief?.meetings?.length)) return null;
   return (
     <section className="rs-brief" aria-label="오늘의 브리핑">
       <span className="rs-brief__icon">

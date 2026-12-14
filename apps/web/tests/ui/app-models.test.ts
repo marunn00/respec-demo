@@ -260,7 +260,7 @@ describe("today card priority", () => {
       },
       threads: [],
     });
-    expect(c).toEqual({ kind: "next", petId: 2, text: "13:40 콩이, 점심 챙기기" });
+    expect(c).toEqual({ kind: "next", petId: 2, text: "다음 13:40 · 콩이, 점심 챙기기" });
   });
 });
 

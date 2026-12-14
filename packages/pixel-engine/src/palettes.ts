@@ -216,6 +216,21 @@ const SPECIES_DEFAULT_RAMPS: Record<SpeciesId, CoatRamp> = {
     eyeMain: hex("#3d2c2c"),
     nose: hex("#f6bd6a"),
   },
+  // Reading pet rabbit: drawn from a raster sprite (rabbitRaster.ts); this ramp only tints shared parts.
+  rabbit: {
+    bodyLight: hex("#ffffff"),
+    bodyMain: hex("#f4f0f8"),
+    bodyShadow: hex("#dcd3e6"),
+    bodyDeep: hex("#c2b6d2"),
+    accentLight: hex("#7fc4ad"),
+    accentMain: hex("#4f9f88"),
+    accentShadow: hex("#2f6f5e"),
+    trimLight: hex("#ffd6e0"),
+    trimMain: hex("#f6b6c8"),
+    trimShadow: hex("#e290a8"),
+    eyeMain: hex("#3d2c3c"),
+    nose: hex("#f6a6b8"),
+  },
   dragon: {
     bodyLight: hex("#d8f5e5"),
     bodyMain: hex("#b2e5cb"),
@@ -276,6 +291,7 @@ const SPECIES_OUTLINE: Record<SpeciesId, Rgba> = {
   dragon: hex("#4a7466"),
   shiba: hex("#7a4c35"),
   spirit: hex("#55709a"),
+  rabbit: hex("#5e4a6b"),
 };
 
 /** Pulls a saturated override colour toward a warm cream so named coats match the pastel set. */

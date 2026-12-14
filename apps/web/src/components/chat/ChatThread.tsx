@@ -63,6 +63,7 @@ import { SurfaceRenderer } from "./surface/SurfaceRenderer";
 import { SuggestionBar } from "./surface/SuggestionBar";
 import surfaceStyles from "./surface/surface.module.css";
 import { sendChatAction } from "./surface/surfaceApi";
+import { markEngaged } from "@/lib/pwa/installPrompt";
 import { fetchChatRoomHome, normalizeRoomHome } from "./surface/roomHomeApi";
 import {
   BOARD_REFRESH_EVENTS,
@@ -86,6 +87,8 @@ import {
 
 const SLOT_NAMES: Record<string, string> = { breakfast: "아침", lunch: "점심", dinner: "저녁", snack: "간식" };
 
+/** Sounds like a meal or water log ("점심에 김밥 먹었어", "물 2잔"), used before meal setup is done. */
+const MEAL_TALK_RE = /(먹었|먹음|먹어|마셨|마심|아침|점심|저녁|간식|야식|끼니|밥|물\s*\d|\d\s*잔)/;
 const drafts = new Map<number, string>(); // per-pet input draft kept for the session (UX §5.2)
 const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 
@@ -133,6 +136,24 @@ export function ChatThread({
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [input, setInputState] = useState(() => drafts.get(petId) ?? "");
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
+  // A draft card edited and saved in the meal sheet becomes a "기록 완료" card here (no second save).
+  useEffect(() => {
+    const onSaved = (e: Event) => {
+      const d = (e as CustomEvent<{ petId: number; draft: unknown; slot: string; names: string[] }>).detail;
+      if (!d || d.petId !== petId || !d.draft) return;
+      setItems((prev) =>
+        prev.map((it) =>
+          it.attachment?.kind === "meal_draft" && it.attachment.draft === d.draft
+            ? { ...it, attachment: { kind: "meal_saved", slot: d.slot, names: d.names } }
+            : it
+        )
+      );
+      void refresh();
+    };
+    window.addEventListener("respec:meal-saved", onSaved);
+    return () => window.removeEventListener("respec:meal-saved", onSaved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [petId]);
   const [mealPrefs, setMealPrefs] = useState<{ showKcal: boolean; needsSetup: boolean; minor: boolean } | null>(null);
   const [online, setOnline] = useState(true);
   const [reasonItem, setReasonItem] = useState<ChatItem | null>(null);
@@ -398,6 +419,7 @@ export function ChatThread({
     pushPet(fallbackText, extra);
   };
 
+  const pendingMealText = useRef<string | null>(null);
   const send = async (raw: string, retryKey?: string) => {
     const text = raw.trim();
     if (!text || (!nickname && !previewMode) || sending) return;
@@ -405,11 +427,28 @@ export function ChatThread({
     if (!retryKey) setInput("");
     setLiveSuggestions([]);
     haptic("tap");
+    const echoItem = userItem(text);
     setItems((prev) =>
       retryKey
         ? prev.map((it) => (it.key === retryKey ? { ...it, failed: false, pending: true } : it))
-        : [...prev, userItem(text)]
+        : [...prev, echoItem]
     );
+    // 식단 설정 전에 먹은 걸 말하면: 설정 카드를 바로 띄우고, 설정이 끝나면 방금 말을 이어서 기록한다.
+    if (meal && !previewMode && nickname && !retryKey && MEAL_TALK_RE.test(text)) {
+      const prefs = mealPrefs ?? (await loadMealPrefs());
+      if (prefs?.needsSetup) {
+        pendingMealText.current = text;
+        setItems((prev) => prev.map((it) => (it.key === echoItem.key ? { ...it, pending: false, local: true } : it)));
+        if (!items.some((i) => i.attachment?.kind === "meal_profile")) {
+          pushPet("기록하기 전에 키랑 활동량만 알려 줘. 저장하면 방금 말한 거 이어서 적어 둘게", {
+            attachment: { kind: "meal_profile" },
+          });
+        } else {
+          pushPet("위 카드만 채워 주면 방금 말한 거 바로 적어 둘게");
+        }
+        return;
+      }
+    }
     setSending(true);
     const slowTimer = window.setTimeout(() => setSlow(true), 8000);
     try {
@@ -916,6 +955,7 @@ export function ChatThread({
     if (!nickname) return;
     try {
       const res = await saveMealLog(nickname, petId, { slot: submit.slot, items: submit.items }, photos.current[key] ?? null);
+      markEngaged();
       haptic("success");
       village.playReaction(petId, "eat");
       const reward = res.result.reward;
@@ -962,6 +1002,13 @@ export function ChatThread({
     );
     await loadMealPrefs();
     haptic("success");
+    const pending = pendingMealText.current;
+    pendingMealText.current = null;
+    if (pending) {
+      // carry on with what the user said before setup, instead of dropping it
+      window.setTimeout(() => void send(pending), 150);
+      return;
+    }
     window.setTimeout(() => fileRef.current?.click(), 250);
   };
 
@@ -1009,6 +1056,12 @@ export function ChatThread({
     chips.push({ key: "wx", label: "오늘 날씨", icon: "umbrella", onClick: () => sheets.openWeather() });
     chips.push({ key: "umbrella", label: "우산 필요해?", icon: "rain", onClick: () => void send("오늘 우산 챙겨야 해?") });
     chips.push({ key: "outfit", label: "뭐 입을까", icon: "shirt", onClick: () => void send("오늘 뭐 입고 나가면 좋을까?") });
+  } else if (pet?.category === "book") {
+    chips.push({ key: "book", label: "독서 기록", icon: "book", onClick: () => sheets.openPanel("book", petId) });
+  } else if (pet?.category === "study") {
+    // 이수용's study pet: today's portion, timer and 미니 선생님 모드 live in the study sheet.
+    chips.push({ key: "study", label: "오늘 분량", icon: "book", onClick: () => sheets.openPanel("study", petId) });
+    chips.push({ key: "goal", label: "마감 할 일", icon: "list", onClick: () => sheets.openPanel("goal", petId) });
   } else {
     chips.push({ key: "goal", label: "오늘 할 일", icon: "list", onClick: () => sheets.openPanel("goal", petId) });
   }

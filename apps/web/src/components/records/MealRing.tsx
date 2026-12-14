@@ -34,8 +34,10 @@ export function MealRing({
   mealsLogged,
   waterMl,
   waterGoal,
+  cupMl = 250,
   status,
 }: {
+  cupMl?: number;
   showKcal: boolean;
   kcal: number | null;
   min: number | null;
@@ -72,7 +74,8 @@ export function MealRing({
         <div className="rs-ring-card__row">
           <i className="is-water" />
           <span>
-            <strong>{waterMl.toLocaleString()}</strong> / {waterGoal.toLocaleString()} mL
+            <strong>{Math.floor(waterMl / Math.max(1, cupMl))}</strong> / {Math.max(1, Math.round(waterGoal / Math.max(1, cupMl)))}잔
+            <small className="rs-ring-card__ml"> · {waterMl.toLocaleString()}mL</small>
           </span>
         </div>
       </div>

@@ -415,6 +415,7 @@ export function buildTemplateDialogueReply(params: {
 
   if (
     params.track === "life" &&
+    ["saju", "compat", "love", "custom_life"].includes(params.category) &&
     /사주|운세|오늘\s*어때|궁합|연애|리딩|풀이/.test(msg)
   ) {
     const readingKind = resolveDialogueReadingKind(null, params.category);
@@ -476,8 +477,60 @@ export function buildTemplateDialogueReply(params: {
     readingKind: null,
     readingTopic: null,
     memoryNote: null,
-    reply: `응, 듣고 있어. ${memoryLead || nextTaskHint}`,
+    reply: warmChatReply(params.category, msg, memoryLead || (params.track === "goal" && params.category !== "meal" ? nextTaskHint : "")),
   };
+}
+
+/**
+ * No-LLM small talk, in each pet's voice (2026-12-10: "응, 듣고 있어. 오늘 남은 할 일은 없어." read as rude).
+ * 식단 = 먹보 수다쟁이 친구, 날씨 = 다정한 동네 친구, others = warm friend.
+ */
+export function warmChatReply(category: string, msg: string, tail = ""): string {
+  const pick = (lines: string[]) => lines[[...msg].reduce((a, c) => a + c.charCodeAt(0), 0) % lines.length];
+  const tired = /피곤|힘들|지쳐|우울|속상|짜증/.test(msg);
+  const hello = /안녕|하이|hi|hello|왔어/i.test(msg);
+  const thanks = /고마|땡큐|thx/i.test(msg);
+  let line: string;
+  if (category === "meal" || category === "diet") {
+    line = tired
+      ? pick(["헉, 오늘 많이 힘들었구나. 맛있는 거 하나 먹고 푹 쉬자!", "고생했어! 이럴 땐 따끈한 국물이 최고인데. 뭐가 제일 힘들었어?"])
+      : hello
+        ? pick(["왔구나! 나 방금 간식 생각하고 있었어. 오늘 하루 어땠어?", "안녕안녕! 오늘 맛있는 거 먹었어?"])
+        : thanks
+          ? pick(["헤헤 나도 고마워! 다음에 맛있는 거 먹으면 꼭 자랑해 줘.", "별말을! 우리 사이에 뭘."])
+          : pick(["오 진짜? 더 얘기해 줘! 듣다 보니 나 배고파졌어.", "그랬구나! 그래서 어떻게 됐어?", "헉 궁금해. 자세히 말해 줘!"]);
+  } else if (category === "weather") {
+    line = tired
+      ? pick(["고생 많았어. 오늘은 따뜻하게 입고 일찍 쉬자.", "많이 지쳤구나. 따뜻한 차 한 잔 하면서 쉬어, 내일 날씨는 내가 봐 둘게."])
+      : hello
+        ? pick(["안녕! 밖에 춥진 않았어? 오늘 하루는 어땠어?", "왔구나, 반가워. 오늘 바깥 공기 어땠어?"])
+        : thanks
+          ? pick(["별말을. 감기 안 걸리게 따뜻하게 지내, 알겠지?", "나야말로 고마워. 나갈 때 겉옷 꼭 챙겨."])
+          : pick(["그랬구나. 더 얘기해 줘, 듣고 있어.", "오, 그래서 어떻게 됐어?", "응응, 그 얘기 궁금하다."]);
+  } else if (category === "book") {
+    line = tired ? "오늘은 책갈피만 꽂아 두자. 내일 같이 이어 읽으면 돼."
+      : hello ? "왔구나! 오늘은 어떤 책을 펼쳐 볼까?"
+      : thanks ? "나도 네가 들려주는 책 얘기가 좋아."
+      : pick(["그 부분에서 어떤 생각이 들었어?", "네 마음에 남은 문장이 궁금해."]);
+  } else if (category === "study") {
+    // 옆자리 공부 친구 (이수용's study pet): small next step, never shame.
+    line = tired
+      ? pick(["오늘 고생 많았어. 10분만 하고 쉬어도 충분해.", "많이 지쳤구나. 오늘은 하나만 같이 하자."])
+      : hello
+        ? pick(["왔구나! 오늘 분량 같이 볼래?", "안녕! 오늘은 뭐부터 해 볼까?"])
+        : thanks
+          ? pick(["나도 고마워! 방금 한 거 한 줄로 설명해 주면 더 좋고.", "별말을! 내일도 같이 하자."])
+          : pick(["그랬구나. 더 얘기해 줘.", "응응, 그 부분 나한테 한 줄로 설명해 줄래?"]);
+  } else {
+    line = tired
+      ? pick(["오늘 고생 많았어. 잠깐 쉬어 가자.", "많이 지쳤구나. 내가 옆에 있을게."])
+      : hello
+        ? pick(["안녕! 오늘 하루 어땠어?", "왔구나, 반가워!"])
+        : thanks
+          ? "나도 고마워!"
+          : pick(["그랬구나. 더 얘기해 줘.", "응응, 그래서 어떻게 됐어?"]);
+  }
+  return tail ? `${line} ${tail}` : line;
 }
 
 export function buildTemplateProactiveGreeting(params: {
@@ -509,6 +562,14 @@ export function buildTemplateProactiveGreeting(params: {
       night: "오늘 하루 고생 많았어. 내일 아침 날씨는 내가 먼저 챙겨 둘게.",
     };
     return `${periodPrefix[params.period]} ${weatherLine[params.period]}`;
+  }
+
+  if (params.category === "book") {
+    return `${periodPrefix[params.period]} 같이 한 장 읽을까? 마음에 남는 문장이 있으면 들려줘.`;
+  }
+
+  if (params.category === "study") {
+    return `${periodPrefix[params.period]} 오늘 분량 같이 볼래? 10분만 해도 충분해.`;
   }
 
   if (params.category === "meal") {

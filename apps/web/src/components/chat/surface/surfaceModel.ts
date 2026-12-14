@@ -495,6 +495,9 @@ export function openSheetFromContext(
       sheets.openWeather();
       return true;
     case "meal":
+    case "exercise":
+    case "study":
+    case "book":
     case "goal":
     case "evolution":
     case "shop":

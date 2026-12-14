@@ -10,7 +10,6 @@ import { josa } from "@/components/shell/josa";
 import { currentPushState, enablePush } from "@/lib/pwa/push";
 import { isIos, isStandalone } from "@/lib/pwa/installPrompt";
 import { fetchPetPreferences, patchPetPreferences } from "@/components/chat/v4AgentApi";
-import { AgentPreferencesSection } from "./AgentPreferencesSection";
 import styles from "./meAgent.module.css";
 
 type PushState = "on" | "off" | "denied" | "unsupported" | "loading";
@@ -253,7 +252,6 @@ export function NotificationSettings() {
         </button>
       </div>
 
-      <AgentPreferencesSection />
     </>
   );
 }

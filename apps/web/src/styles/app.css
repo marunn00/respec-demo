@@ -288,6 +288,15 @@
 .rs-avatar--tile.rs-tone-meal {
   background: var(--meal-soft);
 }
+.rs-avatar--tile.rs-tone-exercise {
+  background: var(--exercise-soft);
+}
+.rs-avatar--tile.rs-tone-book {
+  background: var(--book-soft);
+}
+.rs-avatar--tile.rs-tone-study {
+  background: var(--study-soft);
+}
 .rs-avatar__img {
   width: 118%;
   height: 118%;
@@ -295,6 +304,9 @@
   object-fit: contain;
   transform: translateY(6%);
   pointer-events: none;
+}
+.rs-avatar--tile.rs-avatar--rabbit:not(.rs-avatar--stage1) .rs-avatar__img {
+  transform: translateY(-9%);
 }
 .rs-avatar:not(.rs-avatar--tile) .rs-avatar__img {
   width: 100%;

@@ -21,10 +21,13 @@ import { DeadlineBlock, BriefCard } from "@/components/deadlines/DeadlineBlock";
 import { nearestDeadline } from "@/components/deadlines/deadlineModel";
 import { formatApiError } from "@/lib/apiClient";
 import { HomePanel } from "@/components/home/HomePanel";
+import { PetDock } from "@/components/home/PetDock";
+import { PetRadio } from "@/components/home/PetRadio";
+import { StartTutorial, tutorialPlan, type TutorialGroup } from "@/components/home/StartTutorial";
 import { consumeFirstValue, markFirstValue } from "@/components/home/firstValue";
 import { triggerProactiveGreeting } from "@/lib/apiClient";
 import { categoryColor } from "@/components/home/petColors";
-import { isIos, isStandalone } from "@/lib/pwa/installPrompt";
+import { isEngaged, isIos, isStandalone } from "@/lib/pwa/installPrompt";
 
 const MAX_LOTS = 4;
 const INSTALL_SEEN = "respec.installCardSeen"; // localStorage: times shown (max 2)
@@ -33,7 +36,7 @@ const LAST_VISIT = "respec.lastVisitAt";
 
 function readInstallEligible(): boolean {
   try {
-    if (!isIos() || isStandalone()) return false;
+    if (!isIos() || isStandalone() || !isEngaged()) return false;
     if (window.sessionStorage.getItem(INSTALL_SESSION)) return false;
     return Number(window.localStorage.getItem(INSTALL_SEEN) ?? "0") < 2;
   } catch {
@@ -64,6 +67,7 @@ export default function HomePage() {
   const [installEligible, setInstallEligible] = useState(false);
   const [reunion, setReunion] = useState(false);
   const handledQuery = useRef(false);
+  const [tutorial, setTutorial] = useState<{ petId: number; plan: { general: boolean; group: TutorialGroup | null } } | null>(null);
   const dl = useDeadlines(nickname);
   const nearest = useMemo(() => nearestDeadline(dl.deadlines), [dl.deadlines]);
 
@@ -96,6 +100,9 @@ export default function HomePage() {
         await village.api?.panToPet(welcome, 0.5);
         toast.show(`${josa(pet.name, "이/가")} 이사 왔어요`, "success");
         village.playReaction(welcome, "happy");
+        // the first pet ever gets the general tour; the first pet of each kind gets that kind's tips
+        const plan = tutorialPlan(pet, pets);
+        if (plan) window.setTimeout(() => setTutorial({ petId: welcome, plan }), 1400);
         // first value: the pet greets first, so a `!` appears above it and on the today card
         markFirstValue(welcome);
         if (nickname) {
@@ -113,6 +120,18 @@ export default function HomePage() {
       else toast.show("찾을 수 없는 펫이에요", "error");
     }
   }, [loading, pets, village, sheets, toast, router]);
+
+  // Left the pet picker half-way: pick it back up once per visit instead of leaving an empty village.
+  useEffect(() => {
+    if (loading || !nickname || pets.length > 0) return;
+    try {
+      if (window.sessionStorage.getItem("respec.adoptResumed")) return;
+      window.sessionStorage.setItem("respec.adoptResumed", "1");
+    } catch {
+      return;
+    }
+    router.replace("/adopt");
+  }, [loading, nickname, pets.length, router]);
 
   const baseCard = useMemo(
     () => buildTodayCard({ pets, lifeStates, threads, now, showInstall: installEligible, reunion, deadline: nearest }),
@@ -202,17 +221,27 @@ export default function HomePage() {
     <div className="rs-home">
       <div className="rs-home__hud">
         <HomeHeader now={now} devClock={devClock.overridden} canAdopt={!loading && pets.length > 0 && pets.length < MAX_LOTS} />
-        <div className="rs-home__deadlines">
-          <DeadlineBlock state={dl} limit={3} />
-          <BriefCard state={dl} />
-        </div>
+        {pets.length > 0 ? <PetRadio className="rs-radio--hud" /> : null}
+        {/* phone/tablet HUD: deadlines only when there are some, so an empty week doesn't cover the village (PC panel keeps the full block) */}
+        {dl.deadlines?.length ? (
+          <div className="rs-home__deadlines">
+            <DeadlineBlock state={dl} limit={3} />
+            <BriefCard state={dl} />
+          </div>
+        ) : null}
         <div className="rs-home__spacer" />
-        <div className="rs-home__dock">{todayCard}</div>
+        <div className="rs-home__dock">
+          <PetDock />
+          {todayCard}
+        </div>
       </div>
       <div className="rs-home__panel">
         <HomePanel todayCard={todayCard} deadlines={dl} />
       </div>
       <PushSoftAsk />
+      {tutorial && pets.find((p) => p.id === tutorial.petId) ? (
+        <StartTutorial pet={pets.find((p) => p.id === tutorial.petId)!} plan={tutorial.plan} onDone={() => setTutorial(null)} />
+      ) : null}
     </div>
   );
 }

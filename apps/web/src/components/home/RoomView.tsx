@@ -16,13 +16,14 @@ import {
   type RoomContextBridge,
 } from "@/components/room/roomContextModel";
 import { useLifeState } from "@/hooks/useLifeState";
-import { AgendaList } from "./AgendaList";
-import { DiaryFeed, NeedsBars } from "./LifeWidgets";
-import { activityLine } from "./lifeModel";
+import { NeedsBars } from "./LifeWidgets";
 import { categoryColor, roomName } from "./petColors";
 import { isMealCategory, isSajuCategory, nextPlanLine } from "./homeModel";
 import { recordPanelFor } from "./PetQuickActions";
 import { useVillage } from "./VillageProvider";
+import { useReadingStatus } from "@/components/reading/ReadingCard";
+import { spineColor } from "@/lib/reading/model";
+import { PetRecords } from "./PetRecords";
 
 function moodDots(mood: number): { on: number; label: string } {
   const on = Math.max(1, Math.min(4, Math.round(mood / 25)));
@@ -38,8 +39,8 @@ export function RoomView({ pet }: { pet: PetSummary }) {
   const life = useLifeState(pet.id);
   const [planOpen, setPlanOpen] = useState(false);
   const [contextTick, setContextTick] = useState(0);
+  const reading = useReadingStatus(pet.category === "book" ? pet.id : null);
   const next = nextPlanLine(life, now);
-  const nowDoing = activityLine(life?.activity, now);
   const color = categoryColor(pet.category);
   const mood = moodDots(life?.mood ?? 60);
 
@@ -79,8 +80,15 @@ export function RoomView({ pet }: { pet: PetSummary }) {
   useEffect(() => {
     if (village.decorOn) return;
     const d = draftFromRoom(pet.room);
-    village.api?.setDecorPreview({ themeId: d.themeId, items: d.items.map(({ key, itemId, x, y, rotation }) => ({ key, itemId, x, y, rotation })) });
-  }, [village.api, village.decorOn, pet.room]);
+    const colors = pet.category === "book" ? (reading.today?.shelf ?? []).map(b => spineColor(b.title)) : undefined;
+    village.api?.setDecorPreview({
+      themeId: d.themeId,
+      items: d.items.map(({ key, itemId, x, y, rotation }) => ({
+        key, itemId, x, y, rotation,
+        ...(colors && itemId === "bookshelf_tall" ? { bookColors: colors } : {}),
+      })),
+    });
+  }, [village.api, village.decorOn, pet.room, pet.category, reading.today]);
 
   if (village.decorOn) {
     return <DecorEditor pet={pet} onExit={() => village.setDecorOn(false)} />;
@@ -90,6 +98,10 @@ export function RoomView({ pet }: { pet: PetSummary }) {
     ? { label: "오늘 날씨", icon: "umbrella", run: () => sheets.openWeather() }
     : isMealCategory(pet.category)
     ? { label: "사진 기록", icon: "camera", run: () => sheets.openChat(pet.id, { action: "camera" }) }
+    : pet.category === "book"
+    ? { label: "독서 기록", icon: "book", run: () => sheets.openPanel("book", pet.id) }
+    : pet.category === "exercise"
+    ? { label: "인증하기", icon: "camera", run: () => sheets.openPanel("exercise", pet.id) }
     : isSajuCategory(pet.category)
       ? { label: "오늘 기운", icon: "sparkle", run: () => sheets.openSaju(pet.id, "today") }
       : { label: "할 일", icon: "list", run: () => sheets.openPanel(recordPanelFor(pet), pet.id) };
@@ -114,28 +126,23 @@ export function RoomView({ pet }: { pet: PetSummary }) {
         </div>
       ) : null}
 
+      {/* side panel (tablet/PC): this pet's own records come first (2026-12-10) */}
+      <div className="rs-room__records" data-interactive>
+        <PetRecords pet={pet} reading={reading} />
+      </div>
       <div className="rs-room__bottom" data-interactive>
         <div className={`rs-room__plan ${planOpen ? "is-open" : ""}`}>
           <button type="button" className="rs-room__plan-toggle" onClick={() => setPlanOpen((o) => !o)} aria-expanded={planOpen}>
-            {nowDoing ? (
-              <span className="rs-room__plan-line">
-                <i className="rs-activity__pulse" aria-hidden />
-                {nowDoing.label}
-                {nowDoing.left ? <em> {nowDoing.left}</em> : null}
-              </span>
-            ) : (
-              <span className="rs-room__plan-line">
-                <Icon name="clock" size={15} stroke={2} />
-                {next ? `다음은 ${next}` : `오늘 ${pet.name}의 계획`}
-              </span>
-            )}
+            <span className="rs-room__plan-line">
+              <Icon name="clock" size={15} stroke={2} />
+              {next ? `다음은 ${next}` : `오늘 ${pet.name}의 기록`}
+            </span>
             <Icon name="chevron" size={14} className={`rs-room__plan-chev ${planOpen ? "is-open" : ""}`} />
           </button>
           {planOpen ? (
             <div className="rs-room__plan-body">
               {life?.needs ? <NeedsBars needs={life.needs} /> : null}
-              <DiaryFeed petId={pet.id} petName={pet.name} now={now} max={4} />
-              <AgendaList name={pet.name} state={life} now={now} />
+              <PetRecords pet={pet} reading={reading} />
             </div>
           ) : null}
         </div>

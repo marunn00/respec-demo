@@ -123,6 +123,7 @@ export function roomBackdropColor(
 }
 
 export interface DecorItemInput {
+  bookColors?: string[];
   key: string;
   itemId: string;
   x: number;
@@ -1032,7 +1033,7 @@ export class RoomWorld {
   }
 
   setFurniture(items: DecorItemInput[]): void {
-    const sig = items.map((i) => `${i.key}:${i.itemId}:${i.x},${i.y}:${i.rotation}`).join("|");
+    const sig = items.map((i) => `${i.key}:${i.itemId}:${i.x},${i.y}:${i.rotation}:${i.bookColors?.join(",") ?? "-"}`).join("|");
     if (sig === this.furnitureSig) return;
     this.furnitureSig = sig;
 
@@ -1080,9 +1081,8 @@ export class RoomWorld {
     for (const it of normalized) {
       const { gx, gz, wx, wz, yaw, rotation } = it;
       const attachedProps = propsByTarget.get(it.key);
-      const contextSig = attachedProps
-        ? attachedProps.map((cp) => `${cp.kind}:${cp.surfaceY}`).sort().join(",")
-        : "";
+      const propSig = attachedProps?.map((cp) => `${cp.kind}:${cp.surfaceY}`).sort().join(",") ?? "";
+      const contextSig = it.bookColors ? `${propSig}|books:${it.bookColors.join(",")}` : propSig;
       const prev = prevMap.get(it.key);
       const canReuseGroup =
         prev !== undefined && prev.itemId === it.itemId && prev.contextSig === contextSig;
@@ -1098,7 +1098,7 @@ export class RoomWorld {
           this.furnitureGroup.remove(prev.group);
           this.disposeGroup(prev.group);
         }
-        const built = buildFurnitureMesh(it.itemId, rotation, this.opts.textures, this.worldUniforms);
+        const built = buildFurnitureMesh(it.itemId, rotation, this.opts.textures, this.worldUniforms, it.bookColors);
         if (attachedProps) {
           for (const cp of attachedProps) {
             built.group.add(buildContextPropMesh(cp.kind, cp.surfaceY, this.opts.textures, this.worldUniforms));

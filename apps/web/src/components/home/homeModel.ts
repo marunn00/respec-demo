@@ -57,6 +57,15 @@ export function isWeatherCategory(c: PetCategory | string) {
 export function isMealCategory(c: PetCategory | string) {
   return c === "meal";
 }
+/** 운동 펫 (시바, eunji 프로토타입 이식) */
+export function isExerciseCategory(c: PetCategory | string) {
+  return c === "exercise";
+}
+
+/** 독서 펫 (기획: docs/team/anita909/기획서/독서_펫_기획.md) */
+export function isBookCategory(c: PetCategory | string) {
+  return c === "book";
+}
 
 export function kstHour(now: Date): number {
   return (now.getUTCHours() + 9) % 24;
@@ -363,7 +372,7 @@ export function buildTodayCard(input: {
     if (!at) continue;
     const label = agendaNext ? agendaNext.intent : state.nextEvent ? SLOT_LABEL[state.nextEvent.slot] : "";
     const t = agendaTime(at, now);
-    if (!best || t < best.at) best = { at: t, petId: pet.id, line: `${formatKstTime(at)} ${pet.name}, ${label}` };
+    if (!best || t < best.at) best = { at: t, petId: pet.id, line: `다음 ${formatKstTime(at)} · ${pet.name}, ${label}` };
   }
   if (best) return { kind: "next", petId: best.petId, text: best.line };
   return { kind: "rest", petId: null, text: "오늘은 펫들이 느긋하게 쉬는 날이에요" };

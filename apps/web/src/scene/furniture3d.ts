@@ -295,7 +295,8 @@ export function buildFurnitureMesh(
   itemId: string,
   rotation: number,
   textures: TextureRegistry,
-  uniforms?: WorldUniforms
+  uniforms?: WorldUniforms,
+  bookColors?: string[]
 ): BuiltFurniture {
   const group = new THREE.Group();
   group.userData.itemId = itemId;
@@ -383,6 +384,17 @@ export function buildFurnitureMesh(
       addBox(group, 0.06, 1.32, 0.4, 0.4, 0.66, 0, oakMat());
       for (const sy of [0.06, 0.46, 0.86, 1.28]) {
         addBox(group, 0.82, 0.05, 0.38, 0, sy, 0, oakMat());
+      }
+      // The reading room shows the last 24 shelved books. Other rooms keep the stocked fixture.
+      if (bookColors) {
+        bookColors.slice(-24).forEach((color, i) => {
+          const height = 0.26 + ((i * 7) % 4) * 0.02;
+          const x = -0.31 + (i % 8) * 0.088;
+          const base = 0.085 + Math.floor(i / 8) * 0.4;
+          addBox(group, 0.081, height, 0.26, x, base + height / 2, 0.025, getMat(color, null, color));
+          addBox(group, 0.066, 0.018, 0.008, x, base + height - 0.065, 0.157, getMat("paper", null, "#ffe4ac"));
+        });
+        break;
       }
       const booksMat = makeItemMat("books_row", "#8f6b4e");
       addBox(group, 0.68, 0.3, 0.26, 0, 0.24, 0.01, booksMat);

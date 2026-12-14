@@ -34,6 +34,9 @@ const FORMS: FormStage[] = [1, 2, 3];
 const NO_WEAR: PetWearables = { head: null, face: null, back: null };
 const G = GRID_SIZE;
 
+/** 복셀 모델이 깎인 스프라이트: 1단계 알은 날개 없이 깎는다(날개는 렌더러가 따로 붙임). */
+const carved = (g: PetGenome) => (g.formStage === 1 ? { eggWings: false } : {});
+
 function genome(species: SpeciesId, formStage: FormStage): PetGenome {
   return {
     species,
@@ -57,7 +60,7 @@ describe("voxel pets: buildPetVoxels", () => {
   it.each(ALL)("%s form %i: front orthographic projection reproduces the designer sprite", (species, form) => {
     const g = genome(species, form);
     const model = buildPetVoxels(g, NO_WEAR);
-    const sprite = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, "front"));
+    const sprite = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, "front", carved(g)));
     const proj = projectVoxelModel(model, "front");
     let opaque = 0;
     let diff = 0;
@@ -72,14 +75,14 @@ describe("voxel pets: buildPetVoxels", () => {
   it.each(ALL)("%s form %i: side projection ≤3% px off; back ≤12% inside the front silhouette", (species, form) => {
     const g = genome(species, form);
     const model = buildPetVoxels(g, NO_WEAR);
-    const front = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, "front"));
+    const front = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, "front", carved(g)));
     for (const [view, tol] of [
       ["right", 0.03],
       // the designer's back views move tails relative to the front view (not one rigid
       // shape), so the back is reproduced only approximately
       ["back", 0.12],
     ] as const) {
-      const sprite = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, view));
+      const sprite = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, view, carved(g)));
       const proj = projectVoxelModel(model, view);
       let opaque = 0;
       let diff = 0;
@@ -107,8 +110,8 @@ describe("voxel pets: buildPetVoxels", () => {
         for (let x = 0; x < G; x++) if (!!right[y * G + x] !== !!left[y * G + (G - 1 - x)]) silhouetteDiff++;
       expect(silhouetteDiff).toBe(0);
 
-      const front = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, "front"));
-      const back = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, "back"));
+      const front = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, "front", carved(g)));
+      const back = packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, "back", carved(g)));
       // sprites are centred on column 32: mirror x ↔ 64 − x
       const sym = (s: Uint32Array) => {
         for (let y = 0; y < G; y++) {
@@ -153,8 +156,8 @@ describe("voxel pets: buildPetVoxels", () => {
       const m = buildPetVoxels(g, NO_WEAR);
       const palette = new Set<number>();
       for (const view of ["front", "back", "right"] as const) {
-        for (const c of packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, view))) if (c) palette.add(c);
-        for (const c of packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, view, { blink: true }))) if (c) palette.add(c);
+        for (const c of packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, view, carved(g)))) if (c) palette.add(c);
+        for (const c of packedSprite(composePetFrame(g, NO_WEAR, "idle", 0, view, { ...carved(g), blink: true }))) if (c) palette.add(c);
       }
       for (let i = 0; i < m.faceColors.length; i++) {
         if (m.faceColors[i]) expect(palette.has(m.faceColors[i])).toBe(true);
@@ -165,7 +168,8 @@ describe("voxel pets: buildPetVoxels", () => {
 
   it("returns eye faces on the visible surface and a grounded feet row", () => {
     for (const species of ["panda", "owl", "spirit", "fox"] as SpeciesId[]) {
-      const m = buildPetVoxels(genome(species, 1), NO_WEAR);
+      // 1단계는 눈 없는 알이므로 얼굴이 있는 2단계로 확인
+      const m = buildPetVoxels(genome(species, 2), NO_WEAR);
       const [SX, SY] = m.size;
       expect(m.eyes.length).toBeGreaterThan(0);
       const frontEyes = m.eyes.filter((e) => e.face === FACE_FRONT);

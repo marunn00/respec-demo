@@ -20,6 +20,8 @@ const MEAL_EXTRA_DAILY_CAP = 4;
 export type ProgressSource =
   | "saju"
   | "meal"
+  | "exercise"
+  | "reading"
   | "water"
   | "weather"
   | "chat"
@@ -27,7 +29,8 @@ export type ProgressSource =
   | "activity"
   | "ritual"
   | "gift"
-  | "collectible";
+  | "collectible"
+  | "study";
 
 export function computeBondLevelFromXp(bondXp: number): number {
   return Math.min(MAX_BOND_LEVEL, Math.floor(Math.max(0, bondXp) / BOND_XP_PER_LEVEL) + 1);
@@ -72,6 +75,8 @@ export interface GrantPetProgressResult {
 const SOURCE_LABELS: Record<ProgressSource, string> = {
   saju: "오늘의 기운",
   meal: "식사 기록",
+  exercise: "운동 인증",
+  reading: "독서 인증",
   water: "물 마시기",
   weather: "날씨 확인",
   chat: "대화 교감",
@@ -80,6 +85,7 @@ const SOURCE_LABELS: Record<ProgressSource, string> = {
   ritual: "일과 보너스",
   gift: "선물 발견",
   collectible: "섬 수집",
+  study: "공부 인정",
 };
 
 /**
@@ -237,8 +243,11 @@ function buildNextFormHint(pet: {
   level: number;
   xp: number;
   streak: number;
+  studyLedger?: boolean;
 }, stats: { nightCompletions: number; proofCount: number }): string | null {
   if (pet.formStage >= 3) return null;
+  // Study pets: 이수용's ledger decides the form (일용 → 이룡 → 삼룡), not XP.
+  if (pet.studyLedger) return pet.formStage === 1 ? "돌아온 날과 이룬 목표가 쌓이면 이룡으로 자라요" : "더 많이 돌아오고 마일스톤을 마치면 삼룡으로 자라요";
   const effectiveLevel = Math.max(pet.level, computeLevelFromXp(pet.xp));
   const eligible = checkEvolutionEligible(pet);
   if (eligible.eligible) {
@@ -351,7 +360,7 @@ export async function getPetProgression(userId: number, petId: number): Promise<
     bondXp: pet.bondXp,
     bondToNext: bondToNextLevel(pet.bondXp),
     formStage: pet.formStage,
-    nextFormHint: buildNextFormHint({ formStage: pet.formStage, level, xp: pet.xp, streak: pet.streak }, { nightCompletions, proofCount }),
+    nextFormHint: buildNextFormHint({ formStage: pet.formStage, level, xp: pet.xp, streak: pet.streak, studyLedger: (await prisma.studyProfile.count({ where: { petId } })) > 0 }, { nightCompletions, proofCount }),
     recent: logs.map((l) => ({
       label: formatRecentLabel(l.source, l.reason),
       xp: l.xpDelta,

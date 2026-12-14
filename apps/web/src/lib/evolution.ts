@@ -101,7 +101,15 @@ export function checkEvolutionEligible(pet: {
   formStage: number;
   streak?: number;
   completedTasksCount?: number;
+  /** True once the pet adopted 이수용's study plan (has a StudyProfile). */
+  studyLedger?: boolean;
 }): EvolutionEligibility {
+  // Study pets on 이수용's plan grow only from the study ledger (돌아온 횟수 + 이룬 목표,
+  // src/lib/study/rules.ts computeStage): no level/streak evolution for them. Goal-track study pets
+  // without a study plan keep the usual evolution.
+  if (pet.studyLedger) {
+    return { eligible: false, reason: "study_ledger_stage" };
+  }
   const effectiveLevel = Math.max(pet.level, computeLevelFromXp(pet.xp));
 
   if (pet.formStage >= 3) {
@@ -354,6 +362,7 @@ export async function getPetEvolutionStatus(
     formStage: pet.formStage,
     streak: pet.streak,
     completedTasksCount,
+    studyLedger: (await prisma.studyProfile.count({ where: { petId } })) > 0,
   });
 
   return {
@@ -419,6 +428,7 @@ export async function applyPetEvolution(
       formStage: pet.formStage,
       streak: pet.streak,
       completedTasksCount: doneTasks.length,
+      studyLedger: (await tx.studyProfile.count({ where: { petId } })) > 0,
     });
 
     if (!eligibility.eligible || !eligibility.nextStage) {

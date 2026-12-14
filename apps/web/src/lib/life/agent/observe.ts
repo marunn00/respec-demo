@@ -5,7 +5,9 @@
  */
 import type { AgendaStatus, PetPreferencesDto, RoutineSlot } from "../../contracts";
 import { prisma } from "../../db";
+import { dailyPlan } from "../../reading/model";
 import { ageFromBirthYear, isMealMinor, mealTargets, type MealMode, type MealSex } from "../../meal/targets";
+import { exerciseNudgeFacts } from "../../exercise/service";
 import { computeDailyFortune, computeFourPillars } from "../../saju";
 import { kstDateKey, kstHHMM, kstInstant, kstTime, shiftKstDate } from "../clock";
 import { routineSlotAt } from "../routine";
@@ -29,6 +31,7 @@ import { getSeasonNow } from "../../calendar/solarTerms";
 import { countLitLamps } from "../../rituals";
 import type { SeasonDto } from "../../contracts";
 import type { DeadlineFact } from "../../deadlines/schedule";
+import { studyFacts } from "../../study/service";
 
 export interface AgendaItem {
   at: string; // "HH:MM" KST
@@ -50,6 +53,16 @@ export interface MealFacts {
   waterGoalMl: number;
   waterPct: number;
   riskAlert: boolean;
+}
+
+/** Book pets: today's reading plan and the owner's reminder setting. */
+export interface ReadingFacts {
+  title: string;
+  reminderOn: boolean;
+  reminderTime: string;
+  fromPage: number;
+  toPage: number;
+  doneToday: boolean;
 }
 
 export interface SajuFacts {
@@ -84,7 +97,10 @@ export interface Observation {
   lastContactAt: string | null;
   lastAction: LastAction | null;
   meal: MealFacts | null;
+  /** 운동 펫 (eunji 프로토타입): 저녁 넛지가 필요할 때만 채워짐 — 18시 이후, 이번 주 미달, 7일 미만 공백. */
+  exercise?: { goal: string; week: { done: number; target: number }; planB: string } | null;
   saju: SajuFacts | null;
+  reading?: ReadingFacts | null;
   memories: { key: string; content: string }[];
   /** Notes the pet wrote about yesterday at its sleep slot (feed today's agenda). */
   reflections: string[];
@@ -108,6 +124,16 @@ export interface Observation {
   /** Owner-wide morning brief facts (tasks due today/tomorrow, confirmed meetings). */
   brief?: { dueCount: number; meetingCount: number; sentToday: boolean };
   onDesktop?: boolean;
+  /** Study pets only (이수용's ledger): idle planned study days and today's state. */
+  study?: { idleStudyDays: number; reviewConcept: string | null; todayStatus: string | null } | null;
+}
+
+async function readingFacts(petId: number, date: string): Promise<ReadingFacts | null> {
+  const book = await prisma.readingBook.findFirst({ where: { petId, finishedAt: null }, orderBy: { id: "desc" } });
+  if (!book) return null;
+  const doneToday = (await prisma.readingLog.count({ where: { petId, bookId: book.id, date, verdict: { not: "retry" } } })) > 0;
+  const plan = dailyPlan(book, date);
+  return { title: book.title, reminderOn: book.reminderOn, reminderTime: book.reminderTime, fromPage: plan.fromPage, toPage: plan.toPage, doneToday };
 }
 
 export function parseAgendaItems(raw: string | null | undefined): AgendaItem[] {
@@ -307,10 +333,12 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     lastContactAt: state.lastContactAt?.toISOString() ?? null,
     lastAction: parseLastAction(state.lastActionJson),
     meal,
+    exercise: pet.category === "exercise" ? await exerciseNudgeFacts(petId, at) : null,
     saju: isSaju
       ? { readingToday: readingsToday > 0, fortune: sajuFortune(pet.user, date) }
       : null,
     weather: pet.category === "weather" ? await weatherFacts(pet.user) : null,
+    reading: pet.category === "book" ? await readingFacts(petId, date) : null,
     memories: memories.slice(0, 5),
     reflections,
     todayMemories,
@@ -334,6 +362,7 @@ export async function observe(petId: number, at: Date): Promise<Observation | nu
     deadlines,
     brief: { dueCount: dueSoon, meetingCount: meetingsSoon, sentToday: briefSent > 0 },
     onDesktop: pet.isOnDesktop,
+    study: pet.category === "study" ? await studyFacts(petId) : null,
   };
   obs.triggers = collectTriggers(obs);
   return obs;

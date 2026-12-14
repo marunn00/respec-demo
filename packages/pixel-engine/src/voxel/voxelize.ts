@@ -306,11 +306,13 @@ export function buildPetVoxels(
     return packRgba(o[0], o[1], o[2], 255);
   })();
 
-  const front = toSprite(composePetFrame(genome, wearables, state, frame, "front"));
-  const back = toSprite(composePetFrame(genome, wearables, state, frame, "back"));
-  const side = toSprite(composePetFrame(genome, wearables, state, frame, "right"));
-  const frontBlink = toSprite(composePetFrame(genome, wearables, state, frame, "front", { blink: true }));
-  const sideBlink = toSprite(composePetFrame(genome, wearables, state, frame, "right", { blink: true }));
+  // 1단계 알: 얇은 날개는 깎으면 두꺼운 판이 되므로 몸통만 깎고, 날개는 렌더러가 따로 붙인다(eggWingLayout)
+  const egg = genome.formStage === 1 ? { eggWings: false } : {};
+  const front = toSprite(composePetFrame(genome, wearables, state, frame, "front", egg));
+  const back = toSprite(composePetFrame(genome, wearables, state, frame, "back", egg));
+  const side = toSprite(composePetFrame(genome, wearables, state, frame, "right", egg));
+  const frontBlink = toSprite(composePetFrame(genome, wearables, state, frame, "front", { ...egg, blink: true }));
+  const sideBlink = toSprite(composePetFrame(genome, wearables, state, frame, "right", { ...egg, blink: true }));
   const frontAlt = stripSilhouetteInk(front, ink);
   const backAlt = stripSilhouetteInk(back, ink);
   const sideAlt = stripSilhouetteInk(side, ink);

@@ -833,3 +833,10 @@
 .cardOut { opacity: 1; }
 .infoPill, .pickBanner { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
+
+/* the tab rail is hidden while decorating (focus mode), so the top bar can start at the edge */
+@media (min-width: 1024px) {
+  :global(html[data-studio]) .topBar {
+    margin-left: 16px;
+  }
+}

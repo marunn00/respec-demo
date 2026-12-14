@@ -12,6 +12,9 @@ import { PetQuickActions } from "@/components/home/PetQuickActions";
 import { GrowthSheet } from "@/components/growth/GrowthSheet";
 import { GoalSheet } from "@/components/growth/GoalSheet";
 import { MealSheet } from "@/components/meal/MealSheet";
+import { ExerciseSheet } from "@/components/exercise/ExerciseSheet";
+import { StudySheet } from "@/components/study/StudySheet";
+import { ReadingSheet } from "@/components/reading/ReadingSheet";
 import { ShopSheet } from "@/components/room/ShopSheet";
 import type { ShopCategoryKey } from "@/lib/decor/types";
 import { useGame } from "@/components/game/GameProvider";
@@ -404,6 +407,19 @@ export function SheetsHost({ children }: { children: React.ReactNode }) {
         draft={panel.draft}
         onClose={close}
       />
+
+      <ExerciseSheet
+        open={active === "panel" && panel.kind === "exercise"}
+        petId={panel.petId}
+        onClose={close}
+      />
+
+      <StudySheet
+        open={active === "panel" && panel.kind === "study"}
+        petId={panel.petId}
+        onClose={close}
+      />
+      <ReadingSheet open={active === "panel" && panel.kind === "book"} petId={panel.petId} onClose={close} />
 
       <GrowthSheet
         open={active === "panel" && panel.kind === "evolution"}

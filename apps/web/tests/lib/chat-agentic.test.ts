@@ -60,7 +60,7 @@ describe("dynamic deadline suggestions", () => {
     const weather = await setup("weather");
     expect(labels(await buildDeadlineSuggestions({ userId: weather.user.id, petId: weather.pet.id, category: "weather", lastUserMessage: "시험", at: AT }))).toEqual(["내일은?", "뭐 입을까?", "미세먼지는?"]);
     const meal = await setup("meal");
-    expect(labels(await buildDeadlineSuggestions({ userId: meal.user.id, petId: meal.pet.id, category: "meal", at: AT }))).toEqual(["오늘 뭐 먹을까?", "오늘 기록 보기"]);
+    expect(labels(await buildDeadlineSuggestions({ userId: meal.user.id, petId: meal.pet.id, category: "meal", at: AT }))).toEqual(["가볍게 먹고 싶어", "오늘 기록 보기"]);
     await prisma.task.create({ data: { petId: weather.pet.id, title: "과제", dueDate: kst("2026-12-08", "20:00") } });
     const urgent = labels(await buildDeadlineSuggestions({ userId: weather.user.id, petId: weather.pet.id, category: "weather", at: AT }));
     expect(urgent[0]).toBe("가장 급한 마감 순서 잡자");
@@ -105,7 +105,7 @@ describe("chat photo endpoint", () => {
     expect(res.status).toBe(200);
     expect(body.visionUsed).toBe(false);
     expect(body.draftsCreated).toBeGreaterThan(0);
-    expect(body.reply).toContain("/connect");
+    expect(body.reply).toContain("일정 연결");
     expect(await prisma.ingestionDraft.count({ where: { userId: user.id, status: "pending" } })).toBe(body.draftsCreated);
     expect(Array.isArray(body.suggestions)).toBe(true);
   });

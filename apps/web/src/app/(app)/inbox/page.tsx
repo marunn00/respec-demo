@@ -12,10 +12,10 @@ import { useMedia, WIDE_INBOX_QUERY } from "@/hooks/useMedia";
 let savedScroll = 0; // UX §5.2: keep the list position for the session
 
 export default function InboxPage() {
-  const { threads } = useSession();
+  const { threads, pets } = useSession();
   const wide = useMedia(WIDE_INBOX_QUERY);
   const scroller = useRef<HTMLDivElement | null>(null);
-  const first = sortThreads(threads).find((t) => t.lastMessage)?.petId ?? null;
+  const first = sortThreads(threads).find((t) => t.lastMessage)?.petId ?? pets[0]?.id ?? null;
 
   useEffect(() => {
     const el = scroller.current;

@@ -6,7 +6,9 @@ import {
   trimRamp,
   type ShadeRamp,
 } from "./primitives";
+import { drawEggLayers } from "./eggSprites";
 import type { FacingView, FormStage, SpeciesId } from "./types";
+import { RABBIT_PALETTE, RABBIT_SPRITES, type RabbitPose } from "./rabbitRaster";
 
 /*
  * re:spec pet sprites — v4 "2-head chibi"
@@ -42,6 +44,10 @@ export interface DirectionalAnchors {
   hovering?: boolean;
   /** species drew its own face; the shared face pass in parts.ts is skipped */
   customFace?: boolean;
+  /** 성장 1단계 알 (얼굴·꼬리·날개 특성·얼굴 착용 아이템을 그리지 않음) */
+  egg?: boolean;
+  /** finished raster sprite (outline included): the compositor skips outlines and body traits */
+  raster?: boolean;
 }
 
 export interface FrameMotion {
@@ -1241,14 +1247,71 @@ function drawShiba(ctx: DrawCtx): DirectionalAnchors {
   }, facePalette(ctx));
 }
 
+// 15. RABBIT (독서 토끼): raster sprite from the team's reading-pet design doc, not procedural.
+const RABBIT_RGBA: Record<string, Rgba> = Object.fromEntries(
+  Object.entries(RABBIT_PALETTE).map(([k, h]) => [k, [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 255] as Rgba])
+);
+
+export function rabbitPose(view: FacingView, formStage: FormStage, motion: FrameMotion): RabbitPose {
+  if (view === "back") return "back";
+  if (view === "side") return "side";
+  if (motion.eyeMode === "rest") return "sleep";
+  if (motion.eyeMode === "happy" || motion.extraSparkle > 0) return "happy";
+  if (motion.mouthMode === "open") return "talk";
+  return formStage === 1 ? "form1" : formStage === 3 ? "form3" : "form2";
+}
+
+function drawRabbit(ctx: DrawCtx): DirectionalAnchors {
+  const pose = rabbitPose(ctx.view, ctx.formStage, ctx.motion);
+  const rows = RABBIT_SPRITES[pose];
+  const h = rows.length;
+  const w = rows[0].length;
+  const footY = 58 + ctx.motion.bodyDy;
+  const x0 = Math.round(32 - w / 2 + ctx.motion.bodyDx);
+  const y0 = Math.round(footY - h + 1);
+  for (let y = 0; y < h; y++) {
+    const row = rows[y];
+    for (let x = 0; x < w; x++) {
+      const c = row[x];
+      if (c !== ".") ctx.torso.setPixel(x0 + x, y0 + y, RABBIT_RGBA[c]);
+    }
+  }
+  // Face sits about 60% down the sprite (below the long ears); anchors place wearables.
+  const headX = 32 + ctx.motion.bodyDx;
+  const eyeY = y0 + Math.round(h * 0.6);
+  return {
+    headX,
+    headTopY: y0 + Math.round(h * 0.38),
+    eyeY,
+    leftEyeX: headX - 4,
+    rightEyeX: headX + 4,
+    sideEyeX: headX + 3,
+    sideEyeY: eyeY,
+    mouthX: headX,
+    mouthY: eyeY + 3,
+    cheekY: eyeY + 2,
+    shoulderY: eyeY + 6,
+    backX: headX,
+    backY: eyeY + 10,
+    tailX: headX - 8,
+    tailY: footY - 4,
+    customFace: true,
+    raster: true,
+  };
+}
+
 export function drawSpeciesLayers(
   species: SpeciesId,
   formStage: FormStage,
   view: FacingView,
   palette: PetPalette,
   motion: FrameMotion,
-  q: 0 | 1 = 0
+  q: 0 | 1 = 0,
+  /** 1단계 알의 날개를 그릴지 (3D 복셀 몸통을 깎을 때만 false) */
+  eggWings = true
 ): SpeciesLayers {
+  // 성장 1단계(Form I)는 작은 천사 날개가 달린 알
+  if (formStage === 1) return drawEggLayers(species, view, palette, motion, q === 1 && DIAGONAL_SPECIES.includes(species), eggWings);
   const behindBody = new PixelGrid();
   const torso = new PixelGrid();
   const head = new PixelGrid();
@@ -1269,6 +1332,7 @@ export function drawSpeciesLayers(
     owl: drawOwl,
     dragon: drawDragon,
     shiba: drawShiba,
+    rabbit: drawRabbit,
   };
   const anchors = draw[species](ctx);
   return { behindBody, torso, head, frontOver, anchors };

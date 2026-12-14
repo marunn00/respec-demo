@@ -435,3 +435,35 @@
   line-height: 1.4;
   word-break: keep-all;
 }
+
+/* audit: name the lamp row ("오늘 일과") and give the bar a comfortable 34px height */
+.ritualBar {
+  min-height: 34px;
+}
+.ritualBarTitle {
+  flex: none;
+  padding-right: 6px;
+  margin-right: 2px;
+  border-right: 1px solid var(--line-2);
+  color: var(--ink);
+  font-size: var(--fs-11, 0.6875rem);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.miniIconBtn {
+  width: 30px;
+  height: 30px;
+  text-decoration: none;
+}
+.seasonPill {
+  min-height: 30px;
+}
+.seasonPill::after {
+  content: "";
+  position: absolute;
+  inset: -7px -3px;
+}
+.barLamp span,
+.ritualBarLamps {
+  white-space: nowrap;
+}

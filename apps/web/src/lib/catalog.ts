@@ -576,7 +576,24 @@ export const STARTER_ROOM_BY_CATEGORY: Record<PetCategory, StarterRoomConfig> = 
       { itemId: "books_stack", x: 3, y: 1, rotation: 0 },
     ],
   },
+  // Reading pet: a quiet study nook with the pet's own bookshelf (완독한 책이 한 권씩 꽂힌다).
+  book: {
+    themeId: "theme_study",
+    furniture: [
+      { itemId: "bookshelf_tall", x: 1, y: 1, rotation: 0 },
+      { itemId: "lamp_desk", x: 3, y: 1, rotation: 0 },
+      { itemId: "rug_woven", x: 3, y: 4, rotation: 0 },
+    ],
+  },
   diet: {
+    themeId: "theme_gym",
+    furniture: [
+      { itemId: "yoga_mat", x: 3, y: 3, rotation: 0 },
+      { itemId: "dumbbell_rack", x: 1, y: 1, rotation: 0 },
+    ],
+  },
+  // 운동 펫(시바, eunji): 홈트 스튜디오 + 매트·덤벨
+  exercise: {
     themeId: "theme_gym",
     furniture: [
       { itemId: "yoga_mat", x: 3, y: 3, rotation: 0 },
@@ -789,6 +806,7 @@ export const SPECIES_CATALOG: { id: SpeciesId; label: string }[] = [
   { id: "owl", label: "부엉이" },
   { id: "dragon", label: "드래곤" },
   { id: "shiba", label: "시바" },
+  { id: "rabbit", label: "토끼" },
 ];
 
 export const SPECIES_IDS: readonly SpeciesId[] = SPECIES_CATALOG.map((s) => s.id);

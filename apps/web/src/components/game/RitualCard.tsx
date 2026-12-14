@@ -3,17 +3,19 @@
 import React from "react";
 import type { RitualLampId } from "@/lib/contracts";
 import { Icon } from "@/components/shell/Icon";
-import { useSession } from "@/components/shell/AppSession";
+import { useSession, useVillageName } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { isMealCategory, isSajuCategory } from "@/components/home/homeModel";
 import { useGame } from "./GameProvider";
+import { lampsForPets } from "./gameModel";
 import s from "./game.module.css";
 
 const DAY_LABELS = ["월", "화", "수", "목", "금", "토", "일"];
 
 /** Full 3-lamp ritual card (desktop HomePanel & TodaySheet): calm lantern UI, zero guilt copy. */
 export function RitualCard({ compact = false }: { compact?: boolean }) {
-  const { ritual, unclaimedGifts, clash, busy, claimWeekly, openCollection, openGift, openClash } = useGame();
+  const village = useVillageName();
+  const { ritual, unclaimedGifts, busy, claimWeekly, openGift } = useGame();
   const { pets } = useSession();
   const sheets = useSheets();
   if (!ritual) return null;
@@ -40,36 +42,16 @@ export function RitualCard({ compact = false }: { compact?: boolean }) {
   return (
     <section
       className={`${s.ritualCard} ${compact ? s.ritualCardCompact : ""}`}
-      aria-label="별숲 일과"
+      aria-label={`${village} 일과`}
       data-interactive
     >
       <div className={s.ritualHead}>
         <div className={s.ritualTitleRow}>
-          <h2 className={s.ritualTitle}>별숲 일과</h2>
+          <h2 className={s.ritualTitle}>{village} 일과</h2>
           <span className={s.warmthBadge}>
             <Icon name="flame" size={13} stroke={2.1} />
             온기 {ritual.warmth}일{ritual.shields > 0 ? `, 이불 ${ritual.shields}` : ""}
           </span>
-        </div>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-          {clash ? (
-            <button
-              type="button"
-              className="rs-text-btn"
-              onClick={() => openClash()}
-              style={{ fontSize: "var(--fs-13)", fontWeight: 700, padding: "0 4px", minHeight: "44px" }}
-            >
-              {clash.alreadyPlayed ? "한판 결과" : "오늘의 한판"}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="rs-text-btn"
-            onClick={() => openCollection("all")}
-            style={{ fontSize: "var(--fs-13)", fontWeight: 700, padding: "0 4px" }}
-          >
-            별숲 도감
-          </button>
         </div>
       </div>
 
@@ -78,7 +60,7 @@ export function RitualCard({ compact = false }: { compact?: boolean }) {
       ) : null}
 
       <div className={s.lampGrid}>
-        {ritual.lamps.map((lamp) => (
+        {lampsForPets(ritual.lamps, pets.map((p) => p.category)).map((lamp) => (
           <button
             key={lamp.id}
             type="button"

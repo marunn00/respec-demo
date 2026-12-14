@@ -10,7 +10,7 @@ import { Icon } from "@/components/shell/Icon";
 import { haptic } from "@/components/shell/haptics";
 import { StepFrame } from "./StepFrame";
 import { speciesCopy } from "./speciesCopy";
-import type { AdoptType } from "./onboardingMachine";
+import { categoryForAdopt, type AdoptType } from "./onboardingMachine";
 
 const TURN: FacingDirection[] = ["front", "right", "back", "left"];
 const ITEM_W = 136;
@@ -29,8 +29,9 @@ export function SpeciesCarousel({
   progressIndex?: number;
   progress?: { index: number; total: number };
 }) {
-  const list = speciesForCategory(type);
-  const recommended = new Set(RECOMMENDED_SPECIES[type] ?? []);
+  const category = categoryForAdopt(type);
+  const list = speciesForCategory(category);
+  const recommended = new Set(RECOMMENDED_SPECIES[category] ?? []);
   const scroller = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(0);
   const [turn, setTurn] = useState(0);
@@ -144,9 +145,24 @@ export function SpeciesCarousel({
         <strong className="rs-pixel">{copy.label}</strong>
         <span>“{copy.line}”</span>
       </div>
-      <div className="rs-carousel__dots" aria-hidden>
+      {/* every kind at a glance: tap one to bring it to the stage above (2026-12-10 feedback) */}
+      <div className="rs-species-grid" role="radiogroup" aria-label="모든 친구 한눈에 보기">
         {list.map((id, i) => (
-          <i key={id} className={`${i === index ? "is-on" : ""} ${recommended.has(id) ? "is-rec" : ""}`} />
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={i === index}
+            className={`rs-species-grid__item ${i === index ? "is-on" : ""}`}
+            onClick={() => {
+              haptic("tap");
+              go(i);
+            }}
+          >
+            <PetAvatar species={id} category={type} size={52} tile={false} />
+            <span>{speciesCopy(id).label}</span>
+            {recommended.has(id) ? <i className="rs-species-grid__rec" aria-label="추천" /> : null}
+          </button>
         ))}
       </div>
     </StepFrame>

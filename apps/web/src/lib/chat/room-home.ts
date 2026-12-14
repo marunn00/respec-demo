@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
-import type { ChatComponentDto, ChatRoomHomeDto, ChatSurfaceDto } from "../contracts";
+import type { ChatActionDto, ChatComponentDto, ChatRoomHomeDto, ChatSurfaceDto } from "../contracts";
 import { prisma } from "../db";
 import { ApiError } from "../users";
 import { now, kstDateKey, shiftKstDate } from "../life/clock";
 import { sajuSurfaceGuidance } from "../life/sajuVoice";
 import { guessSlot, getMealTargetsFor, type MealProfileSummary } from "../meal/service";
 import { ageFromBirthYear, isMealMinor } from "../meal/targets";
+import { getExerciseToday } from "../exercise/service";
 import { makeSurface, sajuSurface } from "./surfaces";
 import { sajuForUser, weatherFactsFor } from "./surfaces/reply";
 import { airSurface, mealSlots, quickMealSurface, roomWeatherSurface, weekSurface } from "./surfaces/room";
 import { surfaceDate } from "./surfaces/format";
+import { dailyPlan } from "../reading/model";
+import { studyFacts } from "../study/service";
 import { cityChoiceSurface, compatibilitySurface, dateChoiceSurface, worrySurface } from "./surfaces/tools";
 
 export function homeSurfaceId(petId: number, toolId: string) { return `home:${petId}:${toolId}:${randomUUID()}`; }
@@ -57,6 +60,37 @@ export async function getChatRoomHome(userId: number, petId: number, at = now())
       tool("meal_water", "+1 물", "water", makeSurface(waterId, "meal", [{ id: "save", type: "Button", label: "한 잔 기록", action: { name: "log_water" }, variant: "primary" }])),
       tool("meal_suggest", "뭐 먹지", "star", makeSurface(suggestId, "meal", [{ id: "ask", type: "Button", label: "메뉴 추천", variant: "primary", action: { name: "send_message", context: { text: "오늘 뭐 먹을까?" } } }])),
     ];
+  } else if (pet.category === "exercise") {
+    // 운동 펫 (eunji 프로토타입): 이번 주 7칸 + 횟수 · 연속 주. 하루는 버튼 하나(인증하기)라 도구도 적게.
+    // 오늘 기록 줄(ensureDay)과 2주 제안 줄은 생길 수 있지만, 메시지·보상은 만들지 않는다.
+    const home = await getExerciseToday(userId, petId, at);
+    const parts: ChatComponentDto[] = [{ id: "title", type: "Text", style: "title", text: "이번 주 운동" }];
+    if (home.needsSetup) {
+      parts.push({ id: "setup_hint", type: "Text", style: "caption", text: "같이 할 운동을 정해 주세요. 탭 세 번이면 돼요." });
+      parts.push({ id: "setup", type: "Button", label: "운동 정하기", variant: "primary", action: { name: "open_sheet", context: { sheet: "exercise", petId } } });
+    } else {
+      const ws = home.calendar.slice(7);
+      parts.push({
+        id: "week",
+        type: "Slots",
+        layout: "strip",
+        items: ws.map((c, i) => ({
+          label: ["월", "화", "수", "목", "금", "토", "일"][i],
+          caption: c.state === "main" ? "메인" : c.state === "planB" ? "B" : c.state === "sick" ? "쉼" : String(Number(c.date.slice(8))),
+          state: c.state === "main" || c.state === "planB" ? "done" : c.today ? "now" : "empty",
+        })),
+      });
+      parts.push({ id: "count", type: "Stat", label: "이번 주", value: `${home.week.done} / ${home.week.target}번` });
+      if (home.streakWeeks) parts.push({ id: "streak", type: "Stat", label: "연속", value: `${home.streakWeeks}주` });
+      parts.push({ id: "goal", type: "Text", style: "caption", text: home.status === "planB" ? `오늘은 가볍게: ${home.today.planB}` : `오늘 목표: ${home.profile.goal}` });
+    }
+    board = makeSurface(id("board"), "neutral", parts);
+    tools = [
+      { id: "exercise_certify", label: "인증하기", icon: "camera", surface: null, action: { name: "open_sheet", context: { sheet: "exercise", petId } } },
+      tool("exercise_planb", "플랜 B", "zap", makeSurface(id("exercise_planb"), "neutral", [{ id: "ask", type: "Button", label: "오늘은 3분만", variant: "primary", action: { name: "send_message", context: { text: "오늘은 바빠서 가볍게 할래" } } }])),
+      tool("exercise_sick", "아파서 쉬기", "heart", makeSurface(id("exercise_sick"), "neutral", [{ id: "rest", type: "Button", label: "오늘은 쉴게", variant: "primary", action: { name: "send_message", context: { text: "몸이 아파서 오늘은 쉴래" } } }])),
+      { id: "exercise_plan", label: "플랜", icon: "calendar", surface: null, action: { name: "open_sheet", context: { sheet: "exercise", petId } } },
+    ];
   } else if (pet.category === "weather") {
     const facts = await weatherFactsFor(pet.user);
     board = roomWeatherSurface(id("board"), facts, at);
@@ -78,6 +112,42 @@ export async function getChatRoomHome(userId: number, petId: number, at = now())
       tool("saju_worry", "고민", "sparkle", worrySurface(id("saju_worry"))),
       tool("saju_week", "이번 주", "records", weekSurface(id("saju_week"), saju, at)),
     ];
+  } else if (pet.category === "book") {
+    const book = await prisma.readingBook.findFirst({ where: { petId, shelvedAt: null }, orderBy: [{ finishedAt: "asc" }, { id: "desc" }] });
+    const action: ChatActionDto = { name: "open_sheet", context: { sheet: "book", petId } };
+    const label = !book ? "서재 열기" : book.finishedAt ? "책장에 꽂기" : "독서 기록";
+    const parts: ChatComponentDto[] = [{ id: "title", type: "Text", style: "title", text: book?.title ?? "함께 읽을 책 고르기" }];
+    if (book && !book.finishedAt) {
+      const plan = dailyPlan(book, date);
+      const read = await prisma.readingLog.count({ where: { petId, bookId: book.id, date } });
+      parts.push({ id: "pages", type: "Stat", label: read ? "오늘 읽은 곳" : "오늘 분량", value: read ? `${book.currentPage}쪽까지` : `${plan.fromPage}~${plan.toPage}쪽` });
+    } else {
+      parts.push({ id: "hint", type: "Text", style: "caption", text: book ? "마지막 쪽까지 읽었어! 우리 책장에 꽂아 볼까?" : "책 제목과 쪽수를 알려 주면 하루 분량을 정해 줄게." });
+    }
+    parts.push({ id: "open", type: "Button", label, variant: "primary", action });
+    board = makeSurface(id("board"), "neutral", parts);
+    tools = [{ id: "reading_today", label, icon: "book", surface: null, action }];
+  } else if (pet.category === "study") {
+    // 이수용's study pet: the board only reads the plan; today's task is created when the sheet opens.
+    const facts = await studyFacts(petId);
+    const open = (mode?: string): ChatActionDto => ({ name: "open_sheet", context: { sheet: "study", petId, ...(mode ? { mode } : {}) } });
+    const parts: ChatComponentDto[] = [{ id: "title", type: "Text", style: "title", text: facts ? `오늘의 ${facts.subject}` : "공부 계획 만들기" }];
+    if (!facts) {
+      parts.push({ id: "need", type: "Text", style: "caption", text: "과목과 하루 시간을 정하면 오늘 분량을 같이 정해요." });
+      parts.push({ id: "setup", type: "Button", label: "계획 세우기", variant: "primary", action: open("setup") });
+    } else {
+      if (facts.todayText) parts.push({ id: "today", type: "Stat", label: facts.todayStatus === "recognized" ? "오늘 분량 · 인정됨" : "오늘 분량", value: facts.todayText });
+      if (facts.idleStudyDays >= 2) parts.push({ id: "return", type: "Text", style: "emphasis", text: "복귀 퀘스트: 10분만 같이 해요." });
+      if (facts.reviewConcept) parts.push({ id: "review", type: "Text", style: "caption", text: `다시 볼 곳 · ${facts.reviewConcept}` });
+      parts.push({ id: "open", type: "Button", label: "공부 열기", variant: "primary", action: open() });
+    }
+    board = makeSurface(id("board"), "neutral", parts);
+    tools = facts ? [
+      { id: "study_today", label: "오늘 분량", icon: "book", surface: null, action: open() },
+      { id: "study_ten", label: "10분 모드", icon: "hourglass", surface: null, action: open("ten") },
+      tool("study_teach", "설명하기", "lightbulb", makeSurface(id("study_teach"), "neutral", [{ id: "ask", type: "Button", label: "배운 걸 설명해 볼게", variant: "primary", action: { name: "send_message", context: { text: "오늘 배운 거 설명해 볼게" } } }])),
+      ...(facts.reviewConcept ? [tool("study_review", "다시 볼 곳", "notes", makeSurface(id("study_review"), "neutral", [{ id: "ask", type: "Button", label: `${facts.reviewConcept} 다시 보기`, variant: "primary", action: { name: "send_message", context: { text: `${facts.reviewConcept} 다시 설명해 줘` } } }]))] : []),
+    ] : [{ id: "study_today", label: "계획 세우기", icon: "book", surface: null, action: open("setup") }];
   } else {
     board = makeSurface(id("board"), "neutral", [{ id: "title", type: "Text", style: "title", text: "오늘도 같이해요" }]); tools = [];
   }

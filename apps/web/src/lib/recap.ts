@@ -178,6 +178,7 @@ function withGwa(word: string): string {
 function buildPetSummaryLine(
   pet: { id: number; name: string; category: string },
   counts: {
+    pages: number;
     meals: number;
     water: number;
     readings: number;
@@ -190,6 +191,9 @@ function buildPetSummaryLine(
   const petSubj = subj(pet.name);
   const petWith = withGwa(pet.name);
 
+  if (pet.category === "book") {
+    return counts.pages ? `${petWith} 이번 주에 ${counts.pages}쪽을 읽었어요.` : `${petWith} 같이 읽을 책을 골라 볼까요?`;
+  }
   if (pet.category === "saju" || pet.category === "compat" || pet.category === "love") {
     if (counts.readings > 0) {
       return `이번 주에 ${petWith} 오늘의 기운을 ${counts.readings}번 봤어요.`;
@@ -238,10 +242,16 @@ function buildNextWeekSuggestion(params: {
   missedCommitments: number;
   clashPlays: number;
   collectiblesFound: number;
+  /** categories of the user's pets: suggestions only point at things those pets do (2026-12-10) */
+  categories?: string[];
 }): { suggestion: string; suggestionKey: WeeklyRecapDto["suggestionKey"] } {
+  const cats = params.categories ?? ["saju", "meal", "weather"];
+  const hasSaju = cats.some((c) => ["saju", "compat", "love"].includes(c));
+  const hasWeather = cats.includes("weather");
+  const hasMeal = cats.some((c) => c === "meal" || c === "diet");
   const lamps: Array<{ key: "energy" | "meal" | "talk"; days: number }> = [
-    { key: "energy", days: params.energyDays },
-    { key: "meal", days: params.mealDays },
+    ...(hasSaju || hasWeather ? [{ key: "energy" as const, days: params.energyDays }] : []),
+    ...(hasMeal ? [{ key: "meal" as const, days: params.mealDays }] : []),
     { key: "talk", days: params.talkDays },
   ];
   const minLamp = lamps.reduce((best, cur) => (cur.days < best.days ? cur : best), lamps[0]);
@@ -261,7 +271,7 @@ function buildNextWeekSuggestion(params: {
     }
     return {
       suggestionKey: "energy",
-      suggestion: "기운 등불이 가장 적게 켜졌어요. 다음 주엔 아침에 오늘 기운이나 날씨를 확인해 보세요.",
+      suggestion: `기운 등불이 가장 적게 켜졌어요. 다음 주엔 아침에 ${hasSaju && hasWeather ? "오늘 기운이나 날씨를" : hasSaju ? "오늘 기운을" : "오늘 날씨를"} 확인해 보세요.`,
     };
   }
 
@@ -275,7 +285,7 @@ function buildNextWeekSuggestion(params: {
   if (params.clashPlays === 0) {
     return {
       suggestionKey: "clash",
-      suggestion: "이번 주엔 별숲 한판을 안 했어요. 광장 게시판에서 한 판 해 보세요.",
+      suggestion: "이번 주엔 오늘의 한판을 안 했어요. 마을 메뉴나 광장 게시판에서 한 판 해 보세요.",
     };
   }
 
@@ -288,7 +298,7 @@ function buildNextWeekSuggestion(params: {
 
   return {
     suggestionKey: "keep_going",
-    suggestion: "세 등불이 모두 주 5일 이상 켜졌어요. 다음 주도 이대로면 돼요.",
+    suggestion: `${lamps.length === 3 ? "세" : lamps.length === 2 ? "두" : "한"} 등불이 모두 주 5일 이상 켜졌어요. 다음 주도 이대로면 돼요.`,
   };
 }
 
@@ -372,6 +382,7 @@ export async function getWeeklyRecap(
   const petNameById = new Map(user.pets.map((p) => [p.id, p.name]));
 
   const [
+    bookLogs,
     ritualRows,
     mealRows,
     waterRows,
@@ -386,6 +397,12 @@ export async function getWeeklyRecap(
     diaryEntries,
     chatMessages,
   ] = await Promise.all([
+    user.pets.some(p => p.category === "book")
+      ? prisma.readingLog.findMany({
+          where: { petId: { in: petIds }, date: { gte: weekStart, lte: weekEnd } },
+          select: { petId: true, fromPage: true, toPage: true },
+        })
+      : [],
     prisma.dailyRitualProgress.findMany({
       where: { userId, date: { gte: weekStart, lte: weekEnd } },
     }),
@@ -538,6 +555,7 @@ export async function getWeeklyRecap(
 
   const petSummaries: WeeklyPetSummaryDto[] = user.pets.map((pet) => {
     const line = buildPetSummaryLine(pet, {
+      pages: bookLogs.reduce((sum, l) => l.petId === pet.id ? sum + l.toPage - l.fromPage + 1 : sum, 0),
       meals: countByPet(mealRows, pet.id),
       water: countByPet(waterRows, pet.id),
       readings: countByPet(readings, pet.id),
@@ -565,6 +583,7 @@ export async function getWeeklyRecap(
     missedCommitments: missed,
     clashPlays: clashMatches.length,
     collectiblesFound: collectiblesFoundCount,
+    categories: user.pets.map((p) => p.category),
   });
 
   return {

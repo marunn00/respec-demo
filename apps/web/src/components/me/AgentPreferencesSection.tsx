@@ -20,8 +20,10 @@ import { PetMemorySheet } from "./PetMemorySheet";
 import styles from "./meAgent.module.css";
 
 /** 나 › 펫 자율도 · 줄인 연락 · 기억 노트 (Agent Transparency Layer 3). */
-export function AgentPreferencesSection() {
-  const { nickname, pets } = useSession();
+export function AgentPreferencesSection({ petId = null }: { petId?: number | null } = {}) {
+  const { nickname, pets: allPets } = useSession();
+  // inside one pet's sheet only that pet is shown (no pet switcher)
+  const pets = petId ? allPets.filter((p) => p.id === petId) : allPets;
   const toast = useToast();
   const [selectedPetId, setSelectedPetId] = useState<number | null>(null);
   const [prefs, setPrefs] = useState<PetPreferencesDto | null>(null);
@@ -92,7 +94,7 @@ export function AgentPreferencesSection() {
 
   return (
     <div className="rs-group" id="agent-control">
-      <h3 className="rs-group__title">펫별 자율도와 기억</h3>
+      {petId ? null : <h3 className="rs-group__title">펫별 자율도와 기억</h3>}
 
       {pets.length > 1 ? (
         <div className={styles.petPills} role="tablist" aria-label="펫 선택">

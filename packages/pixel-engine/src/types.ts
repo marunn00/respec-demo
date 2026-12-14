@@ -12,7 +12,8 @@ export type SpeciesId =
   | "spirit"
   | "owl"
   | "dragon"
-  | "shiba";
+  | "shiba"
+  | "rabbit";
 export type FormStage = 1 | 2 | 3;
 export type Rarity = "common" | "rare" | "epic" | "shiny";
 export type AnimState = "idle" | "walk" | "talk" | "happy" | "rest";

@@ -226,6 +226,8 @@ export interface UserSummary {
   birthIsLeapMonth: boolean;
   /** Optional; only used for 사주 대운 direction. */
   gender: UserGender | null;
+  /** Village name without "마을" (default 별숲). */
+  villageName: string;
   points: number;
   clovers: number;
   activePetId: number | null;
@@ -243,6 +245,7 @@ export function serializeUser(user: {
   birthCalendar: string;
   birthIsLeapMonth: boolean;
   gender?: string | null;
+  villageName?: string | null;
   points: number;
   clovers?: number;
   activePetId: number | null;
@@ -259,12 +262,27 @@ export function serializeUser(user: {
     birthCalendar: user.birthCalendar === "lunar" ? "lunar" : "solar",
     birthIsLeapMonth: user.birthIsLeapMonth,
     gender: user.gender === "female" || user.gender === "male" ? user.gender : null,
+    villageName: user.villageName?.trim() || DEFAULT_VILLAGE_NAME,
     points: user.points,
     clovers: user.clovers ?? 0,
     activePetId: user.activePetId,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   };
+}
+
+export const DEFAULT_VILLAGE_NAME = "별숲";
+export const VILLAGE_NAME_MAX = 8;
+
+/** 1–8 characters of Korean/letters/digits/spaces; a trailing "마을" is dropped (we add it). */
+export function validateVillageName(raw: unknown): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== "string") throw new ApiError(400, "invalid_village_name");
+  const v = raw.trim().replace(/\s*마을$/, "").replace(/\s+/g, " ");
+  if (!v) return null;
+  if (v.length > VILLAGE_NAME_MAX || !/^[0-9A-Za-z가-힣ㄱ-ㅎㅏ-ㅣ ]+$/.test(v)) throw new ApiError(400, "invalid_village_name");
+  return v;
 }
 
 export async function requireUserByNickname(rawNickname: unknown) {
@@ -285,6 +303,7 @@ export async function enterUser(input: {
   birthCalendar?: CalendarType;
   birthIsLeapMonth?: boolean;
   gender?: unknown;
+  villageName?: unknown;
 }): Promise<{ user: UserSummary; pets: PetSummary[] }> {
   const nickname = normalizeNickname(input.nickname);
   const birthCalendar = validateBirthCalendar(input.birthCalendar);
@@ -292,6 +311,7 @@ export async function enterUser(input: {
   const birthHour = validateBirthHour(input.birthHour);
   const birthMinute = validateBirthMinute(input.birthMinute);
   const gender = validateGender(input.gender);
+  const villageName = validateVillageName(input.villageName);
 
   const existing = await prisma.user.findUnique({ where: { nickname } });
   if (existing) {
@@ -320,7 +340,8 @@ export async function enterUser(input: {
       birthMinute !== undefined ||
       birthCalendar !== undefined ||
       birthIsLeapMonth !== undefined ||
-      gender !== undefined
+      gender !== undefined ||
+      villageName !== undefined
     ) {
       user = await prisma.user.update({
         where: { id: existing.id },
@@ -330,6 +351,7 @@ export async function enterUser(input: {
           ...(birthMinute !== undefined ? { birthMinute } : {}),
           ...(birthCalendar !== undefined ? { birthCalendar } : {}),
           ...(gender !== undefined ? { gender } : {}),
+          ...(villageName !== undefined ? { villageName } : {}),
           ...(birthIsLeapMonth !== undefined || birthCalendar === "solar"
             ? { birthIsLeapMonth: effectiveLeap }
             : {}),
@@ -361,6 +383,7 @@ export async function enterUser(input: {
         birthCalendar: effectiveCalendar,
         birthIsLeapMonth: effectiveLeap,
         gender: gender ?? null,
+        villageName: villageName ?? null,
       },
     });
     return { user: serializeUser(created), pets: [] };

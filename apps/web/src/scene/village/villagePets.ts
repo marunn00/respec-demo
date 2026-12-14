@@ -183,8 +183,10 @@ export const VILLAGE_BOUNDS: WanderBounds = {
  */
 export const PET_SCALE = 4 / 1.66;
 /** Group scale that makes the 64-px sprite exactly 64 RT px at a render density (px per tile). */
+/** Village pets draw a quarter larger than 1 sprite px = 1 RT px so they read clearly on the island (2026-12-10). */
+export const PET_SIZE_BOOST = 1.25;
 export function petScaleFor(density: number): number {
-  return 64 / density / 1.66;
+  return (64 / density / 1.66) * PET_SIZE_BOOST;
 }
 /** world units per icon pixel for 16-px UI sprites (badge, zzz): 1 icon px = 1 RT px */
 const ICON_UNIT = 1 / 16;
@@ -865,8 +867,10 @@ export class VillagePets {
       actor.setReducedMotion(rm);
       actor.rim = period === "night" ? 0.7 : period === "sunset" ? 0.3 : 0;
 
+      // the pet whose action ring is open holds still, so the ring and the tap stay on it (audit P2)
+      const held = this.focused === pet.input.id;
       if (!pet.inside) {
-        actor.update(dt, cameraYaw, this.bounds, period, this._outdoorActors);
+        actor.update(held ? 0 : dt, cameraYaw, this.bounds, period, this._outdoorActors);
       }
 
       const p = actor.group.position;
@@ -909,7 +913,7 @@ export class VillagePets {
 
       const prevX = p.x;
       const prevZ = p.z;
-      pet.player?.update(dt);
+      if (!held) pet.player?.update(dt);
       if (pet.input.activity?.kind === "stroll" && !this.isWorldWalkable(p.x, p.z)) {
         p.x = prevX;
         p.z = prevZ;
@@ -935,6 +939,8 @@ export class VillagePets {
       const roof = pet.inside ? this.homes.roofOf?.(pet.input.id) ?? null : null;
       // with an unread "!" on top of the head, the emote floats beside it instead of over it
       pet.bubble.update(dt, roof ?? actor.getBodyWorld().top, rm, 0, pet.badge.visible ? 22 : 0);
+      // ...and its thought bubble steps aside for the ring's buttons
+      if (held) pet.bubble.setSuppressed(true);
       // lit window while the pet is home (stronger at night)
       const front = pet.inside ? this.homes.frontOf?.(pet.input.id) ?? null : null;
       pet.glow.visible = !!front;

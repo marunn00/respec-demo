@@ -49,9 +49,9 @@ describe("v4 onboarding progress across tracks", () => {
       adoptType: "meal",
       needsBirthday: false,
     });
-    expect(mealSteps).toEqual(["name", "birth", "type", "species", "petName"]);
-    expect(progressForStep(mealSteps, "species")).toEqual({ index: 3, total: 5 });
-    expect(progressForStep(mealSteps, "petName")).toEqual({ index: 4, total: 5 });
+    expect(mealSteps).toEqual(["name", "village", "birth", "type", "species", "petName"]);
+    expect(progressForStep(mealSteps, "species")).toEqual({ index: 4, total: 6 });
+    expect(progressForStep(mealSteps, "petName")).toEqual({ index: 5, total: 6 });
 
     const weatherSteps = buildOnboardingSteps({
       mode: "adopt",
