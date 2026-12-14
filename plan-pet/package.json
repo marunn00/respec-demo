@@ -1,0 +1,12 @@
+{
+  "name": "respec-plan-pet",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "학교·학원 시간표와 시험 기간을 코드가 계산하고, 부담 없는 블록으로 같이 공부하는 일정·학습 펫",
+  "scripts": {
+    "start": "node apps/api/src/main.mjs",
+    "dev": "PLAN_PET_DEV=1 node apps/api/src/main.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

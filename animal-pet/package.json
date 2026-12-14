@@ -1,0 +1,11 @@
+{
+  "name": "respec-animal-pet",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node apps/api/src/main.mjs",
+    "dev": "ANIMAL_PET_DEV=1 node apps/api/src/main.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}
