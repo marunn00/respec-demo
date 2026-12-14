@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { josa } from "@/components/shell/josa";
 import Link from "next/link";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
@@ -71,7 +72,7 @@ function PetTile({
             {thought ? <span className="rs-bento__thought rs-pixel">“{thought}”</span> : null}
           </span>
         </button>
-        <button type="button" className="rs-bento__talk" onClick={() => sheets.openChat(pet.id)} aria-label={`${pet.name}와 대화`}>
+        <button type="button" className="rs-bento__talk" onClick={() => sheets.openChat(pet.id)} aria-label={`${josa(pet.name, "와/과")} 대화`}>
           대화
         </button>
       </div>

@@ -81,8 +81,9 @@ export function composePetFrame(
   const shoulderGear = wearables.back && (view === "side" || (view === "front" &&
     (wearables.back === "back_backpack" || wearables.back === "back_charm"))) ? new PixelGrid() : null;
 
+  const raster = anchors.raster === true;
   // 알(1단계)은 자기 천사 날개가 있으므로 날개·꼬리 특성은 그리지 않는다
-  if (!anchors.egg) drawAuraWingTrait(backTarget, genome.traits.auraWing, anchors, palette, 0, 0, view);
+  if (!anchors.egg && !raster) drawAuraWingTrait(backTarget, genome.traits.auraWing, anchors, palette, 0, 0, view);
   // 알(1단계) 정면에서는 등 착용 아이템이 알 뒤에 가려 보이지 않는다 (가방 끈이 눈처럼 보이지 않게)
   if (!(anchors.egg && view === "front")) drawBackWearable(
     shoulderGear ?? capeUnderTailLayer ?? backTarget,
@@ -93,7 +94,7 @@ export function composePetFrame(
     view,
     palette.outline
   );
-  if (!anchors.egg) drawTailBackTrait(
+  if (!anchors.egg && !raster) drawTailBackTrait(
     backTarget,
     genome.traits.tailBack,
     anchors,
@@ -105,7 +106,7 @@ export function composePetFrame(
 
   // Outline each anatomical depth layer cleanly
   layers.behindBody.applyOutline(palette.outline);
-  layers.torso.applyOutline(palette.outline);
+  if (!raster) layers.torso.applyOutline(palette.outline);
   shoulderGear?.applyOutline(palette.outline);
   layers.head.applyOutline(palette.outline);
   layers.frontOver.applyOutline(palette.outline);

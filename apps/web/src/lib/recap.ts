@@ -178,6 +178,7 @@ function withGwa(word: string): string {
 function buildPetSummaryLine(
   pet: { id: number; name: string; category: string },
   counts: {
+    pages: number;
     meals: number;
     water: number;
     readings: number;
@@ -190,6 +191,9 @@ function buildPetSummaryLine(
   const petSubj = subj(pet.name);
   const petWith = withGwa(pet.name);
 
+  if (pet.category === "book") {
+    return counts.pages ? `${petWith} 이번 주에 ${counts.pages}쪽을 읽었어요.` : `${petWith} 같이 읽을 책을 골라 볼까요?`;
+  }
   if (pet.category === "saju" || pet.category === "compat" || pet.category === "love") {
     if (counts.readings > 0) {
       return `이번 주에 ${petWith} 오늘의 기운을 ${counts.readings}번 봤어요.`;
@@ -378,6 +382,7 @@ export async function getWeeklyRecap(
   const petNameById = new Map(user.pets.map((p) => [p.id, p.name]));
 
   const [
+    bookLogs,
     ritualRows,
     mealRows,
     waterRows,
@@ -392,6 +397,12 @@ export async function getWeeklyRecap(
     diaryEntries,
     chatMessages,
   ] = await Promise.all([
+    user.pets.some(p => p.category === "book")
+      ? prisma.readingLog.findMany({
+          where: { petId: { in: petIds }, date: { gte: weekStart, lte: weekEnd } },
+          select: { petId: true, fromPage: true, toPage: true },
+        })
+      : [],
     prisma.dailyRitualProgress.findMany({
       where: { userId, date: { gte: weekStart, lte: weekEnd } },
     }),
@@ -544,6 +555,7 @@ export async function getWeeklyRecap(
 
   const petSummaries: WeeklyPetSummaryDto[] = user.pets.map((pet) => {
     const line = buildPetSummaryLine(pet, {
+      pages: bookLogs.reduce((sum, l) => l.petId === pet.id ? sum + l.toPage - l.fromPage + 1 : sum, 0),
       meals: countByPet(mealRows, pet.id),
       water: countByPet(waterRows, pet.id),
       readings: countByPet(readings, pet.id),

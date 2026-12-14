@@ -38,6 +38,11 @@ function isSaju(category: string): boolean {
   return category === "saju" || category === "compat" || category === "love";
 }
 
+function numbersFromReading(text: string, r: { fromPage: number; toPage: number }): boolean {
+  const allowed = new Set([String(r.fromPage), String(r.toPage)]);
+  return (text.match(/\d+/g) ?? []).every((n) => allowed.has(n));
+}
+
 /** Validates the text a pet would send. Returns the cleaned text or a rejection reason. */
 export function checkPetText(
   text: string | null,
@@ -49,7 +54,12 @@ export function checkPetText(
   const cleaned = stripReplyOpener(cleanPetText(text));
   // Bubbles carry no numbers (quantities, times, scores live on cards) — QA P1-14.
   // Weather pets may say numbers, but only ones that come from the weather data.
-  if (/\d/.test(cleaned) && !isDeadlineRule(trigger?.rule) && !(obs.category === "weather" && obs.weather && numbersFromWeather(cleaned, obs.weather))) {
+  // Book pets may say today's page range, but only numbers from the reading plan.
+  if (
+    /\d/.test(cleaned) && !isDeadlineRule(trigger?.rule) &&
+    !(obs.category === "weather" && obs.weather && numbersFromWeather(cleaned, obs.weather)) &&
+    !(obs.category === "book" && obs.reading && numbersFromReading(cleaned, obs.reading))
+  ) {
     return { ok: false, reason: "numbers_in_bubble" };
   }
   if (stillFormal(cleaned)) return { ok: false, reason: "formal_voice" };

@@ -569,6 +569,9 @@
 .rs-type-card--weather .rs-type-card__text strong {
   color: var(--weather);
 }
+.rs-type-card--book .rs-type-card__text strong {
+  color: var(--book);
+}
 .rs-type-card__text > span {
   font-size: var(--fs-15);
   color: var(--ink-2);

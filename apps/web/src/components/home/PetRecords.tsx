@@ -17,6 +17,7 @@ import { useLifeState } from "@/hooks/useLifeState";
 import { AgendaList } from "./AgendaList";
 import { DiaryFeed } from "./LifeWidgets";
 import { isExerciseCategory, isMealCategory, isSajuCategory } from "./homeModel";
+import { ReadingCard, type useReadingStatus } from "@/components/reading/ReadingCard";
 import { recordPanelFor } from "./PetQuickActions";
 
 type MealReady = Extract<MealTodayDto, { needsSetup: false }>;
@@ -263,13 +264,15 @@ function GoalToday({ pet }: { pet: PetSummary }) {
 }
 
 /** Inside a pet's room, the side panel shows that pet's own records first: today, plan, diary. */
-export function PetRecords({ pet }: { pet: PetSummary }) {
+export function PetRecords({ pet, reading }: { pet: PetSummary; reading: ReturnType<typeof useReadingStatus> }) {
   const { now } = useSession();
   const life = useLifeState(pet.id);
   return (
     <div className="rs-precord">
       {isMealCategory(pet.category) ? (
         <MealToday pet={pet} />
+      ) : pet.category === "book" ? (
+        <ReadingCard pet={pet} status={reading} />
       ) : isExerciseCategory(pet.category) ? (
         <ExerciseToday pet={pet} />
       ) : isSajuCategory(pet.category) ? (

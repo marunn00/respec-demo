@@ -145,6 +145,8 @@ function categoryOrbColor(category?: string, track?: string): string {
       return "#ffb36b";
     case "travel":
       return "#52e0e8";
+    case "book":
+      return "#e0a96b";
     case "saju":
     case "compat":
     case "love":

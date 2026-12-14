@@ -11,6 +11,7 @@ import { makeSurface, sajuSurface } from "./surfaces";
 import { sajuForUser, weatherFactsFor } from "./surfaces/reply";
 import { airSurface, mealSlots, quickMealSurface, roomWeatherSurface, weekSurface } from "./surfaces/room";
 import { surfaceDate } from "./surfaces/format";
+import { dailyPlan } from "../reading/model";
 import { studyFacts } from "../study/service";
 import { cityChoiceSurface, compatibilitySurface, dateChoiceSurface, worrySurface } from "./surfaces/tools";
 
@@ -111,6 +112,21 @@ export async function getChatRoomHome(userId: number, petId: number, at = now())
       tool("saju_worry", "고민", "sparkle", worrySurface(id("saju_worry"))),
       tool("saju_week", "이번 주", "records", weekSurface(id("saju_week"), saju, at)),
     ];
+  } else if (pet.category === "book") {
+    const book = await prisma.readingBook.findFirst({ where: { petId, shelvedAt: null }, orderBy: [{ finishedAt: "asc" }, { id: "desc" }] });
+    const action: ChatActionDto = { name: "open_sheet", context: { sheet: "book", petId } };
+    const label = !book ? "서재 열기" : book.finishedAt ? "책장에 꽂기" : "독서 기록";
+    const parts: ChatComponentDto[] = [{ id: "title", type: "Text", style: "title", text: book?.title ?? "함께 읽을 책 고르기" }];
+    if (book && !book.finishedAt) {
+      const plan = dailyPlan(book, date);
+      const read = await prisma.readingLog.count({ where: { petId, bookId: book.id, date } });
+      parts.push({ id: "pages", type: "Stat", label: read ? "오늘 읽은 곳" : "오늘 분량", value: read ? `${book.currentPage}쪽까지` : `${plan.fromPage}~${plan.toPage}쪽` });
+    } else {
+      parts.push({ id: "hint", type: "Text", style: "caption", text: book ? "마지막 쪽까지 읽었어! 우리 책장에 꽂아 볼까?" : "책 제목과 쪽수를 알려 주면 하루 분량을 정해 줄게." });
+    }
+    parts.push({ id: "open", type: "Button", label, variant: "primary", action });
+    board = makeSurface(id("board"), "neutral", parts);
+    tools = [{ id: "reading_today", label, icon: "book", surface: null, action }];
   } else if (pet.category === "study") {
     // 이수용's study pet: the board only reads the plan; today's task is created when the sheet opens.
     const facts = await studyFacts(petId);

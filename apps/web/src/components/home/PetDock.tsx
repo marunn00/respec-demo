@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { josa } from "@/components/shell/josa";
 import { useSession } from "@/components/shell/AppSession";
 import { useSheets } from "@/components/shell/sheetsContext";
 import { PetAvatar } from "@/components/shell/PetAvatar";
@@ -49,7 +50,7 @@ function DockCard({ pet, solo }: { pet: PetSummary; solo: boolean }) {
           <Icon name="locate" size={16} stroke={2.2} />
         </span>
       </button>
-      <button type="button" className="rs-dock-pet__talk" onClick={() => sheets.openChat(pet.id)} aria-label={`${pet.name}와 대화`}>
+      <button type="button" className="rs-dock-pet__talk" onClick={() => sheets.openChat(pet.id)} aria-label={`${josa(pet.name, "와/과")} 대화`}>
         <Icon name="chat" size={18} stroke={2.2} />
         {solo ? <span>대화</span> : null}
         {unread ? <i className="rs-badge rs-badge--amber">{unread > 9 ? "9+" : unread}</i> : null}

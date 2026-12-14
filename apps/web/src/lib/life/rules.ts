@@ -29,6 +29,7 @@ export type RuleId =
   | "memory_event_today"
   | "saju_morning_reading"
   | "meal_lunch_nudge"
+  | "reading_reminder"
   | "water_nudge"
   | "exercise_evening_nudge"
   | "saju_evening_review"
@@ -58,6 +59,7 @@ export const RULE_PRIORITY: RuleId[] = [
   "seasonal_term",
   "saju_morning_reading",
   "meal_lunch_nudge",
+  "reading_reminder",
   "water_nudge",
   "exercise_evening_nudge",
   "saju_evening_review",
@@ -306,6 +308,20 @@ export function ruleTriggers(obs: Observation): Trigger[] {
       suggested: "send_message",
     });
   }
+  if (obs.category === "book" && obs.reading?.reminderOn && !obs.reading.doneToday) {
+    const at = hhmmToMinutes(obs.reading.reminderTime);
+    // 정한 시각부터 3시간 안, 하루 한 번. 조용한 시간·하루 한도는 policy가 그대로 본다.
+    if (at >= 0 && m >= at && m < at + 180) {
+      add({
+        id: "rule:reading_reminder",
+        kind: "rule",
+        rule: "reading_reminder",
+        dedupeKey: `reading_reminder:${d}`,
+        label: `${obs.reading.reminderTime} 독서 알림, 오늘 ${obs.reading.fromPage}~${obs.reading.toPage}쪽 아직 인증 전`,
+        suggested: "send_message",
+      });
+    }
+  }
 
   if (obs.category === "weather" && obs.weather) {
     for (const t of weatherTriggers(obs, obs.weather)) add(t);
@@ -427,6 +443,12 @@ export function ruleTemplateText(trigger: Trigger, obs: Observation): string {
     }
     case "meal_lunch_nudge":
       return "점심은 맛있게 먹었어? 사진 한 장 보내 주면 같이 남겨 둘게.";
+    case "reading_reminder": {
+      const r = obs.reading;
+      return r
+        ? `「${r.title}」 읽을 시간이야. 오늘은 ${r.fromPage}~${r.toPage}쪽! 다 읽으면 마지막 쪽 사진 한 장 찍어 줘.`
+        : "책 읽을 시간이야. 조금만 같이 읽어 볼까?";
+    }
     case "water_nudge":
       return "물 한 잔 같이 마실래? 한 모금만 마셔도 개운해질 거야.";
     case "exercise_evening_nudge":
@@ -468,6 +490,7 @@ export const RULE_REASONS: Record<RuleId, string> = {
   meal_lunch_nudge: "점심은 잘 챙겼는지 궁금해서",
   water_nudge: "오후에 물 한 잔 챙겨 주고 싶어서",
   exercise_evening_nudge: "저녁에 같이 조금 움직이고 싶어서",
+  reading_reminder: "오늘 같이 읽기로 한 시간이라서",
   saju_evening_review: "오늘 하루가 어땠는지 듣고 싶어서",
   absence_hello: "오랜만에 안부가 궁금해서",
   study_return_quest: "다시 같이 공부할 작은 한 걸음을 주고 싶어서",
@@ -582,6 +605,9 @@ export function fallbackAgenda(obs: Observation): AgendaItem[] {
     items.push({ at: "13:30", intent: "점심 챙겨 주기", why: "점심 잘 먹었는지 궁금하니까", rule: "meal_lunch_nudge", done: false });
     items.push({ at: "15:00", intent: "물 한 잔 같이 마시기", why: "오후엔 물 마시는 걸 놓치기 쉬워서", rule: "water_nudge", done: false });
     items.push({ at: "20:00", intent: "오늘 밥 얘기하기", why: "오늘 먹은 걸 같이 돌아보려고", rule: null, done: false });
+  } else if (obs.category === "book") {
+    if (obs.reading?.reminderOn && !obs.reading.doneToday) items.push({ at: obs.reading.reminderTime, intent: "오늘 읽을 분량 알려 주기", why: "정해 둔 시간에 같이 읽고 싶어서", rule: "reading_reminder", done: false });
+    items.push({ at: "15:00", intent: "책장 정리하기", why: "다 읽은 책을 보면 뿌듯하니까", rule: null, done: false });
   } else {
     items.push({ at: "09:00", intent: "할 일 하나 같이 고르기", why: "하나만 골라 두면 시작하기 쉬우니까", rule: null, done: false });
     items.push({ at: "21:00", intent: "오늘 하루 물어보기", why: "잘한 걸 하나 찾아 주고 싶어", rule: null, done: false });

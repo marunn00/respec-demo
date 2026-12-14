@@ -102,6 +102,8 @@ model Pet {
   exerciseProfile  ExerciseProfile?
   exerciseDays     ExerciseDay[]
   exerciseAsks     ExerciseSuggestion[]
+  readingBooks     ReadingBook[]
+  readingLogs      ReadingLog[]
   lifeState        PetLifeState?
   agendas          PetAgenda[]
   followups        PetFollowup[]
@@ -163,7 +165,7 @@ model Task {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   pointLog       PointLog?
-  /// v5: "manual" | "ics_feed" | "ics_file" | "kakao" | "mail"
+  /// "manual" | "ics_feed" | "ics_file" | "kakao" | "mail" | "reading"
   sourceKind     String?
   /// v5: re-import dedupe key (feed UID, message hash)
   sourceKey      String?   @unique
@@ -1052,4 +1054,56 @@ model StudyTeacherSession {
   createdAt   DateTime   @default(now())
 
   @@unique([petId, milestone])
+}
+
+/// 독서 펫: 읽는 책 (제목·전체 쪽수·현재 쪽·목표일). 완독하면 finishedAt이 채워지고 책장에 꽂힌다.
+model ReadingBook {
+  id           Int          @id @default(autoincrement())
+  petId        Int
+  pet          Pet          @relation(fields: [petId], references: [id], onDelete: Cascade)
+  title        String
+  totalPages   Int
+  currentPage  Int          @default(0)
+  startDate    String
+  targetDate   String
+  reminderTime String       @default("21:00")
+  reminderOn   Boolean      @default(true)
+  finishedAt   DateTime?
+  /// 완독 후 사용자가 직접 "책장에 꽂기"를 누른 시각. null이면 꽂기를 기다리는 책.
+  shelvedAt    DateTime?
+  createdAt    DateTime     @default(now())
+  logs         ReadingLog[]
+
+  @@index([petId])
+}
+
+/// 독서 펫: 인증 기록 1건 (감상 요약 / 페이지 사진 / 완료 버튼). 퀴즈는 사진 기록에 붙는다.
+model ReadingLog {
+  id           Int         @id @default(autoincrement())
+  petId        Int
+  pet          Pet         @relation(fields: [petId], references: [id], onDelete: Cascade)
+  bookId       Int
+  book         ReadingBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  date         String
+  method       String
+  fromPage     Int
+  toPage       Int
+  summary      String      @default("")
+  summaryKey   String?
+  quote        String      @default("")
+  photo        Bytes?
+  photoHash    String?
+  pageText     String      @default("")
+  verdict      String      @default("ok")
+  feedback     String      @default("")
+  source       String      @default("template")
+  taskId       Int?
+  quizJson     String?
+  quizSolved   Boolean     @default(false)
+  quizTried    Boolean     @default(false)
+  createdAt    DateTime    @default(now())
+
+  @@index([petId, date])
+  @@unique([petId, photoHash])
+  @@unique([petId, summaryKey])
 }

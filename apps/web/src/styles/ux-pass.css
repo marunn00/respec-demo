@@ -930,7 +930,7 @@ a.rs-btn:visited {
   position: absolute;
   /* above each resident's head (canvas 150 px tall, heads near y ≈ 78) */
   top: 12%;
-  /* six residents since the study/exercise pets moved in: neighbours alternate rows, same-row bubbles sit 28% apart */
+  /* seven residents alternate rows, with 25% between bubbles on the same row */
   width: 22%;
   transform: translate(-50%, -100%);
   display: grid;

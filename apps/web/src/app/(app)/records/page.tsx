@@ -32,6 +32,7 @@ import { WeeklyRecapSheet } from "@/components/records/WeeklyRecapSheet";
 import { WeatherPetCard } from "@/components/weather/WeatherPetCard";
 import { WeatherRow } from "@/components/weather/WeatherRow";
 import { SajuTimeline } from "@/components/records/SajuTimeline";
+import { ReadingRecord } from "@/components/reading/ReadingCard";
 import { ExerciseWeek } from "@/components/records/ExerciseWeek";
 import { SajuTodaySummary } from "@/components/saju/SajuTodaySummary";
 
@@ -284,6 +285,8 @@ export default function RecordsPage() {
 
           {/* Exercise (eunji's exercise-pet): weekly ring + week streak, next to meal */}
           {exercisePet ? <ExerciseWeek pet={exercisePet} /> : null}
+
+          {isToday ? pets.filter(p => p.category === "book").map(p => <ReadingRecord key={p.id} pet={p} />) : null}
 
           {/* Weather */}
           <section className="rs-section">

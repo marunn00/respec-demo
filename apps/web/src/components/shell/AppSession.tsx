@@ -348,6 +348,7 @@ export function AppSessionProvider({ children }: { children: React.ReactNode }) 
           if (event.petId) scheduleLife(event.petId);
           else void refreshLife();
           break;
+        case "reading_logged":
         case "meal_logged":
         case "water_logged":
         case "task_completed":

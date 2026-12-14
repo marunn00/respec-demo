@@ -10,7 +10,7 @@ import {
   type PetWearables,
 } from "../src";
 
-const SPECIES = ["panda", "deer", "penguin", "koala", "axolotl", "fox", "cat", "redpanda", "tiger", "puppy", "spirit", "owl", "dragon", "shiba"] as const;
+const SPECIES = ["panda", "deer", "penguin", "koala", "axolotl", "fox", "cat", "redpanda", "tiger", "puppy", "spirit", "owl", "dragon", "shiba", "rabbit"] as const;
 const NO_WEARABLES: PetWearables = { head: null, face: null, back: null };
 const key = (px: Uint8ClampedArray) => Buffer.from(px).toString("base64");
 
@@ -45,7 +45,7 @@ function wingPixels(px: Uint8ClampedArray) {
   return n;
 }
 
-describe("Form I is a winged egg for all 14 species", () => {
+describe("Form I is a winged egg for all 15 species", () => {
   it("is an egg with little wings: wider than tall only because of the wings, smaller than the grown pet", () => {
     for (const sp of SPECIES) {
       const egg = bounds(composePetFrame(genome(sp, 1), NO_WEARABLES, "idle", 0));

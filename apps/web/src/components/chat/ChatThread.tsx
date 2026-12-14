@@ -1056,6 +1056,8 @@ export function ChatThread({
     chips.push({ key: "wx", label: "오늘 날씨", icon: "umbrella", onClick: () => sheets.openWeather() });
     chips.push({ key: "umbrella", label: "우산 필요해?", icon: "rain", onClick: () => void send("오늘 우산 챙겨야 해?") });
     chips.push({ key: "outfit", label: "뭐 입을까", icon: "shirt", onClick: () => void send("오늘 뭐 입고 나가면 좋을까?") });
+  } else if (pet?.category === "book") {
+    chips.push({ key: "book", label: "독서 기록", icon: "book", onClick: () => sheets.openPanel("book", petId) });
   } else if (pet?.category === "study") {
     // 이수용's study pet: today's portion, timer and 미니 선생님 모드 live in the study sheet.
     chips.push({ key: "study", label: "오늘 분량", icon: "book", onClick: () => sheets.openPanel("study", petId) });

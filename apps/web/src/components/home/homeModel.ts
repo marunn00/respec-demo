@@ -62,6 +62,11 @@ export function isExerciseCategory(c: PetCategory | string) {
   return c === "exercise";
 }
 
+/** 독서 펫 (기획: docs/team/anita909/기획서/독서_펫_기획.md) */
+export function isBookCategory(c: PetCategory | string) {
+  return c === "book";
+}
+
 export function kstHour(now: Date): number {
   return (now.getUTCHours() + 9) % 24;
 }

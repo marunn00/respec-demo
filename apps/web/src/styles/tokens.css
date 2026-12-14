@@ -31,6 +31,8 @@
   --exercise: #1a8a80;
   --exercise-soft: #dcf2ef;
   /* 공부 펫 (이수용's fox): plum, a book-cover tone apart from saju indigo and meal orange */
+  --book: #905e2b;
+  --book-soft: #faead6;
   --study: #8a4fb0;
   --study-soft: #f1e6f8;
   --lantern: #d9822b;
@@ -126,6 +128,8 @@
   --weather-soft: rgba(92, 200, 232, 0.16);
   --exercise: #62d2c8;
   --exercise-soft: rgba(98, 210, 200, 0.16);
+  --book: #edc28c;
+  --book-soft: rgba(237, 194, 140, 0.16);
   --study: #c9a2e6;
   --study-soft: rgba(201, 162, 230, 0.16);
   --lantern: #f6b962;
